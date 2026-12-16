@@ -88,11 +88,12 @@ services:
   #   1. Add to the api service environment:
   #        - MIRAMEDIA_WEB_WORKERS=4               # tune to nproc / 2
   #        - MIRAMEDIA_SCHEDULER_DISABLED=true     # API workers don't own the broker
-  #   2. Uncomment the block below. It runs the same image but skips the
-  #      HTTP server and runs only the broker + cron loop. Don't expose
-  #      port 8000 on it — the API service still terminates HTTP.
-  #   3. Run the scheduler entrypoint module shipped in the image:
-  #      `python -m miramedia.scheduler_entrypoint`
+  #   2. Uncomment the block below. It uses the same image via startup.sh
+  #      scheduler (config prep, permissions, unprivileged entrypoint). No HTTP
+  #      server and no port 8000 — the API service still terminates HTTP.
+  #   3. Upgrade order: stop/drain the old scheduler, upgrade the API and wait
+  #      for its healthcheck after migrations, then start the scheduler at the
+  #      same version. API health here is startup sequencing only.
   #
   # miramedia-scheduler:
   #   image: ghcr.io/miramedia-app/miramedia:latest
@@ -101,19 +102,16 @@ services:
   #   init: true
   #   environment:
   #     - MIRAMEDIA_CONFIG_DIR=/app/config
-  #     - MIRAMEDIA_WEB_WORKERS=1
   #     - MIRAMEDIA_SCHEDULER_DISABLED=false
-  #   command: ["python", "-m", "miramedia.scheduler_entrypoint"]
+  #   command: ["/app/startup.sh", "scheduler"]
   #   volumes:
-  #     # Mirror the api service's mounts so the scheduler can write
-  #     # imported files, read config, and reach the docker socket for
-  #     # in-app updates / restart hooks.
   #     - ./data/:/data/
   #     - ./config/:/app/config/
   #     - ./images/:/app/images/
-  #     - /var/run/docker.sock:/var/run/docker.sock
+  #   healthcheck:
+  #     disable: true
   #   depends_on:
-  #     db:
+  #     api:
   #       condition: service_healthy
 
   # ------------------------------------------------------------------

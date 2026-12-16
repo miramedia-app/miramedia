@@ -2,9 +2,9 @@ import logging
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
-from defusedxml import ElementTree as DefusedET
-
+from miramedia import xml_safety
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.indexers.seeders import parse_seeders
 
 log = logging.getLogger(__name__)
 
@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 class TorznabMixin:
     def process_search_result(self, xml: str) -> list[IndexerQueryResult]:
         result_list: list[IndexerQueryResult] = []
-        xml_tree = DefusedET.fromstring(xml)
+        xml_tree = xml_safety.fromstring(xml)
         xmlns = {
             "torznab": "http://torznab.com/schemas/2015/feed",
             "atom": "http://www.w3.org/2005/Atom",
@@ -20,7 +20,7 @@ class TorznabMixin:
         for item in xml_tree.findall("channel/item"):
             try:
                 flags = []
-                seeders = 0
+                seeders: int | None = None
                 age = 0
                 indexer_name = "unknown"
 
@@ -46,7 +46,7 @@ class TorznabMixin:
                             age = int((now - posted_date).total_seconds())
                     else:
                         if attribute.attrib["name"] == "seeders":
-                            seeders = int(attribute.attrib["value"])
+                            seeders = parse_seeders(attribute.attrib["value"])
 
                         if attribute.attrib["name"] == "downloadvolumefactor":
                             download_volume_factor = float(attribute.attrib["value"])

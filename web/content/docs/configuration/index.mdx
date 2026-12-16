@@ -66,7 +66,8 @@ the effective order is: **DB overrides → environment → `.env` → `config.to
 
 Saving applies immediately — no restart. Every editable section (`misc`,
 `auth`, `notifications`, `torrents`, `indexers`, `metadata`, `requests`,
-`subtitles`, `updates`, `cloudflare`, `imports`, `streams`, `playback`) is
+`subtitles`, `updates`, `cloudflare`, `imports`, `streams`, `playback`,
+`watchlists`, `prune`, `encode`) is
 swapped on the live config,
 schedule intervals are rescheduled, and auth transport settings (cookie flags,
 session lifetime, OIDC client) are rebuilt in place. Other workers pick the
@@ -104,6 +105,9 @@ if editing the file appears to do nothing.
 | `[requests]`                                 | [Requests](requests)                 |
 | `[streams]`                                  | [Streaming](streams)                 |
 | `[playback]`                                 | [Playback](playback)                 |
+| `[watchlists]`                               | [Watchlists](watchlists)             |
+| `[prune]` — library cleanup (off by default)  | [Library pruning](prune)             |
+| `[encode]` — library encode profile           | [Library encodes](encode)            |
 | `[viewing_sync]` — Jellyfin dry-run          | [Viewing sync](viewing-sync)         |
 | `[notifications]`                            | [Notifications](notifications)       |
 | `[[misc.*_libraries]]`                       | [Libraries](libraries)               |
@@ -111,3 +115,6 @@ if editing the file appears to do nothing.
 | `[updates]`                                  | [Updates](updates)                   |
 | logging                                      | [Logging](logging)                   |
 | `[cloudflare]`                               | [Cloudflare Bypass](cloudflare)      |
+
+Library roots and naming templates remain under `[misc]`, even though their
+editors are on **System → Settings → Libraries**. See [Libraries](libraries).

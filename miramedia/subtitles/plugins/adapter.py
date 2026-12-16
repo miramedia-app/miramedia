@@ -5,7 +5,16 @@ The plugins under ``vendored/`` come from the MIT-licensed
 contract — a class with::
 
     search(video: dict, languages: list[dict], config: dict) -> list[dict]
-    download(provider_payload: dict, language: str, config: dict) -> dict
+    download(provider_payload: dict, language: dict, config: dict) -> dict
+    select_archive_member(payload, language, members, config) -> dict  # optional
+
+``download`` returns either *content mode* (``content_b64``) or *archive mode*
+(``archive_b64`` + ``archive_sha256`` and an optional ``member`` / ``episode`` /
+``select_member`` hint): the plugin hands back the raw archive and this host
+extracts the member, with the same bounds as every other subtitle download.
+Only ZIP is supported here; rar/7z archives are refused with a warning. The
+plugin's ``encoding`` is never trusted: subliminal detects it lazily from the
+bytes and the language, as it does for its native providers.
 
 They are pure-stdlib and carry zero imports from subliminal or Bazarr, so we
 run them in-process (no worker subprocess / no live catalog fetch — that's
@@ -20,26 +29,32 @@ per plugin (subliminal identifies providers by class, registered by name).
 from __future__ import annotations
 
 import base64
+import binascii
 import functools
+import hashlib
 import io
 import logging
+import re
+import sys
+import urllib
 import urllib.request
 import zipfile
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from types import ModuleType
-from typing import Any, ClassVar, Protocol, Self
+from typing import Any, ClassVar, NoReturn, Protocol, Self
 
 from babelfish import Language
+from guessit import guessit
+from subliminal.matches import guess_matches
 from subliminal.providers import Provider
 from subliminal.subtitle import Subtitle, fix_line_ending
+from subliminal.utils import safely_guessit
 from subliminal.video import Episode, Movie, Video
 
 from miramedia.subtitles.bounded_decode import (
     MAX_SUBTITLE_MEMBER_BYTES,
     MAX_SUBTITLE_RESPONSE_BYTES,
-    BoundedSubtitleContent,
-    decode_bounded_subtitle_content,
+    ResponseReadLimitError,
     decode_bounded_zip_with_selector,
     read_bounded_stream,
 )
@@ -52,7 +67,24 @@ from miramedia.subtitles.bounded_decode import (
 # ``miramedia.subtitles.plugins``).
 _LOGGER_PACKAGE = "miramedia.subtitles.subliminal.plugins"
 
-_BOUNDED_EXTRACT_PATCHED = False
+# base64 expands 3 bytes to 4; anything longer than this cannot decode to a
+# payload inside the byte caps, so it is refused before allocating the decode.
+_MAX_ARCHIVE_B64_CHARS = (MAX_SUBTITLE_RESPONSE_BYTES // 3 + 1) * 4
+_MAX_CONTENT_B64_CHARS = (MAX_SUBTITLE_MEMBER_BYTES // 3 + 1) * 4
+
+_RAR_MAGIC = b"Rar!"
+_SEVEN_ZIP_MAGIC = b"7z\xbc\xaf\x27\x1c"
+_SUBTITLE_SUFFIXES = (".srt", ".sub", ".ass", ".ssa", ".vtt")
+
+# Plugins that understand a ``country_alpha2`` on the requested languages (a
+# regional variant is a distinct language to them). The app requests plain
+# ISO 639-3 languages, so these plugins are also asked for the regional
+# variants of the languages below; otherwise e.g. a Brazilian-Portuguese
+# track would never match a plain ``por`` request.
+_COUNTRY_AWARE_PLUGINS = frozenset({"embeddedsubtitles", "my_subs", "tvsubtitles"})
+_COUNTRY_VARIANTS = {"por": "BR", "spa": "MX", "zho": "TW"}
+# Plugins that never touch the network (nothing to bound).
+_OFFLINE_PLUGINS = frozenset({"embeddedsubtitles"})
 
 
 class _HTTPReadable(Protocol):
@@ -69,11 +101,24 @@ class _HTTPReadable(Protocol):
 
 
 class _BoundedHTTPResponse:
-    """Wrap ``urlopen`` responses so ``read()`` honors subtitle byte limits."""
+    """Wrap HTTP responses so every read honors the subtitle byte limit.
+
+    ``read()`` buffers the body through :func:`read_bounded_stream`.
+    ``read1(n)`` (used by plugins that read incrementally against a deadline)
+    is counted cumulatively and raises once the total passes the cap. Other attributes
+    (``fp``, ``headers``, ``status``...) are proxied to the real response.
+    """
 
     def __init__(self, response: _HTTPReadable) -> None:
         self._response = response
         self._buffer = b""
+        self._total = 0
+
+    def _count(self, chunk: bytes) -> bytes:
+        self._total += len(chunk)
+        if self._total > MAX_SUBTITLE_RESPONSE_BYTES:
+            raise ResponseReadLimitError
+        return chunk
 
     def read(self, amt: int = -1) -> bytes:
         if not self._buffer:
@@ -84,6 +129,12 @@ class _BoundedHTTPResponse:
         chunk = self._buffer[:amt]
         self._buffer = self._buffer[amt:]
         return chunk
+
+    def read1(self, amt: int = -1) -> bytes:
+        return self._count(self._response.read1(amt))  # type: ignore[attr-defined]
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._response, name)
 
     def __enter__(self) -> Self:
         self._response.__enter__()
@@ -98,141 +149,245 @@ class _BoundedHTTPResponse:
         self._response.__exit__(exc_type, exc_val, exc_tb)
 
 
-@contextmanager
-def _bounded_urlopen_context() -> Iterator[None]:
-    real_urlopen = urllib.request.urlopen
+# Only plugin modules in this package get the capped ``urllib`` view.
+_VENDORED_PACKAGE = "miramedia.subtitles.plugins.vendored"
 
-    def bounded_urlopen(
-        *open_args: object, **open_kwargs: object
-    ) -> _BoundedHTTPResponse:
-        return _BoundedHTTPResponse(real_urlopen(*open_args, **open_kwargs))
 
-    urllib.request.urlopen = bounded_urlopen
+class _ModuleView:
+    """A module stand-in that overrides some attributes and forwards the rest."""
+
+    def __init__(self, module: ModuleType, **overrides: object) -> None:
+        self._module = module
+        self.__dict__.update(overrides)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._module, name)
+
+
+def _bounded_urlopen(*args: object, **kwargs: object) -> _BoundedHTTPResponse:
+    # Look up the real function at call time, so test doubles still apply.
+    return _BoundedHTTPResponse(urllib.request.urlopen(*args, **kwargs))  # noqa: S310
+
+
+def _bound_module_urlopen(module: ModuleType) -> bool:
+    """Give a plugin module its own ``urllib`` whose ``request.urlopen`` is capped.
+
+    Plugins call ``urllib.request.urlopen`` through their module's ``urllib``
+    name. Replacing that name in the plugin module only (once, never undone)
+    bounds every plugin read and leaves the process-wide ``urlopen`` alone, so
+    concurrent searches and other code cannot see each other's wrapper.
+    Returns whether the module uses ``urllib`` (and is now bounded).
+    """
+    current = getattr(module, "urllib", None)
+    if isinstance(current, _ModuleView):
+        return True
+    if current is not urllib:
+        return False
+    module.urllib = _ModuleView(  # type: ignore[attr-defined]
+        urllib, request=_ModuleView(urllib.request, urlopen=_bounded_urlopen)
+    )
+    return True
+
+
+def _bound_opener(impl: object) -> bool:
+    """Cap reads from a plugin-owned ``urllib`` opener (``impl._opener``).
+
+    subtitlecat and tvsubtitles build their own opener, so the temporary
+    ``urlopen`` patch never sees their traffic.
+    """
+    opener = getattr(impl, "_opener", None)
+    original = getattr(opener, "open", None)
+    if original is None:
+        return False
+    if getattr(original, "_bounded_http", False):
+        return True
+
+    @functools.wraps(original)
+    def bounded_open(*args: object, **kwargs: object) -> _BoundedHTTPResponse:
+        return _BoundedHTTPResponse(original(*args, **kwargs))
+
+    bounded_open._bounded_http = True
+    opener.open = bounded_open
+    return True
+
+
+def _apply_plugin_http_bounds(impl: object) -> list[str]:
+    """Bound every plugin HTTP read; return the hooks that were applied.
+
+    Plugins fetch either through their module's ``urllib.request.urlopen`` or
+    through their own ``_opener``. A plugin with neither yields an empty list,
+    which the caller treats as an error (an unbounded read must never be silent).
+    """
+    applied: list[str] = []
+    module = sys.modules.get(type(impl).__module__)
+    if (
+        module is not None
+        and module.__name__.startswith(_VENDORED_PACKAGE + ".")
+        and _bound_module_urlopen(module)
+    ):
+        applied.append("urlopen")
+    if _bound_opener(impl):
+        applied.append("_opener")
+    return applied
+
+
+def _unsafe_member_name(name: str) -> bool:
+    """True for archive member names that could escape a directory.
+
+    Members are never written to disk, but a name like ``../x`` or ``/etc/x``
+    signals a hostile archive, so such members are never selected.
+    """
+    if not name or "\x00" in name:
+        return True
+    normalized = name.replace("\\", "/")
+    if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+        return True
+    return ".." in normalized.split("/")
+
+
+def _as_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def _episode_target(
+    value: object, payload: dict[str, Any]
+) -> tuple[int | None, int] | None:
+    """Parse the plugin's ``episode`` hint into ``(season | None, episode)``.
+
+    Accepts an int, ``"S01E02"`` / ``"1x02"`` strings and digit strings; a bare
+    episode number takes its season from the provider payload when present.
+    """
+    season = _as_int(payload.get("season"))
+    if isinstance(value, str):
+        match = re.search(r"[sS](\d+)\s*[eE](\d+)", value) or re.search(
+            r"(\d+)\s*[xX]\s*(\d+)", value
+        )
+        if match:
+            return int(match[1]), int(match[2])
+    episode = _as_int(value)
+    if episode is None:
+        return None
+    return season, episode
+
+
+def _int_list(value: object) -> list[int]:
+    items = value if isinstance(value, list) else [value]
+    return [
+        item for item in items if isinstance(item, int) and not isinstance(item, bool)
+    ]
+
+
+def _member_matches_episode(name: str, target: tuple[int | None, int]) -> bool:
+    season, episode = target
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
     try:
-        yield
-    finally:
-        urllib.request.urlopen = real_urlopen
+        guess = guessit(base, {"type": "episode"})
+    except Exception:
+        return False
+    if episode not in _int_list(guess.get("episode")):
+        return False
+    member_seasons = _int_list(guess.get("season"))
+    return season is None or not member_seasons or season in member_seasons
 
 
-def _wrap_bounded_http_method(impl: object, attr: str) -> None:
-    """Cap vendored plugin HTTP reads without forking their request logic."""
-    original = getattr(impl, attr, None)
-    if original is None or getattr(original, "_bounded_http", False):
-        return
-
-    @functools.wraps(original)
-    def wrapped(*args: object, **kwargs: object) -> bytes:
-        with _bounded_urlopen_context():
-            return original(*args, **kwargs)
-
-    wrapped._bounded_http = True
-    setattr(impl, attr, wrapped)
+def _member_has_episode(name: str) -> bool:
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    try:
+        return bool(_int_list(guessit(base, {"type": "episode"}).get("episode")))
+    except Exception:
+        return False
 
 
-def _apply_plugin_http_bounds(impl: object) -> None:
-    _wrap_bounded_http_method(impl, "_http_get")
-    _wrap_bounded_http_method(impl, "_http_request")
+class _ArchiveSelectionError(ValueError):
+    """The archive has no member we are willing to extract (reason attached)."""
 
 
-def _empty_extract_payload(
-    module: ModuleType, payload: object | None = None
-) -> dict[str, Any]:
-    payload_dict = payload if isinstance(payload, dict) else {}
-    content_payload = module._content_payload
-    extension = "srt"
-    if hasattr(module, "_subtitle_extension"):
-        extension = (
-            module._subtitle_extension(payload_dict.get("filename", "")) or "srt"
-        )
-    if module.__name__.endswith("my_subs"):
-        return content_payload(b"")
-    if module.__name__.endswith("subf2m"):
-        return content_payload(b"", extension, empty=True)
-    return content_payload(b"", extension, empty=True)
+def _pick_by_episode(
+    candidates: list[str], episode_hint: object, payload: dict[str, Any]
+) -> str:
+    target = _episode_target(episode_hint, payload)
+    if target is not None:
+        matching = [
+            name for name in candidates if _member_matches_episode(name, target)
+        ]
+        if matching:
+            return matching[0]
+        if len(candidates) == 1 and not _member_has_episode(candidates[0]):
+            return candidates[0]
+        msg = f"no archive member matches episode {target}"
+        raise _ArchiveSelectionError(msg)
+    if len(candidates) == 1:
+        return candidates[0]
+    msg = "archive has several subtitle members and no episode hint"
+    raise _ArchiveSelectionError(msg)
 
 
-def _bounded_zip_extract(
-    module: ModuleType,
-    body: bytes,
-    payload: object,
-    select_member: Callable[[list[str], object], str] | None,
-) -> BoundedSubtitleContent:
-    if module.__name__.endswith("tvsubtitles"):
+def _zip_selector(
+    out: dict[str, Any],
+    payload: dict[str, Any],
+    language: dict[str, Any],
+    plugin_select: Callable[..., object] | None,
+    failure: list[str],
+) -> Callable[[list[str], object], str]:
+    """Build the member selector for an archive-mode download.
 
-        def tv_select(names: list[str], _select_payload: object) -> str:
-            if len(names) != 1:
-                msg = "tvsubtitles archive contains more than one file"
-                raise ValueError(msg)
-            name = names[0]
-            subtitle_format = module._subtitle_extension(name)
-            if not subtitle_format:
-                msg = "tvsubtitles archive contains no supported subtitle file"
-                raise ValueError(msg)
-            return name
+    Order: the plugin's ``member`` hint (when present in the archive); then the
+    plugin's ``select_archive_member`` when ``select_member`` is set (pin /
+    defer / reject); then the ``episode`` hint via guessit; then the single
+    subtitle member. Unsafe names are never candidates.
+    """
 
-        decoded = decode_bounded_zip_with_selector(body, tv_select, payload)
-        if decoded.content is None:
-            return decoded
-        normalized = module._normalize_line_endings(decoded.content)
-        return BoundedSubtitleContent(
-            content=normalized,
-            kind="zip",
-            member_name=decoded.member_name,
-        )
+    def select(names: list[str], _payload: object) -> str:
+        def reject(reason: str) -> NoReturn:
+            failure.append(reason)
+            raise _ArchiveSelectionError(reason)
 
-    if select_member is not None:
-        return decode_bounded_zip_with_selector(body, select_member, payload)
-    return decode_bounded_subtitle_content(body)
+        files = [name for name in names if not name.endswith("/")]
+        safe = [name for name in files if not _unsafe_member_name(name)]
+        candidates = [
+            name for name in safe if name.lower().endswith(_SUBTITLE_SUFFIXES)
+        ]
 
+        hint = out.get("member")
+        if isinstance(hint, str) and hint:
+            if _unsafe_member_name(hint):
+                reject("plugin named an unsafe archive member")
+            if hint in candidates:
+                return hint
+        if not candidates:
+            reject("archive contains no subtitle member")
 
-def _patch_bounded_extract_download(module: ModuleType) -> None:
-    if getattr(module.extract_download, "_bounded_extract", False):
-        return
+        if out.get("select_member") is True:
+            if plugin_select is None:
+                reject("plugin set select_member but has no select_archive_member")
+            try:
+                decision = plugin_select(payload, language, safe, {})
+            except Exception as exc:
+                reject(f"select_archive_member failed: {exc}")
+            verdict = decision.get("decision") if isinstance(decision, dict) else None
+            if verdict == "pin":
+                pinned = decision.get("member") if isinstance(decision, dict) else None
+                if isinstance(pinned, str) and pinned in candidates:
+                    return pinned
+                reject("select_archive_member pinned a member not in the archive")
+            if verdict == "reject":
+                reject("select_archive_member rejected the archive")
+            if verdict != "defer":
+                reject("select_archive_member returned an invalid decision")
 
-    original = module.extract_download
-    select_member = getattr(module, "select_subtitle_file", None)
+        try:
+            return _pick_by_episode(candidates, out.get("episode"), payload)
+        except _ArchiveSelectionError as exc:
+            failure.append(str(exc))
+            raise
 
-    @functools.wraps(original)
-    def bounded_extract(body: bytes, payload: object | None = None) -> dict[str, Any]:
-        payload_obj = payload if payload is not None else {}
-        if not body:
-            return original(body, payload_obj)
-        if len(body) > MAX_SUBTITLE_RESPONSE_BYTES:
-            return _empty_extract_payload(module, payload_obj)
-
-        stream = io.BytesIO(body)
-        if zipfile.is_zipfile(stream):
-            decoded = _bounded_zip_extract(module, body, payload_obj, select_member)
-            if decoded.content is None:
-                return _empty_extract_payload(module, payload_obj)
-            member_name = decoded.member_name or ""
-            if hasattr(module, "_subtitle_extension"):
-                extension = module._subtitle_extension(member_name) or "srt"
-            else:
-                extension = "srt"
-            if module.__name__.endswith("subf2m"):
-                return module._content_payload(decoded.content, extension)
-            return module._content_payload(decoded.content, extension)
-
-        if module.__name__.endswith("tvsubtitles"):
-            msg = "tvsubtitles download did not return a zip archive"
-            raise ValueError(msg)
-        return original(body, payload_obj)
-
-    bounded_extract._bounded_extract = True
-    module.extract_download = bounded_extract
-
-
-def install_bounded_vendored_extract_patches() -> None:
-    """Patch vendored ZIP extractors once at import (adapter-level containment)."""
-    global _BOUNDED_EXTRACT_PATCHED
-    if _BOUNDED_EXTRACT_PATCHED:
-        return
-    from miramedia.subtitles.plugins.vendored import isubtitles, subf2m, tvsubtitles
-
-    for module in (subf2m, isubtitles, tvsubtitles):
-        _patch_bounded_extract_download(module)
-    _BOUNDED_EXTRACT_PATCHED = True
+    return select
 
 
 def _video_label(video: Video) -> str:
@@ -298,14 +453,14 @@ def _video_to_dict(video: Video) -> dict[str, Any]:
             "episode_title": video.title,
             "season": video.season,
             "episode": video.episode,
-            "imdb_id": getattr(video, "imdb_id", None),
-            "series_imdb_id": getattr(video, "series_imdb_id", None),
+            "imdb_id": video.external_ids.get("imdb_id"),
+            "series_imdb_id": video.external_ids.get("series_imdb_id"),
         }
     return {
         **common,
         "kind": "movie",
         "title": video.title,
-        "imdb_id": getattr(video, "imdb_id", None),
+        "imdb_id": video.external_ids.get("imdb_id"),
     }
 
 
@@ -326,12 +481,34 @@ class PluginSubtitle(Subtitle):
         # tokens are ignored by the scorer (scores.get(match, 0)).
         self._matches = {str(m) for m in (result.get("matches") or [])}
 
-    def get_matches(self, video: Video) -> set[str]:  # noqa: ARG002 — subliminal API signature
-        return set(self._matches)
+    def get_matches(self, video: Video) -> set[str]:
+        """Plugin match tokens plus release-name matches scored by subliminal.
+
+        ``release_info`` is a clean release name (one per line when a result
+        lists several), so like native providers we run guessit over it and
+        score the guess against the video. Lines are not merged: tokens from
+        different releases would overclaim, so only the best line counts.
+        """
+        matches = set(self._matches)
+        kind = "episode" if isinstance(video, Episode) else "movie"
+        best: set[str] = set()
+        for line in self._release_names():
+            try:
+                found = guess_matches(video, safely_guessit(line, {"type": kind}))
+            except Exception:  # noqa: S112 — a malformed release name never fails scoring
+                continue
+            if len(found) > len(best):
+                best = found
+        return matches | best
+
+    def _release_names(self) -> list[str]:
+        raw = str(self.result.get("release_info") or "")
+        return [line.strip() for line in raw.splitlines() if line.strip()]
 
     @property
     def info(self) -> str:
-        return str(self.result.get("release_info") or self.result.get("id") or "")
+        names = self._release_names()
+        return " | ".join(names) if names else str(self.result.get("id") or "")
 
 
 class PluginProvider(Provider):
@@ -352,8 +529,14 @@ class PluginProvider(Provider):
         return logging.getLogger(f"{_LOGGER_PACKAGE}.{self.provider_id}")
 
     def initialize(self) -> None:
-        self._impl = self.hub_class()  # type: ignore[misc]
-        _apply_plugin_http_bounds(self._impl)
+        impl = self.hub_class()  # type: ignore[misc]
+        if self.provider_id not in _OFFLINE_PLUGINS and not _apply_plugin_http_bounds(
+            impl
+        ):
+            # Fail closed: a plugin whose HTTP reads we cannot bound must not run.
+            msg = f"plugin {self.provider_id} exposes no HTTP hook to bound"
+            raise RuntimeError(msg)
+        self._impl = impl
 
     def terminate(self) -> None:
         self._impl = None
@@ -362,6 +545,12 @@ class PluginProvider(Provider):
         self, video: Video, languages: set[Language]
     ) -> list[PluginSubtitle]:
         lang_dicts = [_lang_to_dict(lang) for lang in languages]
+        if self.provider_id in _COUNTRY_AWARE_PLUGINS:
+            lang_dicts += [
+                {**entry, "country_alpha2": _COUNTRY_VARIANTS[entry["alpha3"]]}
+                for entry in lang_dicts
+                if entry["alpha3"] in _COUNTRY_VARIANTS
+            ]
         video_dict = _video_to_dict(video)
         try:
             results = self._impl.search(video_dict, lang_dicts, {}) or []
@@ -384,23 +573,100 @@ class PluginProvider(Provider):
 
     def download_subtitle(self, subtitle: PluginSubtitle) -> None:
         payload = subtitle.result.get("provider_payload") or {}
-        alpha3 = (subtitle.result.get("language") or {}).get("alpha3") or ""
+        language = dict(
+            subtitle.result.get("language") or _lang_to_dict(subtitle.language)
+        )
+        language.setdefault("alpha3", subtitle.language.alpha3)
         try:
-            out = self._impl.download(payload, alpha3, {}) or {}
+            out = self._impl.download(payload, language, {})
         except Exception:
             self._log.warning("Download failed", exc_info=True)
             return
-        if out.get("empty") or not out.get("content_b64"):
+        if isinstance(out, bytes | bytearray):
+            out = {"content_b64": base64.b64encode(bytes(out)).decode("ascii")}
+        if not isinstance(out, dict):
             return
+        if "archive_b64" in out:
+            content = self._extract_archive(out, payload, language)
+        elif out.get("empty") or not out.get("content_b64"):
+            return
+        else:
+            content = self._decode_content(out["content_b64"])
+        if content is None:
+            return
+        # Encoding is left to subliminal (lazy detection from bytes + language),
+        # exactly as for native providers; the plugin's ``encoding`` is ignored.
+        subtitle.content = fix_line_ending(content)
+
+    def _decode_content(self, content_b64: object) -> bytes | None:
+        if (
+            not isinstance(content_b64, str)
+            or len(content_b64) > _MAX_CONTENT_B64_CHARS
+        ):
+            self._log.warning("Returned oversized or malformed subtitle content")
+            return None
         try:
-            content = base64.b64decode(out["content_b64"])
-        except Exception:
+            content = base64.b64decode(content_b64, validate=True)
+        except (binascii.Error, ValueError):
             self._log.warning("Returned undecodable content", exc_info=True)
-            return
+            return None
         if len(content) > MAX_SUBTITLE_MEMBER_BYTES:
             self._log.warning("Returned oversized subtitle content")
-            return
-        subtitle.content = fix_line_ending(content)
+            return None
+        return content
+
+    def _extract_archive(
+        self, out: dict[str, Any], payload: dict[str, Any], language: dict[str, Any]
+    ) -> bytes | None:
+        """Verify and extract one subtitle member from an archive-mode download."""
+        archive_b64 = out.get("archive_b64")
+        if (
+            not isinstance(archive_b64, str)
+            or len(archive_b64) > _MAX_ARCHIVE_B64_CHARS
+        ):
+            self._log.warning("Returned oversized or malformed archive")
+            return None
+        try:
+            archive = base64.b64decode(archive_b64, validate=True)
+        except (binascii.Error, ValueError):
+            self._log.warning("Returned undecodable archive", exc_info=True)
+            return None
+        if not archive or len(archive) > MAX_SUBTITLE_RESPONSE_BYTES:
+            self._log.warning("Returned empty or oversized archive")
+            return None
+        expected = out.get("archive_sha256")
+        if (
+            not isinstance(expected, str)
+            or hashlib.sha256(archive).hexdigest() != expected.strip().lower()
+        ):
+            self._log.warning("Archive sha256 missing or mismatched; discarding")
+            return None
+        if archive.startswith((_RAR_MAGIC, _SEVEN_ZIP_MAGIC)):
+            kind = "rar" if archive.startswith(_RAR_MAGIC) else "7z"
+            self._log.warning(
+                "Provider returned a %s archive; only zip is supported, skipping", kind
+            )
+            return None
+        if not zipfile.is_zipfile(io.BytesIO(archive)):
+            self._log.warning("Provider returned an unrecognized archive format")
+            return None
+
+        failure: list[str] = []
+        selector = _zip_selector(
+            out,
+            payload,
+            language,
+            getattr(self._impl, "select_archive_member", None),
+            failure,
+        )
+        decoded = decode_bounded_zip_with_selector(archive, selector, payload)
+        if decoded.content is None:
+            self._log.warning(
+                "No subtitle extracted from archive (%s)",
+                failure[0] if failure else decoded.zip_failure or "rejected",
+            )
+            return None
+        return decoded.content
 
 
 def build_plugin_provider(

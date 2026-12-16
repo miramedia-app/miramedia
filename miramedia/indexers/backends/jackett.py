@@ -5,8 +5,8 @@ from concurrent.futures.thread import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import requests
-from defusedxml import ElementTree as DefusedET
 
+from miramedia import xml_safety
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.backends.generic import GenericIndexer
 from miramedia.indexers.backends.torznab_mixin import TorznabMixin
@@ -93,7 +93,7 @@ class Jackett(GenericIndexer, TorznabMixin):
             raise RuntimeError(msg)
 
         xml = response.text
-        xml_tree = DefusedET.fromstring(xml)
+        xml_tree = xml_safety.fromstring(xml)
         tv_search = xml_tree.find("./*/tv-search")
         movie_search = xml_tree.find("./*/movie-search")
         log.debug(tv_search.attrib)

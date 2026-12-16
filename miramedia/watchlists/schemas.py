@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from miramedia.core.schemas import ResponseModel
+
 WatchlistMediaKind = Literal["movie", "show", "episode"]
 ShowAvailabilityStatus = Literal[
     "all_available_episodes_watched",
@@ -35,7 +37,7 @@ class WatchlistReorder(BaseModel):
     item_ids: list[UUID] = Field(min_length=1, max_length=10_000)
 
 
-class WatchlistNextEpisode(BaseModel):
+class WatchlistNextEpisode(ResponseModel):
     file_id: UUID
     media_id: UUID
     season_number: int
@@ -47,7 +49,7 @@ class WatchlistNextEpisode(BaseModel):
     duration_ms: int | None = None
 
 
-class WatchlistItemView(BaseModel):
+class WatchlistItemView(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -69,7 +71,7 @@ class WatchlistItemView(BaseModel):
     show_status: ShowAvailabilityStatus | None = None
 
 
-class WatchlistSummary(BaseModel):
+class WatchlistSummary(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -81,7 +83,7 @@ class WatchlistSummary(BaseModel):
     updated_at: datetime
 
 
-class WatchlistDetail(BaseModel):
+class WatchlistDetail(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID

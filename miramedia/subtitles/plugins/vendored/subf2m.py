@@ -14,10 +14,19 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+import ua_generator
+from ua_generator.options import Options
+
+
+def _new_user_agent():
+    return ua_generator.generate(device="desktop", options=Options(latest_versions=True)).text
+
+
 PROVIDER_ID = "subf2m"
 BASE_URL = "https://subf2m.co"
 HTTP_TIMEOUT_SECONDS = 15
 MAX_TITLE_PATHS = 3
+MAX_SLUG_CANDIDATES = 4
 MAX_RESULTS = 30
 SUBTITLE_EXTENSIONS = (".srt", ".ass", ".ssa", ".vtt", ".sub")
 DEFAULT_USER_AGENT = (
@@ -122,6 +131,7 @@ _DOWNLOAD_BUTTON_RE = re.compile(
     re.I | re.S,
 )
 _IMDB_RE = re.compile(rb"imdb\.com/title/(?P<imdb>tt\d+)", re.I)
+_PAGE_TITLE_RE = re.compile(rb"<title\b[^>]*>(?P<title>.*?)</title\s*>", re.I | re.S)
 _YEAR_RE = re.compile(r"\((\d{4})\)")
 _SXXEYY_RE = re.compile(r"\bs0*(?P<season>\d{1,2})\s*e0*(?P<episode>\d{1,3})\b", re.I)
 _XX_YY_RE = re.compile(r"\b0*(?P<season>\d{1,2})x0*(?P<episode>\d{1,3})\b", re.I)
@@ -162,6 +172,18 @@ def parse_search_results(body):
     return rows
 
 
+def parse_page_title(body):
+    """The title a subtitle page names, taken from its ``<title>`` text."""
+    match = _PAGE_TITLE_RE.search(body or b"")
+    if not match:
+        return ""
+    title = _strip_tags(match.group("title"))
+    prefix = "subtitles for "
+    if title.lower().startswith(prefix):
+        title = title[len(prefix):].strip()
+    return title
+
+
 def rank_movie_paths(video, rows):
     wanted_title = _coerce_text((video or {}).get("title"))
     wanted_year = _safe_int((video or {}).get("year"))
@@ -181,6 +203,11 @@ def rank_movie_paths(video, rows):
             ranked.append((score, row.get("index", 0), row))
     ranked.sort(key=lambda item: (-item[0], item[1]))
     return [row for _score, _index, row in ranked[:MAX_TITLE_PATHS]]
+
+
+def rank_imdb_paths(rows):
+    ordered = sorted(rows or [], key=lambda row: row.get("index", 0))
+    return ordered[:MAX_TITLE_PATHS]
 
 
 def rank_episode_paths(video, rows):
@@ -207,7 +234,9 @@ def rank_episode_paths(video, rows):
     return [row for _score, _index, row in ranked[:MAX_TITLE_PATHS]]
 
 
-def parse_subtitle_page(body, alpha3, video):
+def parse_subtitle_page(body, alpha3, video, require_imdb=False):
+    if require_imdb and not _imdb_confirmed(body, video):
+        return []
     if not _imdb_matches(body, video):
         return []
     imdb_matched = _imdb_confirmed(body, video)
@@ -227,6 +256,9 @@ def parse_download_url(body, page_url):
 
 
 class SubF2MProvider:
+    def __init__(self):
+        self._user_agent = _new_user_agent()
+
     def search(self, video, languages, config):
         video = dict(video or {})
         if video.get("kind") not in {"movie", "episode"}:
@@ -236,12 +268,40 @@ class SubF2MProvider:
             return []
         results = []
         seen = set()
-        for query in build_queries(video):
+        search_errors = []
+        queries = [(query, False) for query in build_queries(video)]
+        if video.get("kind") == "movie":
+            imdb_id = _coerce_text(video.get("imdb_id"))
+            if imdb_id and re.fullmatch(r"tt\d+", imdb_id, re.IGNORECASE):
+                imdb_query = imdb_id.lower()
+                matching_query = next(
+                    (index for index, (query, _is_imdb_fallback) in enumerate(queries) if query.lower() == imdb_query),
+                    None,
+                )
+                if matching_query is None:
+                    queries.append((imdb_query, True))
+                else:
+                    queries[matching_query] = (queries[matching_query][0], True)
+        for query, is_imdb_fallback in queries:
             _sleep(config)
             search_url = f"{BASE_URL}/subtitles/searchbytitle?query={urllib.parse.quote(query, safe='')}&l="
-            search_body = self._http_get(search_url, config=config)
+            try:
+                search_body = self._http_get(search_url, config=config)
+            except (urllib.error.HTTPError, urllib.error.URLError) as error:
+                # This query could not reach the search endpoint. The remaining
+                # queries still get their chance, and the first failure is
+                # remembered: when every query fails, the title can still be
+                # resolved directly through its slug, and the original error
+                # stands when that also comes back empty.
+                search_errors.append(error)
+                continue
             rows = parse_search_results(search_body)
-            paths = rank_episode_paths(video, rows) if video.get("kind") == "episode" else rank_movie_paths(video, rows)
+            if video.get("kind") == "episode":
+                paths = rank_episode_paths(video, rows)
+            elif is_imdb_fallback:
+                paths = rank_imdb_paths(rows)
+            else:
+                paths = rank_movie_paths(video, rows)
             for path in paths:
                 for language in requested:
                     _sleep(config)
@@ -252,7 +312,12 @@ class SubF2MProvider:
                         if error.code in {403, 404}:
                             continue
                         raise
-                    for row in parse_subtitle_page(page_body, language["alpha3"], video):
+                    for row in parse_subtitle_page(
+                        page_body,
+                        language["alpha3"],
+                        video,
+                        require_imdb=is_imdb_fallback,
+                    ):
                         if not _row_matches_language(row, language):
                             continue
                         key = (row["subtitle_id"], row["language"])
@@ -266,7 +331,100 @@ class SubF2MProvider:
                     return _sort_results(results)
             if results:
                 return _sort_results(results)
+        if search_errors and len(search_errors) == len(queries):
+            # The search endpoint answered none of the queries, which has
+            # happened while the rest of the site stayed up. Resolve the title
+            # straight through its slug instead of failing the whole search.
+            return self._search_by_slug(video, requested, search_errors[0], seen, config)
         return _sort_results(results)
+
+    def _search_by_slug(self, video, requested, original_error, seen, config):
+        """Resolve the title directly through its slug when search is unavailable.
+
+        Rows are accepted only from a page that parses subtitle rows and
+        passes a positive identity check, because the site also serves
+        auto-generated placeholder pages under slugs adjacent to the real
+        entry. A slug whose language pages all answer nothing is settled
+        through its base page once its languages had their chance: when that
+        page proves the entry, the site carries the title and simply has no
+        subtitles for the wanted languages, so the search answers empty
+        rather than reporting the search endpoint's failure. Every candidate
+        keeps its turn even after one resolves, so rows a later slug carries
+        are still found. When no candidate resolves, the original search
+        error stands, so the host's throttle keeps its meaning.
+        """
+        results = []
+        resolved = False
+        try:
+            for slug in slug_candidates(video):
+                slug_confirmed = False
+                for language in requested:
+                    _sleep(config)
+                    page_url = f"{BASE_URL}/subtitles/{slug}/{language['path']}"
+                    try:
+                        page_body = self._http_get(page_url, referer=BASE_URL, config=config)
+                    except urllib.error.HTTPError as error:
+                        if error.code in {403, 404}:
+                            continue
+                        raise
+                    rows = parse_subtitle_page(page_body, language["alpha3"], video)
+                    if not rows or not _page_identity_confirmed(page_body, video):
+                        continue
+                    slug_confirmed = True
+                    resolved = True
+                    path = {
+                        "path": f"/subtitles/{slug}",
+                        "url": page_url,
+                        "title": parse_page_title(page_body)
+                        or _coerce_text(video.get("title") or video.get("series")),
+                    }
+                    for row in rows:
+                        if not _row_matches_language(row, language):
+                            continue
+                        key = (row["subtitle_id"], row["language"])
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        results.append(self._result(video, path, row, language))
+                        if len(results) >= MAX_RESULTS:
+                            return _sort_results(results)
+                if results:
+                    return _sort_results(results)
+                if not slug_confirmed:
+                    # None of this slug's language pages answered with rows
+                    # the identity check accepts: 404s, 403s, or pages that
+                    # parsed no rows. The base page decides whether the site
+                    # carries the title under this slug without subtitles in
+                    # the wanted languages, or does not carry it at all. It
+                    # waits until the language pages had their chance, so it
+                    # cannot preempt a language that would still answer, and
+                    # one base request per unresolved slug bounds the cost.
+                    _sleep(config)
+                    base_body = None
+                    try:
+                        base_body = self._http_get(
+                            f"{BASE_URL}/subtitles/{slug}", referer=BASE_URL, config=config
+                        )
+                    except urllib.error.HTTPError as error:
+                        if error.code not in {403, 404}:
+                            raise
+                    if base_body is not None and _base_page_identity_confirmed(base_body, video):
+                        resolved = True
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError):
+            # The slug pages could not be reached either, so the site as a
+            # whole is unavailable and the original failure is the one to
+            # report and throttle on.
+            raise original_error
+        if results:
+            return _sort_results(results)
+        if resolved:
+            # Some page proved the title is on the site, so the wanted
+            # languages have no subtitles there that survived the requested
+            # filters. That is an answer, not a provider failure, and
+            # reporting the original error would throttle a site that
+            # answered every request.
+            return []
+        raise original_error
 
     def download(self, provider_payload, language, config):
         del language
@@ -280,12 +438,12 @@ class SubF2MProvider:
         _sleep(config)
         body = self._http_get(download_url, referer=page_url, config=config)
         payload.setdefault("download_url", download_url)
-        return extract_download(body, payload)
+        return build_download_payload(body, payload)
 
     def _http_get(self, url, timeout=HTTP_TIMEOUT_SECONDS, referer=None, config=None):
         config = dict(config or {})
         headers = {
-            "User-Agent": _user_agent(config),
+            "User-Agent": _user_agent(config, self._user_agent),
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
         }
@@ -376,6 +534,25 @@ def build_queries(video):
     return _dedupe(queries)
 
 
+def slug_candidates(video):
+    """Bounded title slug guesses, used when the search endpoint is unavailable.
+
+    The same title variants the search itself would query feed the guesses,
+    with the year as a suffix first: the site names some entries after its
+    own short title ("Dune", not "Dune: Part One"), while entries added
+    since 2026 carry the year. Every guess stays a guess: callers must
+    confirm a page's identity before trusting its rows.
+    """
+    video = video or {}
+    year = _safe_int(video.get("year"))
+    candidates = []
+    for query in build_queries(video):
+        if year is not None:
+            candidates.append(_slug(f"{query} {year}"))
+        candidates.append(_slug(query))
+    return _dedupe(candidates)[:MAX_SLUG_CANDIDATES]
+
+
 def derive_matches(video, candidate_title, imdb_matched=False, season_pack=False):
     video = video or {}
     candidate_tokens = set(_tokens(candidate_title))
@@ -405,15 +582,21 @@ def derive_matches(video, candidate_title, imdb_matched=False, season_pack=False
     return matches
 
 
-def extract_download(body, payload=None):
+def build_download_payload(body, payload=None):
     payload = payload or {}
-    if not body:
-        return _content_payload(b"", "srt", empty=True)
-    stream = io.BytesIO(body)
-    if zipfile.is_zipfile(stream):
-        with zipfile.ZipFile(stream) as archive:
-            selected = select_subtitle_file(archive.namelist(), payload)
-            return _content_payload(archive.read(selected), _subtitle_extension(selected) or "srt")
+    if not body or _is_html_body(body):
+        raise ValueError(f"subf2m returned an empty or HTML body for {payload.get('page_url')}")
+    if zipfile.is_zipfile(io.BytesIO(body)):
+        # Host-side extraction (Provider Hub v1.1+): hand back the raw archive. The zip can
+        # be listed cheaply with stdlib zipfile, so pick the member here; the host extracts
+        # and detects the encoding via Subtitle.normalize().
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            member = select_subtitle_file(archive.namelist(), payload)
+        return _archive_payload(body, member=member)
+    if _is_rar_archive(body) or _is_7z_archive(body):
+        # rar/7z cannot be listed with the stdlib, so let the host pick by guessit.
+        return _archive_payload(body, episode=_safe_int(payload.get("episode")))
+    # Direct, non-archive subtitle body.
     extension = _subtitle_extension(payload.get("filename", "")) or "srt"
     return _content_payload(body, extension)
 
@@ -476,6 +659,21 @@ def _iter_item_blocks(body):
         yield body[match.end():end]
 
 
+def _base_page_lists_subtitles(body):
+    """True when the base page parses at least one well-formed subtitle item.
+
+    A placeholder names the title but lists no downloadable subtitles, so an
+    item marker alone proves nothing: the item has to parse. Episode
+    matching is deliberately skipped, because the base page lists the whole
+    title and the wanted episode may have no subtitles at all. The language
+    label is unused here; only the parse result matters.
+    """
+    for item in _iter_item_blocks(body or b""):
+        if _parse_item(item, None, None) is not None:
+            return True
+    return False
+
+
 def _release_matches_episode(release_info, video):
     season = _safe_int((video or {}).get("season"))
     episode = _safe_int((video or {}).get("episode"))
@@ -528,6 +726,45 @@ def _imdb_confirmed(body, video):
     match = _IMDB_RE.search(body or b"")
     parsed = _decode(match.group("imdb")) if match else None
     return parsed is not None and parsed == expected
+
+
+def _page_identity_confirmed(body, video):
+    """A positive identity check for a slug-guessed page.
+
+    IMDb equality is the strongest proof and is required whenever the video
+    carries an id. Without one, the page has to name the wanted title itself,
+    with the site's season suffix ("Chernobyl - First Season") stripped first.
+    The site's placeholder pages share a title text with the real entry, so
+    this check only ever runs on a page that already parsed subtitle rows.
+    """
+    video = video or {}
+    if _expected_imdb(video) is not None:
+        return _imdb_confirmed(body, video)
+    if video.get("kind") == "episode":
+        wanted = _coerce_text(video.get("series"))
+        page_title = _series_title_without_season(parse_page_title(body))
+    else:
+        wanted = _coerce_text(video.get("title"))
+        page_title = parse_page_title(body)
+    return bool(wanted) and _tokens(wanted) == _tokens(page_title)
+
+
+def _base_page_identity_confirmed(body, video):
+    """A positive identity check for a slug's base page.
+
+    The base page is not language filtered, so it never yields rows; it only
+    proves the entry exists under the slug. It is trusted on strong evidence
+    alone: the matching IMDb id when the video carries one, since the site's
+    placeholder pages carry none, or, without an id on the video, a title
+    match plus at least one parsed subtitle item, since a placeholder names
+    the title but lists no downloadable subtitles.
+    """
+    video = video or {}
+    if _expected_imdb(video) is not None:
+        return _imdb_confirmed(body, video)
+    if not _base_page_lists_subtitles(body):
+        return False
+    return _page_identity_confirmed(body, video)
 
 
 def _expected_imdb(video):
@@ -633,9 +870,9 @@ def _optional_bool(value):
     return None
 
 
-def _user_agent(config):
+def _user_agent(config, default=DEFAULT_USER_AGENT):
     value = _coerce_text((config or {}).get("user_agent"))
-    return value or DEFAULT_USER_AGENT
+    return value or default
 
 
 def _sleep(config):
@@ -707,14 +944,48 @@ def _slug(value, max_length=80):
     return (slug[:max_length].strip("-") or "subtitle")
 
 
-def _content_payload(body, extension, empty=False):
+def _archive_payload(body, member=None, episode=None):
+    data = body or b""
+    payload = {
+        "archive_b64": base64.b64encode(data).decode("ascii"),
+        "archive_sha256": hashlib.sha256(data).hexdigest(),
+    }
+    if member is not None:
+        payload["member"] = member
+    else:
+        payload["episode"] = episode
+    return payload
+
+
+def _content_payload(body, extension):
     data = body or b""
     return {
         "content_b64": base64.b64encode(data).decode("ascii"),
         "content_sha256": hashlib.sha256(data).hexdigest(),
         "format": (extension or "srt").lstrip(".").lower(),
-        "empty": bool(empty),
+        "empty": False,
     }
+
+
+def _is_html_body(body):
+    if not body:
+        return True
+    head = body[:1024].lstrip().lower()
+    return (
+        head.startswith(b"<!doctype html")
+        or head.startswith(b"<html")
+        or head.startswith(b"<?xml")
+        or b"<body" in head
+        or b"<head" in head
+    )
+
+
+def _is_rar_archive(body):
+    return bool(body) and body.startswith(b"Rar!\x1a\x07")
+
+
+def _is_7z_archive(body):
+    return bool(body) and body.startswith(b"7z\xbc\xaf\x27\x1c")
 
 
 def _subtitle_extension(name):

@@ -1,20 +1,27 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import TYPE_CHECKING, ClassVar, TypeVar, cast
-from urllib.parse import quote, urlencode, urlparse, urlunparse
+from urllib.parse import quote, urlencode, urlparse
 
-import httpx
+import httpx2
 
 from miramedia.indexers.http_retry import indexer_fanout_deadline, indexer_get
-from miramedia.indexers.mirrors import MirrorPreference
+from miramedia.indexers.metrics import inc_mirror_failure
+from miramedia.indexers.mirrors import MirrorPreference, is_allowed_mirror_origin
 from miramedia.indexers.schemas import IndexerQueryResult
 
 _T = TypeVar("_T")
+_R = TypeVar("_R")
+_DETAIL_FETCH_WORKERS = 3
+_MIN_MIRROR_BUDGET_SECONDS = 5.0
 
 if TYPE_CHECKING:
     from miramedia.cloudflare import CloudflareBypass
@@ -31,15 +38,32 @@ _DEFAULT_USER_AGENT = (
 )
 
 
+def _log_safe_url(url: str) -> str:
+    """Return only the URL origin for logs and error messages."""
+    try:
+        parsed = urlparse(url)
+        if not parsed.scheme or not parsed.hostname:
+            return "<redacted-url>"
+        host = parsed.hostname
+        if ":" in host:
+            host = f"[{host}]"
+        if parsed.port is not None:
+            host = f"{host}:{parsed.port}"
+    except ValueError:
+        return "<redacted-url>"
+    else:
+        return f"{parsed.scheme}://{host}"
+
+
 @lru_cache(maxsize=1)
-def _get_http_client() -> httpx.Client:
-    """Module-level singleton httpx.Client.
+def _get_http_client() -> httpx2.Client:
+    """Module-level singleton httpx2.Client.
 
     Reuses TCP connections via HTTP/1.1 keep-alive and is safely shared
-    across threads (httpx.Client is thread-safe for ``send()``).
+    across threads (httpx2.Client is thread-safe for ``send()``).
 
     HTTP/2 is NOT enabled: the ``h2`` package isn't a hard dep and lazy
-    imports inside httpcore mean an ``http2=True`` flag here breaks every
+    imports inside httpcore2 mean an ``http2=True`` flag here breaks every
     request with ``ModuleNotFoundError`` at first send time. HTTP/1.1
     keep-alive is enough for indexer search volume.
 
@@ -51,10 +75,10 @@ def _get_http_client() -> httpx.Client:
     most often on indexer hosts like limetorrents.info / tracker hosts
     that publish v6 records.
     """
-    timeout = httpx.Timeout(30.0, connect=10.0)
+    timeout = httpx2.Timeout(30.0, connect=10.0)
     headers = {"User-Agent": _DEFAULT_USER_AGENT}
-    transport = httpx.HTTPTransport(local_address="0.0.0.0", retries=1)  # noqa: S104 — intentional IPv4 source bind, see docstring
-    return httpx.Client(
+    transport = httpx2.HTTPTransport(local_address="0.0.0.0", retries=1)  # noqa: S104 — intentional IPv4 source bind, see docstring
+    return httpx2.Client(
         timeout=timeout,
         follow_redirects=True,
         headers=headers,
@@ -63,7 +87,7 @@ def _get_http_client() -> httpx.Client:
 
 
 def close_http_client() -> None:
-    """Close the cached httpx.Client. Call from app lifespan finally.
+    """Close the cached httpx2.Client. Call from app lifespan finally.
 
     Idempotent: safe to invoke even if the client was never constructed,
     and never raises so it can sit in a shutdown ``finally`` block.
@@ -98,6 +122,22 @@ DEFAULT_TRACKERS = [
 ]
 
 _BTIH_RE = re.compile(r"^(?:[0-9A-Fa-f]{40}|[A-Za-z2-7]{32})$")
+_SIZE_TEXT_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*([KMGT])i?B", re.IGNORECASE)
+_SIZE_MULTIPLIERS = {"K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+
+
+def parse_size_to_bytes(text: str) -> int:
+    """Parse a binary size label, such as ``1.5 GB`` or ``700 MiB``."""
+    match = _SIZE_TEXT_RE.search(text or "")
+    if not match:
+        return 0
+    try:
+        value = float(match.group(1).replace(",", ""))
+        if not math.isfinite(value):
+            return 0
+        return int(value * _SIZE_MULTIPLIERS[match.group(2).upper()])
+    except (ValueError, OverflowError):
+        return 0
 
 
 def build_magnet(info_hash: str, name: str) -> str:
@@ -154,6 +194,30 @@ class BaseSite(ABC):
                 mirrors.append(normalized)
         return tuple(mirrors)
 
+    def _map_bounded(
+        self,
+        fn: Callable[[_T], _R],
+        items: list[_T],
+        *,
+        max_workers: int = _DETAIL_FETCH_WORKERS,
+    ) -> list[_R | None]:
+        """Run ``fn`` over ``items`` with bounded concurrency and stable order."""
+
+        def safe(item: _T) -> _R | None:
+            try:
+                return fn(item)
+            except Exception:
+                log.debug("%s: detail fetch failed", self.name, exc_info=True)
+                return None
+
+        if max_workers <= 1 or len(items) < 2:
+            return [safe(item) for item in items]
+        with ThreadPoolExecutor(
+            max_workers=min(max_workers, len(items)),
+            thread_name_prefix=f"{self.name}-detail",
+        ) as pool:
+            return list(pool.map(safe, items))
+
     def _get_mirror_pref(self) -> MirrorPreference:
         if self._mirror_pref is None:
             self._mirror_pref = MirrorPreference(self._mirror_list())
@@ -165,6 +229,8 @@ class BaseSite(ABC):
         *,
         params: dict | None = None,
         fetch: Callable[..., _T] | None = None,
+        as_json: bool = False,
+        deadline: float | None = None,
     ) -> _T:
         """Fetch ``path`` from each mirror in preference order until one works.
 
@@ -174,21 +240,47 @@ class BaseSite(ABC):
         error is re-raised only when every mirror fails; callers keep their
         existing try/except to turn that into an empty result list.
         """
-        fetcher = fetch if fetch is not None else cast("Callable[..., _T]", self._fetch)
+        if deadline is None:
+            deadline = indexer_fanout_deadline()
         pref = self._get_mirror_pref()
+        mirrors = pref.ordered()
         last_exc: Exception | None = None
-        for origin in pref.ordered():
+        for index, origin in enumerate(mirrors):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            mirrors_left = len(mirrors) - index
+            slice_seconds = max(_MIN_MIRROR_BUDGET_SECONDS, remaining / mirrors_left)
+            mirror_deadline = min(deadline, time.monotonic() + slice_seconds)
+            url = f"{origin}{path}"
             try:
-                payload = fetcher(f"{origin}{path}", params=params)
+                if fetch is not None:
+                    payload = fetch(url, params=params)
+                elif as_json:
+                    payload = cast(
+                        "_T",
+                        self._fetch_json(url, params=params, deadline=mirror_deadline),
+                    )
+                else:
+                    payload = cast(
+                        "_T",
+                        self._fetch(
+                            url,
+                            params=params,
+                            allowed_origins=self._mirror_list(),
+                            deadline=mirror_deadline,
+                        ),
+                    )
             except Exception as exc:  # record error and try the next mirror
                 last_exc = exc
                 log.debug("%s: mirror %s failed: %s", self.name, origin, exc)
+                inc_mirror_failure(self.name)
                 continue
             pref.mark_success(origin)
             return payload
         if last_exc is not None:
             raise last_exc
-        msg = f"{self.name}: no mirrors configured"
+        msg = f"{self.name}: no mirrors configured or search budget exhausted"
         raise RuntimeError(msg)
 
     def __init__(
@@ -196,7 +288,7 @@ class BaseSite(ABC):
         bypass: CloudflareBypass | None = None,
         timeout: int | None = None,
     ) -> None:
-        # ``self.timeout`` governs ONLY the non-CF httpx fast path. CF-
+        # ``self.timeout`` governs ONLY the non-CF httpx2 fast path. CF-
         # protected sites route through the chromium bypass, whose timing is
         # owned entirely by the Cloudflare settings (browser launch / page
         # load / challenge wait / solve), so ``_fetch`` passes no timeout for
@@ -219,7 +311,14 @@ class BaseSite(ABC):
     def mirror_urls(self, value: list[str]) -> None:
         self._mirror_urls_override = list(value)
 
-    def _fetch(self, url: str, params: dict | None = None) -> str:
+    def _fetch(
+        self,
+        url: str,
+        params: dict | None = None,
+        *,
+        allowed_origins: tuple[str, ...] | None = None,
+        deadline: float | None = None,
+    ) -> str:
         """
         Fetch a URL, handling Cloudflare bypass when configured.
         Returns the response body text.
@@ -256,10 +355,7 @@ class BaseSite(ABC):
                 if html:
                     return html
 
-            parsed = urlparse(full_url)
-            safe_url = urlunparse(
-                (parsed.scheme, parsed.netloc, parsed.path, "", "", "")
-            )
+            safe_url = _log_safe_url(full_url)
             msg = (
                 f"Cloudflare fetch returned no usable HTML for {safe_url} "
                 "(curl_cffi challenged and bypass browser empty)"
@@ -272,9 +368,15 @@ class BaseSite(ABC):
             url,
             params=params,
             timeout=self.timeout,
-            deadline=indexer_fanout_deadline(),
+            deadline=deadline if deadline is not None else indexer_fanout_deadline(),
         )
         response.raise_for_status()
+        if allowed_origins is not None:
+            final = urlparse(str(response.url))
+            final_origin = f"{final.scheme}://{final.netloc}"
+            if not is_allowed_mirror_origin(final_origin, allowed_origins):
+                msg = f"{self.name}: redirected to an unconfigured origin"
+                raise RuntimeError(msg)
         return response.text
 
     def _fetch_via_cloudflare_session(self, url: str) -> str | None:
@@ -286,6 +388,7 @@ class BaseSite(ABC):
         request errored or returned an HTTP error, so the caller never passes a
         challenge/error page to the parser.
         """
+        safe_url = _log_safe_url(url)
         try:
             from miramedia.cloudflare.bypass import is_cloudflare_challenge
             from miramedia.cloudflare.session import CloudflareSession
@@ -331,19 +434,23 @@ class BaseSite(ABC):
         try:
             response = session.get(url, headers=headers, timeout=self.timeout)
         except Exception as exc:
-            log.warning("curl_cffi request failed for %s: %s", url, exc)
+            log.warning(
+                "curl_cffi request failed for %s (%s)", safe_url, type(exc).__name__
+            )
             return None
 
         if is_cloudflare_challenge(response):
             # First request to this domain (or the cached cookie expired): it's
             # behind a Cloudflare challenge. Hand off to the browser solve.
-            log.info("Cloudflare challenge on %s; handing off to browser solve", url)
+            log.info(
+                "Cloudflare challenge on %s; handing off to browser solve", safe_url
+            )
             return None
         if response.status_code >= 400:
             log.info(
                 "curl_cffi got HTTP %s for %s",
                 response.status_code,
-                url,
+                safe_url,
             )
             return None
         # Success without a challenge: fold the (possibly rotated) CF cookies
@@ -363,7 +470,9 @@ class BaseSite(ABC):
                 )
         return response.text
 
-    def _fetch_json(self, url: str, params: dict | None = None) -> dict | list:
+    def _fetch_json(
+        self, url: str, params: dict | None = None, *, deadline: float | None = None
+    ) -> dict | list:
         """Fetch a URL and parse the JSON response."""
         client = _get_http_client()
         response = indexer_get(
@@ -371,7 +480,7 @@ class BaseSite(ABC):
             url,
             params=params,
             timeout=self.timeout,
-            deadline=indexer_fanout_deadline(),
+            deadline=deadline if deadline is not None else indexer_fanout_deadline(),
         )
         response.raise_for_status()
         return response.json()

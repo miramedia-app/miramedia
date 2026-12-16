@@ -103,7 +103,7 @@ class YifySubtitle(Subtitle):
 
     def get_matches(self, video: Video) -> set[str]:
         matches = set()
-        if isinstance(video, Movie) and video.imdb_id:
+        if isinstance(video, Movie) and video.external_ids.get("imdb_id"):
             matches.add("imdb_id")
         return matches
 
@@ -227,8 +227,11 @@ class YifySubtitlesProvider(Provider):
     def list_subtitles(
         self, video: Video, languages: set[Language]
     ) -> list[YifySubtitle]:
-        if isinstance(video, Movie) and video.imdb_id:
-            return self.query(languages, video.imdb_id)
+        imdb_id = (
+            video.external_ids.get("imdb_id") if isinstance(video, Movie) else None
+        )
+        if imdb_id:
+            return self.query(languages, imdb_id)
         return []
 
     def download_subtitle(self, subtitle: YifySubtitle) -> None:

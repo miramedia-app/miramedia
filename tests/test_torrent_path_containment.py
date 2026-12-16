@@ -39,8 +39,14 @@ from miramedia.torrents.paths import (
     torrent_title_path_component,
 )
 from miramedia.torrents.schemas import MediaType, Torrent, TorrentStatus
+from tests.test_transmission_download import (
+    TEST_HASH,
+    StatefulTransmissionRpc,
+    _make_transmission_client,
+)
 
 DOWNLOAD_ROUTE = "/api/v1/torrents/download"
+_MOCK_INFO_HASH = "deadbeef" * 5
 
 
 @pytest.mark.parametrize(
@@ -228,7 +234,7 @@ def test_native_cleanup_never_rmtrees_payload_dirs(
         hash="a" * 40,
         usenet=False,
     )
-    client._try_rmdir_empty_save_dirs(torrent)
+    client._try_rmdir_empty_save_dirs(torrent, wait_seconds=0)
 
     assert (payload / "file.mkv").exists()
     assert payload not in rmdirs
@@ -397,7 +403,7 @@ def test_native_download_rejects_malicious_title_without_fs_mutation(
 
     with patch(
         "miramedia.torrents.backends.native.get_torrent_hash",
-        return_value="deadbeef",
+        return_value=_MOCK_INFO_HASH,
     ) as get_hash:
         with pytest.raises(UnsafeTorrentTitleError):
             client.download_torrent(_indexer("../victim"))
@@ -420,7 +426,7 @@ def test_transmission_download_rejects_malicious_title(
 
     def fake_hash(torrent, **_kwargs):
         _ = torrent
-        return "deadbeef"
+        return _MOCK_INFO_HASH
 
     monkeypatch.setattr(
         "miramedia.torrents.backends.transmission.transmission_rpc.Client",
@@ -442,32 +448,30 @@ def test_transmission_download_rejects_malicious_title(
 def test_transmission_download_safe_title_passes_contained_download_dir(
     torrent_roots, monkeypatch
 ) -> None:
-    mock_client = MagicMock()
-
-    def fake_client(*_args, **_kwargs):
-        return mock_client
+    rpc = StatefulTransmissionRpc(present=False)
 
     def fake_hash(torrent, **_kwargs):
         _ = torrent
-        return "deadbeef"
+        return TEST_HASH
 
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.transmission_rpc.Client",
-        fake_client,
-    )
     monkeypatch.setattr(
         "miramedia.torrents.backends.transmission.get_torrent_hash",
         fake_hash,
     )
-    client = TransmissionDownloadClient()
+    client = _make_transmission_client(rpc)
     title = "Safe.Release.1080p"
+    expected_dir = (torrent_roots.completed / title).resolve()
 
-    client.download_torrent(_indexer(title))
+    result = client.download_torrent(_indexer(title))
 
-    mock_client.add_torrent.assert_called_once_with(
-        torrent="magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
-        download_dir=str((torrent_roots.completed / title).resolve()),
-    )
+    assert result.created_in_client is True
+    assert rpc.add_calls == [
+        (
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+            str(expected_dir),
+        )
+    ]
+    assert Path(rpc.add_calls[0][1]).is_relative_to(torrent_roots.completed.resolve())
 
 
 def test_qbittorrent_download_rejects_malicious_title(
@@ -483,7 +487,7 @@ def test_qbittorrent_download_rejects_malicious_title(
 
     def fake_hash(torrent, **_kwargs):
         _ = torrent
-        return "deadbeef"
+        return _MOCK_INFO_HASH
 
     monkeypatch.setattr(
         "miramedia.torrents.backends.qbittorrent.qbittorrentapi.Client",
@@ -508,13 +512,14 @@ def test_qbittorrent_download_safe_title_passes_leaf_save_path(
     _ = torrent_roots
     api = MagicMock()
     api.torrents_add.return_value = "Ok."
+    api.torrents_info.return_value = []
 
     def fake_client(*_args, **_kwargs):
         return api
 
     def fake_hash(torrent, **_kwargs):
         _ = torrent
-        return "deadbeef"
+        return _MOCK_INFO_HASH
 
     monkeypatch.setattr(
         "miramedia.torrents.backends.qbittorrent.qbittorrentapi.Client",
@@ -729,7 +734,7 @@ def test_exact_save_dirs_for_title_returns_creation_paths(torrent_roots) -> None
         status=TorrentStatus.finished,
         title=title,
         quality=Quality.unknown,
-        hash="abc",
+        hash="c" * 40,
         usenet=False,
     )
     assert {p.resolve() for p in exact_save_dirs_for_title(torrent.title)} == {

@@ -12,7 +12,6 @@ from typing import Any
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from fastapi_users.jwt import SecretType
 from pydantic import AnyHttpUrl, TypeAdapter, ValidationError
 
 from miramedia.auth.config import OpenIdConfig, validate_session_lifetime_value
@@ -60,16 +59,18 @@ class OAuthAuthorizeSnapshot:
     frontend_url: str
     cookie_secure: bool
     session_lifetime: int
+    # Login-attempt secrets: the PKCE verifier proves the code exchange comes
+    # from the browser that started the login; the nonce binds the ID token to it.
+    code_verifier: str
+    nonce: str
     oidc_enabled: bool = True
 
 
-def _secret_bytes(secret: SecretType) -> bytes:
-    if isinstance(secret, str):
-        return secret.encode("utf-8")
-    return secret.get_secret_value().encode("utf-8")
+def _secret_bytes(secret: str) -> bytes:
+    return secret.encode("utf-8")
 
 
-def _fernet_for_state_secret(secret: SecretType) -> Fernet:
+def _fernet_for_state_secret(secret: str) -> Fernet:
     derived = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
@@ -138,6 +139,8 @@ def _validate_snapshot_payload(data: dict[str, Any]) -> OAuthAuthorizeSnapshot:
             msg = _SNAPSHOT_MALFORMED
             raise OAuthAuthorizeSnapshotError(msg)
         frontend_url = _nonempty_str(data["frontend_url"], "frontend_url")
+        code_verifier = _opaque_credential_str(data["code_verifier"], "code_verifier")
+        nonce = _opaque_credential_str(data["nonce"], "nonce")
         frontend_http_url = _HTTP_URL_ADAPTER.validate_python(frontend_url)
         OpenIdConfig(
             enabled=True,
@@ -163,12 +166,17 @@ def _validate_snapshot_payload(data: dict[str, Any]) -> OAuthAuthorizeSnapshot:
         frontend_url=str(frontend_http_url),
         cookie_secure=cookie_secure,
         session_lifetime=session_lifetime,
+        code_verifier=code_verifier,
+        nonce=nonce,
         oidc_enabled=True,
     )
 
 
 def snapshot_from_generation(
     generation: AuthRuntimeGeneration,
+    *,
+    code_verifier: str,
+    nonce: str,
 ) -> OAuthAuthorizeSnapshot:
     if not generation.oidc_enabled or generation.client is None:
         msg = _OIDC_NOT_ENABLED
@@ -184,13 +192,15 @@ def snapshot_from_generation(
         frontend_url=generation.frontend_url,
         cookie_secure=generation.cookie_secure,
         session_lifetime=generation.session_lifetime,
+        code_verifier=code_verifier,
+        nonce=nonce,
         oidc_enabled=True,
     )
 
 
 def encrypt_oauth_authorize_snapshot(
     snapshot: OAuthAuthorizeSnapshot,
-    state_secret: SecretType,
+    state_secret: str,
 ) -> str:
     payload = json.dumps(asdict(snapshot), separators=(",", ":")).encode("utf-8")
     return _fernet_for_state_secret(state_secret).encrypt(payload).decode("ascii")
@@ -198,7 +208,7 @@ def encrypt_oauth_authorize_snapshot(
 
 def decrypt_oauth_authorize_snapshot(
     token: str,
-    state_secret: SecretType,
+    state_secret: str,
 ) -> OAuthAuthorizeSnapshot:
     try:
         raw = _fernet_for_state_secret(state_secret).decrypt(

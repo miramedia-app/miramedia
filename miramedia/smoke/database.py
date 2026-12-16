@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import urlparse
 
 import psycopg
 from psycopg import sql
@@ -28,11 +28,14 @@ def smoke_database_name(run_id: str | None = None) -> str:
 
 
 def admin_database_url(database_url: str) -> str:
+    """Build a libpq URI for the postgres catalog used by psycopg.connect.
+
+    Retained query options must be valid for the destination driver (psycopg/libpq).
+    """
     url = make_url(database_url)
     driver = "postgresql" if url.drivername.startswith("postgresql") else url.drivername
-    return (
-        f"{driver}://{quote_plus(url.username or '')}:{quote_plus(url.password or '')}"
-        f"@{url.host}:{url.port}/{_ADMIN_DB}"
+    return url.set(drivername=driver, database=_ADMIN_DB).render_as_string(
+        hide_password=False
     )
 
 

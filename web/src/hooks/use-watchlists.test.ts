@@ -2,24 +2,37 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 
 const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  post: vi.fn(),
-  patch: vi.fn(),
-  put: vi.fn(),
-  delete: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
 }));
 
-vi.mock("@/lib/api/client", () => ({
-  default: {
-    GET: mocks.get,
-    POST: mocks.post,
-    PATCH: mocks.patch,
-    PUT: mocks.put,
-    DELETE: mocks.delete,
-  },
-}));
+// API calls go through the generated client and global fetch.
+type FetchCall = { url: string; method: string; body: unknown };
+const fetchCalls: FetchCall[] = [];
+const fetchReplies: Response[] = [];
+
+function reply(status: number, body?: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+  fetchCalls.push({
+    url,
+    method: init.method ?? "GET",
+    body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+  });
+  const next = fetchReplies.shift();
+  if (!next) throw new Error(`unexpected fetch ${url}`);
+  return next;
+});
+
+beforeEach(() => {
+  fetchCalls.length = 0;
+  fetchReplies.length = 0;
+});
 
 vi.mock("sonner", () => ({
   toast: {
@@ -38,11 +51,8 @@ import {
   watchlistKeys,
   addWatchlistItem,
 } from "@/hooks/use-watchlists";
-import type { components } from "@/lib/api/api";
-import { watchlistItemIds } from "@/lib/watchlists";
-
-type WatchlistDetail = components["schemas"]["WatchlistDetail"];
-type WatchlistItemView = components["schemas"]["WatchlistItemView"];
+import type { WatchlistDetail, WatchlistItemView } from "@/lib/api/gen/models";
+import { watchlistDetailViewState, watchlistItemIds } from "@/lib/watchlists";
 
 function detail(id: string, items: WatchlistItemView[]): WatchlistDetail {
   return {
@@ -64,6 +74,16 @@ function row(id: string, position: number): WatchlistItemView {
     title: id,
     poster_media_id: `poster-${id}`,
     watched: false,
+    watched_at: null,
+    year: null,
+    file_id: null,
+    position_ms: null,
+    duration_ms: null,
+    show_id: null,
+    season_number: null,
+    episode_number: null,
+    next_episode: null,
+    show_status: null,
   };
 }
 
@@ -79,52 +99,37 @@ describe("watchlistKeys", () => {
 });
 
 describe("fetchWatchlists", () => {
-  beforeEach(() => {
-    mocks.get.mockReset();
-  });
-
   it("loads summaries from the API", async () => {
-    mocks.get.mockResolvedValueOnce({ data: [{ id: "1", name: "A" }], error: undefined });
+    fetchReplies.push(reply(200, [{ id: "1", name: "A" }]));
     await expect(fetchWatchlists()).resolves.toEqual([{ id: "1", name: "A" }]);
-    expect(mocks.get).toHaveBeenCalledWith("/api/v1/watchlists", { signal: undefined });
+    expect(fetchCalls).toEqual([{ url: "/api/v1/watchlists", method: "GET", body: undefined }]);
   });
 });
 
 describe("fetchWatchNext", () => {
-  beforeEach(() => {
-    mocks.get.mockReset();
+  it("loads watch-next rows", async () => {
+    fetchReplies.push(reply(200, []));
+    await expect(fetchWatchNext()).resolves.toEqual([]);
+    expect(fetchCalls).toEqual([
+      { url: "/api/v1/playback/watch-next?limit=50", method: "GET", body: undefined },
+    ]);
   });
 
-  it("loads watch-next rows", async () => {
-    mocks.get.mockResolvedValueOnce({ data: [], error: undefined });
-    await expect(fetchWatchNext()).resolves.toEqual([]);
-    expect(mocks.get).toHaveBeenCalledWith("/api/v1/playback/watch-next", {
-      params: { query: { limit: 50 } },
-      signal: undefined,
-    });
+  it("sends include_specials only when set", async () => {
+    fetchReplies.push(reply(200, []));
+    await fetchWatchNext(undefined, false, 10);
+    expect(fetchCalls[0]?.url).toBe("/api/v1/playback/watch-next?limit=10&include_specials=false");
   });
 });
 
 describe("addWatchlistItem", () => {
-  beforeEach(() => {
-    mocks.post.mockReset();
-  });
-
   it("reports created vs already-present from status code", async () => {
-    mocks.post.mockResolvedValueOnce({
-      data: row("a", 0),
-      error: undefined,
-      response: { status: 201 },
-    });
+    fetchReplies.push(reply(201, row("a", 0)));
     await expect(
       addWatchlistItem("list-1", { media_kind: "movie", media_id: "movie-1" }),
     ).resolves.toEqual({ item: row("a", 0), created: true });
 
-    mocks.post.mockResolvedValueOnce({
-      data: row("a", 0),
-      error: undefined,
-      response: { status: 200 },
-    });
+    fetchReplies.push(reply(200, row("a", 0)));
     await expect(
       addWatchlistItem("list-1", { media_kind: "movie", media_id: "movie-1" }),
     ).resolves.toEqual({ item: row("a", 0), created: false });
@@ -156,17 +161,9 @@ describe("buildReorderWatchlistItemsMutationOptions", () => {
   const watchlistId = "list-1";
   const items = [row("a", 0), row("b", 1), row("c", 2)];
 
-  beforeEach(() => {
-    mocks.put.mockReset();
-    mocks.get.mockReset();
-  });
-
   it("persists the optimistic order instead of applying the move twice", async () => {
     const twoItems = [row("a", 0), row("b", 1)];
-    mocks.put.mockResolvedValueOnce({
-      data: detail(watchlistId, [row("b", 0), row("a", 1)]),
-      error: undefined,
-    });
+    fetchReplies.push(reply(200, detail(watchlistId, [row("b", 0), row("a", 1)])));
     const client = createClient();
     client.setQueryData(watchlistKeys.detail(watchlistId), detail(watchlistId, twoItems));
     const options = buildReorderWatchlistItemsMutationOptions(client);
@@ -176,12 +173,13 @@ describe("buildReorderWatchlistItemsMutationOptions", () => {
     await options.onMutate?.(computed!);
     await options.mutationFn(computed!);
 
-    expect(mocks.put).toHaveBeenCalledWith(
-      "/api/v1/watchlists/{watchlist_id}/items/order",
-      expect.objectContaining({
+    expect(fetchCalls).toEqual([
+      {
+        url: `/api/v1/watchlists/${watchlistId}/items/order`,
+        method: "PUT",
         body: { item_ids: ["b", "a"] },
-      }),
-    );
+      },
+    ]);
   });
 
   it("optimistically reorders and rolls back on error", async () => {
@@ -207,14 +205,11 @@ describe("buildReorderWatchlistItemsMutationOptions", () => {
     client.setQueryData(watchlistKeys.detail(watchlistId), detail(watchlistId, items));
 
     await expect(computeReorderVariables(client, watchlistId, "a", "up")).resolves.toBeNull();
-    expect(mocks.put).not.toHaveBeenCalled();
+    expect(fetchCalls).toEqual([]);
   });
 
   it("mutationFn is cache-independent", async () => {
-    mocks.put.mockResolvedValueOnce({
-      data: detail(watchlistId, [row("b", 0), row("a", 1)]),
-      error: undefined,
-    });
+    fetchReplies.push(reply(200, detail(watchlistId, [row("b", 0), row("a", 1)])));
     const client = createClient();
     client.setQueryData(
       watchlistKeys.detail(watchlistId),
@@ -224,54 +219,52 @@ describe("buildReorderWatchlistItemsMutationOptions", () => {
 
     await options.mutationFn({ watchlistId, items: [row("b", 0), row("a", 1)] });
 
-    expect(mocks.put).toHaveBeenCalledWith(
-      "/api/v1/watchlists/{watchlist_id}/items/order",
-      expect.objectContaining({
+    expect(fetchCalls).toEqual([
+      {
+        url: `/api/v1/watchlists/${watchlistId}/items/order`,
+        method: "PUT",
         body: { item_ids: ["b", "a"] },
-      }),
-    );
+      },
+    ]);
   });
 
   it("cache miss falls back to fetch", async () => {
-    mocks.get.mockResolvedValueOnce({
-      data: detail(watchlistId, [row("a", 0), row("b", 1)]),
-      error: undefined,
-    });
+    fetchReplies.push(reply(200, detail(watchlistId, [row("a", 0), row("b", 1)])));
     const client = createClient();
 
     const computed = await computeReorderVariables(client, watchlistId, "a", "down");
     expect(watchlistItemIds(computed!.items)).toEqual(["b", "a"]);
-    expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(fetchCalls).toHaveLength(1);
   });
 
   it("failure propagates", async () => {
-    mocks.put.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: "boom" },
-    });
+    fetchReplies.push(reply(500, { detail: "boom" }));
     const client = createClient();
     const options = buildReorderWatchlistItemsMutationOptions(client);
 
     await expect(
       options.mutationFn({ watchlistId, items: [row("b", 0), row("a", 1)] }),
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ name: "ApiError", status: 500, detail: "boom" });
   });
 });
 
 describe("fetchWatchlistDetail", () => {
-  beforeEach(() => {
-    mocks.get.mockReset();
+  it("loads a watchlist by id", async () => {
+    fetchReplies.push(reply(200, detail("list-1", [])));
+    await expect(fetchWatchlistDetail("list-1")).resolves.toEqual(detail("list-1", []));
+    expect(fetchCalls).toEqual([
+      { url: "/api/v1/watchlists/list-1", method: "GET", body: undefined },
+    ]);
   });
 
-  it("loads a watchlist by id", async () => {
-    mocks.get.mockResolvedValueOnce({
-      data: detail("list-1", []),
-      error: undefined,
-    });
-    await expect(fetchWatchlistDetail("list-1")).resolves.toEqual(detail("list-1", []));
-    expect(mocks.get).toHaveBeenCalledWith("/api/v1/watchlists/{watchlist_id}", {
-      params: { path: { watchlist_id: "list-1" } },
-      signal: undefined,
-    });
+  it("a missing watchlist shows the not-found state", async () => {
+    // Regression: the old openapi-fetch client threw the bare body, which has
+    // no status, so a 404 showed the generic error state instead.
+    fetchReplies.push(reply(404, { detail: "Watchlist not found" }));
+    const error = await fetchWatchlistDetail("gone").catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: "ApiError", status: 404 });
+    expect(watchlistDetailViewState({ isPending: false, isError: true, error, itemCount: 0 })).toBe(
+      "not-found",
+    );
   });
 });

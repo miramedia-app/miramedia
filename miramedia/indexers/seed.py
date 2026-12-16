@@ -25,7 +25,15 @@ def _preloaded_id(name: str) -> IndexerSiteId:
 
 # Preloaded sites that were removed from the code. Their rows are deleted on
 # startup so a retired scraper doesn't linger in the UI as an inert entry.
-_RETIRED_PRELOADED = ("torrentgalaxy",)
+_RETIRED_PRELOADED = ("torrentgalaxy", "bittorrented")
+
+# Mirrors removed from code because they are dead or not first-party. Other
+# mirrors dropped from code stay on as user mirrors; these are deleted from
+# existing rows so an untrusted or dead origin is never searched again.
+_RETIRED_MIRRORS: dict[str, frozenset[str]] = {
+    "1337x": frozenset({"https://1337xx.to"}),  # not a first-party domain
+    "yts": frozenset({"https://yts.mx"}),  # domain no longer resolves
+}
 
 
 async def seed_preloaded_sites(db: AsyncSession) -> None:
@@ -77,10 +85,28 @@ async def seed_preloaded_sites(db: AsyncSession) -> None:
             # mirrors, (re)classify source, but keep the user's order and
             # enabled/disabled choices. A seeded mirror the user disabled is NOT
             # re-enabled, and a mirror the user reordered keeps its position.
-            before = load_entries(
-                existing.mirrors, existing.available_urls, existing.url
-            )
+            retired = _RETIRED_MIRRORS.get(name, frozenset())
+            before = [
+                m
+                for m in load_entries(
+                    existing.mirrors, existing.available_urls, existing.url
+                )
+                if m.url not in retired
+            ]
             reconciled = reconcile_seeded(before, seeded_urls)
+            if existing.url in retired:
+                # The active URL must stay an enabled mirror: move it to the
+                # first enabled one, else re-enable the code default.
+                live = derive_available_urls(reconciled)
+                if not live:
+                    reconciled = [
+                        m.model_copy(update={"enabled": True})
+                        if m.url == default_url
+                        else m
+                        for m in reconciled
+                    ]
+                existing.url = live[0] if live else default_url
+                log.info("Moved %s off a retired mirror to %s", name, existing.url)
             existing.mirrors = [m.model_dump() for m in reconciled]
             existing.available_urls = derive_available_urls(reconciled)
             added = [m.url for m in reconciled if m.url not in {e.url for e in before}]

@@ -10,7 +10,9 @@ import { DashboardHeader } from "@/components/dashboard-header";
 import { StatCards } from "@/components/stats/stat-cards";
 import { MEDIA_ROW_COLUMNS_CLASS, MediaGridSkeleton } from "@/components/media-grid-skeleton";
 import { useUser } from "@/components/providers/user-provider";
-import apiClient from "@/lib/api/client";
+import { getDashboardSummary } from "@/lib/api/gen/endpoints/core/core";
+import { getPopularMovies } from "@/lib/api/gen/endpoints/movies/movies";
+import { getRecommendedShows } from "@/lib/api/gen/endpoints/shows/shows";
 import { dashboardImportWarningCounts, dashboardSummaryViewState } from "@/lib/dashboard-summary";
 
 const RecommendedMediaCarousel = dynamic(
@@ -36,29 +38,17 @@ export function DashboardHome() {
     queries: [
       {
         queryKey: ["dashboard", "summary"],
-        queryFn: async ({ signal }) => {
-          const { data, error } = await apiClient.GET("/api/v1/dashboard/summary", { signal });
-          if (error) throw error;
-          return data;
-        },
+        queryFn: ({ signal }) => getDashboardSummary({ signal }),
         staleTime: 30 * 1000,
       },
       {
         queryKey: ["shows", "recommended"],
-        queryFn: async ({ signal }) => {
-          const { data, error } = await apiClient.GET("/api/v1/shows/recommended", { signal });
-          if (error) throw error;
-          return data ?? [];
-        },
+        queryFn: ({ signal }) => getRecommendedShows(undefined, { signal }),
         retry: 0,
       },
       {
         queryKey: ["movies", "recommended"],
-        queryFn: async ({ signal }) => {
-          const { data, error } = await apiClient.GET("/api/v1/movies/recommended", { signal });
-          if (error) throw error;
-          return data ?? [];
-        },
+        queryFn: ({ signal }) => getPopularMovies(undefined, { signal }),
         retry: 0,
       },
     ],

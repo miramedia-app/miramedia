@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-import httpx
+import httpx2
 
 from miramedia.database import release_session_before_external_io
 from miramedia.requests.backends.abstract_request_provider import (
@@ -52,8 +52,25 @@ class CompositeRequestProvider(AbstractRequestProvider):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        *,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[MediaRequest]:
         return await self.native.list_requests(
+            status=status,
+            media_type=media_type,
+            requested_by_id=requested_by_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    async def count_requests(
+        self,
+        status: RequestStatus | None = None,
+        media_type: MediaType | None = None,
+        requested_by_id: UUID | None = None,
+    ) -> int:
+        return await self.native.count_requests(
             status=status,
             media_type=media_type,
             requested_by_id=requested_by_id,
@@ -86,56 +103,74 @@ class CompositeRequestProvider(AbstractRequestProvider):
     async def approve_request(
         self, request_id: MediaRequestId, decided_by_id: UUID
     ) -> MediaRequest:
-        result = await self.native.approve_request(request_id, decided_by_id)
-        if self.client is not None and result.seerr_request_id is not None:
-            # Release before async Seerr HTTP so the conn isn't held through
-            # provider latency.
-            await release_session_before_external_io(self.repository.db)
-            await self._safe_seerr(
-                "approve", self.client.approve(result.seerr_request_id)
+        if self.client is None:
+            return await self.native.approve_request(request_id, decided_by_id)
+        row = await self.repository.get_request(request_id)
+        if row.seerr_request_id is not None:
+            result = await self.repository.approve_with_seerr_action(
+                request_id,
+                decided_by_id,
+                seerr_request_id=row.seerr_request_id,
             )
-        return result
+            await release_session_before_external_io(self.repository.db)
+            await self._replay_seerr_actions(seerr_request_id=row.seerr_request_id)
+            return result
+        return await self.native.approve_request(request_id, decided_by_id)
 
     async def reject_request(
         self, request_id: MediaRequestId, decided_by_id: UUID
     ) -> MediaRequest:
-        result = await self.native.reject_request(request_id, decided_by_id)
-        if self.client is not None and result.seerr_request_id is not None:
-            # Release before async Seerr HTTP so the conn isn't held through
-            # provider latency.
-            await release_session_before_external_io(self.repository.db)
-            await self._safe_seerr(
-                "decline", self.client.decline(result.seerr_request_id)
+        if self.client is None:
+            return await self.native.reject_request(request_id, decided_by_id)
+        row = await self.repository.get_request(request_id)
+        if row.seerr_request_id is not None:
+            result = await self.repository.reject_with_seerr_action(
+                request_id,
+                decided_by_id,
+                seerr_request_id=row.seerr_request_id,
             )
-        return result
+            await release_session_before_external_io(self.repository.db)
+            await self._replay_seerr_actions(seerr_request_id=row.seerr_request_id)
+            return result
+        return await self.native.reject_request(request_id, decided_by_id)
 
     async def delete_request(self, request_id: MediaRequestId) -> None:
+        if self.client is None:
+            await self.native.delete_request(request_id)
+            return
         row = await self.repository.get_request(request_id)
         seerr_request_id = row.seerr_request_id
-        await self.native.delete_request(request_id)
-        if self.client is not None and seerr_request_id is not None:
-            # Release before async Seerr HTTP so the conn isn't held through
-            # provider latency.
-            await release_session_before_external_io(self.repository.db)
-            await self._safe_seerr(
-                "delete",
-                self.client.delete_request(seerr_request_id),
+        if seerr_request_id is not None:
+            await self.repository.delete_with_seerr_action(
+                request_id,
+                seerr_request_id=seerr_request_id,
+                seerr_media_id=row.seerr_media_id,
             )
+            await release_session_before_external_io(self.repository.db)
+            await self._replay_seerr_actions(seerr_request_id=seerr_request_id)
+            return
+        await self.native.delete_request(request_id)
 
     async def mark_downloading(self, request_id: MediaRequestId) -> MediaRequest:
         return await self.native.mark_downloading(request_id)
 
     async def mark_downloaded(self, request_id: MediaRequestId) -> MediaRequest:
-        result = await self.native.mark_downloaded(request_id)
-        if self.client is not None and result.seerr_media_id is not None:
-            # Release before async Seerr HTTP so the conn isn't held through
-            # provider latency.
-            await release_session_before_external_io(self.repository.db)
-            await self._safe_seerr(
-                "mark_available",
-                self.client.mark_media_available(result.seerr_media_id),
+        if self.client is None:
+            return await self.native.mark_downloaded(request_id)
+        row = await self.repository.get_request(request_id)
+        if row.seerr_media_id is not None:
+            result = await self.repository.mark_downloaded_with_seerr_action(
+                request_id,
+                seerr_request_id=row.seerr_request_id,
+                seerr_media_id=row.seerr_media_id,
             )
-        return result
+            await release_session_before_external_io(self.repository.db)
+            if row.seerr_request_id is not None:
+                await self._replay_seerr_actions(seerr_request_id=row.seerr_request_id)
+            else:
+                await self._replay_seerr_actions()
+            return result
+        return await self.native.mark_downloaded(request_id)
 
     async def set_imdb_id(
         self, request_id: MediaRequestId, imdb_id: str
@@ -153,7 +188,7 @@ class CompositeRequestProvider(AbstractRequestProvider):
             # idle-in-TX through provider latency.
             await release_session_before_external_io(self.repository.db)
             tmdb_id = await resolve_tmdb(self.repository, self.client, request)
-        except httpx.HTTPError:
+        except httpx2.HTTPError:
             tmdb_id = None
         if tmdb_id is None:
             return
@@ -168,28 +203,37 @@ class CompositeRequestProvider(AbstractRequestProvider):
             )
             if created is None:
                 return
-            # Persist the Seerr link immediately after a successful create so a
-            # failed approve cannot cause a duplicate create on the next cycle.
-            await self.repository.update_request(
+            await self.repository.link_initial_seerr_request(
                 request.id,
                 seerr_request_id=created.request_id,
                 seerr_media_id=created.media_id,
             )
-            # update_request re-checked out the session; release again before
-            # the optional approve HTTP call.
             await release_session_before_external_io(self.repository.db)
-            if request.status in (
-                RequestStatus.approved,
-                RequestStatus.downloading,
-                RequestStatus.downloaded,
-            ):
-                await self._safe_seerr(
-                    "approve", self.client.approve(created.request_id)
-                )
-        except httpx.HTTPError:
+            await self._replay_seerr_actions(seerr_request_id=created.request_id)
+        except httpx2.HTTPError:
             log.warning(
                 "Seerr push failed for new request %s",
                 request.title,
+                exc_info=True,
+            )
+
+    async def _replay_seerr_actions(
+        self, *, seerr_request_id: int | None = None
+    ) -> None:
+        if self.client is None:
+            return
+        from miramedia.requests.sync import replay_pending_seerr_actions
+
+        try:
+            await replay_pending_seerr_actions(
+                self.repository,
+                self.client,
+                limit=1,
+                seerr_request_id=seerr_request_id,
+            )
+        except httpx2.HTTPError:
+            log.warning(
+                "Seerr replay failed; action remains queued for reconcile",
                 exc_info=True,
             )
 
@@ -204,7 +248,7 @@ class CompositeRequestProvider(AbstractRequestProvider):
         """
         try:
             await coro
-        except httpx.HTTPError:
+        except httpx2.HTTPError:
             log.warning(
                 "Seerr %s call failed; local state kept, will reconcile",
                 action,

@@ -26,6 +26,8 @@ def test_encrypt_decrypt_round_trip_preserves_opaque_credential_whitespace() -> 
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     secret = "a" * 64
     token = encrypt_oauth_authorize_snapshot(snapshot, secret)
@@ -48,6 +50,8 @@ def test_decrypt_does_not_generate_ephemeral_token_secret(
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     secret = "a" * 64
     token = encrypt_oauth_authorize_snapshot(snapshot, secret)
@@ -80,6 +84,8 @@ def test_snapshot_session_lifetime_boundaries(
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=session_lifetime,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     secret = "a" * 64
     token = encrypt_oauth_authorize_snapshot(snapshot, secret)
@@ -102,6 +108,8 @@ def test_encrypt_decrypt_round_trip() -> None:
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     secret = "a" * 64
     token = encrypt_oauth_authorize_snapshot(snapshot, secret)
@@ -120,6 +128,8 @@ def test_decrypt_rejects_tampered_snapshot() -> None:
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     secret = "b" * 64
     token = encrypt_oauth_authorize_snapshot(snapshot, secret)
@@ -140,6 +150,8 @@ def test_decrypt_rejects_wrong_secret() -> None:
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     token = encrypt_oauth_authorize_snapshot(snapshot, "c" * 64)
     with pytest.raises(OAuthAuthorizeSnapshotError):
@@ -157,6 +169,8 @@ def test_decrypt_rejects_string_bool_cookie_secure() -> None:
         frontend_url="http://localhost:8000/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     secret = "f" * 64
     token = encrypt_oauth_authorize_snapshot(snapshot, secret)
@@ -188,6 +202,8 @@ def test_decrypt_rejects_expired_snapshot(monkeypatch: pytest.MonkeyPatch) -> No
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     secret = "e" * 64
     token = encrypt_oauth_authorize_snapshot(snapshot, secret)

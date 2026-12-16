@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { AddTorrentDialog } from "@/components/torrents/add-torrent-dialog";
 import { torrentProgressColumn, torrentStatusColumn } from "@/components/torrents/torrent-columns";
-import { DataList, DataListEmpty } from "@/components/data-list";
+import { DataList, DataListEmpty, readListPagination } from "@/components/data-list";
 import type { MobileAction } from "@/components/data-list";
 import type {
   BulkAction,
@@ -91,14 +91,7 @@ export default function TorrentsPage() {
   const searchParams = useSearchParams();
   // Mirror DataList's URL-synced page/pageSize so the query key tracks the
   // server page immediately (including deep links with ?p=).
-  const [listPage, setListPage] = React.useState(() => {
-    const pageRaw = searchParams.get("p");
-    const psRaw = searchParams.get("ps");
-    return {
-      page: pageRaw ? Math.max(1, Number.parseInt(pageRaw, 10) || 1) : 1,
-      pageSize: psRaw ? Math.max(1, Number.parseInt(psRaw, 10) || 50) : 50,
-    };
-  });
+  const [listPage, setListPage] = React.useState(() => readListPagination(searchParams));
   const onPaginationChange = React.useCallback((next: { page: number; pageSize: number }) => {
     setListPage((prev) =>
       prev.page === next.page && prev.pageSize === next.pageSize ? prev : next,

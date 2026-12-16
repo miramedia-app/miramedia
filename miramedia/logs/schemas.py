@@ -1,10 +1,12 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import ConfigDict
+
+from miramedia.core.schemas import ResponseModel
 
 
-class ActivityLogRead(BaseModel):
+class ActivityLogRead(ResponseModel):
     id: UUID
     timestamp: datetime
     level: str
@@ -13,10 +15,10 @@ class ActivityLogRead(BaseModel):
     correlation_id: str | None = None
     extra: dict | None = None
 
-    model_config = {"from_attributes": True}
+    model_config = ConfigDict(from_attributes=True)
 
 
-class PaginatedResponse[T](BaseModel):
+class PaginatedResponse[T](ResponseModel):
     items: list[T]
     total: int
     offset: int

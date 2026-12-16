@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,7 +28,11 @@ from miramedia.viewing_sync.matcher import (
     quarantine_from_match,
 )
 from miramedia.viewing_sync.metrics import inc as viewing_metric_inc
-from miramedia.viewing_sync.proposal import LocalViewingSnapshot, build_proposal
+from miramedia.viewing_sync.proposal import (
+    LocalViewingSnapshot,
+    build_proposal,
+    remote_at_too_far_in_future,
+)
 from miramedia.viewing_sync.redact import redact_secret_text
 from miramedia.viewing_sync.repository import (
     ConnectorItemKey,
@@ -56,6 +60,38 @@ class _MatchedEvent:
     media_kind: PlaybackMediaKind
     media_id: UUID
     match: MediaMatchResult
+
+
+class _FetchResult:
+    __slots__ = (
+        "events",
+        "user_max_remote_at",
+        "users_fetch_failed",
+        "users_missing",
+        "users_seen",
+    )
+
+    def __init__(
+        self,
+        *,
+        events: list[ExternalViewingEvent],
+        users_seen: int,
+        user_max_remote_at: dict[str, datetime | None] | None = None,
+        users_missing: int = 0,
+        users_fetch_failed: int = 0,
+    ) -> None:
+        self.events = events
+        self.users_seen = users_seen
+        self.user_max_remote_at = user_max_remote_at or {}
+        self.users_missing = users_missing
+        self.users_fetch_failed = users_fetch_failed
+
+
+class _PartialJellyfinFetchError(Exception):
+    __slots__ = ("result",)
+
+    def __init__(self, result: _FetchResult) -> None:
+        self.result = result
 
 
 class ViewingSyncDryRunService:
@@ -104,6 +140,9 @@ class ViewingSyncDryRunService:
                 user_cursors,
             )
             metrics.users_seen = fetch_result.users_seen
+            if fetch_result.users_fetch_failed:
+                status = "error"
+                metrics.errors += fetch_result.users_fetch_failed
 
             outcomes = await self._process_events_batch(
                 run_id=run.id,
@@ -139,6 +178,13 @@ class ViewingSyncDryRunService:
                 retention_days=cfg.retention_days,
                 retention_min_rows=cfg.retention_min_rows,
             )
+        except _PartialJellyfinFetchError as exc:
+            status = "error"
+            partial = exc.result
+            metrics.users_seen = partial.users_seen
+            metrics.errors += partial.users_fetch_failed + 1
+            viewing_metric_inc("viewing_sync_poll_errors")
+            log.exception("viewing_sync_poll_failed")
         except JellyfinError as exc:
             status = "error"
             metrics.errors += 1
@@ -396,7 +442,9 @@ class ViewingSyncDryRunService:
         events: list[ExternalViewingEvent] = []
         users_seen = 0
         users_missing = 0
+        users_fetch_failed = 0
         user_max_remote_at: dict[str, datetime | None] = {}
+        fetch_now = datetime.now(UTC)
         with JellyfinClient(
             url=url,
             api_key=api_key,
@@ -427,37 +475,39 @@ class ViewingSyncDryRunService:
                         )
                         if event is not None:
                             events.append(event)
-                            if event.remote_at is not None and (
-                                max_remote_at is None or event.remote_at > max_remote_at
+                            if (
+                                event.remote_at is not None
+                                and not remote_at_too_far_in_future(
+                                    event.remote_at, now=fetch_now
+                                )
                             ):
-                                max_remote_at = event.remote_at
+                                if (
+                                    max_remote_at is None
+                                    or event.remote_at > max_remote_at
+                                ):
+                                    max_remote_at = event.remote_at
                     user_max_remote_at[jellyfin_user_id] = max_remote_at
                 except JellyfinError:
+                    users_fetch_failed += 1
                     viewing_metric_inc("viewing_sync_user_fetch_errors")
                     log.warning(
                         "viewing_sync_user_fetch_error",
                         extra={"connector_user_id": jellyfin_user_id},
                     )
+                except Exception as exc:
+                    raise _PartialJellyfinFetchError(
+                        _FetchResult(
+                            events=events,
+                            users_seen=users_seen,
+                            user_max_remote_at=user_max_remote_at,
+                            users_missing=users_missing,
+                            users_fetch_failed=users_fetch_failed,
+                        )
+                    ) from exc
         return _FetchResult(
             events=events,
             users_seen=users_seen,
             user_max_remote_at=user_max_remote_at,
             users_missing=users_missing,
+            users_fetch_failed=users_fetch_failed,
         )
-
-
-class _FetchResult:
-    __slots__ = ("events", "user_max_remote_at", "users_missing", "users_seen")
-
-    def __init__(
-        self,
-        *,
-        events: list[ExternalViewingEvent],
-        users_seen: int,
-        user_max_remote_at: dict[str, datetime | None] | None = None,
-        users_missing: int = 0,
-    ) -> None:
-        self.events = events
-        self.users_seen = users_seen
-        self.user_max_remote_at = user_max_remote_at or {}
-        self.users_missing = users_missing

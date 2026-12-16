@@ -108,3 +108,142 @@ def test_apply_update_requires_active_present_and_enabled() -> None:
         apply_user_update(
             existing, [_m("https://a", enabled=False), _m("https://b")], "https://a"
         )
+
+
+def test_new_http_url_is_accepted_without_native_validation() -> None:
+    result = apply_user_update(
+        [], [_m("http://host/path", source="user")], "http://host/path"
+    )
+    assert result[0].url == "http://host/path"
+
+
+@pytest.mark.parametrize(
+    ("url", "error"),
+    [
+        ("http://host", "https:// address"),
+        ("ftp://host", "https:// address"),
+        ("https:///path", "https:// address"),
+        ("https://host/path", "no path or query"),
+        ("https://host:notaport", "invalid host or port"),
+        ("https://host:65536", "invalid host or port"),
+    ],
+)
+def test_new_invalid_native_mirror_is_rejected(url: str, error: str) -> None:
+    with pytest.raises(MirrorRuleError, match=error):
+        apply_user_update([], [_m(url, source="user")], url, validate_new_urls=True)
+
+
+def test_new_credentials_rejected_without_echoing_password() -> None:
+    with pytest.raises(MirrorRuleError) as exc_info:
+        apply_user_update(
+            [],
+            [_m("https://user:secret@host", source="user")],
+            "https://user:secret@host",
+            validate_new_urls=True,
+        )
+    assert "secret" not in str(exc_info.value)
+
+
+def test_valid_new_native_mirror_is_accepted() -> None:
+    result = apply_user_update(
+        [],
+        [_m("https://new.example", source="user")],
+        "https://new.example",
+        validate_new_urls=True,
+    )
+    assert result[0].source == "user"
+
+
+def test_existing_legacy_http_mirror_is_not_revalidated() -> None:
+    existing = [_m("http://old.example", source="user")]
+    result = apply_user_update(
+        existing, existing, "http://old.example", validate_new_urls=True
+    )
+    assert result[0].url == "http://old.example"
+
+
+def test_legacy_torznab_userinfo_is_case_sensitive() -> None:
+    first = "http://User:Pass@Tracker.example:9117"
+    second = "http://User:pass@Tracker.example:9117"
+    existing = [_m(first, source="user")]
+
+    result = apply_user_update(
+        existing,
+        [_m(first, source="user"), _m(second, source="user")],
+        first,
+    )
+
+    assert [entry.url for entry in result] == [first, second]
+
+
+def test_normalize_mirror_url_preserves_torznab_userinfo_and_path_case() -> None:
+    from miramedia.indexers.mirror_state import normalize_mirror_url
+
+    urls = [
+        "http://User:Pass@Tracker.example:9117",
+        "http://User:Pass@Tracker.example:9117/api/Case/",
+        "http://User:Pass@Tracker.example:9117/api/Case/?Token=AbC",
+    ]
+    assert [normalize_mirror_url(url) for url in urls] == urls
+
+
+def test_apply_update_dedupes_trailing_slash_variant() -> None:
+    existing = [_m("https://a.example")]
+    result = apply_user_update(
+        existing,
+        [_m("https://a.example"), _m("https://a.example/")],
+        "https://a.example",
+    )
+    assert [(m.url, m.source) for m in result] == [("https://a.example", "seeded")]
+
+
+def test_apply_update_normalizes_new_mirror_host_case_and_slash() -> None:
+    result = apply_user_update(
+        [],
+        [_m("https://NEW.Example/", source="user")],
+        "https://NEW.Example/",
+        validate_new_urls=True,
+    )
+    assert [(m.url, m.source) for m in result] == [("https://new.example", "user")]
+
+
+def test_apply_update_keeps_stored_urls_verbatim() -> None:
+    existing = [_m("https://Old.Example/", source="user")]
+    result = apply_user_update(existing, existing, "https://Old.Example/")
+    assert result[0].url == "https://Old.Example/"
+
+
+def test_apply_update_variant_of_seeded_does_not_delete_it() -> None:
+    existing = [_m("https://a.example")]
+    result = apply_user_update(
+        existing, [_m("https://A.example/")], "https://A.example/"
+    )
+    assert [(m.url, m.source) for m in result] == [("https://a.example", "seeded")]
+
+
+def test_apply_update_collapses_existing_normalized_duplicates() -> None:
+    existing = [
+        _m("https://b.example", source="user"),
+        _m("https://b.example/", source="user"),
+    ]
+    result = apply_user_update(existing, existing, "https://b.example")
+    assert len(result) == 1
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://A.Example/", "https://a.example"),
+        ("https://a.example:443/", "https://a.example"),
+        ("https://a.example:8443", "https://a.example:8443"),
+        ("https://[2001:DB8::1]:443/", "https://[2001:db8::1]"),
+        ("  https://a.example  ", "https://a.example"),
+        ("https://a.example/path/", "https://a.example/path/"),
+        ("https://a.example:bad", "https://a.example:bad"),
+        ("not a url", "not a url"),
+    ],
+)
+def test_normalize_mirror_url(url: str, expected: str) -> None:
+    from miramedia.indexers.mirror_state import normalize_mirror_url
+
+    assert normalize_mirror_url(url) == expected

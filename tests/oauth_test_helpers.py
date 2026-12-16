@@ -69,7 +69,11 @@ def build_openid_client_mock(
 
     client.get_authorization_url = AsyncMock(side_effect=_authorize_url)
     client.get_access_token = AsyncMock(
-        return_value={"access_token": "access-token", "token_type": "bearer"}
+        return_value={
+            "access_token": "access-token",
+            "token_type": "bearer",
+            "id_token": "id-token",
+        }
     )
     profile = {
         "sub": "account-1",
@@ -77,7 +81,12 @@ def build_openid_client_mock(
         "email_verified": True,
     }
     client.get_profile = AsyncMock(return_value=profile)
-    client.get_id_email = AsyncMock(return_value=("account-1", "user@example.com"))
+
+    async def _validate_id_token(_id_token: str, *, nonce: str) -> dict[str, object]:
+        # A real provider's ID token names the same subject as its userinfo.
+        return {"sub": client.get_profile.return_value["sub"], "nonce": nonce}
+
+    client.validate_id_token = AsyncMock(side_effect=_validate_id_token)
     return client
 
 

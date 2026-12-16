@@ -17,6 +17,7 @@ async def auto_remove_watched_from_lists(
     user_id: UUID,
     media_kind: WatchlistMediaKind,
     media_id: UUID,
+    commit: bool = True,
 ) -> int:
     cfg = MiraMediaConfig().watchlists
     if not cfg.auto_remove_watched or not cfg.custom_lists_enabled:
@@ -25,6 +26,7 @@ async def auto_remove_watched_from_lists(
         user_id=user_id,
         media_kind=media_kind,
         media_id=media_id,
+        commit=commit,
     )
 
 

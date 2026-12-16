@@ -1,0 +1,674 @@
+{
+  "about": "Subset of the plan 691 synthetic storage-search corpus. Keys are '<media_type>:<file_id>'. selected_target is the server contract; match_keys are in server order.",
+  "files": [
+    {
+      "key": "show:00000000-0000-4000-8000-000000000001",
+      "media_title": "Alpha Station",
+      "episode": "S00E01"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000002",
+      "media_title": "Alpha Station",
+      "episode": "S01E02"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000003",
+      "media_title": "Alpha Station",
+      "episode": "S01E02"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000004",
+      "media_title": "Alpha Station",
+      "episode": "S01E10"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000005",
+      "media_title": "Alpha Station",
+      "episode": "S100E100"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000006",
+      "media_title": "100% Cotton_Club\\Night",
+      "episode": "S02E03"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000007",
+      "media_title": "ΟΔΟΣ Saga",
+      "episode": "S01E01"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000008",
+      "media_title": "İstanbul Nights",
+      "episode": "S01E01"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000009",
+      "media_title": "Negative Range",
+      "episode": "S-1E-5"
+    },
+    {
+      "key": "show:00000000-0000-4000-8000-000000000010",
+      "media_title": "Negative Range",
+      "episode": "S00E00"
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000011",
+      "media_title": "Gamma Ray",
+      "episode": null
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000012",
+      "media_title": "Gamma Ray",
+      "episode": null
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000013",
+      "media_title": "Élan Vital",
+      "episode": null
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000014",
+      "media_title": "Café Noir",
+      "episode": null
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000015",
+      "media_title": "Alpha Centauri",
+      "episode": null
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000016",
+      "media_title": "Alpha Centauri",
+      "episode": null
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000017",
+      "media_title": "K Factor",
+      "episode": null
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000018",
+      "media_title": "Straße",
+      "episode": null
+    },
+    {
+      "key": "movie:00000000-0000-4000-8000-000000000002",
+      "media_title": "Gamma Ray",
+      "episode": null
+    }
+  ],
+  "matching_cases": [
+    {
+      "id": "title-ascii-lower",
+      "q": "alpha",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000005",
+          "show:00000000-0000-4000-8000-000000000004",
+          "movie:00000000-0000-4000-8000-000000000015",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000001",
+          "movie:00000000-0000-4000-8000-000000000016"
+        ]
+      }
+    },
+    {
+      "id": "title-ascii-upper",
+      "q": "ALPHA",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000005",
+          "show:00000000-0000-4000-8000-000000000004",
+          "movie:00000000-0000-4000-8000-000000000015",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000001",
+          "movie:00000000-0000-4000-8000-000000000016"
+        ]
+      }
+    },
+    {
+      "id": "title-mid-word",
+      "q": "station",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000005",
+          "show:00000000-0000-4000-8000-000000000004",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000001"
+        ]
+      }
+    },
+    {
+      "id": "title-negative",
+      "q": "omega",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "episode-full-lower",
+      "q": "s01e02",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000003"
+        ]
+      }
+    },
+    {
+      "id": "episode-full-upper",
+      "q": "S01E02",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000003"
+        ]
+      }
+    },
+    {
+      "id": "episode-partial-e",
+      "q": "E10",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000005",
+          "show:00000000-0000-4000-8000-000000000004"
+        ]
+      }
+    },
+    {
+      "id": "episode-three-digit",
+      "q": "s100e100",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000005"]
+      }
+    },
+    {
+      "id": "episode-zero",
+      "q": "S00E01",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000001"]
+      }
+    },
+    {
+      "id": "episode-zero-zero",
+      "q": "s00e00",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000010"]
+      }
+    },
+    {
+      "id": "episode-inner-partial",
+      "q": "01e0",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000007",
+          "show:00000000-0000-4000-8000-000000000008"
+        ]
+      }
+    },
+    {
+      "id": "episode-negative-numbers",
+      "q": "s-1e-5",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000009"]
+      }
+    },
+    {
+      "id": "episode-negative",
+      "q": "s99e99",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "cross-field-negative",
+      "q": "Alpha S01",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "cross-field-negative-nospace",
+      "q": "StationS01",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "literal-percent",
+      "q": "100%",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000006"]
+      }
+    },
+    {
+      "id": "literal-percent-only",
+      "q": "%",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000006"]
+      }
+    },
+    {
+      "id": "literal-underscore",
+      "q": "_",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000006"]
+      }
+    },
+    {
+      "id": "literal-underscore-word",
+      "q": "cotton_club",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000006"]
+      }
+    },
+    {
+      "id": "literal-underscore-not-space",
+      "q": "cotton club",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "literal-backslash",
+      "q": "\\",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000006"]
+      }
+    },
+    {
+      "id": "literal-backslash-word",
+      "q": "club\\night",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000006"]
+      }
+    },
+    {
+      "id": "digits-shared",
+      "q": "00",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000010",
+          "show:00000000-0000-4000-8000-000000000005",
+          "show:00000000-0000-4000-8000-000000000001",
+          "show:00000000-0000-4000-8000-000000000006"
+        ]
+      }
+    },
+    {
+      "id": "final-sigma-lower",
+      "q": "οδος",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000007"]
+      }
+    },
+    {
+      "id": "final-sigma-medial",
+      "q": "οδοσ",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "final-sigma-upper",
+      "q": "ΟΔΟΣ",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000007"]
+      }
+    },
+    {
+      "id": "dotted-i-ascii",
+      "q": "istanbul",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "dotted-i-tail",
+      "q": "stanbul",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000008"]
+      }
+    },
+    {
+      "id": "dotted-i-exact",
+      "q": "İstanbul",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["show:00000000-0000-4000-8000-000000000008"]
+      }
+    },
+    {
+      "id": "precomposed-lower",
+      "q": "élan",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["movie:00000000-0000-4000-8000-000000000013"]
+      }
+    },
+    {
+      "id": "precomposed-upper",
+      "q": "ÉLAN",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["movie:00000000-0000-4000-8000-000000000013"]
+      }
+    },
+    {
+      "id": "precomposed-vs-plain",
+      "q": "elan",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "decomposed-title-plain",
+      "q": "cafe",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["movie:00000000-0000-4000-8000-000000000014"]
+      }
+    },
+    {
+      "id": "decomposed-vs-precomposed",
+      "q": "café",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "decomposed-exact",
+      "q": "café",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["movie:00000000-0000-4000-8000-000000000014"]
+      }
+    },
+    {
+      "id": "kelvin-sign",
+      "q": "k factor",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["movie:00000000-0000-4000-8000-000000000017"]
+      }
+    },
+    {
+      "id": "sharp-s",
+      "q": "straße",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["movie:00000000-0000-4000-8000-000000000018"]
+      }
+    },
+    {
+      "id": "sharp-s-vs-ss",
+      "q": "strasse",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "capital-sharp-s",
+      "q": "STRAẞE",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": ["movie:00000000-0000-4000-8000-000000000018"]
+      }
+    },
+    {
+      "id": "empty",
+      "q": "",
+      "selected_target": {
+        "outcome": "no_predicate",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "movie:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000010",
+          "movie:00000000-0000-4000-8000-000000000012",
+          "show:00000000-0000-4000-8000-000000000005",
+          "movie:00000000-0000-4000-8000-000000000014",
+          "movie:00000000-0000-4000-8000-000000000018",
+          "show:00000000-0000-4000-8000-000000000004",
+          "show:00000000-0000-4000-8000-000000000009",
+          "movie:00000000-0000-4000-8000-000000000015",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000007",
+          "movie:00000000-0000-4000-8000-000000000013",
+          "show:00000000-0000-4000-8000-000000000001",
+          "show:00000000-0000-4000-8000-000000000006",
+          "show:00000000-0000-4000-8000-000000000008",
+          "movie:00000000-0000-4000-8000-000000000011",
+          "movie:00000000-0000-4000-8000-000000000016",
+          "movie:00000000-0000-4000-8000-000000000017"
+        ]
+      }
+    },
+    {
+      "id": "spaces",
+      "q": "   ",
+      "selected_target": {
+        "outcome": "no_predicate",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "movie:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000010",
+          "movie:00000000-0000-4000-8000-000000000012",
+          "show:00000000-0000-4000-8000-000000000005",
+          "movie:00000000-0000-4000-8000-000000000014",
+          "movie:00000000-0000-4000-8000-000000000018",
+          "show:00000000-0000-4000-8000-000000000004",
+          "show:00000000-0000-4000-8000-000000000009",
+          "movie:00000000-0000-4000-8000-000000000015",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000007",
+          "movie:00000000-0000-4000-8000-000000000013",
+          "show:00000000-0000-4000-8000-000000000001",
+          "show:00000000-0000-4000-8000-000000000006",
+          "show:00000000-0000-4000-8000-000000000008",
+          "movie:00000000-0000-4000-8000-000000000011",
+          "movie:00000000-0000-4000-8000-000000000016",
+          "movie:00000000-0000-4000-8000-000000000017"
+        ]
+      }
+    },
+    {
+      "id": "tab-lf",
+      "q": "\t\n",
+      "selected_target": {
+        "outcome": "no_predicate",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "movie:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000010",
+          "movie:00000000-0000-4000-8000-000000000012",
+          "show:00000000-0000-4000-8000-000000000005",
+          "movie:00000000-0000-4000-8000-000000000014",
+          "movie:00000000-0000-4000-8000-000000000018",
+          "show:00000000-0000-4000-8000-000000000004",
+          "show:00000000-0000-4000-8000-000000000009",
+          "movie:00000000-0000-4000-8000-000000000015",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000007",
+          "movie:00000000-0000-4000-8000-000000000013",
+          "show:00000000-0000-4000-8000-000000000001",
+          "show:00000000-0000-4000-8000-000000000006",
+          "show:00000000-0000-4000-8000-000000000008",
+          "movie:00000000-0000-4000-8000-000000000011",
+          "movie:00000000-0000-4000-8000-000000000016",
+          "movie:00000000-0000-4000-8000-000000000017"
+        ]
+      }
+    },
+    {
+      "id": "nbsp-padded",
+      "q": " alpha ",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000005",
+          "show:00000000-0000-4000-8000-000000000004",
+          "movie:00000000-0000-4000-8000-000000000015",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000001",
+          "movie:00000000-0000-4000-8000-000000000016"
+        ]
+      }
+    },
+    {
+      "id": "feff-leading",
+      "q": "﻿alpha",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "show:00000000-0000-4000-8000-000000000002",
+          "show:00000000-0000-4000-8000-000000000005",
+          "show:00000000-0000-4000-8000-000000000004",
+          "movie:00000000-0000-4000-8000-000000000015",
+          "show:00000000-0000-4000-8000-000000000003",
+          "show:00000000-0000-4000-8000-000000000001",
+          "movie:00000000-0000-4000-8000-000000000016"
+        ]
+      }
+    },
+    {
+      "id": "nel-leading",
+      "q": "alpha",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "fs-leading",
+      "q": "\u001calpha",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "inner-space",
+      "q": "gamma ray",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "movie:00000000-0000-4000-8000-000000000002",
+          "movie:00000000-0000-4000-8000-000000000012",
+          "movie:00000000-0000-4000-8000-000000000011"
+        ]
+      }
+    },
+    {
+      "id": "padded",
+      "q": "  Gamma  ",
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": [
+          "movie:00000000-0000-4000-8000-000000000002",
+          "movie:00000000-0000-4000-8000-000000000012",
+          "movie:00000000-0000-4000-8000-000000000011"
+        ]
+      }
+    },
+    {
+      "id": "length-200-ascii",
+      "q": {
+        "repeat": "a",
+        "count": 200
+      },
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "length-201-ascii",
+      "q": {
+        "repeat": "a",
+        "count": 201
+      },
+      "selected_target": {
+        "outcome": "reject_422",
+        "match_keys": null
+      }
+    },
+    {
+      "id": "length-200-astral",
+      "q": {
+        "repeat": "😀",
+        "count": 200
+      },
+      "selected_target": {
+        "outcome": "filtered",
+        "match_keys": []
+      }
+    },
+    {
+      "id": "length-201-astral",
+      "q": {
+        "repeat": "😀",
+        "count": 201
+      },
+      "selected_target": {
+        "outcome": "reject_422",
+        "match_keys": null
+      }
+    },
+    {
+      "id": "length-201-whitespace",
+      "q": {
+        "repeat": " ",
+        "count": 201
+      },
+      "selected_target": {
+        "outcome": "reject_422",
+        "match_keys": null
+      }
+    },
+    {
+      "id": "nul",
+      "q": "al\u0000pha",
+      "selected_target": {
+        "outcome": "reject_422",
+        "match_keys": null
+      }
+    }
+  ]
+}

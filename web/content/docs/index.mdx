@@ -19,10 +19,10 @@ Radarr, think of MiraMedia as both of them in a single app.
 - **TV and movies** — track shows season-by-season and episode-by-episode,
   with continuous download for upcoming releases.
 - **Native indexers** — direct queries to popular public sites built in (YTS,
-  EZTV, EXT, The Pirate Bay, 1337x, BitTorrented, LimeTorrents, Nyaa,
-  TorrentDownloads), plus
-  Prowlarr/Jackett and custom Torznab. Integrated Cloudflare bypass — no
-  external proxy required.
+  EZTV, EXT, The Pirate Bay, 1337x, LimeTorrents, Nyaa, TorrentDownloads,
+  Knaben, Torrents-CSV, Uindex, TorrentDownload, showRSS, Tokyo Toshokan,
+  nekoBT, SubsPlease), plus Prowlarr/Jackett and custom Torznab. Integrated
+  Cloudflare bypass — no external proxy required.
 - **Native torrent client** — a libtorrent-based client is built in, with an
   optional incomplete/completed folder split. External clients (qBittorrent,
   Transmission, SABnzbd) work just as well.
@@ -42,6 +42,11 @@ Radarr, think of MiraMedia as both of them in a single app.
 - **Imports** — failed, ambiguous, and unmatched imports surface in one
   place for manual mapping or retry. A library scanner pulls in media already
   on disk.
+- **Library encodes** — optional native ffmpeg queue. It re-encodes imported
+  files to one profile and replaces a file only after verification. Off by
+  default.
+- **Library prune** — optional expiry of old or unwatched files. Off by
+  default. Preview a run before you allow deletion.
 - **Notifications** — in-app bell, email, Gotify, ntfy, Pushover.
 - **Auto-update** — checks GitHub for new releases and notifies you when one
   is available; applying updates is done on the host with Docker Compose (see

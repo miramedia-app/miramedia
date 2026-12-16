@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Example video search</title>
+    <item>
+      <title>Harbor Lanterns S01 [1080p VVC xHE-AAC]</title>
+      <description><![CDATA[<a href="https://video.example/1.torrent">Torrent Link</a><br />
+        <a href="magnet:?xt=urn:btih:TEST2222TEST2222TEST2222TEST2222&dn=Harbor+Lanterns">Magnet</a><br />
+        Size: 5.29GB]]></description>
+      <pubDate>Mon, 01 Jan 2024 10:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>[Sample] Harbor Lanterns - S02 [BD.1080p.AV1]</title>
+      <description><![CDATA[<a href="magnet:?xt=urn:btih:TEST3333TEST3333TEST3333TEST3333">Magnet</a><br />
+        Size: 5.69GB]]></description>
+      <pubDate>Mon, 01 Jan 2024 09:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>[Sample][港の灯り][Harbor Lanterns Season 2][BDRip][1920x1080][HEVC-10bit 2Audio MKV]</title>
+      <description><![CDATA[<a href="magnet:?xt=urn:btih:TEST4444TEST4444TEST4444TEST4444">Magnet</a><br />
+        Size: 11.68GB]]></description>
+      <pubDate>Mon, 01 Jan 2024 08:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>[Sample] Harbor Lanterns (BDRip 1920x1080 x264 FLAC)</title>
+      <description><![CDATA[<a href="magnet:?xt=urn:btih:TEST5555TEST5555TEST5555TEST5555">Magnet</a><br />
+        Size: 105.66GB]]></description>
+      <pubDate>Mon, 01 Jan 2024 07:00:00 +0000</pubDate>
+    </item>
+  </channel>
+</rss>

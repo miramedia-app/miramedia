@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 @import "shadcn/tailwind.css";
 /* fumadocs CSS moved to src/app/(docs)/docs.css and imported only by the
    docs layout. Keeps the dashboard CSS bundle smaller. */
@@ -91,6 +90,8 @@
 /* Fumadocs theme var mappings moved to (docs)/docs.css alongside fumadocs CSS. */
 
 @theme inline {
+  /* Blinking caret of ui/input-otp (was provided by tw-animate-css). */
+  --animate-caret-blink: caret-blink 1.25s ease-out infinite;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -145,5 +146,17 @@
 
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+@keyframes caret-blink {
+  0%,
+  70%,
+  100% {
+    opacity: 1;
+  }
+  20%,
+  50% {
+    opacity: 0;
   }
 }

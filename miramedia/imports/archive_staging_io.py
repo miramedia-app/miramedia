@@ -8,7 +8,7 @@ import logging
 import os
 import stat
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import PurePosixPath
 
@@ -82,7 +82,7 @@ def mkdir_entry(
 
 
 @contextmanager
-def open_entry_for_write(staging_fd: int, entry_name: str) -> Iterator[int]:
+def open_entry_for_write(staging_fd: int, entry_name: str) -> Generator[int]:
     """Open a regular file for writing relative to ``staging_fd``."""
     _validate_entry_name(entry_name)
     parts = PurePosixPath(entry_name).parts

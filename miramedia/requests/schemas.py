@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from miramedia.core.schemas import ResponseModel
+
 MediaRequestId = typing.NewType("MediaRequestId", UUID)
 
 
@@ -27,7 +29,7 @@ class RequestSource(StrEnum):
     seerr = "seerr"
 
 
-class MediaRequest(BaseModel):
+class MediaRequest(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: MediaRequestId = Field(
@@ -73,5 +75,5 @@ class MediaRequestUpdate(BaseModel):
     note: str | None = None
 
 
-class MediaRequestCount(BaseModel):
+class MediaRequestCount(ResponseModel):
     pending: int = 0

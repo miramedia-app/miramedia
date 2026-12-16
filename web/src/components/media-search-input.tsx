@@ -39,9 +39,11 @@ export function MediaSearchInput({
 
   // React Query handles dedup, caching, and request cancellation on unmount
   // — so the prior pattern of fire-and-forget promises (which could leak
-  // setState calls after unmount) is no longer needed.
+  // setState calls after unmount) is no longer needed. The "suggestions"
+  // suffix keeps these capped rows out of the full-search cache entry while
+  // sharing its ["media-search", mediaType] invalidation prefix.
   const suggestionsQuery = useQuery({
-    queryKey: ["media-search", mediaType, debouncedQuery],
+    queryKey: ["media-search", mediaType, debouncedQuery, "suggestions"],
     queryFn: ({ signal }) => fetchMediaSuggestions(mediaType, debouncedQuery, signal),
     enabled: debouncedQuery.length >= 2,
     staleTime: 60 * 1000,
@@ -100,8 +102,15 @@ export function MediaSearchInput({
   }
 
   function clear() {
+    // Drop pending input work so a late debounce or blur can't reopen or
+    // close the dropdown for the next search.
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = null;
+    if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
+    blurTimeoutRef.current = null;
     onValueChange("");
     setDebouncedQuery("");
+    setSelectedIndex(-1);
     setShowDropdown(false);
     inputRef.current?.focus();
   }

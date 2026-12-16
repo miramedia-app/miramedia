@@ -191,13 +191,9 @@ async def _rebuild_queue() -> None:
         from miramedia.background_services import bg_imports_service
         from miramedia.imports.queue.sync import rebuild_import_queue
 
+        # Scan/bulk import has no per-torrent SSE event of its own; the rebuild
+        # publishes the refresh that makes the imports dashboard refetch.
         async with bg_imports_service() as (db, service):
             await rebuild_import_queue(db, service)
-        # Scan/bulk import has no per-torrent SSE event of its own; push a
-        # refresh so the imports dashboard refetches the rebuilt queue live
-        # instead of waiting for a manual reload or the 5-min scheduler tick.
-        from miramedia.events.bus import Event, get_event_bus
-
-        get_event_bus().publish(Event(type="torrent.refresh"))
     except Exception:
         log.exception("Import queue rebuild failed")

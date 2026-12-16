@@ -1,0 +1,43 @@
+---
+title: Encodes
+description: "How the native library encode queue checks, converts, and replaces imported files."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+The Encodes queue checks imported movie and episode files against the shared
+profile in [configuration](/docs/configuration/encode). Native Encodes are
+off by default. A scan queues files that do not match the profile. The queue
+page lets a superuser scan, pause or resume work, cancel a running job, and
+retry a failed or cancelled job.
+
+Before replacement, MiraMedia checks the output. A failed encode keeps the
+original. A successful encode replaces the library file only after the
+output passes verification. See [file safety and track limits](/docs/configuration/encode#file-safety-and-track-limits)
+for hardlink, HDR, and subtitle behavior.
+
+## Encodes and Status
+
+**System → Encodes** is the queue and control page. Use it for queue actions
+and job history.
+
+**System → Status → Encodes** is a read-only status snapshot. It shows
+queue counts, current running jobs and progress, recent failures, and
+available native encoder status. It has no pause, cancel, retry, or scan
+controls. Use **System → Encodes** to change queue state.
+
+## Preview before you enable
+
+**System → Settings → Encodes** has **Encode Preview** and **Compare Stored
+Reports**. A preview reports which imported files a scan would queue. It does
+not replace library files. Compare stored reports when you change the profile
+and want to see the difference. Turn on **Native Encodes** only after the
+preview lists the files you want to convert.
+
+<Callout type="info">
+
+Only the built-in native ffmpeg encoder is described here. Do not configure
+external encode services through MiraMedia unless a later release documents
+an implemented integration.
+
+</Callout>

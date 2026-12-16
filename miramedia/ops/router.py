@@ -5,17 +5,17 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
 from sqlalchemy import text
 
 from miramedia.auth.users import current_superuser
+from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/ops", tags=["ops"])
 
 
-class OpsSummary(BaseModel):
+class OpsSummary(ResponseModel):
     slow_queries: list[dict]
     pool: dict
 

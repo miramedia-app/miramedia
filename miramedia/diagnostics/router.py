@@ -11,8 +11,19 @@ from starlette import status
 from miramedia.auth.users import current_superuser
 from miramedia.database import DbSessionDependency
 from miramedia.diagnostics.database import get_database_diagnostics
+from miramedia.diagnostics.notifications import (
+    SessionFactory,
+    background_session_factory,
+    get_notification_delivery_diagnostics,
+)
 from miramedia.diagnostics.scheduler import get_scheduler_diagnostics
-from miramedia.diagnostics.schemas import DiagnosticsDatabase, DiagnosticsScheduler
+from miramedia.diagnostics.schemas import (
+    DiagnosticsDatabase,
+    DiagnosticsNotificationDelivery,
+    DiagnosticsScheduler,
+)
+from miramedia.encode.schemas import EncodeStatus
+from miramedia.encode.service import EncodeService
 from miramedia.exceptions import NotFoundError
 from miramedia.storage.dependencies import storage_health_service_dep
 from miramedia.storage.schemas import (
@@ -49,7 +60,7 @@ async def list_diagnostics_storage_files(
     ] = INTEGRITY_MISMATCH_DEFAULT_LIMIT,
     state: Annotated[ListFilterState | None, Query()] = None,
     media_type: Annotated[Literal["show", "movie"] | None, Query()] = None,
-    q: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=200, pattern=r"^[^\x00]*$")] = None,
 ) -> PaginatedStorageHealthFiles:
     return await service.list_files(
         offset=offset,
@@ -87,3 +98,15 @@ async def get_diagnostics_scheduler(
     db: DbSessionDependency,
 ) -> DiagnosticsScheduler:
     return await get_scheduler_diagnostics(db)
+
+
+@router.get("/notifications", status_code=status.HTTP_200_OK)
+async def get_diagnostics_notifications(
+    factory: Annotated[SessionFactory | None, Depends(background_session_factory)],
+) -> DiagnosticsNotificationDelivery:
+    return await get_notification_delivery_diagnostics(factory)
+
+
+@router.get("/encode", status_code=status.HTTP_200_OK)
+async def get_diagnostics_encode(db: DbSessionDependency) -> EncodeStatus:
+    return await EncodeService(db).status()

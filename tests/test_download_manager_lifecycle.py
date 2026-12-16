@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from unittest.mock import MagicMock
 
-import httpx
+import httpx2
 import pytest
 
 from miramedia.config import MiraMediaConfig
@@ -43,17 +43,17 @@ def test_sabnzbd_construction_does_no_network_io(
     sabnzbd.port = 8080
     sabnzbd.api_key = "test-key"
 
-    def _reject_io(_request: httpx.Request) -> httpx.Response:
+    def _reject_io(_request: httpx2.Request) -> httpx2.Response:
         msg = "network I/O during construction"
         raise AssertionError(msg)
 
-    real_httpx_client = httpx.Client
+    real_httpx_client = httpx2.Client
 
-    def _client_factory(*_args: object, **_kwargs: object) -> httpx.Client:
-        return real_httpx_client(transport=httpx.MockTransport(_reject_io))
+    def _client_factory(*_args: object, **_kwargs: object) -> httpx2.Client:
+        return real_httpx_client(transport=httpx2.MockTransport(_reject_io))
 
     monkeypatch.setattr(
-        "miramedia.torrents.backends.sabnzbd_http.httpx.Client",
+        "miramedia.torrents.backends.sabnzbd_http.httpx2.Client",
         _client_factory,
     )
 

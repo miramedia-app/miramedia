@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Sequence
@@ -55,11 +56,12 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, Generic, Literal, Protocol, TypeVar, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.config import LibraryItem, MiraMediaConfig
+from miramedia.core.schemas import LibraryMoveResult
 from miramedia.exceptions import BadRequestError
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
@@ -407,6 +409,193 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         await self._bridge_native_added_status(annotated)
         return annotated
 
+    _MOVE_ROOTS_SEPARATE_MSG = "Source and target library directories must be separate"
+    _MOVE_ROOTS_VERIFY_MSG = "Cannot verify library move directories"
+
+    @staticmethod
+    def _resolve_move_root(path: Path) -> Path:
+        try:
+            return path.resolve(strict=True)
+        except FileNotFoundError:
+            return path.resolve(strict=False)
+
+    @classmethod
+    def _require_resolved_path_inspectable(cls, resolved: Path) -> None:
+        current = resolved
+        while True:
+            try:
+                if current.exists() and not current.is_dir():
+                    raise ValueError(cls._MOVE_ROOTS_VERIFY_MSG)
+                current.stat()
+            except FileNotFoundError:
+                parent = current.parent
+                if parent == current:
+                    return
+                current = parent
+            except OSError as exc:
+                raise ValueError(cls._MOVE_ROOTS_VERIFY_MSG) from exc
+            else:
+                return
+
+    @staticmethod
+    def _deepest_existing_ancestor(resolved: Path) -> Path:
+        current = resolved
+        while True:
+            try:
+                current.stat()
+            except FileNotFoundError:
+                parent = current.parent
+                if parent == current:
+                    return current
+                current = parent
+            except OSError:
+                raise
+            else:
+                return current
+
+    class _MoveRootProbe:
+        """One lazily created marker file that identifies a directory by content.
+
+        Used only when a filesystem reports no inode identity (``st_ino == 0``,
+        some SMB/CIFS and FUSE mounts): if the marker created in ``directory``
+        is visible through another path, both paths are the same directory.
+        """
+
+        def __init__(self, directory: Path, *, required: bool) -> None:
+            self.directory = directory
+            self.required = required
+            self.name: str | None = None
+            self._attempted = False
+
+        def get(self) -> str | None:
+            if not self._attempted:
+                self._attempted = True
+                name = f".miramedia-move-probe-{uuid4().hex}"
+                try:
+                    fd = os.open(
+                        self.directory / name,
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                        0o600,
+                    )
+                except OSError:
+                    log.debug(
+                        "Cannot create move probe in %s", self.directory, exc_info=True
+                    )
+                else:
+                    self.name = name  # set before close so remove() cleans up
+                    os.close(fd)
+            return self.name
+
+        def remove(self) -> None:
+            if self.name is None:
+                return
+            try:
+                (self.directory / self.name).unlink(missing_ok=True)
+            except OSError:
+                log.debug(
+                    "Cannot remove move probe in %s", self.directory, exc_info=True
+                )
+
+    @classmethod
+    def _move_root_samefile(
+        cls, left: Path, right: Path, probe: _MoveRootProbe
+    ) -> bool:
+        try:
+            left_stat = left.stat()
+            right_stat = right.stat()
+        except FileNotFoundError:
+            return False
+        if left_stat.st_ino and right_stat.st_ino:
+            return os.path.samestat(left_stat, right_stat)
+        probe_name = probe.get()
+        if probe_name is None:
+            if not probe.required:
+                # Metadata-only reassignment touches no files: best effort is enough.
+                return cls._resolve_move_root(left) == cls._resolve_move_root(right)
+            # No inode identity and no writable probe: identity is unknowable.
+            # A file move must write to both roots anyway, so refuse, never guess.
+            msg = "move root identity is unavailable"
+            raise OSError(msg)
+        return (right / probe_name).exists()
+
+    @staticmethod
+    def _move_root_suffix_prefix_equal(
+        left: tuple[str, ...], right_prefix: tuple[str, ...]
+    ) -> bool:
+        return left == right_prefix
+
+    @dataclass(frozen=True, slots=True)
+    class _MoveRootView:
+        anchor: Path
+        suffix: tuple[str, ...]
+
+    @classmethod
+    def _move_root_view(cls, path: Path) -> tuple[Path, _MoveRootView]:
+        resolved = cls._resolve_move_root(path)
+        cls._require_resolved_path_inspectable(resolved)
+        anchor = cls._deepest_existing_ancestor(resolved)
+        suffix = resolved.relative_to(anchor).parts
+        return resolved, cls._MoveRootView(anchor=anchor, suffix=suffix)
+
+    @classmethod
+    def _is_same_or_ancestor(
+        cls, left: _MoveRootView, right: _MoveRootView, *, transfers_files: bool
+    ) -> bool:
+        probe = cls._MoveRootProbe(left.anchor, required=transfers_files)
+        try:
+            current = right.anchor
+            while True:
+                if not left.suffix and cls._move_root_samefile(
+                    left.anchor, current, probe
+                ):
+                    return True
+                parent = current.parent
+                if parent == current:
+                    break
+                current = parent
+
+            for prefix_len in range(1, len(right.suffix) + 1):
+                missing_prefix = right.suffix[:prefix_len]
+                if cls._move_root_samefile(
+                    left.anchor, right.anchor, probe
+                ) and cls._move_root_suffix_prefix_equal(left.suffix, missing_prefix):
+                    return True
+            return False
+        finally:
+            probe.remove()
+
+    @classmethod
+    def _validate_move_roots(cls, old_root: Path, new_root: Path) -> bool:
+        """Reject unsafe moves; return whether the source root exists.
+
+        The caller must use this answer, not a later ``exists()`` check, so a
+        source that appears after validation is never copied unvalidated.
+        """
+        separate = cls._MOVE_ROOTS_SEPARATE_MSG
+        verify = cls._MOVE_ROOTS_VERIFY_MSG
+        try:
+            resolved_old, src = cls._move_root_view(old_root)
+            resolved_new, dst = cls._move_root_view(new_root)
+        except ValueError:
+            raise
+        except OSError as exc:
+            raise ValueError(verify) from exc
+
+        if resolved_old == resolved_new:
+            raise ValueError(separate)
+
+        # A missing source root only reassigns the library; nothing is copied.
+        transfers_files = not src.suffix
+        try:
+            overlaps = cls._is_same_or_ancestor(
+                src, dst, transfers_files=transfers_files
+            ) or cls._is_same_or_ancestor(dst, src, transfers_files=transfers_files)
+        except OSError as exc:
+            raise ValueError(verify) from exc
+        if overlaps:
+            raise ValueError(separate)
+        return transfers_files
+
     @staticmethod
     def _link_tree(src_root: Path, dst_root: Path) -> tuple[int, list[str]]:
         local_moved = 0
@@ -431,13 +620,15 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         target_library: str,
         *,
         delete_source: bool = True,
-    ) -> dict:
+    ) -> LibraryMoveResult:
         """Re-home a title's directory under a different configured library."""
         if target_library not in self._valid_library_names():
             raise ValueError(self._unknown_library_message(target_library))
 
         if self._media_library_name(media) == target_library:
-            return {"moved": 0, "skipped": True, "reason": "already in target library"}
+            return LibraryMoveResult(
+                moved=0, skipped=True, reason="already in target library"
+            )
 
         old_root = self.get_root_media_directory(media)
         original_library = media.library
@@ -447,28 +638,34 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         finally:
             media.library = original_library
 
-        if not old_root.exists():
-            await self._set_media_library(self._media_id(media), target_library)
-            return {"moved": 0, "skipped": True, "reason": "source directory missing"}
-
-        new_root.mkdir(parents=True, exist_ok=True)
-
         from miramedia.database import release_session_before_external_io
 
         await release_session_before_external_io(self.media_repository.db)
+        source_exists = await asyncio.to_thread(
+            self._validate_move_roots, old_root, new_root
+        )
+
+        if not source_exists:
+            await self._set_media_library(self._media_id(media), target_library)
+            return LibraryMoveResult(
+                moved=0, skipped=True, reason="source directory missing"
+            )
+
+        new_root.mkdir(parents=True, exist_ok=True)
+
         moved, errors = await asyncio.to_thread(self._link_tree, old_root, new_root)
 
         if errors:
             log.warning(
                 "%s partial: %d errors", self._move_library_log_label(), len(errors)
             )
-            return {
-                "moved": moved,
-                "errors": errors,
-                "old_root": str(old_root),
-                "new_root": str(new_root),
-                "library_changed": False,
-            }
+            return LibraryMoveResult(
+                moved=moved,
+                errors=errors,
+                old_root=str(old_root),
+                new_root=str(new_root),
+                library_changed=False,
+            )
 
         await self._set_media_library(self._media_id(media), target_library)
 
@@ -478,13 +675,13 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
             except OSError as exc:
                 errors.append(f"remove source: {exc}")
 
-        return {
-            "moved": moved,
-            "errors": errors,
-            "old_root": str(old_root),
-            "new_root": str(new_root),
-            "library_changed": True,
-        }
+        return LibraryMoveResult(
+            moved=moved,
+            errors=errors,
+            old_root=str(old_root),
+            new_root=str(new_root),
+            library_changed=True,
+        )
 
     async def reconcile_orphaned_failed_imports(self) -> int:
         """Heal ghost failed file rows whose library file is already on disk."""
@@ -580,48 +777,52 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
     async def refresh_metadata_with_fallback(self, media: TMedia) -> None:
         """Refresh metadata using the best enabled provider."""
         from miramedia.database import release_session_before_external_io
+        from miramedia.metadata.cache import forced_metadata_refresh
         from miramedia.metadata.dependencies import get_all_enabled_providers
 
-        try:
-            provider = _metadata_provider_for(media.metadata_provider)
-        except Exception:
-            provider = None
-
-        if provider is not None:
-            await self._refresh_update_metadata(media, provider)
-            return
-
-        imdb_id = media.imdb_id
-        if imdb_id:
-            for p in get_all_enabled_providers():
-                await release_session_before_external_io(self.media_repository.db)
-                fresh = await asyncio.to_thread(self._metadata_by_imdb, p, imdb_id)
-                if fresh:
-                    await self._refresh_update_metadata(media, p, fresh_data=fresh)
-                    return
-
-        target_name = media.name.lower().strip()
-        year = media.year
-        for p in get_all_enabled_providers():
+        with forced_metadata_refresh():
             try:
-                await release_session_before_external_io(self.media_repository.db)
-                results = await asyncio.to_thread(self._search_provider, p, media.name)
-            except Exception:  # noqa: S112
-                continue
-            for result in results:
-                if result.name.lower().strip() != target_name:
-                    continue
-                if year and result.year and result.year != year:
-                    continue
-                await release_session_before_external_io(self.media_repository.db)
-                fresh = await asyncio.to_thread(
-                    self._fetch_metadata, p, result.external_id
-                )
-                if fresh:
-                    await self._refresh_update_metadata(media, p, fresh_data=fresh)
-                    return
+                provider = _metadata_provider_for(media.metadata_provider)
+            except Exception:
+                provider = None
 
-        raise BadRequestError(self._refresh_not_found_message(media))
+            if provider is not None:
+                await self._refresh_update_metadata(media, provider)
+                return
+
+            imdb_id = media.imdb_id
+            if imdb_id:
+                for p in get_all_enabled_providers():
+                    await release_session_before_external_io(self.media_repository.db)
+                    fresh = await asyncio.to_thread(self._metadata_by_imdb, p, imdb_id)
+                    if fresh:
+                        await self._refresh_update_metadata(media, p, fresh_data=fresh)
+                        return
+
+            target_name = media.name.lower().strip()
+            year = media.year
+            for p in get_all_enabled_providers():
+                try:
+                    await release_session_before_external_io(self.media_repository.db)
+                    results = await asyncio.to_thread(
+                        self._search_provider, p, media.name
+                    )
+                except Exception:  # noqa: S112
+                    continue
+                for result in results:
+                    if result.name.lower().strip() != target_name:
+                        continue
+                    if year and result.year and result.year != year:
+                        continue
+                    await release_session_before_external_io(self.media_repository.db)
+                    fresh = await asyncio.to_thread(
+                        self._fetch_metadata, p, result.external_id
+                    )
+                    if fresh:
+                        await self._refresh_update_metadata(media, p, fresh_data=fresh)
+                        return
+
+            raise BadRequestError(self._refresh_not_found_message(media))
 
     async def _download_and_link_torrent(
         self,
@@ -938,9 +1139,21 @@ async def _try_auto_download_media_id_impl(
             )
 
 
-async def _auto_download_for_show_impl(show: Show, max_downloads: int) -> None:
+def _show_view_for_season_scope(show: Show, season_number: int | None) -> Show:
+    """Immutable show view limited to one season (request fulfillment)."""
+    if season_number is None:
+        return show
+    seasons = [s for s in show.seasons if int(s.number) == season_number]
+    return show.model_copy(update={"seasons": seasons})
+
+
+async def _auto_download_for_show_impl(
+    show: Show, max_downloads: int, *, season_number: int | None = None
+) -> None:
     """Self-contained auto-download for a single show."""
     from miramedia.background_services import bg_show_service
+
+    show = _show_view_for_season_scope(show, season_number)
 
     if show.skipped:
         log.debug("Auto-download: skipping %s (show marked as skipped)", show.name)

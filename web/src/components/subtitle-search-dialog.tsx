@@ -4,9 +4,26 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Captions, CaptionsOff, Loader2 } from "lucide-react";
-import apiClient from "@/lib/api/client";
-import { pLimit } from "@/lib/p-limit";
-import type { components } from "@/lib/api/api";
+import { ApiError } from "@/lib/api/fetch";
+import {
+  getEpisodeSubtitleStatus,
+  getMovieSubtitleStatus,
+  getShowSubtitleStatus,
+  searchEpisodeSubtitles,
+  searchMovieSubtitles,
+} from "@/lib/api/gen/endpoints/subtitles/subtitles";
+import type {
+  EpisodeSubtitleStatus,
+  SubtitleSearchResponse,
+  SubtitleStatus,
+} from "@/lib/api/gen/models";
+import {
+  runSubtitleSearchBatch,
+  subtitleBatchNotices,
+  subtitleSearchHit,
+  type SubtitleBatchNotice,
+  type SubtitleSearchHit,
+} from "@/lib/subtitle-search-batch";
 import {
   Dialog,
   DialogContent,
@@ -17,9 +34,6 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-
-type SubtitleStatus = components["schemas"]["SubtitleStatus"];
-type EpisodeSubtitleStatus = components["schemas"]["EpisodeSubtitleStatus"];
 
 type EpisodeMode = {
   mode: "episode";
@@ -52,30 +66,12 @@ type TriggerOpts = { triggerLabel?: string };
 
 type Props = (EpisodeMode | ShowMode | MovieMode) & TriggerOpts;
 
-type SearchResult = { downloaded: string[]; count: number };
-
-async function loadEpisodeStatus(
-  episodeId: string,
-  signal?: AbortSignal,
-): Promise<SubtitleStatus | null> {
-  const { data, error } = await apiClient.GET("/api/v1/subtitles/episodes/{episode_id}/status", {
-    params: { path: { episode_id: episodeId } },
-    signal,
-  });
-  if (error) throw error;
-  return data ?? null;
+function loadEpisodeStatus(episodeId: string, signal?: AbortSignal): Promise<SubtitleStatus> {
+  return getEpisodeSubtitleStatus(episodeId, { signal });
 }
 
-async function loadMovieStatus(
-  movieId: string,
-  signal?: AbortSignal,
-): Promise<SubtitleStatus | null> {
-  const { data, error } = await apiClient.GET("/api/v1/subtitles/movies/{movie_id}/status", {
-    params: { path: { movie_id: movieId } },
-    signal,
-  });
-  if (error) throw error;
-  return data ?? null;
+function loadMovieStatus(movieId: string, signal?: AbortSignal): Promise<SubtitleStatus> {
+  return getMovieSubtitleStatus(movieId, { signal });
 }
 
 async function loadShowStatus(
@@ -83,34 +79,32 @@ async function loadShowStatus(
   seasonNumber?: number,
   signal?: AbortSignal,
 ): Promise<EpisodeSubtitleStatus[]> {
-  const { data, error } = await apiClient.GET("/api/v1/subtitles/shows/{show_id}/status", {
-    params: {
-      path: { show_id: showId },
-      query: seasonNumber !== undefined ? { season_number: seasonNumber } : {},
-    },
-    signal,
-  });
-  if (error) throw error;
-  return data?.episodes ?? [];
-}
-
-async function searchEpisode(episodeId: string): Promise<SearchResult | null> {
-  const { data, response } = await apiClient.POST(
-    "/api/v1/subtitles/episodes/{episode_id}/search",
-    {
-      params: { path: { episode_id: episodeId } },
-    },
+  const data = await getShowSubtitleStatus(
+    showId,
+    seasonNumber !== undefined ? { season_number: seasonNumber } : {},
+    { signal },
   );
-  if (!response.ok) return null;
-  return (data ?? null) as SearchResult | null;
+  return data.episodes ?? [];
 }
 
-async function searchMovie(movieId: string): Promise<SearchResult | null> {
-  const { data, response } = await apiClient.POST("/api/v1/subtitles/movies/{movie_id}/search", {
-    params: { path: { movie_id: movieId } },
-  });
-  if (!response.ok) return null;
-  return (data ?? null) as SearchResult | null;
+/** An HTTP failure is a miss (null). A transport failure still throws. */
+async function searchHit(
+  search: () => Promise<SubtitleSearchResponse>,
+): Promise<SubtitleSearchHit | null> {
+  try {
+    return subtitleSearchHit(await search());
+  } catch (err) {
+    if (err instanceof ApiError) return null;
+    throw err;
+  }
+}
+
+function searchEpisode(episodeId: string): Promise<SubtitleSearchHit | null> {
+  return searchHit(() => searchEpisodeSubtitles(episodeId));
+}
+
+function searchMovie(movieId: string): Promise<SubtitleSearchHit | null> {
+  return searchHit(() => searchMovieSubtitles(movieId));
 }
 
 // Concurrency cap for season-wide subtitle searches. Backend providers can
@@ -172,10 +166,17 @@ export function SubtitleSearchDialog(props: Props) {
     void queryClient.invalidateQueries({ queryKey: ["subtitles"] });
   }
 
+  function publishSubtitleBatchNotice(notice: SubtitleBatchNotice) {
+    if (notice.level === "success") toast.success(notice.message);
+    else if (notice.level === "info") toast.info(notice.message);
+    else if (notice.level === "warning") toast.warning(notice.message);
+    else toast.error(notice.message);
+  }
+
   async function handleSearch() {
     setIsSearching(true);
     try {
-      let result: SearchResult | null = null;
+      let result: SubtitleSearchHit | null = null;
       if (props.mode === "episode") {
         result = await searchEpisode(props.episodeId);
       } else if (props.mode === "movie") {
@@ -212,29 +213,24 @@ export function SubtitleSearchDialog(props: Props) {
         toast.info("All downloaded episodes already have subtitles.");
         return;
       }
-      let completed = 0;
-      let foundCount = 0;
       // Bounded concurrency — many providers + many episodes would otherwise
       // fan out hundreds of requests at once.
-      await pLimit(SEARCH_CONCURRENCY, missing, async (ep) => {
-        setSeasonProgress(`Searching ${completed + 1}/${missing.length} episodes...`);
-        try {
-          const result = await searchEpisode(ep.episode_id);
-          if (result && result.count > 0) foundCount++;
-        } catch {
-          /* continue */
-        }
-        completed++;
+      const counts = await runSubtitleSearchBatch(missing, (ep) => searchEpisode(ep.episode_id), {
+        concurrency: SEARCH_CONCURRENCY,
+        onProgress: (started, total) => {
+          setSeasonProgress(`Searching ${started}/${total} episodes...`);
+        },
       });
       setSeasonProgress("Refreshing status...");
-      await showQuery.refetch();
-      setSeasonProgress("");
-      if (foundCount > 0) {
-        toast.success(`Downloaded subtitles for ${foundCount}/${missing.length} episodes.`);
-      } else {
-        toast.info(
-          `No subtitles found for any of the ${missing.length} episodes. Check system logs for details.`,
-        );
+      let refreshFailed = false;
+      try {
+        const refreshed = await showQuery.refetch();
+        refreshFailed = refreshed.isError;
+      } catch {
+        refreshFailed = true;
+      }
+      for (const notice of subtitleBatchNotices(counts, refreshFailed)) {
+        publishSubtitleBatchNotice(notice);
       }
       notifyUpdate();
     } catch {

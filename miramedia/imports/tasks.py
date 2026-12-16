@@ -1,7 +1,7 @@
 """Background tasks for the imports feature.
 
 * ``run_library_scan_task`` — wraps the pure ``imports.scan.scan_libraries``
-  walk in a taskiq task, performs optional auto-import of high-confidence
+  walk in a background task, performs optional auto-import of high-confidence
   matches, persists the remaining candidates into ``scan_result_cache``, and
   updates the ``scan_run`` singleton so the imports UI can poll progress.
 
@@ -17,9 +17,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from miramedia.imports.schemas import ScanRunState
-from miramedia.scheduler import interactive_broker
+from miramedia.task_runtime import task
 
 if TYPE_CHECKING:
+    from miramedia.imports.repository import ImportsRepository
     from miramedia.torrents.schemas import MediaType
 
 log = logging.getLogger(__name__)
@@ -145,6 +146,27 @@ async def _auto_import_item(
         )
 
 
+async def _load_scan_cache_snapshot(
+    repo: ImportsRepository,
+) -> tuple[list[tuple[str, dict]], dict[str, dict]]:
+    """Read one cache snapshot and the terminal rows inside it."""
+    loaded = await repo.list_scan_cache_snapshot()
+    terminal_rows = [
+        (directory, payload)
+        for directory, payload in loaded.items()
+        if isinstance(payload, dict) and payload.get("status") in {"imported", "failed"}
+    ]
+    return terminal_rows, loaded
+
+
+async def _publish_scan_cache(
+    repo: ImportsRepository,
+    pairs: list[tuple[str, dict]],
+    snapshot: dict[str, dict],
+) -> None:
+    await repo.reconcile_scan_cache(pairs, snapshot)
+
+
 async def _scan_and_cache() -> None:
     """Run the pure scan, optionally auto-import strong matches, cache the
     rest, and maintain the scan_run singleton.
@@ -160,10 +182,13 @@ async def _scan_and_cache() -> None:
     * Phase 2 (no DB): ``scan_libraries`` walks the filesystem + fans out
       provider HTTP. It self-manages a short read-phase session internally;
       no service-bound session crosses the walk.
-    * Phase 3 (DB read): list terminal scan cache + tracked-id sets.
+    * Phase 3 (DB read): copy the cache snapshot. Terminal rows are the
+      imported and failed payloads in that copy. Then read tracked-id sets.
     * Phase 4 (per-item, no outer DB): auto-import loop opens a fresh
       bg session per item via ``_auto_import_item`` + follow-up.
-    * Phase 5 (DB write): replace_scan_cache + mark scan_run done.
+    * Phase 5 (DB write): reconcile the snapshot with discovered rows,
+      then mark scan_run done. The administrative cache clear stays on
+      ``replace_scan_cache([])``.
     """
     lock = _get_scan_lock()
     if lock.locked():
@@ -206,10 +231,11 @@ async def _scan_and_cache_body() -> None:
             ignored_paths = set(await ImportsRepository(db=db).list_ignored_paths())
         response = await scan_libraries(ignored_paths)
 
-        # Phase 3: short read to compute terminal-cache reconciliation.
+        # Phase 3: short read. The snapshot is taken here, before auto-import
+        # and before publish, so a later claim does not look like scan input.
         async with background_session() as db:
             repo = ImportsRepository(db=db)
-            terminal_rows = await repo.list_terminal_scan_cache()
+            terminal_rows, snapshot = await _load_scan_cache_snapshot(repo)
         async with bg_show_service() as show_service:
             tracked_show_ids = {
                 str(show_id) for show_id in await show_service.get_all_show_ids()
@@ -295,10 +321,10 @@ async def _scan_and_cache_body() -> None:
                 continue
             pairs.append((item.directory, item.model_dump(mode="json")))
 
-        # Phase 5: writeback + mark scan_run done (short session).
+        # Phase 5: conditional publish + mark scan_run done (short session).
         async with background_session() as db:
             repo = ImportsRepository(db=db)
-            await repo.replace_scan_cache(pairs)
+            await _publish_scan_cache(repo, pairs, snapshot)
             actionable_count = sum(
                 1 for _, p in pairs if (p or {}).get("status") != "imported"
             )
@@ -327,10 +353,10 @@ async def _scan_and_cache_body() -> None:
 
 # Manual scan trigger (user clicks "Scan now" in /dashboard/imports). The
 # scheduled equivalent ``scheduled_library_scan_task`` lives on the background
-# broker and calls the same underlying ``_scan_and_cache`` helper — but when
+# lane and calls the same underlying ``_scan_and_cache`` helper — but when
 # a user explicitly clicks Scan they want it to start NOW, not queue behind
 # a multi-minute auto-import sweep.
-@interactive_broker.task(labels={"priority": "interactive"})
+@task("interactive")
 async def run_library_scan_task() -> None:
     """Walk all library roots, auto-import strong matches, cache the rest.
 
@@ -343,7 +369,7 @@ async def run_library_scan_task() -> None:
 # Per-item user-driven resolve from /dashboard/imports (manual map, retry,
 # ignore). Bounded I/O per call, but the user is staring at the UI waiting
 # for it to flip out of "queued" — interactive lane.
-@interactive_broker.task(labels={"priority": "interactive"})
+@task("interactive")
 async def resolve_import_task(body_json: dict) -> None:
     """Resolve a single imports-page item in the background.
 

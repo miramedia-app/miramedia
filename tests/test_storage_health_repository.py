@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy.sql.selectable import Select
+from sqlalchemy.sql.selectable import CompoundSelect, Select
 
 from miramedia.storage.repository import StorageHealthRepository
 from miramedia.storage.states import SHA1_MISMATCH_LIKE
@@ -50,8 +50,12 @@ class _RecordingSession:
 
     async def execute(self, stmt: Any) -> _Result:
         self.executes.append(stmt)
-        assert isinstance(stmt, Select)
+        assert isinstance(stmt, (Select, CompoundSelect))
         return _Result(row=self.count_row, rows=self.rows)
+
+
+def _sql_union(stmt: Select | CompoundSelect) -> str:
+    return str(stmt.compile(compile_kwargs={"literal_binds": True})).lower()
 
 
 def _sql(stmt: Select) -> str:
@@ -106,13 +110,43 @@ def test_paginate_keys_limit_applied_in_sql() -> None:
     assert "sha1 mismatch%" in sql
 
 
-def test_paginate_search_joins_title() -> None:
+def test_paginate_search_uses_icu_strpos_not_ilike() -> None:
     repo = StorageHealthRepository(_RecordingSession())  # type: ignore[arg-type]
     sql = _sql(repo._keys_select(media_type="show", state=None, q="Sev"))
-    assert "like" in sql
-    assert "show.name" in sql or ".name" in sql
+    assert "ilike" not in sql
+    assert "und-x-icu" in sql
+    assert "strpos" in sql
+    assert "show.name" not in sql or "join show" not in sql.replace("\n", " ")
     movie_sql = _sql(repo._keys_select(media_type="movie", state=None, q="Sev"))
-    assert "like" in movie_sql
+    assert "ilike" not in movie_sql
+    assert "strpos" in movie_sql
+
+
+def test_list_title_library_pairs_union_projects_kind_and_name() -> None:
+    session = _RecordingSession(
+        rows=[("show", "NAS"), ("movie", "NAS"), ("show", "NAS")],
+    )
+    repo = StorageHealthRepository(session)  # type: ignore[arg-type]
+    pairs = _run(repo.list_title_library_pairs())
+    assert len(session.executes) == 1
+    sql = _sql_union(session.executes[0])
+    assert "union" in sql
+    assert "'show'" in sql or "show" in sql
+    assert "'movie'" in sql or "movie" in sql
+    assert pairs == [("movie", "NAS"), ("show", "NAS")]
+
+
+def test_list_title_library_pairs_skips_default_and_blank() -> None:
+    session = _RecordingSession(
+        rows=[
+            ("show", "Default"),
+            ("movie", "  "),
+            ("show", " Offsite "),
+        ],
+    )
+    repo = StorageHealthRepository(session)  # type: ignore[arg-type]
+    pairs = _run(repo.list_title_library_pairs())
+    assert pairs == [("show", "Offsite")]
 
 
 def test_unknown_filter_excludes_mismatch_stamp() -> None:

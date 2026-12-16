@@ -1,4 +1,4 @@
-"""Unit tests for the indexer-site connectivity test (``_run_site_test``).
+"""Unit tests for the indexer-site connectivity test (``run_site_test``).
 
 DB-free: the repository and Cloudflare bypass are stubbed. The key behaviour
 under test is mirror failover — a preloaded native site whose primary mirror is
@@ -13,7 +13,7 @@ import asyncio
 from types import SimpleNamespace
 
 import miramedia.cloudflare as cf
-import miramedia.indexers.router as router
+import miramedia.indexers.site_test as site_test
 
 
 class _FakeResponse:
@@ -69,26 +69,40 @@ def _site() -> SimpleNamespace:
     )
 
 
-def _run(monkeypatch, get_impl, *, bypass_enabled: bool):
+def _run(
+    monkeypatch,
+    get_impl,
+    *,
+    bypass_enabled: bool,
+    site=None,
+    bypass=None,
+    repo=None,
+    probe_kwargs=None,
+):
     calls: list[str] = []
 
-    def fake_get(url, **_kwargs):
+    def fake_get(url, **kwargs):
         calls.append(url)
+        if probe_kwargs is not None:
+            probe_kwargs.append(kwargs)
         return get_impl(url)
 
-    monkeypatch.setattr(router.requests, "get", fake_get)
+    monkeypatch.setattr(site_test.requests, "get", fake_get)
+    default_bypass = SimpleNamespace(
+        config=SimpleNamespace(enabled=bypass_enabled),
+        get_cached_session=lambda _domain: None,
+        solve=lambda *_a, **_k: None,
+    )
     monkeypatch.setattr(
         cf,
         "get_cloudflare_bypass",
-        lambda: SimpleNamespace(
-            config=SimpleNamespace(enabled=bypass_enabled),
-            get_cached_session=lambda _domain: None,
-            solve=lambda *_a, **_k: None,
-        ),
+        lambda: bypass or default_bypass,
     )
 
     result = asyncio.run(
-        router._run_site_test(_site(), "site-1", _StubRepo(), progress=None)
+        site_test.run_site_test(
+            site or _site(), "site-1", repo or _StubRepo(), progress=None
+        )
     )
     return result, calls
 
@@ -151,7 +165,7 @@ def test_connection_error_log_never_contains_api_key(monkeypatch, caplog):
         err_msg = f"Max retries exceeded with url: {url}?{query}"
         raise _requests.ConnectionError(err_msg)
 
-    monkeypatch.setattr(router.requests, "get", fake_get)
+    monkeypatch.setattr(site_test.requests, "get", fake_get)
     monkeypatch.setattr(
         cf,
         "get_cloudflare_bypass",
@@ -164,7 +178,7 @@ def test_connection_error_log_never_contains_api_key(monkeypatch, caplog):
 
     with caplog.at_level(logging.DEBUG):
         result = asyncio.run(
-            router._run_site_test(site, "site-1", _StubRepo(), progress=None)
+            site_test.run_site_test(site, "site-1", _StubRepo(), progress=None)
         )
 
     assert result.success is False
@@ -173,3 +187,136 @@ def test_connection_error_log_never_contains_api_key(monkeypatch, caplog):
     )
     assert secret not in combined
     assert "mirror connection error" in combined
+
+
+def test_torznab_probe_sends_caps_and_apikey(monkeypatch):
+    site = SimpleNamespace(
+        name="MyTorznab",
+        site_type="torznab",
+        url="https://tz.example/api",
+        api_key="k123",
+        cloudflare_protected=False,
+    )
+    kwargs: list[dict] = []
+    result, calls = _run(
+        monkeypatch,
+        lambda _url: _ok_page(),
+        bypass_enabled=False,
+        site=site,
+        probe_kwargs=kwargs,
+    )
+
+    assert calls == ["https://tz.example/api"]
+    assert kwargs[0]["params"] == {"t": "caps", "apikey": "k123"}
+    assert kwargs[0]["timeout"] == 15
+    assert result.success is True
+
+
+def test_custom_site_cloudflare_flag_is_persisted_from_probe(monkeypatch):
+    repo = _StubRepo()
+    site = SimpleNamespace(
+        name="NotInRegistry",
+        site_type="torznab",
+        url="https://tz.example/api",
+        api_key="",
+        cloudflare_protected=False,
+    )
+    result, _calls = _run(
+        monkeypatch,
+        lambda _url: _cf_challenge(),
+        bypass_enabled=False,
+        site=site,
+        repo=repo,
+    )
+
+    assert len(repo.updates) == 1
+    assert repo.updates[0][1].cloudflare_protected is True
+    assert result.success is False
+    assert result.cloudflare_detected is True
+
+
+def test_preloaded_site_flag_not_written_when_it_matches_class(monkeypatch):
+    repo = _StubRepo()
+    result, _calls = _run(
+        monkeypatch,
+        lambda _url: _ok_page(),
+        bypass_enabled=False,
+        repo=repo,
+    )
+
+    assert result.success is True
+    assert repo.updates == []
+
+
+def test_http_error_reports_status_line(monkeypatch):
+    result, _calls = _run(
+        monkeypatch,
+        lambda _url: _FakeResponse(status_code=500, reason="Internal Server Error"),
+        bypass_enabled=False,
+    )
+
+    assert result.success is False
+    assert result.message == "HTTP 500: Internal Server Error"
+
+
+def test_timeout_on_every_mirror_reports_timeout(monkeypatch):
+    import requests
+
+    def timeout(_url):
+        raise requests.Timeout
+
+    result, calls = _run(monkeypatch, timeout, bypass_enabled=False)
+
+    assert result.success is False
+    assert result.message == "Connection timed out"
+    assert len(calls) > 1
+
+
+def test_cached_cloudflare_session_counts_as_success(monkeypatch):
+    bypass = SimpleNamespace(
+        config=SimpleNamespace(enabled=True),
+        get_cached_session=lambda _domain: object(),
+        solve=lambda *_a, **_k: None,
+    )
+    result, _calls = _run(
+        monkeypatch,
+        lambda _url: _cf_challenge(),
+        bypass_enabled=True,
+        bypass=bypass,
+    )
+
+    assert result.success is True
+    assert result.cloudflare_solved is True
+    assert "using cached Cloudflare bypass" in result.message
+
+
+def test_fresh_solve_failure_reports_challenge_not_cleared(monkeypatch):
+    bypass = SimpleNamespace(
+        config=SimpleNamespace(enabled=True),
+        get_cached_session=lambda _domain: None,
+        solve=lambda *_a, **_k: None,
+    )
+    result, _calls = _run(
+        monkeypatch,
+        lambda _url: _cf_challenge(),
+        bypass_enabled=True,
+        bypass=bypass,
+    )
+
+    assert result.success is False
+    assert result.cloudflare_solved is False
+    assert "couldn't clear" in result.message
+
+
+def test_progress_callback_receives_connecting_message():
+    progress: list[str] = []
+    site = _site()
+    asyncio.run(
+        site_test.run_site_test(
+            site,
+            "site-1",
+            _StubRepo(),
+            progress=progress.append,
+        )
+    )
+    assert progress[0] == "Connecting to https://1337x.to…"

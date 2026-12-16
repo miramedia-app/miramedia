@@ -25,6 +25,11 @@ completed_torrent_path = ""             # where finished downloads live; empty =
 # you probably don't need to change this
 development = false
 
+# Server timezone (IANA name, e.g. "America/New_York") used for date math:
+# provider air-date parsing and the upcoming/calendar window. Blank = use the
+# container zone (honors the TZ env var). Also editable in the UI.
+# timezone = ""
+
 cleanup_after_import = true        # remove torrent from client after successful import
 
 # Continuous download: keep searching for upgrades/missing items after the
@@ -78,7 +83,7 @@ auto_pick_confidence_threshold = 0.8
 # csp_enforce = false
 
 # Single-worker deployment: size pools for one API process + Postgres.
-# Rule of thumb: pool_size + max_overflow <= postgres max_connections minus headroom for taskiq.
+# Rule of thumb: pool_size + max_overflow <= postgres max_connections minus headroom for the task runtime (DBOS).
 
 # Custom Media Libraries
 # These paths should match your volume mounts in docker-compose.yaml
@@ -118,6 +123,24 @@ hls_cache_max_age_days = 30
 # Playback state features.
 [playback]
 continue_watching = true   # dashboard Continue Watching row
+
+# Library file transcodes. Native is off by default because encodes replace originals.
+[encode]
+target_video_codec = "h264"
+target_audio_codec = "aac" # aac or copy
+target_container = "mp4" # mp4, mkv, or keep
+max_height = 0 # 0 keeps source height; otherwise 480/720/1080/2160
+reencode_hdr = false
+max_concurrent = 1
+window_start = "" # HH:MM local time; set both window values or neither
+window_end = ""
+scan_interval_hours = 24
+replace_only_if_smaller = false
+
+[encode.native]
+enabled = false
+crf = 20
+preset = "medium"
 
 # Jellyfin viewing-state dry-run. Default off — persists proposals/quarantines;
 # does not apply playback. Map users by hand (no auto-creation).
@@ -165,6 +188,16 @@ client_id = ""
 client_secret = ""
 configuration_endpoint = "https://openid.example.com/.well-known/openid-configuration"
 name = "OpenID"
+# Scopes added to "openid email profile", e.g. ["groups"].
+extra_scopes = []
+# Claim that lists the user's groups or roles.
+groups_claim = "groups"
+# OIDC users in any of these groups become superusers on login; others lose it.
+# Empty: OIDC login never changes roles.
+admin_groups = []
+# Refuse password login while OIDC is active. Escape hatch:
+# MIRAMEDIA_FORCE_PASSWORD_LOGIN=1.
+disable_password_login = false
 
 [notifications]
 # SMTP settings for email notifications and email password resets
@@ -275,6 +308,9 @@ max_upload_rate = 0                  # KB/s, 0 = unlimited
 
 [indexers]
 timeout_seconds = 60  # Shared HTTP timeout for all indexer providers
+# Size gate (in MB) hard-filters results before scoring; 0 = no limit on that side.
+# min_size_mb = 0
+# max_size_mb = 0
 
 # Prowlarr settings (external)
 [indexers.prowlarr]
@@ -290,8 +326,9 @@ api_key = ""
 indexers = ["1337x", "torrentleech"]  # List of indexer names to use
 
 # Native indexer — replaces Prowlarr/Jackett with direct site queries
-# Ships with preloaded popular sites: YTS, EZTV, The Pirate Bay, 1337x,
-# LimeTorrents, Nyaa, TorrentDownloads
+# Ships with preloaded popular sites: YTS, EZTV, EXT, The Pirate Bay,
+# 1337x, LimeTorrents, Nyaa, TorrentDownloads, Knaben, Torrents-CSV, Uindex,
+# TorrentDownload, showRSS, Tokyo Toshokan, nekoBT, SubsPlease
 [indexers.native]
 enabled = true
 max_concurrent_searches = 5
@@ -311,9 +348,6 @@ disabled_sites = []  # e.g. ["nyaa", "limetorrents"] to disable specific preload
 # (added to score when the option matches). Disabling an option rejects
 # torrents whose title only matches that quality AND removes it from the
 # per-show / per-movie override dropdown. At least one must be enabled.
-# Size gate (in MB) hard-filters before scoring; 0 = no limit on that side.
-# min_size_mb = 0
-# max_size_mb = 0
 
 # Two default Title Rules (-10000 each) are applied via the default Rule Set
 # "Reject low-quality sources" (ALL_TV + ALL_MOVIES):
@@ -557,3 +591,24 @@ auto_import_on_scan = false         # auto-create + import the best match withou
 auto_import_min_confidence = 0.9    # only auto-import when the top candidate's confidence >= this
 auto_scan_enabled = false           # run a periodic background library scan
 auto_scan_interval_hours = 6        # how often the periodic scan runs
+
+[prune]
+# Both gates are off by default. A new instance deletes nothing.
+enabled = false
+apply = false                       # false records preview runs only
+include_movies = true
+include_episodes = true
+watched_days = 0                    # 0 disables this criterion
+play_count = 0                      # 0 disables this criterion
+added_days = 0                      # 0 disables this criterion
+released_days = 0                   # 0 disables this criterion
+watched_by = "all"                  # all users or any user
+grace_days = 7
+expiry_enabled = false
+space_enabled = false
+min_free_gb = 0
+target_free_gb = 0
+max_deletes_per_run = 50
+keep_latest_episode = true
+protect_watchlisted = true
+notify = true

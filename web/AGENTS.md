@@ -1,6 +1,6 @@
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -30,7 +30,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **Toolbars.** Search slot is `basis-full sm:basis-auto`; filters collapse into a Drawer button
   on mobile; the primary action stays visible (icon-only + `sr-only` label at base). Pages that
   use `DataListSearchFilter` outside `DataListToolbar` must pass `className="basis-full sm:basis-auto"`.
-- **Dialogs.** Use `ui/responsive-dialog.tsx` (Dialog on desktop, vaul Drawer bottom sheet on
+- **Dialogs.** Use `ui/responsive-dialog.tsx` (Dialog on desktop, Base UI Drawer bottom sheet on
   mobile; same API as `ui/dialog`). Never hard-code `min-w-[600px]`; use `sm:min-w-…` +
   `max-w-[95vw]`.
 - **Media grid.** `virtual-media-grid.tsx` keeps `MEDIA_GRID_COLUMNS_CLASS` (Tailwind ladder) and

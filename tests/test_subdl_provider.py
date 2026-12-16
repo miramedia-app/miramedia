@@ -26,7 +26,7 @@ def _movie() -> Movie:
         "Test.Movie.2020.mkv",
         title="Test Movie",
         year=2020,
-        imdb_id="tt0111161",
+        external_ids={"imdb_id": "tt0111161"},
     )
 
 

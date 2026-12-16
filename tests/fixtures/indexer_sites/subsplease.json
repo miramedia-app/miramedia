@@ -1,0 +1,50 @@
+{
+  "Sousou no Frieren S2 - 01-10": {
+    "time": "05/30/26",
+    "release_date": "Sat, 30 May 2026 02:05:35 +0900",
+    "show": "Sousou no Frieren S2",
+    "episode": "01-10",
+    "downloads": [
+      {
+        "res": "720",
+        "magnet": "magnet:?xt=urn:btih:EXAMPLEAEXAMPLEAEXAMPLEAEXAMPLEA&dn=%5BSubsPlease%5D%20Sousou%20no%20Frieren%20S2%20%2801-10%29%20%28720p%29%20%5BBatch%5D&xl=7488913906&tr=https%3A%2F%2Ftracker.example%2Fannounce"
+      },
+      {
+        "res": "1080",
+        "magnet": "magnet:?xt=urn:btih:EXAMPLEBEXAMPLEBEXAMPLEBEXAMPLEB&dn=%5BSubsPlease%5D%20Sousou%20no%20Frieren%20S2%20%2801-10%29%20%281080p%29%20%5BBatch%5D&xl=14669545971&tr=https%3A%2F%2Ftracker.example%2Fannounce"
+      }
+    ]
+  },
+  "Sousou no Frieren S2 - 05": {
+    "time": "02/13/26",
+    "release_date": "Fri, 13 Feb 2026 15:02:16 +0000",
+    "show": "Sousou no Frieren S2",
+    "episode": "05",
+    "downloads": [
+      {
+        "res": "720",
+        "magnet": "magnet:?xt=urn:btih:EXAMPLECEXAMPLECEXAMPLECEXAMPLEC&dn=%5BSubsPlease%5D%20Sousou%20no%20Frieren%20S2%20-%2005%20%28720p%29%20%5BABCD0003%5D.mkv&xl=749285459&tr=https%3A%2F%2Ftracker.example%2Fannounce"
+      },
+      {
+        "res": "1080",
+        "magnet": "magnet:?xt=urn:btih:EXAMPLEDEXAMPLEDEXAMPLEDEXAMPLED&dn=%5BSubsPlease%5D%20Sousou%20no%20Frieren%20S2%20-%2005%20%281080p%29%20%5BABCD0004%5D.mkv&xl=1467808847&tr=https%3A%2F%2Ftracker.example%2Fannounce"
+      }
+    ]
+  },
+  "Your Letter - Movie": {
+    "time": "10/19/26",
+    "release_date": "Mon, 19 Oct 2026 16:02:19 +0000",
+    "show": "Your Letter",
+    "episode": "Movie",
+    "downloads": [
+      {
+        "res": "720",
+        "magnet": "magnet:?xt=urn:btih:EXAMPLEEEXAMPLEEEXAMPLEEEXAMPLEE&dn=%5BSubsPlease%5D%20Your%20Letter%20%28720p%29%20%5BABCD0005%5D.mkv&xl=2985796857&tr=https%3A%2F%2Ftracker.example%2Fannounce"
+      },
+      {
+        "res": "1080",
+        "magnet": "magnet:?xt=urn:btih:EXAMPLEFEXAMPLEFEXAMPLEFEXAMPLEF&dn=%5BSubsPlease%5D%20Your%20Letter%20%281080p%29%20%5BABCD0006%5D.mkv&xl=5862538271&tr=https%3A%2F%2Ftracker.example%2Fannounce"
+      }
+    ]
+  }
+}

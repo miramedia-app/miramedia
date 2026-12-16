@@ -8,10 +8,13 @@ resolved onto one of those empty leftovers, and every import retry reported
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -123,6 +126,69 @@ def test_stalled_move_is_retried(roots) -> None:
     client._move_attempts[torrent.hash] -= native_backend._MOVE_RETRY_SECONDS + 1
     assert client._ensure_moved_to_completed(handle, torrent, _status(source)) is False
     assert len(handle.moves) == 2
+
+
+def test_moved_torrent_polls_do_no_path_work(roots, monkeypatch) -> None:
+    client = NativeDownloadClient()
+    torrent = _torrent("Already.Moved.Unique", "7" * 40)
+    client._moved_hashes.discard(torrent.hash)
+    handle = _FakeHandle()
+    landed = _status(roots.completed / torrent.title)
+
+    assert client._ensure_moved_to_completed(handle, torrent, landed) is True
+    monkeypatch.setattr(
+        client,
+        "_resolve_paths",
+        lambda _title: (_ for _ in ()).throw(AssertionError("resolved paths")),
+    )
+    monkeypatch.setattr(
+        NativeDownloadClient,
+        "_move_landed",
+        staticmethod(
+            lambda *_args: (_ for _ in ()).throw(AssertionError("checked path"))
+        ),
+    )
+
+    assert client._ensure_moved_to_completed(handle, torrent, landed) is True
+    assert handle.moves == []
+
+
+def test_moved_torrent_still_retries_pending_source_cleanup(roots) -> None:
+    client = NativeDownloadClient()
+    torrent = _torrent("Pending.Cleanup.Unique", "6" * 40)
+    client._moved_hashes.discard(torrent.hash)
+    handle = _FakeHandle()
+    source = roots.incomplete / torrent.title
+    source.mkdir()
+    (source / "movie.mkv").write_bytes(b"x")
+
+    assert client._ensure_moved_to_completed(handle, torrent, _status(source)) is False
+    landed = _status(roots.completed / torrent.title)
+    assert client._ensure_moved_to_completed(handle, torrent, landed) is True
+    assert source.exists()
+    (source / "movie.mkv").unlink()
+    assert client._ensure_moved_to_completed(handle, torrent, landed) is True
+    assert not source.exists()
+
+
+def test_remove_torrent_forgets_moved_hash_with_and_without_handle(
+    roots, monkeypatch
+) -> None:
+    assert roots.completed.exists()
+    client = NativeDownloadClient()
+    torrent = _torrent("Forget.Moved.Unique", "5" * 40)
+    client._moved_hashes.add(torrent.hash)
+    monkeypatch.setattr(client, "_get_handle_by_hash", lambda _hash: None)
+    client.remove_torrent(torrent)
+    assert torrent.hash not in client._moved_hashes
+
+    client._moved_hashes.add(torrent.hash)
+    monkeypatch.setattr(client, "_get_handle_by_hash", lambda _hash: SimpleNamespace())
+    monkeypatch.setattr(
+        client._session, "remove_torrent", lambda *_args, **_kwargs: None
+    )
+    client.remove_torrent(torrent)
+    assert torrent.hash not in client._moved_hashes
 
 
 def test_move_is_noop_without_incomplete_root(roots, monkeypatch) -> None:
@@ -240,6 +306,73 @@ def test_prune_sweep_never_follows_symlinked_dirs(roots, tmp_path) -> None:
     assert link.is_symlink()
 
 
+def test_prune_sweep_keeps_old_parent_with_fresh_subdir(roots) -> None:
+    parent = roots.incomplete / "Old.Parent"
+    (parent / "Subs").mkdir(parents=True)
+    _age(parent, 3)
+
+    assert maintenance._prune_empty_torrent_dirs_sync() == 0
+    assert parent.exists()
+
+
+def test_prune_sweep_skips_protected_dirs(roots) -> None:
+    protected = roots.incomplete / "Stalled.Magnet.2024"
+    protected.mkdir()
+    _age(protected, 3)
+
+    assert maintenance._prune_empty_torrent_dirs_sync({protected}) == 0
+    assert protected.exists()
+    assert maintenance._prune_empty_torrent_dirs_sync() == 1
+    assert not protected.exists()
+
+
+def test_prune_task_protects_live_dirs_and_skips_on_db_error(
+    roots, monkeypatch
+) -> None:
+    torrent_dirs = [
+        roots.completed / "Stalled.Magnet.2024",
+        roots.incomplete / "Stalled.Magnet.2024",
+    ]
+    for path in torrent_dirs:
+        path.mkdir()
+        _age(path, 3)
+    unrelated = roots.incomplete / "Unrelated.Old.Empty"
+    unrelated.mkdir()
+    _age(unrelated, 3)
+
+    @contextlib.asynccontextmanager
+    async def service():
+        yield SimpleNamespace(
+            torrent_repository=SimpleNamespace(
+                get_all_torrents=AsyncMock(
+                    return_value=[_torrent("Stalled.Magnet.2024")]
+                )
+            )
+        )
+
+    monkeypatch.setattr("miramedia.background_services.bg_torrent_service", service)
+    asyncio.run(maintenance.prune_empty_torrent_dirs())
+    assert all(path.exists() for path in torrent_dirs)
+    assert not unrelated.exists()
+
+    failed = roots.incomplete / "Old.After.Db.Error"
+    failed.mkdir()
+    _age(failed, 3)
+
+    @contextlib.asynccontextmanager
+    async def service_with_error():
+        repository = SimpleNamespace(
+            get_all_torrents=AsyncMock(side_effect=RuntimeError("database unavailable"))
+        )
+        yield SimpleNamespace(torrent_repository=repository)
+
+    monkeypatch.setattr(
+        "miramedia.background_services.bg_torrent_service", service_with_error
+    )
+    asyncio.run(maintenance.prune_empty_torrent_dirs())
+    assert failed.exists()
+
+
 def test_import_cleanup_reaps_dirs_and_sidecar(roots) -> None:
     """After cleanup_after_import removes the payload, nothing is left behind."""
     client = NativeDownloadClient()
@@ -268,3 +401,77 @@ def test_import_cleanup_keeps_dirs_that_still_hold_files(roots) -> None:
     client._try_rmdir_empty_save_dirs(torrent, wait_seconds=0)
 
     assert (completed_dir / "movie.mkv").exists()
+
+
+def test_cleanup_does_not_guess_similarly_named_dirs(roots) -> None:
+    client = NativeDownloadClient()
+    torrent = _torrent("Show.S01.1080p.WEB", "1" * 40)
+    sibling = roots.completed / "Show.S01.1080p.WEB.PROPER-GRP"
+    sibling.mkdir()
+
+    client._try_rmdir_empty_save_dirs(torrent, wait_seconds=0)
+
+    assert sibling.exists()
+
+
+def test_cleanup_removes_handle_payload_dir_inside_root(roots) -> None:
+    client = NativeDownloadClient()
+    torrent = _torrent("Different.Title", "2" * 40)
+    payload = roots.completed / "torrent-info-name"
+    payload.mkdir()
+
+    client._try_rmdir_empty_save_dirs(torrent, wait_seconds=0, payload_dir=payload)
+
+    assert not payload.exists()
+
+
+def test_cleanup_rejects_handle_payload_dir_outside_roots(tmp_path) -> None:
+    client = NativeDownloadClient()
+    torrent = _torrent("Different.Title", "3" * 40)
+    payload = tmp_path / "outside"
+    payload.mkdir()
+
+    client._try_rmdir_empty_save_dirs(torrent, wait_seconds=0, payload_dir=payload)
+
+    assert payload.exists()
+
+
+@pytest.mark.parametrize(
+    ("torrent_file", "status", "expected"),
+    [
+        (
+            SimpleNamespace(
+                layout=lambda: SimpleNamespace(num_files=lambda: 3),
+                name=lambda: "payload",
+            ),
+            SimpleNamespace(save_path="/downloads"),
+            Path("/downloads/payload"),
+        ),
+        (
+            SimpleNamespace(
+                layout=lambda: SimpleNamespace(num_files=lambda: 1),
+                name=lambda: "payload",
+            ),
+            SimpleNamespace(save_path="/downloads"),
+            None,
+        ),
+        (None, SimpleNamespace(save_path="/downloads"), None),
+    ],
+)
+def test_handle_payload_dir(torrent_file, status, expected) -> None:
+    client = NativeDownloadClient()
+    handle = SimpleNamespace(torrent_file=lambda: torrent_file, status=lambda: status)
+
+    assert client._handle_payload_dir(handle) == expected
+
+
+def test_handle_payload_dir_status_error_returns_none() -> None:
+    client = NativeDownloadClient()
+    handle = SimpleNamespace(
+        torrent_file=lambda: SimpleNamespace(
+            layout=lambda: SimpleNamespace(num_files=lambda: 3)
+        ),
+        status=lambda: (_ for _ in ()).throw(RuntimeError("status")),
+    )
+
+    assert client._handle_payload_dir(handle) is None

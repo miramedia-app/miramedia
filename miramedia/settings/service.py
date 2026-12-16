@@ -254,15 +254,20 @@ def build_isolated_config(overrides: dict | None = None) -> MiraMediaConfig:
 
 def apply_live_config_from_overrides(overrides: dict) -> None:
     """Atomically replace live singleton sections from a prospective snapshot."""
+    from miramedia.metadata.cache import invalidate_all, metadata_settings_differ
+
     isolated = build_isolated_config(overrides)
     with _live_apply_lock:
         live = MiraMediaConfig()
+        metadata_changed = metadata_settings_differ(live.metadata, isolated.metadata)
         for section in SETTINGS_SECTIONS:
             source = getattr(isolated, section)
             if hasattr(source, "model_copy"):
                 setattr(live, section, source.model_copy(deep=True))
             else:
                 setattr(live, section, copy.deepcopy(source))
+        if metadata_changed:
+            invalidate_all()
     from miramedia.auth.users import apply_mutable_transport_settings
 
     apply_mutable_transport_settings()
@@ -279,25 +284,32 @@ def revert_field_to_toml_default(path: list[str]) -> None:
     """
     if not path:
         return
-    fresh = MiraMediaConfig.load_isolated()
-    live = MiraMediaConfig()
+    from miramedia.metadata.cache import invalidate_all, metadata_settings_differ
 
-    fresh_node: Any = fresh
-    real_node: Any = live
-    for key in path[:-1]:
-        if not hasattr(fresh_node, key) or not hasattr(real_node, key):
+    fresh = MiraMediaConfig.load_isolated()
+    with _live_apply_lock:
+        live = MiraMediaConfig()
+
+        fresh_node: Any = fresh
+        real_node: Any = live
+        for key in path[:-1]:
+            if not hasattr(fresh_node, key) or not hasattr(real_node, key):
+                return
+            fresh_node = getattr(fresh_node, key)
+            real_node = getattr(real_node, key)
+        leaf = path[-1]
+        if not hasattr(fresh_node, leaf) or not hasattr(real_node, leaf):
             return
-        fresh_node = getattr(fresh_node, key)
-        real_node = getattr(real_node, key)
-    leaf = path[-1]
-    if not hasattr(fresh_node, leaf) or not hasattr(real_node, leaf):
-        return
-    try:
-        setattr(real_node, leaf, getattr(fresh_node, leaf))
-    except Exception:
-        log.exception(
-            "Failed to revert config field %s to TOML default", ".".join(path)
-        )
+        before = live.metadata.model_copy(deep=True) if path[0] == "metadata" else None
+        try:
+            setattr(real_node, leaf, getattr(fresh_node, leaf))
+        except Exception:
+            log.exception(
+                "Failed to revert config field %s to TOML default", ".".join(path)
+            )
+        else:
+            if before is not None and metadata_settings_differ(before, live.metadata):
+                invalidate_all()
     from miramedia.torrents.manager import reset_download_manager
 
     reset_download_manager()

@@ -239,6 +239,20 @@ def test_watched_routes_pass_current_user_id(playback_client) -> None:
     service.set_watched.assert_awaited_once()
     assert service.set_watched.await_args.kwargs["user_id"] == user_id
 
+    clear_file_id = uuid.uuid4()
+    put_clear_response = client.put(
+        f"{PREFIX}/watched",
+        json={
+            "media_kind": "movie",
+            "media_id": str(media_id),
+            "watched": True,
+            "clear_progress_file_id": str(clear_file_id),
+        },
+    )
+    assert put_clear_response.status_code == 200
+    data = service.set_watched.await_args.kwargs["data"]
+    assert data.clear_progress_file_id == clear_file_id
+
     delete_response = client.delete(
         f"{PREFIX}/watched",
         params={"media_kind": "movie", "media_id": str(media_id)},

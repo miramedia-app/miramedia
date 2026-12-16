@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from sqlalchemy.sql.dml import Delete
 
 from miramedia.indexers.models import IndexerQueryResult
@@ -240,65 +241,55 @@ def test_cleanup_old_notifications_deletes_read_with_configured_cutoff(
     )
 
 
-def test_purge_old_taskiq_messages_deletes_each_configured_table(
-    monkeypatch,
+def test_purge_finished_task_runs_deletes_in_batches(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    table_names = {
-        "taskiq_messages_interactive",
-        "taskiq_messages_background",
-    }
-    sessions: list[MaintenanceSession] = []
+    from types import SimpleNamespace
 
-    monkeypatch.setattr(
-        "miramedia.database.SessionLocalBackground",
-        _session_factory(sessions),
-    )
+    import miramedia.task_runtime as task_runtime
 
-    _run(maintenance_tasks.purge_old_taskiq_messages(taskiq_table_names=table_names))
+    batches = [
+        [SimpleNamespace(workflow_id=f"a{i}") for i in range(3)],
+        [SimpleNamespace(workflow_id="b0")],
+        [],
+    ]
+    listed: list[dict[str, object]] = []
+    deleted: list[tuple[list[str], bool]] = []
 
-    assert len(sessions) == 1
-    session = sessions[0]
-    assert session.commits == 2
-    assert session.rollbacks == 0
-    sql_texts = [str(stmt) for stmt in session.executes]
-    assert len(sql_texts) == 2
-    for table_name in table_names:
-        assert any(table_name in sql for sql in sql_texts)
-    for sql in sql_texts:
-        assert "DELETE FROM" in sql
-        assert "INTERVAL '7 days'" in sql
+    class _Client:
+        async def list_workflows_async(self, **kwargs: object) -> list:
+            listed.append(kwargs)
+            return batches.pop(0)
+
+        async def delete_workflows_async(
+            self, ids: list[str], *, delete_children: bool
+        ) -> None:
+            deleted.append((ids, delete_children))
+
+    monkeypatch.setattr(task_runtime, "_get_client", lambda: _Client())
+
+    count = asyncio.run(task_runtime.purge_finished_task_runs(older_than_days=7))
+
+    assert count == 4
+    assert deleted == [(["a0", "a1", "a2"], True), (["b0"], True)]
+    assert listed[0]["status"] == ["SUCCESS", "ERROR", "CANCELLED"]
+    assert "completed_before" in listed[0]
 
 
-def test_purge_old_taskiq_messages_continues_after_table_failure(
-    monkeypatch,
-) -> None:
-    failing_table = "taskiq_messages_interactive"
-    succeeding_table = "taskiq_messages_background"
+def test_purge_old_task_runs_uses_retention(monkeypatch: pytest.MonkeyPatch) -> None:
+    import miramedia.task_runtime as task_runtime
 
-    def _execute_side_effect(stmt: Any, _call_index: int) -> Any:
-        if failing_table in str(stmt):
-            return RuntimeError("purge failed")
-        return SimpleNamespace(rowcount=1)
+    calls: list[int] = []
 
-    sessions: list[MaintenanceSession] = []
-    monkeypatch.setattr(
-        "miramedia.database.SessionLocalBackground",
-        _session_factory(sessions, execute_side_effect=_execute_side_effect),
-    )
+    async def _purge(
+        older_than_days: int = task_runtime.TASK_RUN_RETENTION_DAYS,
+    ) -> int:
+        calls.append(older_than_days)
+        return 0
 
-    _run(
-        maintenance_tasks.purge_old_taskiq_messages(
-            taskiq_table_names={failing_table, succeeding_table},
-        )
-    )
-
-    assert len(sessions) == 1
-    session = sessions[0]
-    assert session.rollbacks == 1
-    assert session.commits == 1
-    sql_texts = [str(stmt) for stmt in session.executes]
-    assert any(failing_table in sql for sql in sql_texts)
-    assert any(succeeding_table in sql for sql in sql_texts)
+    monkeypatch.setattr(task_runtime, "purge_finished_task_runs", _purge)
+    _run(maintenance_tasks.purge_old_task_runs())
+    assert calls == [task_runtime.TASK_RUN_RETENTION_DAYS]
 
 
 def test_cleanup_hls_cache_skips_when_max_bytes_zero(monkeypatch) -> None:

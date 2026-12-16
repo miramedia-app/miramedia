@@ -2,15 +2,34 @@ import logging
 import ntpath
 import os
 import re
+import time
 import typing
 import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from pathvalidate import sanitize_filename
-
 from miramedia.config import MiraMediaConfig
 from miramedia.exceptions import UnsafeTorrentTitleError
 from miramedia.torrents.schemas import Torrent
+
+# Characters a download client may drop from a directory name: non-printable
+# ASCII plus the Windows-invalid set (the same set pathvalidate's default
+# "universal" sanitize_filename removed).
+_DIR_NAME_DROPPED_CHARS = re.compile(r'[\x00-\x1f\x7f\\/:*?"<>|]')
+_DIR_NAME_MAX_BYTES = 255
+
+
+def _sanitized_dir_name(title: str) -> str:
+    """``title`` as a portable directory name, to find a client-sanitized folder.
+
+    Drops the characters above, keeps at most 255 UTF-8 bytes, then strips
+    leading spaces and trailing spaces and periods. Windows device names
+    (``CON``, ``NUL`` ...) are left as is: no torrent title is one.
+    """
+    name = _DIR_NAME_DROPPED_CHARS.sub("", title)
+    name = name.encode()[:_DIR_NAME_MAX_BYTES].decode(errors="ignore")
+    name = name.lstrip(" ").rstrip(" ")
+    return name if name in {".", ".."} else name.rstrip(" .")
+
 
 log = logging.getLogger(__name__)
 
@@ -327,7 +346,7 @@ def _resolve_dir_in_root(
     if primary is not None:
         return primary
 
-    sanitized = sanitize_filename(torrent.title)
+    sanitized = _sanitized_dir_name(torrent.title)
     if sanitized and sanitized != torrent.title:
         sanitized_match = accept(_lookup_dir_if_present(root, sanitized))
         if sanitized_match is not None:
@@ -495,3 +514,53 @@ def rmdir_empty_tree(path: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+def _newest_dir_mtime(path: Path) -> float:
+    """Return the newest mtime of *path* or any directory below it."""
+    newest = path.stat().st_mtime
+    for dirpath, _dirnames, _filenames in os.walk(path):
+        try:
+            newest = max(newest, Path(dirpath).stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def prune_empty_dirs_under_roots(
+    *, min_age_seconds: float, protected: typing.Collection[Path] = ()
+) -> int:
+    """Remove old, fileless directory trees directly under torrent roots.
+
+    Protected paths, such as live torrents' save dirs, are never touched. Age
+    is the newest directory mtime anywhere in the tree.
+    """
+    cfg = MiraMediaConfig().misc
+    roots = _configured_torrent_roots(cfg)
+    forbidden = _application_control_dir_paths(cfg)
+    protected_set = set(protected)
+    cutoff = time.time() - min_age_seconds
+
+    removed = 0
+    for root in roots:
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if child.is_symlink() or not child.is_dir():
+                continue
+            if child in protected_set:
+                continue
+            if not _is_safe_deletion_target(child, roots, forbidden=forbidden):
+                continue
+            try:
+                if _newest_dir_mtime(child) > cutoff:
+                    # A recent nested directory can belong to an active download.
+                    continue
+                if rmdir_empty_tree(child):
+                    removed += 1
+                    log.info("Pruned empty torrent dir %s", child)
+            except OSError:
+                log.debug("Could not prune torrent dir %s", child, exc_info=True)
+    return removed

@@ -32,12 +32,46 @@ def _ephemeral_token_secret() -> str:
     return secrets.token_hex()
 
 
+def _clean_names(values: list[str]) -> list[str]:
+    """Strip each entry and drop empty ones, keeping the order."""
+    return [v.strip() for v in values if v and v.strip()]
+
+
 class OpenIdConfig(BaseSettings):
     client_id: str = ""
     client_secret: str = ""
     configuration_endpoint: str = ""
     enabled: bool = False
     name: str = "OAuth2"
+    # Scopes requested in addition to "openid email profile", for example
+    # "groups" or a provider-specific role scope.
+    extra_scopes: list[str] = []
+    # Claim in the ID token or userinfo that lists the user's groups or roles.
+    groups_claim: str = "groups"
+    # Members of any of these groups become superusers when they log in with
+    # OIDC; other OIDC users lose superuser. Empty: OIDC login never changes roles.
+    admin_groups: list[str] = []
+    # Refuse password login and registration while OIDC is active.
+    disable_password_login: bool = False
+
+    @field_validator("extra_scopes")
+    @classmethod
+    def validate_extra_scopes(cls, value: list[str]) -> list[str]:
+        scopes = _clean_names(value)
+        if any(" " in scope for scope in scopes):
+            msg = "extra_scopes entries must not contain spaces"
+            raise ValueError(msg)
+        return scopes
+
+    @field_validator("admin_groups")
+    @classmethod
+    def validate_admin_groups(cls, value: list[str]) -> list[str]:
+        return _clean_names(value)
+
+    @field_validator("groups_claim")
+    @classmethod
+    def validate_groups_claim(cls, value: str) -> str:
+        return value.strip() or "groups"
 
 
 class AuthConfig(BaseSettings):

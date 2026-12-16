@@ -14,10 +14,12 @@ import { Callout } from "fumadocs-ui/components/callout";
 - `tests/`: Backend test suite (`tests/integration/` holds the Postgres-only suites)
 
 The backend is split per domain — `shows`, `movies`, `torrents`, `indexers`,
-`imports`, `streams`, `subtitles`, `metadata`, `auth`, `notifications`,
-`requests`, `logs`, `settings`, `updates` — each following a
-**router / service / repository** split and mounted under
-`/api/v1/{domain}/`. Pluggable providers live in a module's `backends/`
+`imports`, `streams`, `subtitles`, `playback`, `encode`, `prune`,
+`watchlists`, `events`, `metadata`, `auth`, `notifications`, `requests`,
+`diagnostics`, `ops`, `logs`, `settings`, `updates` — each following a
+**router / service / repository** split. Most routers mount under
+`/api/v1/{domain}/`. `logs`, `settings`, and `updates` mount under
+`/api/v1/system/`. Pluggable providers live in a module's `backends/`
 (indexer backends, request backends, …); `indexers/sites/` holds the native
 scraper definitions.
 
@@ -33,7 +35,7 @@ Shared pieces worth knowing:
   `archive_*` modules (safe extraction/publication), and the queue.
 - `subtitles/arr_shim/` — the read-only Sonarr/Radarr compatibility surface
   Bazarr talks to, mounted outside `/api/v1` at `/sonarr` and `/radarr`.
-- `scheduler.py` — taskiq scheduler; `observability/` and `ops/` — Web Vitals
+- `scheduler.py` — background task catalog and crons (runtime: `task_runtime.py`, DBOS); `observability/` and `ops/` — Web Vitals
   ingest and operator endpoints.
 
 <Callout type="warn">
@@ -53,10 +55,6 @@ MiraMedia uses various environment variables for configuration. In the Docker de
 
 - `BASE_PATH`\
   Base path for the app (for subdirectory deployments).
-- `PUBLIC_VERSION`\
-  Version string reported by `GET /api/v1/system/version` and included in the
-  superuser `GET /api/v1/health/details` payload. Injected at image build from
-  the release tag; falls back to the packaged version when unset.
 - `FRONTEND_FILES_DIR`\
   Directory for built frontend files (e.g. `/app/web/build` in Docker).
 - `MIRAMEDIA_MISC__DEVELOPMENT`\
@@ -66,8 +64,6 @@ MiraMedia uses various environment variables for configuration. In the Docker de
 
 - `NEXT_PUBLIC_API_URL` (or legacy `PUBLIC_API_URL`)\
   API URL for backend communication.
-- `PUBLIC_VERSION`\
-  Version string displayed in the frontend UI (mapped to `NEXT_PUBLIC_VERSION` at build time).
 - `BASE_PATH`\
   Base path for frontend routing (matches backend `BASE_PATH`); applied via Next.js `basePath`.
 
@@ -227,7 +223,7 @@ uv run --python 3.13 alembic upgrade head
 ### Run the backend (development mode)
 
 ```bash
-uv run --python 3.13 fastapi run miramedia/main.py --reload --port 8001
+uv run --python 3.13 uvicorn miramedia.main:app --reload --port 8001
 ```
 
 <Callout type="warn">
@@ -244,7 +240,9 @@ Before running `make check` or `make check-ci` on the host:
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and sync the backend:
    `uv python install 3.13 && uv sync`
-2. Install [pnpm](https://pnpm.io/installation) (the repo pins it via `web/package.json`).
+2. Install [pnpm](https://pnpm.io/installation) 12 (the repo pins it via `web/package.json`).
+   On pnpm 11, run `pnpm self-update latest-12` once outside the repo: pnpm 11 cannot
+   switch itself to the pinned pnpm 12 binary.
 3. Bootstrap the frontend once per fresh clone:
    `make frontend-bootstrap` (installs `web/` deps and generates Fumadocs collections + Next type declarations).
 
@@ -270,7 +268,7 @@ Before running `make check` or `make check-ci` on the host:
 | Step             | Command / target       | Covers                                              |
 | ---------------- | ---------------------- | --------------------------------------------------- |
 | `frontend-build` | `pnpm build`           | Production static export                            |
-| OpenAPI drift    | `make openapi` + diff  | Regenerates `web/public/openapi.json` and `web/src/lib/api/api.d.ts`; fails if either file drifts from the committed copy |
+| OpenAPI drift    | `make openapi` + diff  | Regenerates `web/public/openapi.json` and the API client in `web/src/lib/api/gen/`; fails if either drifts from the committed copy |
 | `integration-test` | `pytest -m integration` / `postgresql` | PostgreSQL-backed suites (requires `MIRAMEDIA_TEST_DATABASE_URL`) |
 | `frontend-e2e`   | `pnpm run test:e2e`    | Playwright browser smoke suite (install Chromium once: `cd web && pnpm exec playwright install --with-deps chromium`) |
 | `frontend-smoke-real` | `pnpm run test:smoke` | Real frontend→FastAPI→PostgreSQL smoke on port **43219** (`GET /api/v1/health` must report `db.ok`); needs `make frontend-build`, Chromium, and `MIRAMEDIA_TEST_DATABASE_URL` |
@@ -278,9 +276,9 @@ Before running `make check` or `make check-ci` on the host:
 Related targets:
 
 - `make format` — apply backend formatting.
-- `make openapi` — regenerate `web/public/openapi.json` and
-  `web/src/lib/api/api.d.ts` from the backend schema. Run it after **any**
-  change to request/response shapes (and commit both files when they change).
+- `make openapi` — regenerate `web/public/openapi.json` and the Orval API
+  client in `web/src/lib/api/gen/` from the backend schema. Run it after **any**
+  change to request/response shapes (and commit the changed files).
 - `make integration-test` — the PostgreSQL-backed suites, which `make test`
   deliberately does not collect. Needs `MIRAMEDIA_TEST_DATABASE_URL` pointing at
   a disposable database.
@@ -291,6 +289,8 @@ Related targets:
   **43219**, health at `/api/v1/health`). Requires `make frontend-build`,
   Chromium, and `MIRAMEDIA_TEST_DATABASE_URL`.
 - `make migration-head-audit` — checks for divergent Alembic heads.
+- `make bump VERSION=X.Y.Z` — set the app version in every file. See
+  [Versions and releases](#versions-and-releases).
 - `make audit` — `pip-audit` over locked prod deps plus `pnpm audit`.
 
 ## Setting up the frontend development environment (Local, Optional)
@@ -333,12 +333,11 @@ pnpm dev
 
 <Callout type="warn">
 
-On a fresh clone `pnpm install --frozen-lockfile` is **not** enough: pnpm 11
-blocks postinstall scripts, so the Fumadocs collections (`web/.source`) and
-Next's type declarations are missing. Use `make frontend-bootstrap` (install +
-generate), or run `pnpm run generate` before typechecking. `pnpm build` and
-`pnpm run generate` each invoke `fumadocs-mdx` themselves — never wrap another
-generation step around them.
+On a fresh clone `pnpm install --frozen-lockfile` is **not** enough to
+typecheck: Next's route type declarations are missing until `next typegen`,
+`next dev` or `next build` writes them. Use `make frontend-bootstrap` (install +
+generate), or run `pnpm run generate` before `tsc`. `pnpm run typecheck` and
+`pnpm build` need no extra step.
 
 </Callout>
 
@@ -362,6 +361,70 @@ If running the frontend locally, add the dev server's origin (e.g.
 `http://localhost:3000`) to `cors_urls` in your backend config file.
 
 </Callout>
+
+## Versions and releases
+
+MiraMedia has one version source: `[project] version` in `pyproject.toml`.
+The other files that hold the version are copies. A command writes them; do not
+edit them by hand.
+
+| File                      | Role                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `pyproject.toml`          | **Source.** The backend reads it through `miramedia/version.py` (API, OpenAPI `info.version`, update check). |
+| `uv.lock`                 | Copy. `uv` writes it.                                                                                  |
+| `web/package.json`        | Copy. `web/next.config.ts` turns it into `NEXT_PUBLIC_VERSION` for the login page and the sidebar.     |
+| `web/public/openapi.json` | Copy. `make openapi` generates it.                                                                     |
+
+No environment variable sets the version. The Docker build argument `VERSION`
+only sets the image label.
+
+### Change the version
+
+```sh
+make bump VERSION=1.2.0
+```
+
+The command runs `uv version` (writes `pyproject.toml` and `uv.lock`), then
+`pnpm pkg set version=…` (writes `web/package.json`), then `make openapi`.
+It accepts only `X.Y.Z`. It refuses values such as `v1.2.0` or `1.2.0-rc1`:
+`uv` changes them to PEP 440 forms, but `pnpm` and the release tag keep them as
+typed, so the copies would differ.
+
+Three checks stop a version mismatch:
+
+- `tests/test_version.py` (part of `make check` and CI) fails when a copy
+  differs from `pyproject.toml`. To fix it, run `make bump` with the version
+  in `pyproject.toml`.
+- The Docker build fails when the app cannot read `/app/pyproject.toml`.
+- The Release workflow fails when the tag differs from `pyproject.toml` or
+  `web/package.json`.
+
+### Make a release
+
+1. On `main`, run `make bump VERSION=X.Y.Z`.
+2. Run `make check`.
+3. Commit all changed files. Use the release commit format in `CLAUDE.md`:
+   subject `Release X.Y.Z: <summary>`, and the last body line
+   `Bump manifests to X.Y.Z (pyproject, uv.lock, web/package.json, openapi.json).`
+4. Tag the commit and push both:
+
+   ```sh
+   git tag vX.Y.Z
+   git push origin main vX.Y.Z
+   ```
+
+The tag starts the Release workflow (`.github/workflows/release.yml`). It runs
+the CI gates, makes sure that the tag agrees with the manifests, builds and
+publishes the images, and creates the GitHub release.
+
+### Version in development
+
+The dev stack shows the version in the `pyproject.toml` of your checkout.
+`docker-compose.dev.yaml` mounts `pyproject.toml` into the API container, so
+after `make bump` you only need `make restart`, not a rebuild. In development
+mode (`[misc] development = true`; the dev stack sets
+`MIRAMEDIA_MISC__DEVELOPMENT=TRUE`) the update check never reports an update,
+because a checkout is not a release install.
 
 ## Troubleshooting﻿
 
@@ -538,6 +601,8 @@ make up
 - SQLAlchemy
 - Pydantic and Pydantic-Settings
 - Alembic
+- PostgreSQL
+- DBOS (durable queues and cron in the `dbos` schema)
 
 ### Frontend﻿
 
@@ -548,7 +613,7 @@ make up
 - shadcn/ui (radix-nova preset)
 - TanStack Query + TanStack Table
 - react-hook-form + zod
-- openapi-typescript + openapi-fetch
+- Orval (generated fetch client and types from OpenAPI)
 
 ### CI/CD﻿
 

@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import (
@@ -8,12 +9,20 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from miramedia.database import Base
 from miramedia.requests.schemas import MediaType, RequestSource, RequestStatus
+
+
+class SeerrActionKind(StrEnum):
+    approve = "approve"
+    decline = "decline"
+    delete = "delete"
+    mark_available = "mark_available"
 
 
 class MediaRequest(Base):
@@ -96,4 +105,55 @@ class MediaRequest(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SeerrRequestAction(Base):
+    """Durable outbound Seerr mutation queued with a local request change.
+
+    Rows are not FK-linked to ``media_request`` so a delete tombstone survives
+    local row removal. Ordering is per ``local_request_id`` via ``sequence``.
+    """
+
+    __tablename__ = "seerr_request_action"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('approve','decline','delete','mark_available')",
+            name="seerr_request_action_kind_valid",
+        ),
+        UniqueConstraint(
+            "local_request_id",
+            "sequence",
+            name="uq_seerr_request_action_local_seq",
+        ),
+        Index(
+            "ix_seerr_request_action_subject_open",
+            "seerr_request_id",
+            "sequence",
+        ),
+        Index("ix_seerr_request_action_local_request_id", "local_request_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    local_request_id: Mapped[UUID] = mapped_column()
+    seerr_request_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    seerr_media_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    kind: Mapped[SeerrActionKind] = mapped_column(String(20))
+    sequence: Mapped[int] = mapped_column(Integer)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    claim_token: Mapped[UUID | None] = mapped_column(default=None)
+    claim_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    http_succeeded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    acked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )

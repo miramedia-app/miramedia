@@ -3,9 +3,61 @@
 import * as React from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import apiClient from "@/lib/api/client";
+import { ApiError } from "@/lib/api/fetch";
+import {
+  clearOverridePath,
+  exportSettings as exportSettingsApi,
+  getSystemSettings,
+  importSettings as importSettingsApi,
+  resetSystemSettings,
+  updateSystemSettings,
+} from "@/lib/api/gen/endpoints/system/system";
+import { qk } from "@/lib/query-keys";
+import type { SystemSettingsUpdate } from "@/lib/api/gen/models";
+type SettingsUpdate = SystemSettingsUpdate;
 import type { AnyObj, SetPath } from "./_shared";
 import { newRowKey } from "./_shared";
+
+export const LIBRARY_MISC_KEYS = new Set([
+  "show_directory",
+  "movie_directory",
+  "show_libraries",
+  "movie_libraries",
+  "naming",
+]);
+const TORRENT_MISC_KEYS = new Set(["completed_torrent_path", "incomplete_torrent_path"]);
+type MiscTab = "general" | "libraries" | "torrents";
+export function settingsTabForPath([section, key]: string[]): string {
+  if (section === "misc")
+    return LIBRARY_MISC_KEYS.has(key ?? "")
+      ? "libraries"
+      : TORRENT_MISC_KEYS.has(key ?? "")
+        ? "torrents"
+        : "general";
+  if (section === "prune") return "libraries";
+  if (section === "encode") return "encodes";
+  if (section === "streams") return "playback";
+  if (section === "indexers" && INDEXER_SCORING_KEYS.has(key ?? "")) return "scores";
+  return section ?? "general";
+}
+export function splitMisc(obj: AnyObj | undefined, want: MiscTab): AnyObj {
+  return Object.fromEntries(
+    Object.entries(obj ?? {}).filter(([key]) => settingsTabForPath(["misc", key]) === want),
+  );
+}
+/** Keep unsaved sibling-tab edits when a server reset changes another slice. */
+export function reconcileMisc(local: AnyObj, previous: AnyObj | undefined, next: AnyObj): AnyObj {
+  if (!previous) return initMiscFromServer(next);
+  const initialized = initMiscFromServer(next);
+  return Object.assign(
+    {},
+    ...(["general", "libraries", "torrents"] as const).map((tab) =>
+      isSectionDirty(splitMisc(local, tab), splitMisc(previous, tab))
+        ? splitMisc(local, tab)
+        : splitMisc(initialized, tab),
+    ),
+  );
+}
 
 export const INDEXER_SCORING_KEYS = new Set<string>([
   "quality_options",
@@ -48,6 +100,8 @@ export type SettingsEditorSections = {
   watchlists: AnyObj;
   streams: AnyObj;
   playback: AnyObj;
+  prune: AnyObj;
+  encode: AnyObj;
 };
 
 export type SettingsSnapshot = Partial<SettingsEditorSections> & {
@@ -135,13 +189,23 @@ export function computeDirtyTabs(
 
   if (
     isSectionDirty(
-      { misc: local.misc, cloudflare: local.cloudflare },
-      { misc: server.misc, cloudflare: server.cloudflare },
+      { misc: splitMisc(local.misc, "general"), cloudflare: local.cloudflare },
+      { misc: splitMisc(server.misc, "general"), cloudflare: server.cloudflare },
     )
   ) {
     dirty.add("general");
   }
-  if (isSectionDirty(local.torrents, server.torrents)) dirty.add("torrents");
+  if (
+    isSectionDirty(splitMisc(local.misc, "libraries"), splitMisc(server.misc, "libraries")) ||
+    isSectionDirty(local.prune, server.prune)
+  )
+    dirty.add("libraries");
+  if (isSectionDirty(local.encode, server.encode)) dirty.add("encodes");
+  if (
+    isSectionDirty(local.torrents, server.torrents) ||
+    isSectionDirty(splitMisc(local.misc, "torrents"), splitMisc(server.misc, "torrents"))
+  )
+    dirty.add("torrents");
   if (
     isSectionDirty(
       splitIndexer(local.indexers, "providers"),
@@ -183,17 +247,25 @@ export function computeDirtyTabs(
 export function composeSavePayload(
   local: SettingsEditorSections,
   dirtyTabs: ReadonlySet<string>,
-): Record<string, unknown> {
-  const payload: Record<string, unknown> = {};
+): SettingsUpdate {
+  const payload: SettingsUpdate = {};
   if (dirtyTabs.has("general")) {
-    payload.misc = stripRowKeys(local.misc);
     payload.cloudflare = local.cloudflare;
   }
+  const miscSlices = (["general", "libraries", "torrents"] as const).filter((tab) =>
+    dirtyTabs.has(tab),
+  );
+  if (miscSlices.length)
+    payload.misc = stripRowKeys(
+      Object.assign({}, ...miscSlices.map((tab) => splitMisc(local.misc, tab))),
+    ) as SettingsUpdate["misc"];
+  if (dirtyTabs.has("libraries")) payload.prune = local.prune;
+  if (dirtyTabs.has("encodes")) payload.encode = local.encode;
   if (dirtyTabs.has("auth")) payload.auth = local.auth;
   if (dirtyTabs.has("notifications")) payload.notifications = local.notifications;
   if (dirtyTabs.has("torrents")) payload.torrents = local.torrents;
   if (dirtyTabs.has("indexers") || dirtyTabs.has("scores")) {
-    payload.indexers = stripRowKeys(local.indexers);
+    payload.indexers = stripRowKeys(local.indexers) as SettingsUpdate["indexers"];
   }
   if (dirtyTabs.has("metadata")) payload.metadata = local.metadata;
   if (dirtyTabs.has("requests")) payload.requests = local.requests;
@@ -210,34 +282,61 @@ export function composeSavePayload(
 
 export type ParseImportResult = { ok: true; overrides: AnyObj } | { ok: false; error: string };
 
+function isJsonObject(value: unknown): value is AnyObj {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function parseImportOverrides(text: string): ParseImportResult {
-  let parsed: { overrides?: unknown };
+  let parsed: unknown;
   try {
-    parsed = JSON.parse(text) as { overrides?: unknown };
+    parsed = JSON.parse(text);
   } catch {
     return { ok: false, error: "Invalid JSON file" };
   }
-  const incoming = parsed.overrides ?? null;
-  if (!incoming || typeof incoming !== "object") {
+  if (!isJsonObject(parsed) || !isJsonObject(parsed.overrides)) {
     return { ok: false, error: 'File missing "overrides" object' };
   }
-  return { ok: true, overrides: incoming as AnyObj };
+  return { ok: true, overrides: parsed.overrides };
 }
 
-/** Bodyless DELETE of all settings overrides. */
+const SETTINGS_QUERY_KEY = ["system", "settings"] as const;
+const RESET_RELOAD_FAILED = "Settings were reset on the server, but they could not be reloaded.";
+const IMPORT_FAILED = "Failed to import settings";
+
+function isSettingsSnapshot(data: unknown): data is SettingsSnapshot {
+  return data != null && typeof data === "object";
+}
+
+/** Bodyless DELETE of all settings overrides, then one effective-settings read. */
 export async function resetAllSettings(
   qc: QueryClient,
   setResetting: (value: boolean) => void,
+  onReset?: (snapshot: SettingsSnapshot) => void,
 ): Promise<void> {
   setResetting(true);
   try {
-    const { error } = await apiClient.DELETE("/api/v1/system/settings");
-    if (error) {
+    await qc.cancelQueries({ queryKey: SETTINGS_QUERY_KEY, exact: true });
+    try {
+      await resetSystemSettings();
+    } catch {
       toast.error("Failed to reset settings");
       return;
     }
+    let snapshot: SettingsSnapshot | undefined;
+    try {
+      const read = await getSystemSettings();
+      if (!isSettingsSnapshot(read)) {
+        toast.error(RESET_RELOAD_FAILED);
+        return;
+      }
+      snapshot = read;
+    } catch {
+      toast.error(RESET_RELOAD_FAILED);
+      return;
+    }
+    qc.setQueryData(SETTINGS_QUERY_KEY, snapshot);
+    onReset?.(snapshot);
     toast.success("All settings reset to defaults");
-    await qc.invalidateQueries({ queryKey: ["system", "settings"] });
     await qc.invalidateQueries({ queryKey: ["features"] });
   } catch {
     toast.error("Failed to reset settings");
@@ -246,8 +345,13 @@ export async function resetAllSettings(
   }
 }
 
-function makeNested<T extends AnyObj>(setter: React.Dispatch<React.SetStateAction<T>>): SetPath {
-  return (path, value) =>
+/** Draft setter for user edits; rejected at call time while a settings write is pending. */
+function makeNested<T extends AnyObj>(
+  setter: React.Dispatch<React.SetStateAction<T>>,
+  locked: React.RefObject<boolean>,
+): SetPath {
+  return (path, value) => {
+    if (locked.current) return;
     setter((prev) => {
       const next = structuredClone(prev) as AnyObj;
       let node: AnyObj = next;
@@ -259,6 +363,7 @@ function makeNested<T extends AnyObj>(setter: React.Dispatch<React.SetStateActio
       node[path[path.length - 1]!] = value;
       return next as T;
     });
+  };
 }
 
 export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: boolean }) {
@@ -299,6 +404,8 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
   const [requests, setRequests] = React.useState<AnyObj>({ seerr: {} });
   const [watchlists, setWatchlists] = React.useState<AnyObj>({ native: {} });
   const [streams, setStreams] = React.useState<AnyObj>({});
+  const [prune, setPrune] = React.useState<AnyObj>({});
+  const [encode, setEncode] = React.useState<AnyObj>({ native: { enabled: false } });
   const [playback, setPlayback] = React.useState<AnyObj>({});
   const [subtitles, setSubtitles] = React.useState<AnyObj>({
     native: {
@@ -323,9 +430,20 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
   // Sync local state when query reloads — one effect per section so an edit
   // in one tab doesn't re-clone the other ten. React Query's structural
   // sharing keeps slice identity stable across refetches when values match.
+  const previousMisc = React.useRef<AnyObj | undefined>(undefined);
   React.useEffect(() => {
-    if (settings.misc) setMisc(initMiscFromServer(settings.misc));
+    if (settings.misc) {
+      const previous = previousMisc.current;
+      setMisc((local) => reconcileMisc(local, previous, settings.misc!));
+      previousMisc.current = settings.misc;
+    }
   }, [settings.misc]);
+  React.useEffect(() => {
+    if (settings.prune) setPrune(structuredClone(settings.prune));
+  }, [settings.prune]);
+  React.useEffect(() => {
+    if (settings.encode) setEncode(structuredClone(settings.encode));
+  }, [settings.encode]);
   React.useEffect(() => {
     if (settings.auth) setAuth(structuredClone(settings.auth));
   }, [settings.auth]);
@@ -381,6 +499,8 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
           watchlists,
           streams,
           playback,
+          prune,
+          encode,
           subtitles,
           imports,
           updates,
@@ -397,6 +517,8 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
           watchlists: settings.watchlists,
           streams: settings.streams,
           playback: settings.playback,
+          prune: settings.prune,
+          encode: settings.encode,
           subtitles: settings.subtitles,
           imports: settings.imports,
           updates: settings.updates,
@@ -415,6 +537,8 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
       watchlists,
       streams,
       playback,
+      prune,
+      encode,
       subtitles,
       imports,
       updates,
@@ -429,6 +553,8 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
       settings.watchlists,
       settings.streams,
       settings.playback,
+      settings.prune,
+      settings.encode,
       settings.subtitles,
       settings.imports,
       settings.updates,
@@ -442,6 +568,23 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
   const [resetting, setResetting] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
+
+  // One settings write at a time. The ref is authoritative (read synchronously
+  // by entry points and retained callbacks); the state only drives rendering.
+  const mutationLock = React.useRef(false);
+  const [mutationPending, setMutationPending] = React.useState(false);
+  function acquireMutation(): boolean {
+    if (mutationLock.current) return false;
+    mutationLock.current = true;
+    setMutationPending(true);
+    return true;
+  }
+  function releaseMutation() {
+    mutationLock.current = false;
+    setMutationPending(false);
+  }
+  // An older in-flight read must not overwrite drafts while a write is pending.
+  const cancelSettingsRead = () => qc.cancelQueries({ queryKey: SETTINGS_QUERY_KEY, exact: true });
 
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -468,69 +611,128 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
   }
 
   async function resetField(path: string[]) {
+    if (!acquireMutation()) return;
     try {
-      const { error } = await apiClient.POST("/api/v1/system/settings/override/clear", {
-        body: { path },
-      });
-      if (error) {
+      await cancelSettingsRead();
+      try {
+        await clearOverridePath({ path });
+      } catch {
         toast.error("Failed to reset field");
         return;
+      }
+      if (path[0] === "misc") {
+        setMisc((local) => {
+          const next = structuredClone(local);
+          let node = next;
+          let fallback: unknown = defaults.misc;
+          for (const key of path.slice(1, -1)) {
+            if (!node[key] || typeof node[key] !== "object") node[key] = {};
+            node = node[key] as AnyObj;
+            fallback =
+              fallback && typeof fallback === "object" ? (fallback as AnyObj)[key] : undefined;
+          }
+          const key = path.at(-1)!;
+          const value =
+            fallback && typeof fallback === "object" ? (fallback as AnyObj)[key] : undefined;
+          if (value === undefined) delete node[key];
+          else node[key] = structuredClone(value);
+          return next;
+        });
       }
       toast.success("Field reset to default");
       await qc.invalidateQueries({ queryKey: ["system", "settings"] });
       await qc.invalidateQueries({ queryKey: ["features"] });
     } catch {
       toast.error("Failed to reset field");
+    } finally {
+      releaseMutation();
     }
   }
 
   async function saveAllSettings() {
+    if (!acquireMutation()) return;
     setSaving(true);
     try {
-      const { error } = await apiClient.PUT("/api/v1/system/settings", {
-        body: composeSavePayload(
-          {
-            misc,
-            auth,
-            notifications,
-            torrents,
-            indexers,
-            metadata,
-            requests,
-            watchlists,
-            streams,
-            playback,
-            subtitles,
-            imports,
-            updates,
-            cloudflare,
-          },
-          dirtyTabs,
-        ) as never,
-      });
-      if (error) {
+      const body = composeSavePayload(
+        {
+          misc,
+          auth,
+          notifications,
+          torrents,
+          indexers,
+          metadata,
+          requests,
+          watchlists,
+          streams,
+          playback,
+          prune,
+          encode,
+          subtitles,
+          imports,
+          updates,
+          cloudflare,
+        },
+        dirtyTabs,
+      );
+      await cancelSettingsRead();
+      try {
+        await updateSystemSettings(body);
+      } catch {
         toast.error("Failed to save settings");
         return;
       }
       toast.success("Settings saved.");
+      await qc.invalidateQueries({ queryKey: qk.prune.all });
+      await qc.invalidateQueries({ queryKey: qk.encode.all });
+      await qc.invalidateQueries({ queryKey: qk.diagnostics.encode() });
       await qc.invalidateQueries({ queryKey: ["system", "settings"] });
       await qc.invalidateQueries({ queryKey: ["features"] });
     } catch {
       toast.error("Failed to save settings");
     } finally {
       setSaving(false);
+      releaseMutation();
     }
   }
 
   async function resetAll() {
-    await resetAllSettings(qc, setResetting);
+    if (!acquireMutation()) return;
+    try {
+      await resetAllSettings(qc, setResetting, (snapshot) => {
+        previousMisc.current = snapshot.misc as AnyObj | undefined;
+        setMisc(initMiscFromServer((snapshot.misc ?? {}) as AnyObj));
+        setAuth(structuredClone((snapshot.auth ?? {}) as AnyObj));
+        setNotifications(structuredClone((snapshot.notifications ?? {}) as AnyObj));
+        setTorrents(structuredClone((snapshot.torrents ?? {}) as AnyObj));
+        setIndexers(initIndexersFromServer((snapshot.indexers ?? {}) as AnyObj));
+        setMetadata(structuredClone((snapshot.metadata ?? {}) as AnyObj));
+        setRequests(structuredClone((snapshot.requests ?? {}) as AnyObj));
+        setWatchlists(structuredClone((snapshot.watchlists ?? {}) as AnyObj));
+        setStreams(structuredClone((snapshot.streams ?? {}) as AnyObj));
+        setPlayback(structuredClone((snapshot.playback ?? {}) as AnyObj));
+        setPrune(structuredClone((snapshot.prune ?? {}) as AnyObj));
+        setEncode(structuredClone((snapshot.encode ?? {}) as AnyObj));
+        setSubtitles(structuredClone((snapshot.subtitles ?? {}) as AnyObj));
+        setImports(structuredClone((snapshot.imports ?? {}) as AnyObj));
+        setUpdates(structuredClone((snapshot.updates ?? {}) as AnyObj));
+        setCloudflare(structuredClone((snapshot.cloudflare ?? {}) as AnyObj));
+      });
+    } finally {
+      releaseMutation();
+    }
   }
 
   async function exportSettings() {
     setExporting(true);
     try {
-      const { data, error } = await apiClient.GET("/api/v1/system/settings/export");
-      if (error || !data) {
+      let data;
+      try {
+        data = await exportSettingsApi();
+      } catch {
+        toast.error("Failed to export settings");
+        return;
+      }
+      if (!data) {
         toast.error("Failed to export settings");
         return;
       }
@@ -551,80 +753,97 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
   }
 
   async function importSettings(file: File) {
-    const text = await file.text();
-    const parsed = parseImportOverrides(text);
-    if (!parsed.ok) {
-      toast.error(parsed.error);
-      return;
-    }
-    const mode: "replace" | "merge" = confirm(
-      "Click OK to REPLACE all current overrides with this file, or Cancel to MERGE.",
-    )
-      ? "replace"
-      : "merge";
-    setImporting(true);
+    // A picker opened while idle can deliver its file after another write started.
+    if (!acquireMutation()) return;
     try {
-      const { error } = await apiClient.POST("/api/v1/system/settings/import", {
-        body: { overrides: parsed.overrides as never, mode },
-      });
-      if (error) {
+      setImporting(true);
+      await cancelSettingsRead();
+      const text = await file.text();
+      const parsed = parseImportOverrides(text);
+      if (!parsed.ok) {
+        toast.error(parsed.error);
+        return;
+      }
+      const mode: "replace" | "merge" = confirm(
+        "Click OK to REPLACE all current overrides with this file, or Cancel to MERGE.",
+      )
+        ? "replace"
+        : "merge";
+      try {
+        await importSettingsApi({ overrides: parsed.overrides as never, mode });
+      } catch (err) {
+        // A transport failure falls through to the generic import failure below.
+        if (!(err instanceof ApiError)) throw err;
         toast.error("Import rejected — see server logs.");
         return;
       }
       toast.success(`Settings imported (${mode})`);
       await qc.invalidateQueries({ queryKey: ["system", "settings"] });
       await qc.invalidateQueries({ queryKey: ["features"] });
+    } catch {
+      toast.error(IMPORT_FAILED);
     } finally {
       setImporting(false);
+      releaseMutation();
     }
   }
 
   function pickImportFile() {
+    if (mutationLock.current) return;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "application/json,.json";
     input.onchange = () => {
       const file = input.files?.[0];
-      if (file) void importSettings(file);
+      if (!file) return;
+      // The handler must settle when importSettings rejects.
+      void importSettings(file).catch(() => {
+        setImporting(false);
+      });
     };
     input.click();
   }
 
   return {
     misc,
-    setMiscPath: makeNested(setMisc),
+    setMiscPath: makeNested(setMisc, mutationLock),
     auth,
-    setAuthPath: makeNested(setAuth),
+    setAuthPath: makeNested(setAuth, mutationLock),
     notifications,
-    setNotificationsPath: makeNested(setNotifications),
+    setNotificationsPath: makeNested(setNotifications, mutationLock),
     torrents,
-    setTorrentsPath: makeNested(setTorrents),
+    setTorrentsPath: makeNested(setTorrents, mutationLock),
     indexers,
-    setIndexersPath: makeNested(setIndexers),
+    setIndexersPath: makeNested(setIndexers, mutationLock),
     metadata,
-    setMetadataPath: makeNested(setMetadata),
+    setMetadataPath: makeNested(setMetadata, mutationLock),
     requests,
-    setRequestsPath: makeNested(setRequests),
+    setRequestsPath: makeNested(setRequests, mutationLock),
     watchlists,
-    setWatchlistsPath: makeNested(setWatchlists),
+    setWatchlistsPath: makeNested(setWatchlists, mutationLock),
     streams,
-    setStreamsPath: makeNested(setStreams),
+    setStreamsPath: makeNested(setStreams, mutationLock),
+    prune,
+    setPrunePath: makeNested(setPrune, mutationLock),
+    encode,
+    setEncodePath: makeNested(setEncode, mutationLock),
     playback,
-    setPlaybackPath: makeNested(setPlayback),
+    setPlaybackPath: makeNested(setPlayback, mutationLock),
     subtitles,
-    setSubtitlesPath: makeNested(setSubtitles),
+    setSubtitlesPath: makeNested(setSubtitles, mutationLock),
     imports,
-    setImportsPath: makeNested(setImports),
+    setImportsPath: makeNested(setImports, mutationLock),
     updates,
-    setUpdatesPath: makeNested(setUpdates),
+    setUpdatesPath: makeNested(setUpdates, mutationLock),
     cloudflare,
-    setCloudflarePath: makeNested(setCloudflare),
+    setCloudflarePath: makeNested(setCloudflare, mutationLock),
     dirtyTabs,
     isDirty,
     saving,
     resetting,
     exporting,
     importing,
+    mutationPending,
     saveAllSettings,
     resetAll,
     exportSettings,

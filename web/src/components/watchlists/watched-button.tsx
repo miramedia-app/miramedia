@@ -5,10 +5,8 @@ import { Eye, EyeOff } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useFeatures } from "@/components/providers/features-provider";
 import { useSetWatched } from "@/hooks/use-watched-state";
-import type { components } from "@/lib/api/api";
+import type { MediaKind } from "@/lib/api/gen/models";
 import { watchlistOverflowActionsEnabled } from "@/lib/watchlists";
-
-type MediaKind = components["schemas"]["MediaKind"];
 
 export function getWatchedButtonA11y(watched: boolean) {
   return {

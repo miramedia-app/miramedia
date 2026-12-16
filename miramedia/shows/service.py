@@ -10,6 +10,7 @@ from typing import cast, overload
 from uuid import UUID
 
 from miramedia.config import LibraryItem, MiraMediaConfig
+from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import (
     _DISK_SCAN_CACHE_TTL,
     _scan_cache,
@@ -413,11 +414,18 @@ class ShowService(MediaService[Show, ShowId]):
         torrent_ids = [t.id for t in torrents]
 
         if delete_files_on_disk:
-            show_dir = self.get_root_show_directory(show=show)
-            log.debug("Attempt to delete show directory: %s", show_dir)
-            if show_dir.exists() and show_dir.is_dir():
-                await asyncio.to_thread(shutil.rmtree, show_dir)
-                log.info("Deleted show directory: %s", show_dir)
+            from miramedia.database import release_session_before_external_io
+
+            await release_session_before_external_io(self.show_repository.db)
+
+            def _delete_show_directory() -> None:
+                show_dir = self.get_root_show_directory(show=show)
+                log.debug("Attempt to delete show directory: %s", show_dir)
+                if show_dir.exists() and show_dir.is_dir():
+                    shutil.rmtree(show_dir)
+                    log.info("Deleted show directory: %s", show_dir)
+
+            await asyncio.to_thread(_delete_show_directory)
 
         # Delete the show (cascades season/episode/episode_file rows), then reap
         # orphaned torrents. ``cleanup_torrent_if_orphaned`` only removes a
@@ -432,6 +440,8 @@ class ShowService(MediaService[Show, ShowId]):
         file_id: UUID,
         delete_from_disk: bool = True,
         block_source: bool = False,
+        *,
+        strict_disk_delete: bool = False,
     ) -> None:
         """
         Delete an episode file record (by surrogate id) and optionally its
@@ -457,6 +467,9 @@ class ShowService(MediaService[Show, ShowId]):
         )
         if delete_from_disk:
             show = await self.show_repository.get_show_by_id(show_id=season.show_id)
+            from miramedia.database import release_session_before_external_io
+
+            await release_session_before_external_io(self.show_repository.db)
             season_dir = self.get_root_season_directory(
                 show=show, season_number=season.number
             )
@@ -471,7 +484,12 @@ class ShowService(MediaService[Show, ShowId]):
             # iterdir + unlink are blocking syscalls; running them inline in
             # an ``async def`` freezes the event loop and stalls every other
             # request until the delete finishes.
-            await asyncio.to_thread(delete_files_matching_stems, season_dir, stems)
+            if strict_disk_delete:
+                await asyncio.to_thread(
+                    delete_files_matching_stems, season_dir, stems, strict=True
+                )
+            else:
+                await asyncio.to_thread(delete_files_matching_stems, season_dir, stems)
         await self.show_repository.delete_episode_file(file_id=file_id)
         if torrent_id is not None:
             await self.torrent_service.cleanup_torrent_if_orphaned(torrent_id)
@@ -611,16 +629,13 @@ class ShowService(MediaService[Show, ShowId]):
                     parts=NameParts.from_row(episode_file),
                 )
 
-            disk_names = cast(
-                dict[UUID, str],
-                await asyncio.to_thread(
-                    scan_rows_for_files,
-                    season_dir,
-                    public_episode_files,
-                    key=lambda ef: ef.id,
-                    stems=_stems_for_episode_file,
-                    video_exts=video_exts,
-                ),
+            disk_names = await asyncio.to_thread(
+                scan_rows_for_files,
+                season_dir,
+                public_episode_files,
+                key=lambda ef: ef.id,
+                stems=_stems_for_episode_file,
+                video_exts=video_exts,
             )
             return season_id, disk_names
 
@@ -997,6 +1012,7 @@ class ShowService(MediaService[Show, ShowId]):
                 c.key: getattr(show, c.key)
                 for c in sa_inspect(show).mapper.column_attrs
             }
+            data["prune_exempt"] = bool(show.prune_exempt)
             data["wanted_episode_count"] = int(show.wanted_episode_count)
             data["downloaded_episode_count"] = int(show.downloaded_episode_count)
             data["seasons"] = []
@@ -1109,6 +1125,7 @@ class ShowService(MediaService[Show, ShowId]):
         # this transform shows up in flamegraphs.
         public_show = PublicShow.model_validate(show)
         public_show.skipped = show.skipped
+        public_show.prune_exempt = bool(show.prune_exempt)
         public_seasons: list[PublicSeason] = []
 
         # Specials (Season 0) are persisted as skipped at add time when specials
@@ -1308,6 +1325,10 @@ class ShowService(MediaService[Show, ShowId]):
             season_files=season_files,
         )
 
+    async def set_show_skipped(self, show_id: ShowId, skipped: bool) -> None:
+        """Set the show-level skipped flag without changing its seasons."""
+        await self.show_repository.update_show_skipped(show_id=show_id, skipped=skipped)
+
     async def set_season_skipped(self, season_id: SeasonId, skipped: bool) -> None:
         """
         Set season skipped flag and cascade to its episodes.
@@ -1397,6 +1418,12 @@ class ShowService(MediaService[Show, ShowId]):
         :return: The season.
         """
         return await self.show_repository.get_season_by_episode(episode_id=episode_id)
+
+    async def get_show_by_season_id(self, season_id: SeasonId) -> Show:
+        return await self.show_repository.get_show_by_season_id(season_id=season_id)
+
+    async def get_episode_file_by_id(self, file_id: UUID) -> EpisodeFile | None:
+        return await self.show_repository.get_episode_file_by_id(file_id)
 
     async def get_torrents_for_show(self, show: Show) -> list[RichTorrent]:
         """
@@ -1504,7 +1531,7 @@ class ShowService(MediaService[Show, ShowId]):
         target_library: str,
         *,
         delete_source: bool = True,
-    ) -> dict:
+    ) -> LibraryMoveResult:
         """Re-home a show's directory under a different configured library.
 
         Hardlinks every file from the existing show directory to the new
@@ -2163,6 +2190,10 @@ class ShowService(MediaService[Show, ShowId]):
             content_rating=fresh_show_data.content_rating,
             genres=fresh_show_data.genres,
             cast=fresh_show_data.cast,
+            # None = the provider could not tell; keep what is stored.
+            alternative_titles=fresh_show_data.alternative_titles
+            if fresh_show_data.alternative_titles is not None
+            else ...,
         )
 
         # Track whether new seasons/episodes were added (poster may have changed)
@@ -2246,6 +2277,7 @@ class ShowService(MediaService[Show, ShowId]):
                                 title=fresh_episode_data.title,
                                 overview=fresh_episode_data.overview,
                                 air_date=fresh_episode_data.air_date,
+                                air_time=fresh_episode_data.air_time,
                             )
                         )
                 if pending_episodes:
@@ -2282,6 +2314,7 @@ class ShowService(MediaService[Show, ShowId]):
                         title=ep_data.title,
                         overview=ep_data.overview,
                         air_date=ep_data.air_date,
+                        air_time=ep_data.air_time,
                     )
                     for ep_data in fresh_season_data.episodes
                 ]
@@ -2362,6 +2395,14 @@ class ShowService(MediaService[Show, ShowId]):
     ) -> Show:
         return await self._set_subtitle_languages(show, subtitle_languages)
 
+    async def set_show_custom_alternative_titles(
+        self, show: Show, titles: list[str]
+    ) -> Show:
+        show, _ = await self._update_media_attributes(
+            media_id=show.id, custom_alternative_titles=titles or None
+        )
+        return show
+
     async def import_show_from_directory(
         self, show: Show, source_directory: Path
     ) -> bool:
@@ -2427,32 +2468,42 @@ class ShowService(MediaService[Show, ShowId]):
                 continue
             season_files = files_by_season_id.get(season.id, [])
 
-            # Inode set of already-linked files in this season. Source videos
-            # whose inode matches one of these are already imported under a
-            # different stem — skip them so we don't insert a duplicate row +
-            # double-link. ``import_episode_from_file`` derives the collision
-            # ``extra`` from the file's detected components, so the scan loop
-            # no longer pre-computes any variant.
-            resolved_paths: list[Path] = []
+            # Per-episode physical identities of already-linked library files.
+            # Source videos matching one of *this episode's* identities are
+            # already imported under a different stem — skip them so we don't
+            # insert a duplicate row + double-link. Multi-episode sources share
+            # one inode across episodes; dedupe only within the same episode.
+            # ``import_episode_from_file`` derives the collision ``extra`` from
+            # the file's detected components, so the scan loop no longer
+            # pre-computes any variant.
+            paths_by_episode_id: dict[EpisodeId, list[Path]] = {}
             for ef in season_files:
                 try:
                     path = await self.resolve_episode_file_path(ef)
                 except Exception:
                     path = None
                 if path is not None:
-                    resolved_paths.append(path)
+                    paths_by_episode_id.setdefault(ef.episode_id, []).append(path)
 
-            def _collect_inodes(paths: list[Path]) -> set[int]:
-                inodes: set[int] = set()
-                for path in paths:
-                    try:
-                        inodes.add(path.stat().st_ino)
-                    except OSError:
-                        continue
-                return inodes
+            def _collect_episode_identities(
+                by_episode: dict[EpisodeId, list[Path]],
+            ) -> dict[EpisodeId, set[tuple[int, int]]]:
+                identities: dict[EpisodeId, set[tuple[int, int]]] = {}
+                for episode_id, paths in by_episode.items():
+                    episode_identities: set[tuple[int, int]] = set()
+                    for path in paths:
+                        try:
+                            st = path.stat()
+                            episode_identities.add((st.st_dev, st.st_ino))
+                        except OSError:
+                            continue
+                    identities[episode_id] = episode_identities
+                return identities
 
-            existing_inodes: set[int] = await asyncio.to_thread(
-                _collect_inodes, resolved_paths
+            existing_identities_by_episode: dict[
+                EpisodeId, set[tuple[int, int]]
+            ] = await asyncio.to_thread(
+                _collect_episode_identities, paths_by_episode_id
             )
 
             for episode in season.episodes:
@@ -2498,12 +2549,16 @@ class ShowService(MediaService[Show, ShowId]):
                     )
                 )
 
+                episode_identities = existing_identities_by_episode.setdefault(
+                    episode.id, set()
+                )
                 for video in matched_videos:
                     total_matched += 1
                     try:
-                        if video.stat().st_ino in existing_inodes:
+                        st = video.stat()
+                        if (st.st_dev, st.st_ino) in episode_identities:
                             log.debug(
-                                "Skipping %s: inode already imported for %s S%02dE%02d",
+                                "Skipping %s: file already imported for %s S%02dE%02d",
                                 video,
                                 show.name,
                                 season.number,
@@ -2525,6 +2580,11 @@ class ShowService(MediaService[Show, ShowId]):
                     )
                     if outcome == ImportOutcome.imported:
                         any_imported = True
+                        try:
+                            st = video.stat()
+                            episode_identities.add((st.st_dev, st.st_ino))
+                        except OSError:
+                            pass
 
         # Treat "every matched video already linked" as success — nothing
         # new to do. Caller (scan task) records the dir as imported so the
@@ -2554,14 +2614,19 @@ class ShowService(MediaService[Show, ShowId]):
         await _auto_download_missing_episodes_impl()
 
 
-async def _auto_download_for_show_impl(show: Show, max_downloads: int) -> None:
+async def _auto_download_for_show_impl(
+    show: Show, max_downloads: int, *, season_number: int | None = None
+) -> None:
     from miramedia.media_service import _auto_download_for_show_impl as _impl
 
-    await _impl(show, max_downloads)
+    if season_number is None:
+        await _impl(show, max_downloads)
+    else:
+        await _impl(show, max_downloads, season_number=season_number)
 
 
 async def _try_auto_download_show_id_impl(
-    show_id: ShowId, max_downloads: int = 5
+    show_id: ShowId, max_downloads: int = 5, *, season_number: int | None = None
 ) -> None:
     from miramedia.background_services import bg_show_service
     from miramedia.media_service import (
@@ -2569,6 +2634,17 @@ async def _try_auto_download_show_id_impl(
         _auto_download_for_show_impl,
         _try_auto_download_media_id_impl,
     )
+
+    if season_number is None:
+        run_for_media = _auto_download_for_show_impl
+    else:
+
+        async def _run_for_media(show: Show, max_dl: int) -> None:
+            await _auto_download_for_show_impl(
+                show, max_dl, season_number=season_number
+            )
+
+        run_for_media = _run_for_media
 
     await _try_auto_download_media_id_impl(
         show_id,
@@ -2578,7 +2654,7 @@ async def _try_auto_download_show_id_impl(
             media_noun="show",
             lock_key_prefix="auto_dl_show",
             get_media=lambda svc, sid: svc.show_repository.get_show_by_id(show_id=sid),
-            run_for_media=_auto_download_for_show_impl,
+            run_for_media=run_for_media,
         ),
     )
 

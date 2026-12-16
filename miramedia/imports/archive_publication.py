@@ -134,6 +134,10 @@ def container_digest_from_name(name: str) -> str | None:
     return digest
 
 
+def looks_like_archive_container_name(name: str) -> bool:
+    return name.startswith(ARCHIVE_CONTAINER_PREFIX)
+
+
 def is_internal_import_debris(name: str) -> bool:
     return name.startswith(
         (
@@ -146,19 +150,45 @@ def is_internal_import_debris(name: str) -> bool:
 
 def is_complete_archive_container(container: Path) -> bool:
     digest = container_digest_from_name(container.name)
-    if digest is None or not container.is_dir():
-        return False
-    marker = container / completion_marker_name(digest)
-    if not marker.is_file():
+    if digest is None:
         return False
     try:
+        if container.is_symlink():
+            return False
+        resolved_container = container.resolve(strict=True)
+        if not resolved_container.is_dir():
+            return False
+
+        marker = container / completion_marker_name(digest)
+        if marker.is_symlink():
+            return False
+        resolved_marker = marker.resolve(strict=True)
+        if not resolved_marker.is_file():
+            return False
+        if resolved_marker.parent != resolved_container:
+            return False
+
+        payload = container / PAYLOAD_DIR_NAME
+        if payload.is_symlink():
+            return False
+        resolved_payload = payload.resolve(strict=True)
+        if not resolved_payload.is_dir():
+            return False
+        if resolved_payload.parent != resolved_container:
+            return False
+
         return marker.read_text(encoding="ascii").strip() == digest
-    except OSError:
+    except (OSError, UnicodeError):
         return False
 
 
 def list_importable_files(root: Path) -> list[Path]:
     """List importable files under ``root``, honoring archive container policy."""
+    try:
+        resolved_root = root.resolve(strict=True)
+    except OSError as exc:
+        log.warning("Failed to list import directory %s: %s", root, exc)
+        return []
     try:
         entries = list(root.iterdir())
     except OSError as exc:
@@ -167,21 +197,67 @@ def list_importable_files(root: Path) -> list[Path]:
     complete_containers = [
         entry
         for entry in entries
-        if entry.is_dir() and is_complete_archive_container(entry)
+        if is_complete_archive_container(entry)
+        and _safe_import_descendant(entry, resolved_root)
     ]
     if complete_containers:
         results: list[Path] = []
         for container in sorted(complete_containers, key=lambda entry: entry.name):
-            payload = container / PAYLOAD_DIR_NAME
-            if payload.is_dir():
-                _collect_importable_files(payload, results)
+            _collect_container_payload(container, results, resolved_root=resolved_root)
         return results
     results: list[Path] = []
-    _collect_importable_files(root, results)
+    _collect_importable_files(root, results, resolved_root=resolved_root)
     return results
 
 
-def _collect_importable_files(directory: Path, results: list[Path]) -> None:
+def _import_entry_within_root(entry: Path, resolved_root: Path) -> bool:
+    try:
+        resolved_entry = entry.resolve(strict=True)
+    except OSError:
+        return False
+    return resolved_entry.is_relative_to(resolved_root)
+
+
+def _safe_import_descendant(entry: Path, resolved_root: Path) -> bool:
+    try:
+        if entry.is_symlink():
+            return False
+        return _import_entry_within_root(entry, resolved_root)
+    except OSError:
+        return False
+
+
+def _collect_container_payload(
+    container: Path,
+    results: list[Path],
+    *,
+    resolved_root: Path,
+) -> None:
+    if not is_complete_archive_container(container):
+        return
+    if not _safe_import_descendant(container, resolved_root):
+        return
+    payload = container / PAYLOAD_DIR_NAME
+    if not _safe_import_descendant(payload, resolved_root):
+        return
+    try:
+        resolved_container = container.resolve(strict=True)
+        resolved_payload = payload.resolve(strict=True)
+    except OSError:
+        return
+    if resolved_payload.parent != resolved_container:
+        return
+    _collect_importable_files(payload, results, resolved_root=resolved_root)
+
+
+def _collect_importable_files(
+    directory: Path,
+    results: list[Path],
+    *,
+    resolved_root: Path,
+) -> None:
+    if not _import_entry_within_root(directory, resolved_root):
+        return
     try:
         entries = sorted(directory.iterdir(), key=lambda entry: entry.name)
     except OSError as exc:
@@ -195,20 +271,26 @@ def _collect_importable_files(directory: Path, results: list[Path]) -> None:
                 name = entry.name
                 if is_internal_import_debris(name):
                     continue
-                digest = container_digest_from_name(name)
-                if digest is not None:
+                if looks_like_archive_container_name(name):
                     if is_complete_archive_container(entry):
-                        payload = entry / PAYLOAD_DIR_NAME
-                        if payload.is_dir():
-                            _collect_importable_files(payload, results)
+                        _collect_container_payload(
+                            entry,
+                            results,
+                            resolved_root=resolved_root,
+                        )
                     else:
                         log.warning(
                             "Ignoring incomplete archive container: %s",
                             entry,
                         )
                     continue
-                _collect_importable_files(entry, results)
-            elif entry.is_file():
+                if _safe_import_descendant(entry, resolved_root):
+                    _collect_importable_files(
+                        entry,
+                        results,
+                        resolved_root=resolved_root,
+                    )
+            elif entry.is_file() and _safe_import_descendant(entry, resolved_root):
                 results.append(entry)
         except OSError as exc:
             log.warning("Failed to inspect import entry %s: %s", entry, exc)

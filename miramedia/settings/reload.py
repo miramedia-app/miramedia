@@ -60,6 +60,11 @@ async def reload_committed_settings(
         if revision <= _local_committed_revision:
             return
         _apply_live_mutation_critical_section(overrides, prospective)
+        from miramedia.notifications.provider_snapshot import (
+            publish_provider_build_snapshot,
+        )
+
+        publish_provider_build_snapshot(revision)
         set_local_committed_revision(revision)
         log.info("Reloaded committed settings revision %s", revision)
 

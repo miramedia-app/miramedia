@@ -1,11 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { getSystemSettings } from "@/lib/api/gen/endpoints/system/system";
+import type { CodecOptionSchema, QualityOptionSchema } from "@/lib/api/gen/models";
 
-export type QualityOption = components["schemas"]["QualityOptionSchema"];
-export type CodecOption = components["schemas"]["CodecOptionSchema"];
+export type QualityOption = QualityOptionSchema;
+export type CodecOption = CodecOptionSchema;
 
 type QualityCodecData = {
   qualityOptions: QualityOption[];
@@ -16,11 +16,7 @@ export function useQualityCodecOptions() {
   return useQuery({
     queryKey: ["system", "settings"],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/system/settings", {
-        signal,
-      });
-      if (error) throw error;
-      return data;
+      return getSystemSettings({ signal });
     },
     staleTime: 5 * 60 * 1000,
     select: (data): QualityCodecData => ({

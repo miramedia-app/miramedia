@@ -71,3 +71,126 @@ export function siteMirrors(s: Site): MirrorEntry[] {
     source: "user" as const,
   }));
 }
+
+/** Carry a rule rename into every ruleset that referenced the old name. */
+export function renameRuleInRulesets<T extends { rule_names?: string[] | null }>(
+  rulesets: readonly T[],
+  oldName: string,
+  newName: string,
+): T[] {
+  if (!oldName || oldName === newName) return [...rulesets];
+  return rulesets.map((rs) =>
+    rs.rule_names?.includes(oldName)
+      ? { ...rs, rule_names: rs.rule_names.map((n) => (n === oldName ? newName : n)) }
+      : rs,
+  );
+}
+
+export type MirrorEdit = { ok: true; mirrors: MirrorEntry[] } | { ok: false; error: string };
+
+/** Selecting the active mirror also enables it — the active URL cannot be off. */
+export function activateMirror(mirrors: readonly MirrorEntry[], url: string): MirrorEntry[] {
+  return mirrors.map((m) => (m.url === url ? { ...m, enabled: true } : m));
+}
+
+export function toggleMirrorEnabled(
+  mirrors: readonly MirrorEntry[],
+  activeUrl: string,
+  url: string,
+): MirrorEdit {
+  if (url === activeUrl) {
+    return { ok: false, error: "Can't disable the active mirror — switch active first" };
+  }
+  return {
+    ok: true,
+    mirrors: mirrors.map((m) => (m.url === url ? { ...m, enabled: !m.enabled } : m)),
+  };
+}
+
+/** Swap with the neighbour; returns the SAME array when the move is out of range. */
+export function moveMirrorEntry(mirrors: MirrorEntry[], index: number, dir: -1 | 1): MirrorEntry[] {
+  const next = index + dir;
+  if (index < 0 || index >= mirrors.length || next < 0 || next >= mirrors.length) return mirrors;
+  const copy = [...mirrors];
+  [copy[index], copy[next]] = [copy[next], copy[index]];
+  return copy;
+}
+
+export function addUserMirror(
+  mirrors: readonly MirrorEntry[],
+  rawUrl: string,
+  opts: { originOnly?: boolean } = {},
+): MirrorEdit {
+  let trimmed = rawUrl.trim();
+  if (!trimmed) return { ok: false, error: "" };
+  if (opts.originOnly) {
+    const normalized = normalizeNewMirrorUrl(trimmed);
+    if (!normalized.ok) return normalized;
+    trimmed = normalized.url;
+  }
+  if (mirrors.some((m) => m.url === trimmed)) return { ok: false, error: "URL already exists" };
+  return { ok: true, mirrors: [...mirrors, { url: trimmed, enabled: true, source: "user" }] };
+}
+
+export function removeMirror(
+  mirrors: readonly MirrorEntry[],
+  activeUrl: string,
+  url: string,
+): MirrorEdit {
+  if (url === activeUrl) return { ok: false, error: "Can't remove the active mirror" };
+  if (mirrors.find((m) => m.url === url)?.source === "seeded") {
+    return { ok: false, error: "Built-in mirrors can't be deleted — disable it instead" };
+  }
+  return { ok: true, mirrors: mirrors.filter((m) => m.url !== url) };
+}
+
+/** UX pre-check for a NEW built-in-site mirror. The server stays authoritative. */
+export function normalizeNewMirrorUrl(
+  raw: string,
+): { ok: true; url: string } | { ok: false; error: string } {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return { ok: false, error: "Enter a full address such as https://example.org" };
+  }
+  if (u.protocol !== "https:") return { ok: false, error: "Mirror URL must start with https://" };
+  if (u.username || u.password) {
+    return { ok: false, error: "Mirror URL must not contain credentials" };
+  }
+  if (u.pathname !== "/" || u.search || u.hash) {
+    return { ok: false, error: "Mirror URL must be a site address with no path or query" };
+  }
+  return { ok: true, url: u.origin };
+}
+
+type NamedRule = { name?: string | null };
+type RuleRefs = { rule_names?: readonly string[] | null };
+
+/** Every rule name that at least one ruleset lists. Exact, case-sensitive — same as the backend. */
+export function referencedRuleNames(rulesets: readonly RuleRefs[]): Set<string> {
+  return new Set(rulesets.flatMap((rs) => rs.rule_names ?? []));
+}
+
+/** Non-empty names of all defined rules, in list order (duplicates kept). */
+export function definedRuleNames(
+  ...ruleLists: (readonly NamedRule[] | null | undefined)[]
+): string[] {
+  return ruleLists
+    .flatMap((list) => list ?? [])
+    .map((r) => r.name ?? "")
+    .filter(Boolean);
+}
+
+/**
+ * Names a ruleset can toggle: defined rules first, then stale references
+ * (rule deleted, ruleset still lists it) so they stay visible and removable.
+ */
+export function selectableRuleNames(defined: readonly string[], ruleset: RuleRefs): string[] {
+  return [...new Set([...defined, ...(ruleset.rule_names ?? [])])];
+}
+
+/** A named rule that no ruleset lists has no effect on searches. */
+export function isOrphanedRule(rule: NamedRule, referenced: ReadonlySet<string>): boolean {
+  return !!rule.name && !referenced.has(rule.name);
+}

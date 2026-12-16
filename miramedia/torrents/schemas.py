@@ -1,11 +1,13 @@
 import typing
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, IntEnum, StrEnum
-from typing import TypeVar
+from typing import Literal, Self, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from miramedia.core.schemas import ResponseModel
 from miramedia.file_status import ImportOutcome
 
 TorrentId = typing.NewType("TorrentId", uuid.UUID)
@@ -21,6 +23,17 @@ class Quality(IntEnum):
     hd = 3
     sd = 4
     unknown = 5
+
+
+class TorrentBlockRead(ResponseModel):
+    """One deny-listed release."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    info_hash: str
+    title: str | None
+    reason: str
+    blocked_at: datetime
 
 
 class QualityStrings(Enum):
@@ -39,7 +52,7 @@ class TorrentStatus(Enum):
     unknown = 5
 
 
-class ImportProgress(BaseModel):
+class ImportProgress(ResponseModel):
     """Aggregate import status across files linked to a torrent."""
 
     total: int = 0
@@ -55,7 +68,7 @@ class ImportProgress(BaseModel):
         return self.total > 0 and self.imported == self.total
 
 
-class Torrent(BaseModel):
+class Torrent(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: TorrentId = Field(default_factory=lambda: TorrentId(uuid.uuid4()))
@@ -66,11 +79,51 @@ class Torrent(BaseModel):
     download_speed: int = 0
     title: str
     quality: Quality
+    # Client job identity: BitTorrent info-hash (40 hex) or SABnzbd nzo_id (opaque).
     hash: str
     usenet: bool = False
 
+    @model_validator(mode="after")
+    def _validate_client_identity(self) -> Self:
+        if self.usenet:
+            if not self.hash or not self.hash.strip():
+                msg = "Usenet downloads require a non-empty SABnzbd job id"
+                raise ValueError(msg)
+        elif len(self.hash) != 40:
+            msg = "Torrent info-hash must be exactly 40 characters"
+            raise ValueError(msg)
+        return self
 
-class TorrentMediaContext(BaseModel):
+
+@dataclass(frozen=True)
+class TorrentClientAddResult:
+    """Internal: download-client add/reuse outcome (not exposed in API JSON)."""
+
+    torrent: Torrent
+    created_in_client: bool
+
+
+@dataclass(frozen=True)
+class SaveTorrentOutcome:
+    """Internal: persistence outcome for a torrent upsert."""
+
+    torrent: Torrent
+    inserted: bool
+
+
+@dataclass(frozen=True)
+class TorrentAcquisition:
+    """Internal: resources owned by one download_and_link attempt."""
+
+    torrent: Torrent
+    owns_client_resource: bool
+    owns_db_row: bool
+
+
+HashConflictMode = Literal["merge", "preserve"]
+
+
+class TorrentMediaContext(ResponseModel):
     """Media context for a torrent — either a show or a movie."""
 
     media_type: str  # "show" or "movie"
@@ -83,7 +136,7 @@ class TorrentMediaContext(BaseModel):
     episodes: list[int] | None = None
 
 
-class RichTorrent(BaseModel):
+class RichTorrent(ResponseModel):
     """A torrent with live download status and associated media context."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -163,7 +216,7 @@ class TorrentHistoryOutcome(StrEnum):
 # --- Import status views ---
 
 
-class ImportFileDetail(BaseModel):
+class ImportFileDetail(ResponseModel):
     """Per-file detail inside an import-status entry."""
 
     media_label: str
@@ -176,7 +229,7 @@ class ImportFileDetail(BaseModel):
     attempt_count: int = 0
 
 
-class ImportStatusEntry(BaseModel):
+class ImportStatusEntry(ResponseModel):
     """One torrent + its aggregate + per-file breakdown."""
 
     torrent_id: TorrentId
@@ -191,21 +244,21 @@ class ImportStatusEntry(BaseModel):
 # --- Manual file mapping ---
 
 
-class TorrentSourceFile(BaseModel):
+class TorrentSourceFile(ResponseModel):
     """A file present on disk inside a torrent's download directory."""
 
     relative_path: str
     size: int
     is_video: bool
     is_subtitle: bool
-    seasons: list[int] = []
-    episodes: list[int] = []
+    seasons: list[int] = Field(default_factory=list)
+    episodes: list[int] = Field(default_factory=list)
     quality: Quality = Quality.unknown
     suggested_episode_id: uuid.UUID | None = None
     suggested_movie_id: uuid.UUID | None = None
 
 
-class TorrentFilesResponse(BaseModel):
+class TorrentFilesResponse(ResponseModel):
     """List of source files plus the torrent's media context."""
 
     torrent_id: TorrentId
@@ -233,11 +286,11 @@ class ManualMapRequest(BaseModel):
     items: list[ManualMapItem]
 
 
-class ManualMapResult(BaseModel):
+class ManualMapResult(ResponseModel):
     mapped: int
     skipped: int
     failed: int
-    errors: list[str] = []
+    errors: list[str] = Field(default_factory=list)
 
 
 # --- Bulk / single retry-import + dry-run plan ---
@@ -249,17 +302,17 @@ class BulkRetryImportRequest(BaseModel):
     torrent_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
 
 
-class BulkRetryImportFailure(BaseModel):
+class BulkRetryImportFailure(ResponseModel):
     torrent_id: str
     error: str
 
 
-class BulkRetryImportResult(BaseModel):
+class BulkRetryImportResult(ResponseModel):
     succeeded: int = 0
-    failed: list[BulkRetryImportFailure] = []
+    failed: list[BulkRetryImportFailure] = Field(default_factory=list)
 
 
-class RetryImportResult(BaseModel):
+class RetryImportResult(ResponseModel):
     reset: int
     progress: ImportProgress
 
@@ -285,7 +338,7 @@ class DryRunImportResult(BaseModel):
 # --- Integrity mismatch (SHA1 audit) ---
 
 
-class IntegrityMismatch(BaseModel):
+class IntegrityMismatch(ResponseModel):
     """An imported file whose on-disk SHA1 no longer matches the stored hash."""
 
     file_id: uuid.UUID
@@ -299,7 +352,7 @@ class IntegrityMismatch(BaseModel):
     detected_at: datetime | None  # last_attempt_at or None
 
 
-class PaginatedIntegrityMismatches(BaseModel):
+class PaginatedIntegrityMismatches(ResponseModel):
     """Bounded page of integrity-mismatch rows (shows first, then movies)."""
 
     items: list[IntegrityMismatch]
@@ -309,5 +362,5 @@ class PaginatedIntegrityMismatches(BaseModel):
     next_offset: int | None = None
 
 
-class IntegrityActionResult(BaseModel):
+class IntegrityActionResult(ResponseModel):
     ok: bool = True

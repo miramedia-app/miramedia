@@ -150,6 +150,8 @@ def test_snapshot_tampered_provider_key_rejects() -> None:
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
     secret = "a" * 64
     token = encrypt_oauth_authorize_snapshot(snapshot, secret)
@@ -168,6 +170,8 @@ def test_callback_snapshot_rejects_flipped_issuer() -> None:
         frontend_url="http://localhost/",
         cookie_secure=False,
         session_lifetime=3600,
+        code_verifier="test-code-verifier",
+        nonce="test-nonce",
     )
 
     def _factory(**_kwargs: object) -> MagicMock:

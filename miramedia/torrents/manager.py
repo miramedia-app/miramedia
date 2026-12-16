@@ -17,7 +17,7 @@ from miramedia.torrents.backends.sabnzbd import SabnzbdDownloadClient
 from miramedia.torrents.backends.transmission import (
     TransmissionDownloadClient,
 )
-from miramedia.torrents.schemas import Torrent, TorrentStatus
+from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 log = logging.getLogger(__name__)
 
@@ -122,12 +122,12 @@ class DownloadManager:
             raise RuntimeError(msg)
         return self._torrent_client
 
-    def download(self, indexer_result: IndexerQueryResult) -> Torrent:
+    def download(self, indexer_result: IndexerQueryResult) -> TorrentClientAddResult:
         """
         Download content using the appropriate client
 
         :param indexer_result: The indexer query result to download
-        :return: The torrent object representing the download
+        :return: Client add outcome (torrent plus whether the client created it)
         """
         log.info("Processing download request for: %s", indexer_result.title)
 

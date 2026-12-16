@@ -18,6 +18,7 @@ from pydantic_settings import (
 from miramedia.auth.config import AuthConfig
 from miramedia.cloudflare.config import CloudflareConfig
 from miramedia.database.config import DbConfig
+from miramedia.encode.config import EncodeConfig
 from miramedia.indexers.config import IndexerConfig
 from miramedia.metadata.config import MetadataProviderConfig
 from miramedia.naming_defaults import (
@@ -29,6 +30,7 @@ from miramedia.naming_defaults import (
 )
 from miramedia.notifications.config import NotificationConfig
 from miramedia.playback.config import PlaybackConfig
+from miramedia.prune.config import PruneConfig
 from miramedia.requests.config import RequestsConfig
 from miramedia.streams.config import StreamsConfig
 from miramedia.subtitles.config import SubtitleConfig
@@ -216,7 +218,9 @@ class MiraMediaConfig(BaseSettings):
     imports: ImportsConfig = ImportsConfig()
     streams: StreamsConfig = StreamsConfig()
     playback: PlaybackConfig = PlaybackConfig()
+    prune: PruneConfig = PruneConfig()
     viewing_sync: ViewingSyncConfig = ViewingSyncConfig()
+    encode: EncodeConfig = EncodeConfig()
 
     _instance: ClassVar[MiraMediaConfig | None] = None
     _initialized: ClassVar[bool] = False

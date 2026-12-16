@@ -84,7 +84,6 @@ class CloudflareSession(cc_requests.Session):
         if proxy:
             kwargs.setdefault("proxies", {"http": proxy, "https": proxy})
         super().__init__(**kwargs)
-        self._applied_domain_ua: dict[str, str] = {}
 
     def _apply_cached_session(self, url: str) -> None:
         key = _cache_key(url)
@@ -99,9 +98,8 @@ class CloudflareSession(cc_requests.Session):
             self.cookies.set(name, value, domain=request_host)
             if request_host != key:
                 self.cookies.set(name, value, domain=key)
-        if cached.user_agent and self._applied_domain_ua.get(key) != cached.user_agent:
+        if cached.user_agent and self.headers.get("User-Agent") != cached.user_agent:
             self.headers["User-Agent"] = cached.user_agent
-            self._applied_domain_ua[key] = cached.user_agent
             log.debug(
                 "Applied cached CF session for %s (%d cookies, host=%s)",
                 key,

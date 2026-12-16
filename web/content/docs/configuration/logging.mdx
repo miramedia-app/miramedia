@@ -30,7 +30,7 @@ structured JSON (with an ISO-8601 timestamp and correlation ID per line).
 Setting `development = true` (under `[misc]` in `config.toml`, or via the
 General settings tab) lowers the root log level to `DEBUG` end-to-end, so
 `miramedia.*` debug output reaches the console, file, and database. A few noisy
-third-party loggers (`websockets`, `httpcore`, `urllib3`, `requests`, `taskiq`,
+third-party loggers (`websockets`, `httpcore`, `urllib3`, `requests`, `dbos`,
 the download-client libraries) are capped at `WARNING` so dev mode doesn't drown
 the useful records in protocol byte-traces. `MIRAMEDIA_LOG_LEVEL=DEBUG` still
 wins on its own; development mode only ever lowers the level, never raises it.

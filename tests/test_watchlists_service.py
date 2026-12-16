@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Generator
 from unittest.mock import AsyncMock
 
 import pytest
 
+from miramedia.config import MiraMediaConfig
 from miramedia.exceptions import ConflictError, NotFoundError, UnprocessableEntityError
 from miramedia.watchlists.schemas import (
     WatchlistCreate,
@@ -18,6 +20,14 @@ from miramedia.watchlists.service import WatchlistService
 from tests.fakes.repositories import FakeWatchlistRepository
 
 pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture(autouse=True)
+def _restore_max_lists_config() -> Generator[None]:
+    cfg = MiraMediaConfig().watchlists
+    original = cfg.max_lists_per_user
+    yield
+    cfg.max_lists_per_user = original
 
 
 def _service(
@@ -285,6 +295,74 @@ async def test_update_conflict_from_commit_race_maps_to_conflict_error() -> None
         )
 
 
+async def test_update_watchlist_clears_description_with_explicit_null() -> None:
+    user_id = uuid.uuid4()
+    service, repo, _movie_repo, _show_repo = _service()
+    created = await service.create_watchlist(
+        user_id=user_id,
+        data=WatchlistCreate(name="List", description="Keep me until cleared"),
+    )
+    detail = await service.update_watchlist(
+        user_id=user_id,
+        watchlist_id=created.id,
+        data=WatchlistUpdate.model_validate({"description": None}),
+    )
+    assert detail is not None
+    assert detail.description is None
+    assert repo.watchlists[created.id].description is None
+
+
+async def test_update_watchlist_omitted_description_preserves_stored() -> None:
+    user_id = uuid.uuid4()
+    service, repo, _movie_repo, _show_repo = _service()
+    created = await service.create_watchlist(
+        user_id=user_id,
+        data=WatchlistCreate(name="List", description="Unchanged"),
+    )
+    detail = await service.update_watchlist(
+        user_id=user_id,
+        watchlist_id=created.id,
+        data=WatchlistUpdate(name="Renamed"),
+    )
+    assert detail is not None
+    assert detail.description == "Unchanged"
+    assert repo.watchlists[created.id].description == "Unchanged"
+
+
+async def test_update_watchlist_whitespace_description_clears() -> None:
+    user_id = uuid.uuid4()
+    service, repo, _movie_repo, _show_repo = _service()
+    created = await service.create_watchlist(
+        user_id=user_id,
+        data=WatchlistCreate(name="List", description="Notes"),
+    )
+    detail = await service.update_watchlist(
+        user_id=user_id,
+        watchlist_id=created.id,
+        data=WatchlistUpdate(description="   "),
+    )
+    assert detail is not None
+    assert detail.description is None
+    assert repo.watchlists[created.id].description is None
+
+
+async def test_update_watchlist_trims_description() -> None:
+    user_id = uuid.uuid4()
+    service, repo, _movie_repo, _show_repo = _service()
+    created = await service.create_watchlist(
+        user_id=user_id,
+        data=WatchlistCreate(name="List"),
+    )
+    detail = await service.update_watchlist(
+        user_id=user_id,
+        watchlist_id=created.id,
+        data=WatchlistUpdate(description="  Trimmed  "),
+    )
+    assert detail is not None
+    assert detail.description == "Trimmed"
+    assert repo.watchlists[created.id].description == "Trimmed"
+
+
 async def test_update_watchlist_rejects_duplicate_rename() -> None:
     user_id = uuid.uuid4()
     service, _repo, _movie_repo, _show_repo = _service()
@@ -305,3 +383,79 @@ async def test_update_watchlist_rejects_duplicate_rename() -> None:
     unchanged = await service.get_watchlist(user_id=user_id, watchlist_id=first.id)
     assert unchanged is not None
     assert unchanged.name == "Alpha"
+
+
+async def test_create_allows_exactly_max_lists() -> None:
+    user_id = uuid.uuid4()
+    MiraMediaConfig().watchlists.max_lists_per_user = 2
+    service, repo, _movie_repo, _show_repo = _service()
+    first = await service.create_watchlist(
+        user_id=user_id,
+        data=WatchlistCreate(name="One"),
+    )
+    second = await service.create_watchlist(
+        user_id=user_id,
+        data=WatchlistCreate(name="Two"),
+    )
+    assert len({first.id, second.id}) == 2
+    assert len(repo.watchlists) == 2
+
+
+async def test_create_rejects_when_at_max_lists() -> None:
+    user_id = uuid.uuid4()
+    MiraMediaConfig().watchlists.max_lists_per_user = 1
+    service, repo, _movie_repo, _show_repo = _service()
+    await service.create_watchlist(
+        user_id=user_id,
+        data=WatchlistCreate(name="Only"),
+    )
+    with pytest.raises(UnprocessableEntityError, match="Maximum of 1 lists"):
+        await service.create_watchlist(
+            user_id=user_id,
+            data=WatchlistCreate(name="Second"),
+        )
+    assert len(repo.watchlists) == 1
+
+
+async def test_create_at_max_duplicate_name_is_conflict_not_quota() -> None:
+    user_id = uuid.uuid4()
+    MiraMediaConfig().watchlists.max_lists_per_user = 1
+    service, repo, _movie_repo, _show_repo = _service()
+    await service.create_watchlist(
+        user_id=user_id,
+        data=WatchlistCreate(name="Solo"),
+    )
+    with pytest.raises(ConflictError, match="already exists"):
+        await service.create_watchlist(
+            user_id=user_id,
+            data=WatchlistCreate(name="solo"),
+        )
+    assert len(repo.watchlists) == 1
+
+
+async def test_create_max_lists_isolated_per_owner() -> None:
+    MiraMediaConfig().watchlists.max_lists_per_user = 1
+    owner_a = uuid.uuid4()
+    owner_b = uuid.uuid4()
+    service, repo, _movie_repo, _show_repo = _service()
+    await service.create_watchlist(
+        user_id=owner_a,
+        data=WatchlistCreate(name="A"),
+    )
+    await service.create_watchlist(
+        user_id=owner_b,
+        data=WatchlistCreate(name="B"),
+    )
+    assert len(repo.watchlists) == 2
+
+
+async def test_create_unlimited_when_max_lists_zero() -> None:
+    user_id = uuid.uuid4()
+    MiraMediaConfig().watchlists.max_lists_per_user = 0
+    service, repo, _movie_repo, _show_repo = _service()
+    for index in range(5):
+        await service.create_watchlist(
+            user_id=user_id,
+            data=WatchlistCreate(name=f"List {index}"),
+        )
+    assert len(repo.watchlists) == 5

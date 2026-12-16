@@ -25,6 +25,8 @@ from pydantic import (
     field_validator,
 )
 
+from miramedia.core.schemas import ResponseModel
+
 log = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = 8.0
@@ -33,7 +35,7 @@ HostStr = Annotated[str, Field(pattern=r"^[A-Za-z0-9._-]+$")]
 PathStr = Annotated[str, Field(pattern=r"^$|^/[^\s]*$")]
 
 
-class IntegrationTestResult(BaseModel):
+class IntegrationTestResult(ResponseModel):
     ok: bool
     message: str
     latency_ms: int | None = None

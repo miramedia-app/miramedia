@@ -23,6 +23,7 @@ function item(
     show_name: null,
     season_number: null,
     episode_number: null,
+    air_time: null,
     ...partial,
   };
 }

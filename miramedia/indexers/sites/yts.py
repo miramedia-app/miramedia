@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import ClassVar
-from urllib.parse import urlparse
 
-import httpx
+import httpx2
 
 from miramedia.indexers.http_retry import indexer_fanout_deadline, indexer_get
-from miramedia.indexers.mirrors import is_allowed_mirror_origin
+from miramedia.indexers.mirrors import is_allowed_mirror_origin, response_origin
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, _get_http_client, build_magnet
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -30,15 +30,16 @@ class _YtsApiAttempt:
 
 class YtsSite(BaseSite):
     name = "yts"
-    url = "https://yts.gg"
-    # First-party YTS domains that serve the JSON API. ``.gg`` is the current
-    # primary; ``.mx`` is active; ``.bz`` / ``.am`` redirect to ``.gg`` (all
-    # allow-listed so the redirect passes the origin guard). Third-party proxies
-    # are excluded — they rewrite HTML and don't serve /api/v2. Mirror plumbing
+    # The YTS API announces its own move to ``movies-api.accel.li`` (see the
+    # ``status_message`` notice on yts.gg), so it is the primary. ``.gg`` still
+    # serves /api/v2; ``.bz`` / ``.am`` redirect to ``.gg`` (all allow-listed so
+    # the redirect passes the origin guard). Third-party proxies are excluded —
+    # they rewrite HTML and don't serve /api/v2. Mirror plumbing
     # (_mirror_list / _get_mirror_pref) is inherited from BaseSite.
+    url = "https://movies-api.accel.li"
     available_urls: ClassVar[list[str]] = [
+        "https://movies-api.accel.li",
         "https://yts.gg",
-        "https://yts.mx",
         "https://yts.bz",
         "https://yts.am",
     ]
@@ -47,13 +48,6 @@ class YtsSite(BaseSite):
     cloudflare_protected = False
     # Probe the JSON API, not the (CF-frontable) website root.
     test_path = "/api/v2/list_movies.json?limit=1"
-
-    @staticmethod
-    def _origin_from_response(response: httpx.Response, fallback: str) -> str:
-        parsed = urlparse(str(response.url))
-        if parsed.scheme and parsed.netloc:
-            return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
-        return fallback.rstrip("/")
 
     def _is_allowed_origin(self, origin: str) -> bool:
         return is_allowed_mirror_origin(origin, self._mirror_list())
@@ -64,7 +58,7 @@ class YtsSite(BaseSite):
         params: dict | None,
         *,
         deadline: float | None = None,
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         client = _get_http_client()
         return indexer_get(
             client,
@@ -92,7 +86,7 @@ class YtsSite(BaseSite):
         if response.status_code >= 400:
             return _YtsApiAttempt(data=None, origin=None)
 
-        final_origin = self._origin_from_response(response, origin)
+        final_origin = response_origin(response, origin)
         if not self._is_allowed_origin(final_origin):
             log.warning("YTS redirect landed on untrusted origin %s", final_origin)
             return _YtsApiAttempt(data=None, origin=None)
@@ -181,7 +175,7 @@ class YtsSite(BaseSite):
                     )
                     continue
                 size_bytes = torrent.get("size_bytes", 0)
-                seeders = torrent.get("seeds", 0)
+                seeders = parse_seeders(torrent.get("seeds"))
 
                 results.append(
                     IndexerQueryResult(

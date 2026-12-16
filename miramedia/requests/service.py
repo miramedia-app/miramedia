@@ -109,9 +109,28 @@ class RequestService:
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        *,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[MediaRequest]:
         return await self.provider.list_requests(
-            status=status, media_type=media_type, requested_by_id=requested_by_id
+            status=status,
+            media_type=media_type,
+            requested_by_id=requested_by_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    async def count_requests(
+        self,
+        status: RequestStatus | None = None,
+        media_type: MediaType | None = None,
+        requested_by_id: UUID | None = None,
+    ) -> int:
+        return await self.provider.count_requests(
+            status=status,
+            media_type=media_type,
+            requested_by_id=requested_by_id,
         )
 
     async def get_request(self, request_id: MediaRequestId) -> MediaRequest:

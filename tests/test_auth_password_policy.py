@@ -7,8 +7,8 @@ import types
 import uuid
 
 import pytest
-from fastapi_users.exceptions import InvalidPasswordException
 
+from miramedia.auth.exceptions import InvalidPasswordError
 from miramedia.auth.schemas import UserCreate
 from miramedia.auth.users import UserManager
 
@@ -33,7 +33,7 @@ def test_validate_password_rejects_short_passwords(password: str) -> None:
     manager = _make_user_manager()
     user = _make_stub_user()
 
-    with pytest.raises(InvalidPasswordException) as exc_info:
+    with pytest.raises(InvalidPasswordError) as exc_info:
         asyncio.run(manager.validate_password(password, user))
     assert exc_info.value.reason == "Password must be at least 8 characters"
 
@@ -50,7 +50,7 @@ def test_validate_password_rejects_email_as_password(email: str, password: str) 
     manager = _make_user_manager()
     user = _make_stub_user(email=email)
 
-    with pytest.raises(InvalidPasswordException) as exc_info:
+    with pytest.raises(InvalidPasswordError) as exc_info:
         asyncio.run(manager.validate_password(password, user))
     assert exc_info.value.reason == (
         "Password must not be the same as the email address"

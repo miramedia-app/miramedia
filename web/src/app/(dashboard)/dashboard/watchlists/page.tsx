@@ -53,8 +53,8 @@ import {
   useWatchlists,
   WATCH_NEXT_PAGE_SIZE,
 } from "@/hooks/use-watchlists";
-import apiClient from "@/lib/api/client";
 import { formatCappedItemCount } from "@/lib/watchlists";
+import { getWatchlistsUpcoming } from "@/lib/api/gen/endpoints/watchlists/watchlists";
 
 export default function WatchlistsHubPage() {
   const router = useRouter();
@@ -91,14 +91,8 @@ export default function WatchlistsHubPage() {
 
   const upcomingQuery = useQuery({
     queryKey: ["watchlists", "upcoming", "hub", upcomingWindow?.start, upcomingWindow?.end],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/watchlists/upcoming", {
-        params: { query: { start: upcomingWindow!.start, end: upcomingWindow!.end } },
-        signal,
-      });
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) =>
+      getWatchlistsUpcoming({ start: upcomingWindow!.start, end: upcomingWindow!.end }, { signal }),
     staleTime: 60_000,
     enabled: upcomingEnabled && upcomingWindow != null,
   });

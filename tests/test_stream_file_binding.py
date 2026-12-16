@@ -137,9 +137,7 @@ def test_load_episode_file_accepts_matching_pair(
 
     episode_id, _, ep_file = episode_binding
     show_service = MagicMock()
-    show_service.show_repository.get_episode_file_by_id = AsyncMock(
-        return_value=ep_file
-    )
+    show_service.get_episode_file_by_id = AsyncMock(return_value=ep_file)
 
     loaded = _run(
         _load_episode_file(
@@ -158,9 +156,7 @@ def test_load_episode_file_rejects_mismatched_episode_id(
 
     _, other_episode_id, ep_file = episode_binding
     show_service = MagicMock()
-    show_service.show_repository.get_episode_file_by_id = AsyncMock(
-        return_value=ep_file
-    )
+    show_service.get_episode_file_by_id = AsyncMock(return_value=ep_file)
 
     with pytest.raises(HTTPException) as exc_info:
         _run(
@@ -181,7 +177,7 @@ def test_load_episode_file_rejects_missing_file(
 
     episode_id, _, ep_file = episode_binding
     show_service = MagicMock()
-    show_service.show_repository.get_episode_file_by_id = AsyncMock(return_value=None)
+    show_service.get_episode_file_by_id = AsyncMock(return_value=None)
 
     with pytest.raises(HTTPException) as exc_info:
         _run(
@@ -202,9 +198,7 @@ def test_load_movie_file_accepts_matching_pair(
 
     movie_id, _, mov_file = movie_binding
     movie_service = MagicMock()
-    movie_service.movie_repository.get_movie_file_by_id = AsyncMock(
-        return_value=mov_file
-    )
+    movie_service.get_movie_file_by_id = AsyncMock(return_value=mov_file)
 
     loaded = _run(
         _load_movie_file(
@@ -223,9 +217,7 @@ def test_load_movie_file_rejects_mismatched_movie_id(
 
     _, other_movie_id, mov_file = movie_binding
     movie_service = MagicMock()
-    movie_service.movie_repository.get_movie_file_by_id = AsyncMock(
-        return_value=mov_file
-    )
+    movie_service.get_movie_file_by_id = AsyncMock(return_value=mov_file)
 
     with pytest.raises(HTTPException) as exc_info:
         _run(
@@ -246,7 +238,7 @@ def test_load_movie_file_rejects_missing_file(
 
     movie_id, _, mov_file = movie_binding
     movie_service = MagicMock()
-    movie_service.movie_repository.get_movie_file_by_id = AsyncMock(return_value=None)
+    movie_service.get_movie_file_by_id = AsyncMock(return_value=None)
 
     with pytest.raises(HTTPException) as exc_info:
         _run(

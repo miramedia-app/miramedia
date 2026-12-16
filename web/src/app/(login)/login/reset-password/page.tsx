@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import apiClient from "@/lib/api/client";
+import { ApiError } from "@/lib/api/fetch";
+import { resetResetPassword } from "@/lib/api/gen/endpoints/auth/auth";
 import { submitPasswordReset } from "./submit";
 
 function ResetPasswordInner() {
@@ -39,10 +40,16 @@ function ResetPasswordInner() {
       return;
     }
     await submitPasswordReset({
-      request: () =>
-        apiClient.POST("/api/v1/auth/reset-password", {
-          body: { password: newPassword, token: resetToken },
-        }),
+      request: async () => {
+        try {
+          await resetResetPassword({ password: newPassword, token: resetToken });
+          return { response: { ok: true } };
+        } catch (err) {
+          // An HTTP failure resolves as not-ok; anything else is a transport error.
+          if (err instanceof ApiError) return { response: { ok: false } };
+          throw err;
+        }
+      },
       setLoading: setIsLoading,
       onSuccess: () => {
         toast.success("Password reset successfully! You can now log in with your new password.");

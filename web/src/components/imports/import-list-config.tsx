@@ -441,29 +441,6 @@ export const IMPORT_FACETS: FacetDef<ImportItem>[] = [
   },
 ];
 
-/** Free-text search predicate for an import row. */
-export function importSearchMatch(it: ImportItem, q: string): boolean {
-  if (isTorrent(it)) {
-    return (
-      it.entry.torrent_title.toLowerCase().includes(q) ||
-      (it.entry.media?.media_name ?? "").toLowerCase().includes(q)
-    );
-  }
-  if (isMedia(it)) {
-    return it.media_name.toLowerCase().includes(q) || it.torrent_title.toLowerCase().includes(q);
-  }
-  if (isIntegrity(it)) {
-    return (
-      it.mismatch.media_title.toLowerCase().includes(q) ||
-      (it.mismatch.path ?? "").toLowerCase().includes(q)
-    );
-  }
-  return (
-    it.result.detected_name.toLowerCase().includes(q) ||
-    it.result.directory.toLowerCase().includes(q)
-  );
-}
-
 /** Whether a row has expandable content (mirrors `ImportExpandedContent`). */
 export function isImportExpandable(it: ImportItem): boolean {
   if (isTorrent(it)) return it.entry.files.length > 0;

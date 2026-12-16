@@ -1,9 +1,15 @@
 """Tests for feed envelope parsing from Torznab XML."""
 
 from datetime import UTC, datetime
+from urllib.parse import parse_qs, urlparse
+
+import pytest
 
 from miramedia.feeds.envelope import FeedTorznabParser
 from miramedia.feeds.redact import redact_download_url
+
+_SYNTH_USER = "synthetic_feed_user"
+_SYNTH_PASS = "synthetic_feed_pass"
 
 _TORZNAB_FEED_XML = """\
 <?xml version="1.0" encoding="UTF-8"?>
@@ -48,6 +54,115 @@ def test_redact_download_url_strips_apikey():
     assert "secret123" not in redacted
     assert "abc" not in redacted or "<redacted>" in redacted
     assert "apikey" in redacted
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (
+            f"http://{_SYNTH_USER}:{_SYNTH_PASS}@host.example/torrent?keep=1",
+            "http://host.example/torrent?keep=1",
+        ),
+        (
+            f"http://{_SYNTH_USER}@host.example/torrent",
+            "http://host.example/torrent",
+        ),
+        (
+            f"http://:{_SYNTH_PASS}@host.example/",
+            "http://host.example/",
+        ),
+        (
+            "http://user%40name:pass%40word@host.example/path?q=1",
+            "http://host.example/path?q=1",
+        ),
+        (
+            f"http://{_SYNTH_USER}@{_SYNTH_PASS}@host.example/path",
+            "http://host.example/path",
+        ),
+    ],
+    ids=[
+        "redact_userinfo_username_password",
+        "redact_userinfo_username_only",
+        "redact_userinfo_password_only",
+        "redact_userinfo_percent_encoded",
+        "redact_userinfo_multiple_delimiters",
+    ],
+)
+def test_redact_download_url_strips_url_userinfo(url: str, expected: str):
+    redacted = redact_download_url(url)
+    assert _SYNTH_USER not in redacted
+    assert _SYNTH_PASS not in redacted
+    assert "user%40name" not in redacted
+    assert "pass%40word" not in redacted
+    assert redacted == expected
+
+
+def test_redact_download_url_userinfo_and_sensitive_query():
+    url = (
+        f"http://{_SYNTH_USER}:{_SYNTH_PASS}@host.example/dl"
+        f"?apikey=secret123&keep=visible"
+    )
+    redacted = redact_download_url(url)
+    assert _SYNTH_USER not in redacted
+    assert _SYNTH_PASS not in redacted
+    assert "secret123" not in redacted
+    parsed = urlparse(redacted)
+    assert parsed.netloc == "host.example"
+    assert parse_qs(parsed.query) == {"apikey": ["<redacted>"], "keep": ["visible"]}
+
+
+def test_redact_download_url_preserves_ipv6_with_port():
+    url = "https://[::1]:8080/path"
+    assert redact_download_url(url) == url
+
+
+def test_redact_download_url_preserves_ipv6_without_port():
+    url = "https://[::1]/path"
+    assert redact_download_url(url) == url
+
+
+def test_redact_download_url_preserves_mixed_case_host_and_port():
+    url = "https://MixedCase.Host:8443/foo"
+    assert redact_download_url(url) == url
+
+
+def test_redact_download_url_no_userinfo_unchanged_authority():
+    url = "http://tracker.example:8080/torrent"
+    assert redact_download_url(url) == url
+
+
+def test_redact_download_url_strips_userinfo_from_bracketed_ipv6():
+    url = "http://user:pass@[2001:db8::1]:443/foo"
+    assert redact_download_url(url) == "http://[2001:db8::1]:443/foo"
+
+
+def test_redact_download_url_empty_input():
+    assert redact_download_url("") == ""
+
+
+def test_redact_download_url_unsupported_scheme():
+    assert redact_download_url("ftp://user:pass@host.example/file") == "<redacted>"
+
+
+def test_redact_download_url_missing_host():
+    assert redact_download_url("http:///path") == "<redacted>"
+
+
+def test_redact_download_url_unmatched_brackets():
+    assert redact_download_url("http://[") == "<redacted>"
+
+
+def test_redact_download_url_invalid_port_text_unchanged():
+    url = "http://host:99999/path"
+    assert redact_download_url(url) == url
+
+
+def test_redact_download_url_magnet_unchanged_policy():
+    magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=test"
+    redacted = redact_download_url(magnet)
+    assert redacted.startswith("magnet:?xt=urn:btih:")
+    assert "0123456789abcdef0123456789abcdef01234567" in redacted
+    assert "dn=test" not in redacted
 
 
 def test_future_pubdate_clamped():

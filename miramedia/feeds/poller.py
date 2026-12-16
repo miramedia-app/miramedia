@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from xml.etree.ElementTree import ParseError
 
 import requests
-from defusedxml import ElementTree as DefusedET
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.config import MiraMediaConfig
 from miramedia.feeds.envelope import FeedTorznabParser
 from miramedia.feeds.schemas import FeedEnvelope
 from miramedia.indexers.models import IndexerSite
+from miramedia.xml_safety import XmlEntitiesForbiddenError
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ class FeedPoller:
             )
         try:
             envelopes = _PARSER.process_feed_search_result(response.content)
-        except DefusedET.ParseError as exc:
+        except (ParseError, XmlEntitiesForbiddenError) as exc:
             return FeedPollResult(
                 envelopes=[],
                 parse_error=str(exc),

@@ -39,17 +39,24 @@ from miramedia.torrents.schemas import (
     Quality,
     RichTorrent,
     Torrent,
+    TorrentAcquisition,
     TorrentId,
     TorrentMediaContext,
     TorrentStatus,
 )
+from miramedia.torrents.screening import TorrentScreeningMixin
+
+
+def _source_info_hash_for_torrent(torrent: Torrent) -> str | None:
+    """BitTorrent provenance only — Usenet client job ids are not info-hashes."""
+    return None if torrent.usenet else torrent.hash
+
 
 if TYPE_CHECKING:
     from miramedia.movies.repository import MovieRepository
     from miramedia.movies.service import MovieService
     from miramedia.shows.repository import ShowRepository
     from miramedia.shows.service import ShowService
-    from miramedia.torrents.inspection import TorrentFile
     from miramedia.torrents.schemas import TorrentSourceFile
 
 log = logging.getLogger(__name__)
@@ -140,7 +147,7 @@ def _scan_source_files(
     return files
 
 
-class TorrentService:
+class TorrentService(TorrentScreeningMixin):
     def __init__(
         self,
         torrent_repository: TorrentRepository,
@@ -175,7 +182,7 @@ class TorrentService:
         """
         return await self.torrent_repository.get_movie_of_torrent(torrent_id=torrent.id)
 
-    async def download(self, indexer_result: IndexerQueryResult) -> Torrent:
+    async def download(self, indexer_result: IndexerQueryResult) -> TorrentAcquisition:
         from miramedia.database import release_session_before_external_io
 
         log.info("Starting download for torrent: %s", indexer_result.title)
@@ -192,9 +199,10 @@ class TorrentService:
         # magnet metadata fetch or qBit POST + handshake). Session
         # re-checks out on the save_torrent write below.
         await release_session_before_external_io(self.torrent_repository.db)
-        torrent = await asyncio.to_thread(
+        client_outcome = await asyncio.to_thread(
             self.download_manager.download, indexer_result
         )
+        torrent = client_outcome.torrent
 
         # Belt-and-suspenders: the backend just computed the authoritative
         # info-hash for the torrent. If preflight missed it (e.g. magnet xt
@@ -207,401 +215,43 @@ class TorrentService:
                     indexer_result.title,
                     torrent.hash,
                 )
+                if client_outcome.created_in_client:
+                    try:
+                        await asyncio.to_thread(
+                            self.download_manager.remove_torrent, torrent, True
+                        )
+                    except Exception:
+                        log.exception(
+                            "Failed to remove deny-listed torrent %s from client",
+                            torrent.title,
+                        )
+                msg = f"Torrent {indexer_result.title!r} is on the deny-list"
+                raise NoVideoFilesError(msg)
+
+        try:
+            saved = await self.torrent_repository.save_torrent_outcome(
+                torrent=torrent, on_hash_conflict="preserve"
+            )
+        except Exception:
+            if client_outcome.created_in_client:
                 try:
                     await asyncio.to_thread(
                         self.download_manager.remove_torrent, torrent, True
                     )
                 except Exception:
                     log.exception(
-                        "Failed to remove deny-listed torrent %s from client",
+                        "Failed to remove client job after persistence failure for %s",
                         torrent.title,
                     )
-                msg = f"Torrent {indexer_result.title!r} is on the deny-list"
-                raise NoVideoFilesError(msg)
-
-        saved = await self.torrent_repository.save_torrent(torrent=torrent)
-        # Push to any connected SSE clients so the torrents dashboard can
-        # invalidate its list query without waiting for the next poll tick.
-        get_event_bus().publish(
-            Event(type="torrent.created", data={"id": str(saved.id)})
-        )
-        return saved
-
-    async def filter_deny_listed(
-        self, results: list[IndexerQueryResult]
-    ) -> list[IndexerQueryResult]:
-        """Drop unsafe candidate results before they reach the scorer.
-
-        Two screens run here:
-
-        * release names that advertise an executable payload — local, and
-          applied to every result regardless of URL scheme;
-        * magnet info-hashes on the deny-list — extracting the hash is a cheap
-          local parse, no network. ``.torrent`` URL results are left untouched
-          by this second screen (the pre-add inspection in :meth:`download`
-          rejects them if blocked, at the cost of one HTTP fetch per attempt).
-
-        Filtering poisoned candidates here, rather than only at
-        :meth:`download`, lets the scorer fall through to the next legitimate
-        release in the same run instead of leaving the episode unfetched.
-        """
-        if not results:
-            return results
-        from miramedia.torrents.parsing import is_malware_release_title
-
-        screened: list[IndexerQueryResult] = []
-        for r in results:
-            if is_malware_release_title(r.title):
-                log.warning(
-                    "Release-name filter: dropping %r — name advertises an "
-                    "executable payload",
-                    r.title,
-                )
-                continue
-            screened.append(r)
-        if len(screened) != len(results):
-            log.info(
-                "Release-name filter: dropped %d/%d result(s)",
-                len(results) - len(screened),
-                len(results),
+            raise
+        if saved.inserted:
+            get_event_bus().publish(
+                Event(type="torrent.created", data={"id": str(saved.torrent.id)})
             )
-        results = screened
-        if not results:
-            return results
-
-        import libtorrent
-
-        hashes: dict[int, str] = {}
-        for idx, r in enumerate(results):
-            if not r.download_url.startswith("magnet:"):
-                continue
-            try:
-                hashes[idx] = str(
-                    libtorrent.parse_magnet_uri(r.download_url).info_hash
-                ).lower()
-            except Exception:  # noqa: S112 — best-effort, non-fatal
-                continue
-
-        if not hashes:
-            return results
-
-        unique_hashes = set(hashes.values())
-        blocked = await self.torrent_repository.get_blocked_hashes(unique_hashes)
-
-        if not blocked:
-            log.info(
-                "Deny-list filter: checked %d magnet hash(es) against deny-list, none blocked. Hashes: %s",
-                len(unique_hashes),
-                sorted(unique_hashes),
-            )
-            return results
-
-        kept: list[IndexerQueryResult] = []
-        dropped = 0
-        for idx, r in enumerate(results):
-            h = hashes.get(idx)
-            if h in blocked:
-                log.info("Deny-list filter: dropping %r (hash=%s)", r.title, h)
-                dropped += 1
-                continue
-            kept.append(r)
-        if dropped:
-            log.info(
-                "Deny-list filter: dropped %d/%d magnet result(s)",
-                dropped,
-                len(results),
-            )
-        return kept
-
-    @staticmethod
-    def _format_file_preview(files: "list[TorrentFile]", limit: int = 5) -> str:
-        """Human-readable ``name (size)`` preview of the first *limit* files."""
-        return (
-            ", ".join(
-                f"{f.path.name} ({f.size / 1024 / 1024:.1f}MB)" for f in files[:limit]
-            )
-            or "<empty>"
-        )
-
-    async def _preflight_reject(self, indexer_result: IndexerQueryResult) -> str | None:
-        """Run the deny-list + file inspection gates pre-add.
-
-        Returns the info-hash if we managed to compute one — the caller uses
-        it to decide whether post-add verification is still needed (only the
-        magnet branch leaves the file list unknown).
-        """
-        from miramedia.database import release_session_before_external_io
-        from miramedia.torrents.inspection import has_meaningful_video, inspect_torrent
-        from miramedia.torrents.parsing import is_malware_release_title
-
-        # Cheapest gate first: a release name that advertises an executable
-        # payload never earns an HTTP fetch or a swarm join.
-        if is_malware_release_title(indexer_result.title):
-            log.warning(
-                "Refusing torrent %r — release name advertises an executable payload",
-                indexer_result.title,
-            )
-            msg = (
-                f"Torrent {indexer_result.title!r} release name advertises "
-                "an executable payload"
-            )
-            raise NoVideoFilesError(msg)
-
-        # inspect_torrent may HTTP-fetch a .torrent payload + parse it.
-        # Release the session through that fetch.
-        await release_session_before_external_io(self.torrent_repository.db)
-        inspection = await asyncio.to_thread(inspect_torrent, indexer_result)
-
-        if inspection.info_hash and await self.torrent_repository.is_hash_blocked(
-            inspection.info_hash
-        ):
-            log.warning(
-                "Refusing torrent %r — info-hash %s is on the deny-list",
-                indexer_result.title,
-                inspection.info_hash,
-            )
-            msg = f"Torrent {indexer_result.title!r} is on the deny-list"
-            raise NoVideoFilesError(msg)
-
-        if inspection.files is not None and not has_meaningful_video(inspection.files):
-            preview = self._format_file_preview(inspection.files)
-            log.warning(
-                "Refusing torrent %r — no meaningful video in payload (%d files: %s)",
-                indexer_result.title,
-                len(inspection.files),
-                preview,
-            )
-            if inspection.info_hash:
-                await self.torrent_repository.add_blocked_hash(
-                    inspection.info_hash,
-                    title=indexer_result.title,
-                    reason="no_meaningful_video",
-                )
-                log.info(
-                    "Added %s (%s) to deny-list",
-                    inspection.info_hash,
-                    indexer_result.title,
-                )
-            msg = f"Torrent {indexer_result.title!r} contains no meaningful video files"
-            raise NoVideoFilesError(msg)
-
-        return inspection.info_hash
-
-    def _spawn_post_add_verifier(self, torrent: Torrent) -> None:
-        """Fire-and-forget background task; suppresses task warnings."""
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            log.debug("No running event loop — skipping post-add verifier")
-            return
-        task = loop.create_task(self._verify_torrent_has_video_files(torrent))
-        task.add_done_callback(self._log_verifier_failure)
-
-    @staticmethod
-    def _log_verifier_failure(task: "asyncio.Task[None]") -> None:
-        if task.cancelled():
-            return
-        exc = task.exception()
-        if exc is not None:
-            log.error("Post-add metadata verifier crashed", exc_info=exc)
-
-    async def _verify_torrent_has_video_files(
-        self,
-        torrent: Torrent,
-        *,
-        timeout_seconds: float = 900.0,
-        poll_interval_seconds: float = 5.0,
-    ) -> None:
-        """Poll the download client until metadata arrives, then enforce video.
-
-        This is the *early* decoy gate: catching a bad payload here aborts the
-        transfer before the bandwidth is spent. For a magnet the file list only
-        exists once swarm metadata resolves, which routinely takes longer than
-        a minute — hence the 15-minute window. (The original 60s budget expired
-        before metadata arrived on every observed magnet, so this gate never
-        once reached a verdict in practice.)
-
-        Fail-open on timeout — leaves the torrent running and logs at WARN.
-        That is safe because :meth:`reject_decoy_downloads` re-runs the same
-        content check at completion, where the file list is always known.
-
-        When the file list does arrive and contains no meaningful video
-        (i.e. only sample/decoy clips alongside other payloads), the torrent
-        is removed (data deleted), linked episode/movie file rows are
-        dropped, and the info-hash is added to the deny-list so the same
-        release can't be re-queued.
-        """
-        from miramedia.torrents.inspection import has_meaningful_video
-
-        log.info(
-            "Post-add verifier: watching %s (hash=%s) for metadata",
-            torrent.title,
-            torrent.hash,
-        )
-        deadline = asyncio.get_event_loop().time() + timeout_seconds
-        while True:
-            try:
-                files = await asyncio.to_thread(
-                    self.download_manager.get_torrent_files, torrent
-                )
-            except Exception:
-                log.exception(
-                    "Post-add verifier: file lookup failed for %s",
-                    torrent.title,
-                )
-                files = None
-
-            if files is not None:
-                preview = self._format_file_preview(files)
-                if has_meaningful_video(files):
-                    log.info(
-                        "Post-add verifier: %s OK (%d files: %s)",
-                        torrent.title,
-                        len(files),
-                        preview,
-                    )
-                    return
-                log.warning(
-                    "Post-add verifier: removing %s — no meaningful video (%d files: %s)",
-                    torrent.title,
-                    len(files),
-                    preview,
-                )
-                await self._block_and_remove(torrent, reason="no_meaningful_video")
-                return
-
-            if asyncio.get_event_loop().time() >= deadline:
-                log.warning(
-                    "Post-add verifier: timeout (%ss) waiting on metadata for %s — failing open",
-                    int(timeout_seconds),
-                    torrent.title,
-                )
-                return
-            await asyncio.sleep(poll_interval_seconds)
-
-    async def reject_decoy_downloads(self, torrents: list[Torrent]) -> list[Torrent]:
-        """Return the torrents that still look like real video releases.
-
-        Completion-time backstop for :meth:`_verify_torrent_has_video_files`.
-        Once a download reports finished the client necessarily knows the full
-        file list, so unlike the post-add verifier this gate cannot be defeated
-        by slow magnet metadata. Rejected torrents are deny-listed, unlinked
-        and deleted (data included) via :meth:`_block_and_remove`.
-
-        Callers run this *before* persisting the finished status, so a rejected
-        torrent never reaches the import sweep.
-        """
-        from miramedia.torrents.inspection import has_meaningful_video
-
-        kept: list[Torrent] = []
-        for torrent in torrents:
-            try:
-                files = await asyncio.to_thread(
-                    self.download_manager.get_torrent_files, torrent
-                )
-            except Exception:
-                log.exception(
-                    "Completion gate: file lookup failed for %s — allowing",
-                    torrent.title,
-                )
-                kept.append(torrent)
-                continue
-
-            if files is None:
-                # No file list despite a finished transfer (client restarted,
-                # torrent dropped from the session). Nothing to judge on, and
-                # the import scan rejects non-video payloads anyway.
-                log.warning(
-                    "Completion gate: no file list for finished torrent %s — allowing",
-                    torrent.title,
-                )
-                kept.append(torrent)
-                continue
-
-            if has_meaningful_video(files):
-                kept.append(torrent)
-                continue
-
-            log.warning(
-                "Completion gate: removing %s — no meaningful video (%d files: %s)",
-                torrent.title,
-                len(files),
-                self._format_file_preview(files),
-            )
-            await self._block_and_remove(torrent, reason="no_meaningful_video")
-
-        return kept
-
-    async def _block_and_remove(self, torrent: Torrent, *, reason: str) -> None:
-        """Deny-list the hash, drop linked rows, then remove the torrent.
-
-        Runs from a fire-and-forget background task — uses
-        :data:`SessionLocalBackground` instead of the request-scoped session
-        so it keeps working after the caller's HTTP request finishes.
-        """
-        from miramedia.database import SessionLocalBackground
-        from miramedia.movies.repository import MovieRepository
-        from miramedia.shows.repository import ShowRepository
-
-        if SessionLocalBackground is None:
-            log.error(
-                "SessionLocalBackground unavailable — cannot deny-list %s",
-                torrent.hash,
-            )
-            return
-
-        async with SessionLocalBackground() as db:
-            torrent_repo = TorrentRepository(db)
-            show_repo = ShowRepository(db)
-            movie_repo = MovieRepository(db)
-            try:
-                await torrent_repo.add_blocked_hash(
-                    torrent.hash, title=torrent.title, reason=reason
-                )
-                log.info(
-                    "Added %s (%s) to deny-list (reason=%s)",
-                    torrent.hash,
-                    torrent.title,
-                    reason,
-                )
-            except Exception:
-                log.exception("Failed to add %s to torrent deny-list", torrent.hash)
-            try:
-                await show_repo.remove_episode_files_by_torrent_id(torrent.id)
-            except Exception:
-                log.exception(
-                    "Failed to remove linked episode_file rows for %s", torrent.id
-                )
-            try:
-                await movie_repo.remove_movie_files_by_torrent_id(torrent.id)
-            except Exception:
-                log.exception(
-                    "Failed to remove linked movie_file rows for %s", torrent.id
-                )
-            try:
-                await asyncio.to_thread(
-                    self.download_manager.remove_torrent, torrent, True
-                )
-            except Exception:
-                log.exception(
-                    "Failed to remove torrent %s from client during eviction",
-                    torrent.title,
-                )
-            try:
-                await torrent_repo.delete_torrent(torrent_id=torrent.id)
-            except Exception:
-                log.exception(
-                    "Failed to delete torrent row %s after deny-list eviction",
-                    torrent.id,
-                )
-            try:
-                await db.commit()
-            except Exception:
-                log.exception(
-                    "Failed to commit deny-list eviction for %s", torrent.title
-                )
-        get_event_bus().publish(
-            Event(type="torrent.deleted", data={"id": str(torrent.id)})
+        return TorrentAcquisition(
+            torrent=saved.torrent,
+            owns_client_resource=client_outcome.created_in_client,
+            owns_db_row=saved.inserted,
         )
 
     async def _apply_live_status(
@@ -855,10 +505,24 @@ class TorrentService:
             for tid, files in by_torrent.items()
         }
 
+    @staticmethod
+    def _resolve_source_dirs(torrents: list[Torrent]) -> dict[TorrentId, str]:
+        """Resolve source directories; run this blocking work in a worker thread."""
+        from miramedia.torrents.paths import get_torrent_filepath
+
+        out: dict[TorrentId, str] = {}
+        for torrent in torrents:
+            try:
+                out[torrent.id] = str(get_torrent_filepath(torrent))
+            except Exception:
+                out[torrent.id] = ""
+        return out
+
     def _compose_import_status_entry(
         self,
         torrent: Torrent,
         *,
+        source_dir: str,
         episode_files: list[EpisodeFile],
         movie_files: list[MovieFile],
         ep_lookup: dict[uuid.UUID, tuple[int, int]],
@@ -939,13 +603,6 @@ class TorrentService:
                 for mf in movie_files
             )
 
-        try:
-            from miramedia.torrents.paths import get_torrent_filepath
-
-            source_dir = str(get_torrent_filepath(torrent))
-        except Exception:
-            source_dir = ""
-
         return ImportStatusEntry(
             torrent_id=torrent.id,
             torrent_title=torrent.title,
@@ -1000,8 +657,13 @@ class TorrentService:
             show_ctx,
             movie_ctx,
         ) = await self._prefetch_import_status_data([torrent])
+        from miramedia.database import release_session_before_external_io
+
+        await release_session_before_external_io(self.torrent_repository.db)
+        source_dirs = await asyncio.to_thread(self._resolve_source_dirs, [torrent])
         return self._compose_import_status_entry(
             torrent,
+            source_dir=source_dirs.get(torrent.id, ""),
             episode_files=ep_by_tid.get(torrent.id, []),
             movie_files=mv_by_tid.get(torrent.id, []),
             ep_lookup=ep_lookup.get(torrent.id, {}),
@@ -1084,21 +746,27 @@ class TorrentService:
         # live download status so the finished-gate below is accurate.
         candidates = [t for t in torrents if ep_by_tid.get(t.id) or mv_by_tid.get(t.id)]
         candidates = await self._fetch_live_torrent_statuses(candidates)
-        entries: list[ImportStatusEntry] = []
-        for torrent in candidates:
-            if not self.is_import_ready(torrent):
-                continue
-            entries.append(
-                self._compose_import_status_entry(
-                    torrent,
-                    episode_files=ep_by_tid.get(torrent.id, []),
-                    movie_files=mv_by_tid.get(torrent.id, []),
-                    ep_lookup=ep_lookup.get(torrent.id, {}),
-                    show_ctx=show_ctx.get(torrent.id),
-                    movie_ctx=movie_ctx.get(torrent.id),
-                )
+        ready = [t for t in candidates if self.is_import_ready(t)]
+        if ready:
+            from miramedia.database import release_session_before_external_io
+
+            # Filesystem walks may be slow on network mounts.
+            await release_session_before_external_io(self.torrent_repository.db)
+        source_dirs = (
+            await asyncio.to_thread(self._resolve_source_dirs, ready) if ready else {}
+        )
+        return [
+            self._compose_import_status_entry(
+                torrent,
+                source_dir=source_dirs.get(torrent.id, ""),
+                episode_files=ep_by_tid.get(torrent.id, []),
+                movie_files=mv_by_tid.get(torrent.id, []),
+                ep_lookup=ep_lookup.get(torrent.id, {}),
+                show_ctx=show_ctx.get(torrent.id),
+                movie_ctx=movie_ctx.get(torrent.id),
             )
-        return entries
+            for torrent in ready
+        ]
 
     async def is_due_for_retry(self, torrent: Torrent) -> bool:
         """Return True if enough time has passed to re-attempt the import.
@@ -1425,6 +1093,93 @@ class TorrentService:
                 progress.last_attempt_at = attempt
         return progress
 
+    async def _rollback_links_from_attempt(
+        self,
+        media_type: MediaType,
+        link_ids: list[uuid.UUID],
+        show_repository: "ShowRepository | None",
+        movie_repository: "MovieRepository | None",
+    ) -> None:
+        if not link_ids:
+            return
+        if media_type == MediaType.show and show_repository is not None:
+            for file_id in link_ids:
+                try:
+                    await show_repository.delete_episode_file(file_id=file_id)
+                except Exception:
+                    log.warning(
+                        "Failed to roll back episode_file %s after link failure",
+                        file_id,
+                        exc_info=True,
+                    )
+        elif media_type == MediaType.movie and movie_repository is not None:
+            for file_id in link_ids:
+                try:
+                    await movie_repository.delete_movie_file(file_id=file_id)
+                except Exception:
+                    log.warning(
+                        "Failed to roll back movie_file %s after link failure",
+                        file_id,
+                        exc_info=True,
+                    )
+
+    async def _cleanup_after_link_failure(
+        self,
+        *,
+        acquisition: TorrentAcquisition,
+        media_type: MediaType,
+        links_inserted: list[uuid.UUID],
+        show_repository: "ShowRepository | None",
+        movie_repository: "MovieRepository | None",
+    ) -> None:
+        torrent = acquisition.torrent
+        await self._rollback_links_from_attempt(
+            media_type,
+            links_inserted,
+            show_repository,
+            movie_repository,
+        )
+
+        if not acquisition.owns_client_resource and not acquisition.owns_db_row:
+            return
+
+        ep_files = await self.torrent_repository.get_episode_files_of_torrent(
+            torrent.id
+        )
+        mv_files = await self.torrent_repository.get_movie_files_of_torrent(torrent.id)
+        if ep_files or mv_files:
+            log.warning(
+                "Retained torrent %s after link failure — other media links exist",
+                torrent.hash,
+            )
+            return
+
+        # Remote deletion is only safe when this attempt created both the
+        # client resource and the DB row, and no other links remain on the
+        # torrent. A concurrent loser may still see created_in_client=True while
+        # save_torrent_outcome reports inserted=False.
+        if acquisition.owns_client_resource and acquisition.owns_db_row:
+            try:
+                await self.cancel_download(torrent=torrent, delete_files=True)
+            except Exception:
+                log.warning(
+                    "Failed to stop torrent %s in client during link-failure cleanup",
+                    torrent.hash,
+                    exc_info=True,
+                )
+
+        if not acquisition.owns_db_row:
+            return
+
+        try:
+            await self.delete_torrent(torrent_id=torrent.id)
+        except Exception:
+            log.warning(
+                "Failed to delete orphaned torrent row %s after link failure",
+                torrent.hash,
+                exc_info=True,
+            )
+
     async def download_and_link(
         self,
         indexer_result: IndexerQueryResult,
@@ -1471,8 +1226,11 @@ class TorrentService:
             msg = f"Destination for {indexer_result.title} is skipped"
             raise MediaSkippedError(msg)
 
-        torrent = await self.download(indexer_result=indexer_result)
-        await self.pause_download(torrent=torrent)
+        acquisition = await self.download(indexer_result=indexer_result)
+        torrent = acquisition.torrent
+        if acquisition.owns_client_resource:
+            await self.pause_download(torrent=torrent)
+        links_inserted: list[uuid.UUID] = []
 
         try:
             if media_type == MediaType.show:
@@ -1488,6 +1246,7 @@ class TorrentService:
                     show_repository=show_repository,
                     seasons_by_number=seasons_by_number,
                     episode_target=episode_target,
+                    links_inserted=links_inserted,
                 )
                 if linked_rows == 0:
                     # Every targeted episode is skipped (already-present
@@ -1498,10 +1257,9 @@ class TorrentService:
                     # with zero linked files).
                     log.info(
                         "No episodes linked for torrent %s (all targeted "
-                        "episodes skipped); cancelling download.",
+                        "episodes skipped); running ownership-safe cleanup.",
                         torrent.title,
                     )
-                    await self.cancel_download(torrent=torrent, delete_files=True)
                     msg = f"No wanted episodes for {indexer_result.title}"
                     raise MediaSkippedError(  # noqa: TRY301 — local control flow, triggers cleanup in except below
                         msg
@@ -1517,6 +1275,7 @@ class TorrentService:
                     variant=variant,
                     quality_override=quality_override,
                     movie_repository=movie_repository,
+                    links_inserted=links_inserted,
                 )
         except Exception as exc:
             # ``download()`` already committed the torrent row, so any failure
@@ -1541,28 +1300,13 @@ class TorrentService:
                     "Linking failed for torrent %s; removing the orphaned torrent",
                     torrent.title,
                 )
-            try:
-                await self.cancel_download(torrent=torrent, delete_files=True)
-            except Exception:
-                log.warning(
-                    "Failed to stop torrent %s in client during link-failure cleanup",
-                    torrent.hash,
-                    exc_info=True,
-                )
-            # Best-effort row removal. ``add_*_file`` rolls back the session on
-            # IntegrityError so the connection is usable here; for other errors
-            # the session may be poisoned — don't let cleanup mask the original
-            # exception.
-            try:
-                if media_type == MediaType.show and show_repository:
-                    await show_repository.remove_episode_files_by_torrent_id(torrent.id)
-                await self.delete_torrent(torrent_id=torrent.id)
-            except Exception:
-                log.warning(
-                    "Failed to delete orphaned torrent row %s after link failure",
-                    torrent.hash,
-                    exc_info=True,
-                )
+            await self._cleanup_after_link_failure(
+                acquisition=acquisition,
+                media_type=media_type,
+                links_inserted=links_inserted,
+                show_repository=show_repository,
+                movie_repository=movie_repository,
+            )
             if isinstance(exc, IntegrityError):
                 raise ConflictError(EXISTING_QUALITY_VARIANT_MSG) from exc
             raise
@@ -1716,6 +1460,7 @@ class TorrentService:
         quality_override: Quality | None = None,
         seasons_by_number: "dict | None" = None,
         episode_target: "tuple[int, int] | None" = None,
+        links_inserted: list[uuid.UUID] | None = None,
     ) -> int:
         """Create EpisodeFile records linking torrent to show episodes.
 
@@ -1781,7 +1526,7 @@ class TorrentService:
                     episode_id=ep.id,
                     quality=quality,
                     torrent_id=torrent.id,
-                    source_info_hash=torrent.hash,
+                    source_info_hash=_source_info_hash_for_torrent(torrent),
                     variant=variant,
                 )
             )
@@ -1877,13 +1622,15 @@ class TorrentService:
                         episode_id=episode_id,
                         quality=quality,
                         torrent_id=torrent.id,
-                        source_info_hash=torrent.hash,
+                        source_info_hash=_source_info_hash_for_torrent(torrent),
                         variant=variant,
                     )
                 )
 
         if pending:
             await show_repository.add_episode_files(pending)
+            if links_inserted is not None:
+                links_inserted.extend(episode_file.id for episode_file in pending)
             return len(pending)
         if skipped_existing:
             raise ConflictError(EXISTING_QUALITY_VARIANT_MSG)
@@ -1897,6 +1644,7 @@ class TorrentService:
         variant: str,
         movie_repository: "MovieRepository",
         quality_override: Quality | None = None,
+        links_inserted: list[uuid.UUID] | None = None,
     ) -> None:
         """Create MovieFile record linking torrent to movie."""
         from miramedia.movies.schemas import MovieFile as MovieFileSchema
@@ -1917,10 +1665,12 @@ class TorrentService:
             movie_id=movie_id,
             quality=quality,
             torrent_id=torrent.id,
-            source_info_hash=torrent.hash,
+            source_info_hash=_source_info_hash_for_torrent(torrent),
             variant=variant,
         )
         await movie_repository.add_movie_file(movie_file=movie_file)
+        if links_inserted is not None:
+            links_inserted.append(movie_file.id)
 
     # ---- Integrity mismatch (SHA1 audit) ---------------------------------
 

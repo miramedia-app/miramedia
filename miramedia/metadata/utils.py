@@ -25,6 +25,10 @@ _MAX_POSTER_REDIRECTS = 5
 _MAX_POSTER_PIXELS = 64_000_000
 Image.MAX_IMAGE_PIXELS = _MAX_POSTER_PIXELS
 
+# Providers list a title per country, most of them translations. Release names
+# are English, so only these countries (plus the show's own) give usable ones.
+ALTERNATIVE_TITLE_COUNTRIES = frozenset({"US", "GB"})
+
 
 def get_year_from_date(first_air_date: str | None) -> int | None:
     if first_air_date:
@@ -87,8 +91,8 @@ def is_provider_unreachable(exc: BaseException) -> bool:
     # socket.gaierror subclasses OSError.
     if isinstance(exc, (requests.exceptions.RequestException, OSError, TimeoutError)):
         return True
-    # httpx (TMDB/TVDB backends) — match by name without importing httpx here.
-    return type(exc).__module__.split(".", 1)[0] == "httpx" and type(exc).__name__ in {
+    # httpx2 transport errors — match by name so this module need not import httpx2.
+    return type(exc).__module__.split(".", 1)[0] == "httpx2" and type(exc).__name__ in {
         "ConnectError",
         "ConnectTimeout",
         "ReadTimeout",
@@ -114,8 +118,12 @@ def reraise_provider_unreachable[T](fn: Callable[..., T]) -> Callable[..., T]:
             raise
         except Exception as exc:
             if is_provider_unreachable(exc):
-                log.warning("%s: provider unreachable: %s", fn.__name__, exc)
-                raise MetadataProviderUnavailableError from exc
+                log.warning(
+                    "%s: provider unreachable: %s",
+                    fn.__name__,
+                    type(exc).__name__,
+                )
+                raise MetadataProviderUnavailableError from None
             raise
 
     return wrapper

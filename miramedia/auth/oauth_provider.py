@@ -7,8 +7,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from fastapi_users import exceptions as user_exceptions
-
+from miramedia.auth import exceptions as user_exceptions
 from miramedia.auth.oauth_identity import is_issuer_derived_provider_key
 
 log = logging.getLogger(__name__)
@@ -106,7 +105,7 @@ def _pick_canonical_legacy_account(accounts: list[Any]) -> Any:  # noqa: ANN401
 
 
 async def reconcile_legacy_oauth_account(
-    user_db: Any,  # noqa: ANN401 -- fastapi-users SQLAlchemyUserDatabase
+    user_db: Any,  # noqa: ANN401 -- miramedia.auth.db.UserDatabase
     *,
     account_id: str,
     display_name: str | None,
@@ -122,14 +121,14 @@ async def reconcile_legacy_oauth_account(
 
     try:
         canonical_user = await user_db.get_by_oauth_account(provider_key, account_id)
-    except user_exceptions.UserNotExists:
+    except user_exceptions.UserNotFoundError:
         canonical_user = None
 
     legacy_name = (display_name or "").strip()
     if legacy_name and not is_issuer_derived_provider_key(legacy_name):
         try:
             legacy_user = await user_db.get_by_oauth_account(legacy_name, account_id)
-        except user_exceptions.UserNotExists:
+        except user_exceptions.UserNotFoundError:
             legacy_user = None
 
     if canonical_user is not None:

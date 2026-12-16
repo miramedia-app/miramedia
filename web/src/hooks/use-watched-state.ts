@@ -4,14 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
-
-type MediaKind = components["schemas"]["MediaKind"];
-type WatchState = components["schemas"]["WatchState"];
-type WatchStateUpdate = components["schemas"]["WatchStateUpdate"];
-type SeasonWatchStateUpdate = components["schemas"]["SeasonWatchStateUpdate"];
-type ShowWatchStateUpdate = components["schemas"]["ShowWatchStateUpdate"];
+import * as playbackApi from "@/lib/api/gen/endpoints/playback/playback";
+import type {
+  MediaKind,
+  SeasonWatchStateUpdate,
+  ShowWatchStateUpdate,
+  WatchState,
+  WatchStateUpdate,
+} from "@/lib/api/gen/models";
 
 const WATCHED_AGGREGATE_KEYS = [
   ["playback", "watch-next"],
@@ -52,6 +52,7 @@ export function applyOptimisticWatched(
     media_kind: variables.media_kind,
     media_id: variables.media_id,
     watched,
+    play_count: watched ? Math.max(1, previous?.play_count ?? 0) : (previous?.play_count ?? 0),
     source: "manual",
     watched_at: watched ? (previous?.watched_at ?? new Date().toISOString()) : null,
   };
@@ -61,33 +62,24 @@ export function showUnwatchedNeedsConfirmation(watched: boolean, affectedEpisode
   return watched === false && affectedEpisodeCount > 1;
 }
 
-export async function setWatchedState(body: WatchStateUpdate): Promise<WatchState> {
-  const { data, error } = await apiClient.PUT("/api/v1/playback/watched", { body });
-  if (error) throw error;
-  return data!;
+export function setWatchedState(body: WatchStateUpdate): Promise<WatchState> {
+  return playbackApi.setWatched(body);
 }
 
 export async function setSeasonWatched(
   body: Omit<SeasonWatchStateUpdate, "include_specials">,
 ): Promise<void> {
-  const { error } = await apiClient.PUT("/api/v1/playback/watched/season", {
-    body: { ...body, include_specials: false },
-  });
-  if (error) throw error;
+  await playbackApi.setSeasonWatched({ ...body, include_specials: false });
 }
 
 export async function setShowWatched(
   body: Omit<ShowWatchStateUpdate, "include_specials">,
 ): Promise<void> {
-  const { error } = await apiClient.PUT("/api/v1/playback/watched/show", {
-    body: { ...body, include_specials: false },
-  });
-  if (error) throw error;
+  await playbackApi.setShowWatched({ ...body, include_specials: false });
 }
 
 export async function clearViewingActivity(): Promise<void> {
-  const { error } = await apiClient.DELETE("/api/v1/playback/viewing-state");
-  if (error) throw error;
+  await playbackApi.deleteViewingState();
 }
 
 export function buildSetWatchedMutationOptions(queryClient: QueryClient) {
@@ -127,14 +119,8 @@ export function buildSetWatchedMutationOptions(queryClient: QueryClient) {
 export function useWatchedState(mediaKind: MediaKind, mediaId: string, enabled = true) {
   return useQuery({
     queryKey: watchedQueryKey(mediaKind, mediaId),
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/playback/watched", {
-        params: { query: { media_kind: mediaKind, media_id: mediaId } },
-        signal,
-      });
-      if (error) throw error;
-      return data!;
-    },
+    queryFn: ({ signal }) =>
+      playbackApi.getWatched({ media_kind: mediaKind, media_id: mediaId }, { signal }),
     enabled: enabled && !!mediaId,
     staleTime: 30_000,
   });

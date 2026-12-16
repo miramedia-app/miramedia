@@ -1,7 +1,8 @@
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { searchForMovie } from "@/lib/api/gen/endpoints/movies/movies";
+import { searchMetadataProvidersForAShow } from "@/lib/api/gen/endpoints/shows/shows";
+import type { MetaDataProviderSearchResult } from "@/lib/api/gen/models";
 
-export type MediaSearchResult = components["schemas"]["MetaDataProviderSearchResult"];
+export type MediaSearchResult = MetaDataProviderSearchResult;
 
 export type MediaSearchType = "show" | "movie";
 
@@ -11,20 +12,24 @@ export const MEDIA_SEARCH_LIMIT = 8;
 /**
  * Fetch search suggestions for the dropdown.
  *
- * `openapi-fetch` never throws on 4xx/5xx, so a metadata-provider outage would
- * otherwise resolve to `[]` and render as an innocent "no results". Throwing
- * lets React Query surface the failure so the dropdown can say so.
+ * A metadata-provider outage must not resolve to `[]` and render as an
+ * innocent "no results". Failures are rethrown as "Search unavailable" so React
+ * Query surfaces them and the dropdown can say so. Aborts are rethrown as-is.
  */
 export async function fetchMediaSuggestions(
   mediaType: MediaSearchType,
   query: string,
   signal?: AbortSignal,
-  client: typeof apiClient = apiClient,
 ): Promise<MediaSearchResult[]> {
-  const { data, error } =
-    mediaType === "show"
-      ? await client.GET("/api/v1/shows/search", { signal, params: { query: { query } } })
-      : await client.GET("/api/v1/movies/search", { signal, params: { query: { query } } });
-  if (error) throw new Error("Search unavailable");
+  let data: MediaSearchResult[];
+  try {
+    data =
+      mediaType === "show"
+        ? await searchMetadataProvidersForAShow({ query }, { signal })
+        : await searchForMovie({ query }, { signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw err;
+    throw new Error("Search unavailable");
+  }
   return (data ?? []).slice(0, MEDIA_SEARCH_LIMIT);
 }

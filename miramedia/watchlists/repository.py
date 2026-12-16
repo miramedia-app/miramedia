@@ -11,8 +11,9 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from miramedia.auth.db import User
 from miramedia.config import MiraMediaConfig
-from miramedia.exceptions import ConflictError, UnprocessableEntityError
+from miramedia.exceptions import ConflictError, NotFoundError, UnprocessableEntityError
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.naming import format_episode_label
 from miramedia.playback.models import MediaWatchState as MediaWatchStateRow
@@ -107,6 +108,7 @@ class WatchlistRepository:
         user_id: UUID,
         media_kind: WatchlistMediaKind,
         media_id: UUID,
+        commit: bool = True,
     ) -> int:
         """Remove matching items from every list owned by ``user_id``."""
         if media_kind == "movie":
@@ -123,7 +125,8 @@ class WatchlistRepository:
                 media_col == media_id,
             )
         )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
         return int(result.rowcount or 0)
 
     async def delete_items_for_media_ids(
@@ -225,7 +228,29 @@ class WatchlistRepository:
         user_id: UUID,
         name: str,
         description: str | None,
+        max_lists: int = 0,
     ) -> Watchlist:
+        if max_lists > 0:
+            user_id_col = User.__table__.c.id
+            locked_id = (
+                await self.db.execute(
+                    select(user_id_col).where(user_id_col == user_id).with_for_update()
+                )
+            ).scalar_one_or_none()
+            if locked_id is None:
+                await self.db.rollback()
+                msg = "User not found"
+                raise NotFoundError(msg)
+            if await self.name_taken(user_id=user_id, name=name):
+                await self.db.rollback()
+                msg = "A watchlist with this name already exists"
+                raise ConflictError(msg)
+            current = await self.count_lists(user_id=user_id)
+            if current >= max_lists:
+                await self.db.rollback()
+                msg = f"Maximum of {max_lists} lists per user reached"
+                raise UnprocessableEntityError(msg)
+
         row = Watchlist(
             id=uuid.uuid4(),
             user_id=user_id,
@@ -460,7 +485,9 @@ class WatchlistRepository:
         watchlist_id: UUID,
         item_id: UUID,
     ) -> bool:
-        watchlist = await self.get_owned(user_id=user_id, watchlist_id=watchlist_id)
+        watchlist = await self._lock_watchlist(
+            user_id=user_id, watchlist_id=watchlist_id
+        )
         if watchlist is None:
             return False
         stmt = delete(WatchlistItem).where(

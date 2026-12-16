@@ -60,7 +60,7 @@ services:
       # gives burst headroom without much memory cost. Raise toward 200 if RAM
       # allows.
       - MIRAMEDIA_THREADPOOL_SIZE=128
-      # TaskIQ two-lane budget. Interactive lane (manual add / scan / resolve)
+      # Background task lane budget. Interactive lane (manual add / scan / resolve)
       # gets the larger slice so UI actions stay snappy; background lane
       # (auto-import, metadata refresh, sha1 audit) is capped low so a long
       # sweep can't starve the UI. Total = 10, same aggregate as the
@@ -71,7 +71,7 @@ services:
       # SHA1 audit reads multi-GB files in 1MiB chunks — serial on spinning
       # rust avoids thrashing the head and starving user requests.
       - MIRAMEDIA_SHA1_CONCURRENCY=1
-      # libmediainfo invocations during bulk import — 2 keeps headroom for
+      # ffprobe invocations during bulk import — 2 keeps headroom for
       # one user-triggered analyse while a scan is fanning out.
       - MIRAMEDIA_MEDIAINFO_CONCURRENCY=2
       # Chromium for cloudflare bypass: a single tab already costs ~150MB.

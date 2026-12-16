@@ -3,22 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { stubApiFetch } from "@/test-utils/api-fetch";
 
 const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  post: vi.fn(),
-  delete: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
-}));
-
-vi.mock("@/lib/api/client", () => ({
-  default: {
-    GET: mocks.get,
-    POST: mocks.post,
-    DELETE: mocks.delete,
-    PUT: vi.fn(),
-  },
 }));
 
 vi.mock("sonner", () => ({
@@ -101,42 +90,31 @@ function wrapperFor(qc: QueryClient) {
 }
 
 describe("useShowDetail season files", () => {
+  let api: ReturnType<typeof stubApiFetch>;
+
   beforeEach(() => {
-    mocks.get.mockImplementation(async (path: string) => {
-      if (path === "/api/v1/shows/{show_id}/torrents") {
-        return { data: [], error: undefined };
-      }
-      return { data: undefined, error: undefined };
-    });
-    mocks.post.mockResolvedValue({
-      data: {
-        results: {
-          "season-a": [
-            {
-              id: "file-a",
-              episode_id: "episode-a1",
-              quality: "fullhd",
-              torrent_id: null,
-            },
-          ],
-          "season-b": [
-            {
-              id: "file-b",
-              episode_id: "episode-b1",
-              quality: "fullhd",
-              torrent_id: null,
-            },
-          ],
+    api = stubApiFetch({
+      "GET /api/v1/shows/show-1/torrents": () => ({ body: [] }),
+      "POST /api/v1/seasons/files/batch": () => ({
+        body: {
+          results: {
+            "season-a": [
+              { id: "file-a", episode_id: "episode-a1", quality: "fullhd", torrent_id: null },
+            ],
+            "season-b": [
+              { id: "file-b", episode_id: "episode-b1", quality: "fullhd", torrent_id: null },
+            ],
+          },
+          errors: {},
         },
-        errors: {},
-      },
-      error: undefined,
+      }),
     });
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("fetches expanded season files in one batch request and seeds per-season cache", async () => {
@@ -153,20 +131,17 @@ describe("useShowDetail season files", () => {
     });
 
     await waitFor(() => {
-      expect(mocks.post).toHaveBeenCalledTimes(1);
+      expect(api.callsTo("POST /api/v1/seasons/files/batch")).toHaveLength(1);
     });
 
-    expect(mocks.post).toHaveBeenCalledWith("/api/v1/seasons/files/batch", {
+    expect(api.callsTo("POST /api/v1/seasons/files/batch")[0]).toMatchObject({
       signal: expect.any(AbortSignal),
       body: {
         season_ids: ["season-a", "season-b"],
         show_id: "show-1",
       },
     });
-    expect(mocks.get).not.toHaveBeenCalledWith(
-      "/api/v1/seasons/{season_id}/files",
-      expect.anything(),
-    );
+    expect(api.calls.some((c) => /^\/api\/v1\/seasons\/[^/]+\/files$/.test(c.path))).toBe(false);
 
     await waitFor(() => {
       expect(qc.getQueryData(["season-files", "season-a"])).toBeDefined();
@@ -176,18 +151,24 @@ describe("useShowDetail season files", () => {
 });
 
 describe("useShowDetail confirmDelete", () => {
+  let api: ReturnType<typeof stubApiFetch>;
+
   beforeEach(() => {
-    mocks.get.mockResolvedValue({ data: [], error: undefined });
-    mocks.post.mockResolvedValue({ data: { results: {}, errors: {} }, error: undefined });
-    mocks.delete.mockResolvedValue({
-      response: { ok: false, status: 404 },
-      error: { detail: "Episode file not found." },
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    api = stubApiFetch({
+      "GET /api/v1/shows/show-1/torrents": () => ({ body: [] }),
+      "POST /api/v1/seasons/files/batch": () => ({ body: { results: {}, errors: {} } }),
+      "DELETE /api/v1/episodes/files/file-a": () => ({
+        status: 404,
+        body: { detail: "Episode file not found." },
+      }),
     });
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("treats a 404 on file delete as already-gone success", async () => {
@@ -207,12 +188,10 @@ describe("useShowDetail confirmDelete", () => {
       await result.current.confirmDelete();
     });
 
-    expect(mocks.delete).toHaveBeenCalledWith("/api/v1/episodes/files/{file_id}", {
-      params: {
-        path: { file_id: "file-a" },
-        query: { delete_from_disk: true, block_source: false },
-      },
-    });
+    const deletes = api.callsTo("DELETE /api/v1/episodes/files/file-a");
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.query.get("delete_from_disk")).toBe("true");
+    expect(deletes[0]!.query.get("block_source")).toBe("false");
     expect(mocks.toastSuccess).toHaveBeenCalledWith("File deleted");
     expect(mocks.toastError).not.toHaveBeenCalled();
     expect(result.current.deleteTarget).toBeNull();

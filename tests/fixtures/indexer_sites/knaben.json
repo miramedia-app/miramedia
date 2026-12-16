@@ -1,0 +1,40 @@
+{
+  "hits": [
+    {
+      "bytes": 3962107330,
+      "date": "2025-01-16T23:00:00+00:00",
+      "hash": "A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1",
+      "liveSeeders": 200,
+      "magnetUrl": "magnet:?xt=urn:btih:A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1&dn=Severance%20S02E01%201080p%20WEB%20H264-Example",
+      "seeders": 206,
+      "title": "Severance S02E01 1080p WEB H264-Example"
+    },
+    {
+      "bytes": 649812577,
+      "date": "2025-01-17T04:26:29+00:00",
+      "hash": "A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2",
+      "liveSeeders": 133,
+      "magnetUrl": "magnet:?xt=urn:btih:A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2A2&dn=Severance.S02E01.1080p.x265-Sample",
+      "seeders": 101,
+      "title": "Severance.S02E01.1080p.x265-Sample"
+    },
+    {
+      "bytes": 478367682,
+      "date": "2025-01-17T04:20:01+00:00",
+      "hash": "A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3",
+      "liveSeeders": 83,
+      "magnetUrl": "magnet:?xt=urn:btih:A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3A3&dn=Severance%20S02E01%201080p%20HEVC%20x265-Example",
+      "seeders": 100,
+      "title": "Severance S02E01 1080p HEVC x265-Example"
+    },
+    {
+      "bytes": 3963489709,
+      "date": "2025-01-17T02:55:02+00:00",
+      "hash": "A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4",
+      "liveSeeders": 76,
+      "magnetUrl": "magnet:?xt=urn:btih:A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4&dn=Severance%20S02E01%20Episode%20Name%201080p%20WEB-DL%20DDP5%201%20H264-Sample",
+      "seeders": 75,
+      "title": "Severance S02E01 Episode Name 1080p WEB-DL DDP5 1 H264-Sample"
+    }
+  ]
+}

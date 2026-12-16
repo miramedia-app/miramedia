@@ -14,6 +14,7 @@ from miramedia.media_service import (
     _try_update_media_metadata_id_impl,
     _update_all_media_metadata_impl,
 )
+from miramedia.metadata.cache import cached
 from miramedia.movies.schemas import Movie, MovieId
 from miramedia.shows.schemas import Show, ShowId
 from tests.fakes import run_async
@@ -64,6 +65,7 @@ def _build_hooks(
     *,
     update_metadata: AsyncMock | None = None,
     mark_failure: AsyncMock | None = None,
+    fetch_native_metadata=None,
 ) -> MetadataRefreshHooks:
     session = _FakeBgSession(repo, kind)
 
@@ -80,6 +82,7 @@ def _build_hooks(
 
     update = update_metadata or AsyncMock(return_value=media)
     mark = mark_failure or AsyncMock()
+    fetch = fetch_native_metadata or (lambda _provider, _imdb_id, _language: None)
 
     return MetadataRefreshHooks(
         bg_service=bg_service,
@@ -87,7 +90,7 @@ def _build_hooks(
         get_media=get_media,
         update_metadata=update,
         mark_failure=mark,
-        fetch_native_metadata=lambda _provider, _imdb_id, _language: None,
+        fetch_native_metadata=fetch,
     )
 
 
@@ -276,3 +279,43 @@ def test_update_all_swallows_per_item_exception_and_logs(
     assert any(
         "Failed to update metadata" in record.message for record in caplog.records
     )
+
+
+def test_scheduled_native_fetch_keeps_cached_result() -> None:
+    media = _make_media(
+        "show",
+        metadata_provider="tmdb",
+        external_id="12345",
+        imdb_id="tt0000001",
+    )
+    repo = _FakeMetadataRepo()
+
+    class _Fetcher:
+        calls = 0
+
+        @cached("scheduled.native.fetch")
+        def fetch(self, imdb_id: str, language: str | None) -> str:
+            type(self).calls += 1
+            return f"row-{type(self).calls}:{imdb_id}:{language}"
+
+    fetcher = _Fetcher()
+
+    def fetch(_provider: object, imdb_id: str, language: str | None) -> str:
+        return fetcher.fetch(imdb_id, language)
+
+    hooks = _build_hooks(
+        "show",
+        repo,
+        media,
+        fetch_native_metadata=fetch,
+    )
+    assert fetcher.fetch("tt0000001", None) == "row-1:tt0000001:None"
+    with patch(
+        "miramedia.metadata.dependencies.resolve_metadata_provider",
+        return_value=_provider("native"),
+    ):
+        run_async(_try_update_media_metadata_id_impl(_media_id(media), hooks=hooks))
+
+    assert fetcher.calls == 1
+    assert fetcher.fetch("tt0000001", None) == "row-1:tt0000001:None"
+    assert fetcher.calls == 1

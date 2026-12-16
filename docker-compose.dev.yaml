@@ -103,6 +103,8 @@ services:
       - ./res:/data
       - ./miramedia:/app/miramedia
       - ./alembic:/app/alembic
+      # miramedia/version.py reads this; keep it live so `make bump` needs no rebuild.
+      - ./pyproject.toml:/app/pyproject.toml:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/v1/health || exit 1"]
       interval: 10s
@@ -141,7 +143,6 @@ services:
       # An absolute http://localhost:8001 breaks remote access
       # access: a remote browser resolves "localhost" to its own machine.
       - NEXT_PUBLIC_API_URL=
-      - PUBLIC_VERSION=dev
       - MIRAMEDIA_CORS_URLS=${MIRAMEDIA_CORS_URLS:-["http://localhost:5555"]}
     volumes:
       - ./web:/app

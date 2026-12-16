@@ -21,12 +21,11 @@ from miramedia.torrents.paths import (
     _configured_torrent_roots,
     _is_safe_deletion_target,
     exact_save_dirs_for_title,
-    get_torrent_filepath,
     rmdir_empty_tree,
     torrent_dir_under_root,
     torrent_sidecar_under_root,
 )
-from miramedia.torrents.schemas import Torrent, TorrentStatus
+from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -91,7 +90,7 @@ class NativeDownloadClient(AbstractDownloadClient):
 
         self.config = MiraMediaConfig().torrents.native
         self._session = libtorrent.session()
-        # Hashes already moved from incomplete → completed, to avoid re-triggering move_storage
+        # Skip per-poll path work after a move lands; cleared when the torrent is removed.
         self._moved_hashes: set[str] = set()
         # Incomplete dirs whose move was requested but whose (now empty)
         # source dir has not been reaped yet — move_storage is asynchronous.
@@ -387,7 +386,9 @@ class NativeDownloadClient(AbstractDownloadClient):
                 return handle
         return None
 
-    def download_torrent(self, indexer_result: IndexerQueryResult) -> Torrent:
+    def download_torrent(
+        self, indexer_result: IndexerQueryResult
+    ) -> TorrentClientAddResult:
         initial_path, _completed_path = self._resolve_paths(indexer_result.title)
         torrent_hash = get_torrent_hash(torrent=indexer_result)
         save_path = str(initial_path)
@@ -420,7 +421,9 @@ class NativeDownloadClient(AbstractDownloadClient):
         # continuous-download re-trigger or a manual re-add of an in-flight
         # torrent hits this; reuse the existing handle instead.
         existing = self._get_handle_by_hash(torrent_hash)
+        created_in_client = True
         if existing is not None and existing.is_valid():
+            created_in_client = False
             log.info(
                 "Torrent already in native client, reusing handle: %s",
                 indexer_result.title,
@@ -444,7 +447,9 @@ class NativeDownloadClient(AbstractDownloadClient):
             torrent.num_seeds,
             torrent.download_speed,
         ) = self.get_torrent_status(torrent)
-        return torrent
+        return TorrentClientAddResult(
+            torrent=torrent, created_in_client=created_in_client
+        )
 
     def remove_torrent(self, torrent: Torrent, delete_data: bool = False) -> None:
         handle = self._get_handle_by_hash(torrent.hash)
@@ -462,8 +467,10 @@ class NativeDownloadClient(AbstractDownloadClient):
                 self._remove_sidecar_file(torrent)
             self._pending_move_cleanup.pop(torrent.hash, None)
             self._move_attempts.pop(torrent.hash, None)
+            self._moved_hashes.discard(torrent.hash)
             return
 
+        payload_dir = self._handle_payload_dir(handle) if delete_data else None
         if delete_data:
             self._session.remove_torrent(handle, libtorrent.options_t.delete_files)
         else:
@@ -473,7 +480,7 @@ class NativeDownloadClient(AbstractDownloadClient):
         resume_file.unlink(missing_ok=True)
 
         if delete_data:
-            self._try_rmdir_empty_save_dirs(torrent)
+            self._try_rmdir_empty_save_dirs(torrent, payload_dir=payload_dir)
             self._remove_sidecar_file(torrent)
 
         self._moved_hashes.discard(torrent.hash)
@@ -538,24 +545,38 @@ class NativeDownloadClient(AbstractDownloadClient):
         except OSError:
             log.debug("Could not remove torrent sidecar %s", sidecar, exc_info=True)
 
-    def _cleanup_candidate_dirs(self, torrent: Torrent) -> list[Path]:
-        """Title-derived save dirs plus the directory the payload resolved to.
+    def _handle_payload_dir(self, handle: libtorrent.torrent_handle) -> Path | None:
+        """Return the multi-file payload directory reported by libtorrent."""
+        try:
+            ti = handle.torrent_file()
+            if ti is None or ti.layout().num_files() <= 1:
+                return None
+            save_path = handle.status().save_path
+            if not save_path:
+                return None
+            return Path(save_path) / ti.name()
+        except Exception:
+            log.debug("Could not read payload dir from handle", exc_info=True)
+            return None
 
-        libtorrent saves under the .torrent's ``info.name``, which regularly
-        differs from the indexer title, so the exact joins alone would leave
-        the real directory behind after an import.
+    def _cleanup_candidate_dirs(
+        self, torrent: Torrent, payload_dir: Path | None = None
+    ) -> list[Path]:
+        """Return exact title dirs and the handle-reported payload dir.
+
+        Never use a fuzzy match: these candidates feed directory removal.
         """
         candidates: list[Path] = list(exact_save_dirs_for_title(torrent.title))
-        try:
-            resolved = get_torrent_filepath(torrent)
-        except Exception:
-            return candidates
-        if resolved not in candidates:
-            candidates.append(resolved)
+        if payload_dir is not None and payload_dir not in candidates:
+            candidates.append(payload_dir)
         return candidates
 
     def _try_rmdir_empty_save_dirs(
-        self, torrent: Torrent, *, wait_seconds: float = _DELETE_SETTLE_SECONDS
+        self,
+        torrent: Torrent,
+        *,
+        wait_seconds: float = _DELETE_SETTLE_SECONDS,
+        payload_dir: Path | None = None,
     ) -> None:
         """Reap save dirs left empty after libtorrent deleted the payload.
 
@@ -570,7 +591,7 @@ class NativeDownloadClient(AbstractDownloadClient):
         forbidden = _application_control_dir_paths(cfg)
 
         pending: list[Path] = []
-        for path in self._cleanup_candidate_dirs(torrent):
+        for path in self._cleanup_candidate_dirs(torrent, payload_dir):
             if not _is_safe_deletion_target(path, roots, forbidden=forbidden):
                 log.warning(
                     "Refusing to remove torrent save dir outside configured roots: %s",
@@ -677,6 +698,12 @@ class NativeDownloadClient(AbstractDownloadClient):
         source directory. No-op (immediately True) when no incomplete path is
         configured — the initial save path is already the completed path.
         """
+        if (
+            torrent.hash in self._moved_hashes
+            and torrent.hash not in self._pending_move_cleanup
+        ):
+            return True
+
         try:
             initial_path, completed_path = self._resolve_paths(torrent.title)
         except Exception:
@@ -777,7 +804,7 @@ class NativeDownloadClient(AbstractDownloadClient):
             return None
         try:
             storage = ti.layout()
-            return [
+            files = [
                 TorrentFile(
                     path=Path(storage.file_path(i)),
                     size=int(storage.file_size(i) or 0),
@@ -789,6 +816,10 @@ class NativeDownloadClient(AbstractDownloadClient):
                 "Failed to enumerate files for native torrent %s", torrent.hash
             )
             return None
+        else:
+            # Empty means "unknown", never "no files": the completion gate
+            # deletes the download when handed a list without a real video.
+            return files or None
 
     def shutdown(self) -> None:
         """Gracefully shut down the session, saving resume data.

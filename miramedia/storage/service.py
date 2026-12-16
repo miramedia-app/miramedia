@@ -103,11 +103,16 @@ def configured_library_roots(misc: BasicConfig) -> list[StorageHealthLibraryProb
     return [probe_library_root(name, kind, path) for name, kind, path in targets]
 
 
-def configured_library_names(misc: BasicConfig) -> set[str]:
-    names = {"Default"}
-    names.update(lib.name for lib in misc.show_libraries)
-    names.update(lib.name for lib in misc.movie_libraries)
-    return names
+def configured_library_pairs(
+    misc: BasicConfig,
+) -> set[tuple[StorageMediaType, str]]:
+    pairs: set[tuple[StorageMediaType, str]] = {
+        ("show", "Default"),
+        ("movie", "Default"),
+    }
+    pairs.update(("show", lib.name) for lib in misc.show_libraries)
+    pairs.update(("movie", lib.name) for lib in misc.movie_libraries)
+    return pairs
 
 
 def probe_storage_summary(
@@ -161,10 +166,14 @@ class StorageHealthService:
     async def get_summary(self) -> StorageHealthSummary:
         started = time.monotonic()
         buckets = await self.repository.count_buckets()
-        title_libraries = await self.repository.list_title_library_names()
+        title_libraries = await self.repository.list_title_library_pairs()
         misc = self._misc()
-        configured = configured_library_names(misc)
-        unconfigured = [name for name in title_libraries if name not in configured]
+        configured = configured_library_pairs(misc)
+        missing_names: set[str] = set()
+        for kind, name in title_libraries:
+            if (kind, name) not in configured:
+                missing_names.add(name)
+        unconfigured = sorted(missing_names)
         await self._release_sessions()
         libraries, volumes = await asyncio.to_thread(probe_storage_summary, misc)
         elapsed = time.monotonic() - started
@@ -277,7 +286,8 @@ class StorageHealthService:
             [row.movie_id for row in movie_rows]
         )
         await self._release_sessions()
-        probes = configured_library_roots(self._misc())
+        misc = self._misc()
+        probes = await asyncio.to_thread(configured_library_roots, misc)
         layout = IntegrityPathLayout.from_config(self._config)
         show_paths = await batch_resolve_episode_paths_async(
             show_rows, episode_context, shows, layout

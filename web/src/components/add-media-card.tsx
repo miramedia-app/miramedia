@@ -6,13 +6,21 @@ import { ImageOff, LoaderCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { addAMovie, lookupMovieByImdb } from "@/lib/api/gen/endpoints/movies/movies";
+import { addAShow } from "@/lib/api/gen/endpoints/shows/shows";
+import type {
+  MediaAddQueued,
+  MetaDataProviderSearchResult,
+  Movie,
+  MovieLookup,
+  Show,
+} from "@/lib/api/gen/models";
+import { ApiError } from "@/lib/api/fetch";
 import { RequestMediaDialog } from "@/components/request-media-dialog";
 import { useUser } from "@/components/providers/user-provider";
 import { useFeatures } from "@/components/providers/features-provider";
 
-type SearchResult = components["schemas"]["MetaDataProviderSearchResult"];
+type SearchResult = MetaDataProviderSearchResult;
 
 export function AddMediaCard({
   result,
@@ -28,11 +36,7 @@ export function AddMediaCard({
   const [loading, startLoading] = React.useTransition();
   const [queuedLocal, setQueuedLocal] = React.useState(false);
   const [posterBroken, setPosterBroken] = React.useState(false);
-  const [enriched, setEnriched] = React.useState<{
-    overview?: string;
-    vote_average?: number;
-    year?: number;
-  } | null>(null);
+  const [enriched, setEnriched] = React.useState<MovieLookup | null>(null);
 
   React.useEffect(() => {
     if (!isShow && result.imdb_id && result.vote_average == null && !result.overview) {
@@ -42,13 +46,9 @@ export function AddMediaCard({
       // deploys). Abort on unmount/refetch so a re-polled grid doesn't leak a
       // metadata lookup per card.
       const controller = new AbortController();
-      apiClient
-        .GET("/api/v1/movies/lookup/{imdb_id}", {
-          params: { path: { imdb_id: result.imdb_id } },
-          signal: controller.signal,
-        })
-        .then(({ data }) => {
-          if (data && !controller.signal.aborted) setEnriched(data);
+      lookupMovieByImdb(result.imdb_id, undefined, { signal: controller.signal })
+        .then((data) => {
+          if (!controller.signal.aborted) setEnriched(data);
         })
         .catch(() => {});
       return () => controller.abort();
@@ -64,36 +64,18 @@ export function AddMediaCard({
 
   function addMedia() {
     // Backend returns the existing record when the item is already tracked
-    // (response includes `id`) or a `{status: "queued", external_id}` ack
-    // when it kicks off a background add. Branch on the shape.
+    // (it has an `id`) or a `MediaAddQueued` ack when it starts a background
+    // add. Both have a `status`, so branch on `id`.
     startLoading(async () => {
-      let data: unknown;
-      let error: unknown;
-      if (isShow) {
-        ({ data, error } = await apiClient.POST("/api/v1/shows", {
-          params: {
-            query: {
-              show_id: result.external_id,
-              metadata_provider: result.metadata_provider as "native" | "tmdb" | "tvdb",
-              language: result.original_language ?? undefined,
-            },
-          },
-        }));
-      } else {
-        ({ data, error } = await apiClient.POST("/api/v1/movies", {
-          params: {
-            query: {
-              movie_id: result.external_id,
-              metadata_provider: result.metadata_provider as "native" | "tmdb" | "tvdb",
-              language: result.original_language ?? undefined,
-            },
-          },
-        }));
-      }
-      // openapi-fetch never throws on 4xx/5xx — without this branch a failed
-      // add silently looks like a no-op.
-      if (error) {
-        const detail = (error as { detail?: unknown }).detail;
+      let data: Show | Movie | MediaAddQueued;
+      try {
+        const metadata_provider = result.metadata_provider as "native" | "tmdb" | "tvdb";
+        const language = result.original_language ?? undefined;
+        data = isShow
+          ? await addAShow({ show_id: result.external_id, metadata_provider, language })
+          : await addAMovie({ movie_id: result.external_id, metadata_provider, language });
+      } catch (error) {
+        const detail = error instanceof ApiError ? error.detail : undefined;
         toast.error(`Failed to add ${isShow ? "show" : "movie"}`, {
           description: typeof detail === "string" ? detail : undefined,
         });
@@ -110,11 +92,9 @@ export function AddMediaCard({
         queryClient.invalidateQueries({ queryKey: ["media-browse", mediaKey] }),
         queryClient.invalidateQueries({ queryKey: ["media-search", mediaKey] }),
       ]);
-      const id = (data as { id?: string } | undefined)?.id;
-      const queued = (data as { status?: string } | undefined)?.status === "queued";
-      if (id) {
+      if ("id" in data) {
         toast.success(`"${result.name}" is already in your library`);
-      } else if (queued) {
+      } else {
         toast.success(`Adding "${result.name}"`, {
           description: `${isShow ? "Show" : "Movie"} will appear in the library once metadata fetch completes.`,
         });

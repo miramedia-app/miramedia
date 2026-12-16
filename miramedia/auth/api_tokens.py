@@ -5,10 +5,9 @@ The plaintext value is shown to the user once on creation; only a SHA-256 hash i
 stored. Each successful authentication updates ``last_used_at`` so users can spot
 unused/stale tokens.
 
-Auth is wired into fastapi-users as an additional ``AuthenticationBackend`` whose
-``Strategy`` resolves the bearer token via DB lookup. Adding it to ``FastAPIUsers``'
-backend list lets every existing ``current_active_user``/``current_superuser`` dependency
-accept these tokens transparently — no per-route changes needed.
+``DatabaseTokenStrategy`` resolves the bearer token via DB lookup. The
+``current_active_user`` and ``current_superuser`` dependencies try it after the
+session backends, so every route accepts these tokens with no per-route changes.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Optional
 
-from fastapi_users.authentication.strategy import Strategy
 from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,9 +31,8 @@ from miramedia.auth.token_scopes import (
 from miramedia.database import Base
 
 if TYPE_CHECKING:
-    from fastapi_users.manager import BaseUserManager
-
     from miramedia.auth.db import User
+    from miramedia.auth.users import UserManager
 
 log = logging.getLogger(__name__)
 
@@ -93,17 +90,17 @@ def generate_token() -> tuple[str, str, str]:
     return plaintext, hash_token(plaintext), plaintext[-4:]
 
 
-class DatabaseTokenStrategy(Strategy):
-    """fastapi-users ``Strategy`` that resolves opaque API tokens via DB lookup.
+class DatabaseTokenStrategy:
+    """Token strategy that resolves opaque API tokens via DB lookup.
 
     Returns ``None`` for every token that doesn't start with ``mm_`` so the JWT strategy
     keeps handling normal session/auth bearer tokens.
     """
 
-    async def read_token(  # type: ignore[override]
+    async def read_token(
         self,
         token: str | None,
-        user_manager: BaseUserManager,  # noqa: ARG002 -- required by Strategy interface
+        user_manager: UserManager,  # noqa: ARG002 -- same interface as the JWT strategy
     ) -> User | None:
         if not token or not token.startswith(TOKEN_PREFIX):
             return None

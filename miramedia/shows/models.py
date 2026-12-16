@@ -69,10 +69,17 @@ class Show(Base):
         JSONB, default=None, nullable=True
     )
     skipped: Mapped[bool] = mapped_column(default=False, index=True)
+    prune_exempt: Mapped[bool] = mapped_column(default=False, nullable=False)
     vote_average: Mapped[float | None] = mapped_column(default=None)
     content_rating: Mapped[str | None] = mapped_column(default=None)
     genres: Mapped[list[str] | None] = mapped_column(JSONB, default=None, nullable=True)
     cast: Mapped[list[str] | None] = mapped_column(JSONB, default=None, nullable=True)
+    alternative_titles: Mapped[list[str] | None] = mapped_column(
+        JSONB, default=None, nullable=True
+    )
+    custom_alternative_titles: Mapped[list[str] | None] = mapped_column(
+        JSONB, default=None, nullable=True
+    )
     last_metadata_check: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None, nullable=True
     )

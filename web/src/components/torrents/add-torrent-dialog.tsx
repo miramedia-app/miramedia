@@ -32,15 +32,21 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import apiClient from "@/lib/api/client";
+import { addAMovie, searchForMovie } from "@/lib/api/gen/endpoints/movies/movies";
+import { addAShow, searchMetadataProvidersForAShow } from "@/lib/api/gen/endpoints/shows/shows";
+import { manualDownload, manualParse } from "@/lib/api/gen/endpoints/torrents/torrents";
+import type {
+  ManualParseCandidate,
+  ManualParseResponse,
+  MetaDataProviderSearchResult,
+  Movie,
+  Show,
+} from "@/lib/api/gen/models";
 import { getTorrentQualityString, qualityToNumber } from "@/lib/utils";
-import type { components } from "@/lib/api/api";
 import { MatchConfidencePill } from "@/components/match-confidence-pill";
 import { FilePathSuffixSelector } from "@/components/torrents/file-path-suffix-selector";
 
-type ManualParseResponse = components["schemas"]["ManualParseResponse"];
-type ManualParseCandidate = components["schemas"]["ManualParseCandidate"];
-type SearchResult = components["schemas"]["MetaDataProviderSearchResult"];
+type SearchResult = MetaDataProviderSearchResult;
 type Quality = "uhd" | "fullhd" | "hd" | "sd" | "unknown";
 
 type Step = "input" | "review" | "add-new";
@@ -59,6 +65,7 @@ export function AddTorrentDialog() {
   const [variant, setVariant] = React.useState("");
   const [quality, setQuality] = React.useState<Quality>("unknown");
   const [downloadError, setDownloadError] = React.useState<string | null>(null);
+  const downloadPendingRef = React.useRef(false);
 
   const [newMediaType, setNewMediaType] = React.useState<"show" | "movie">("show");
   const [newMediaQuery, setNewMediaQuery] = React.useState("");
@@ -89,19 +96,13 @@ export function AddTorrentDialog() {
     if (!q) return;
     setNewMediaSearching(true);
     try {
-      if (newMediaType === "show") {
-        const { data, error } = await apiClient.GET("/api/v1/shows/search", {
-          params: { query: { query: q, metadata_provider: newMediaProvider } },
-        });
-        if (error) throw new Error("search failed");
-        setNewMediaResults(data ?? []);
-      } else {
-        const { data, error } = await apiClient.GET("/api/v1/movies/search", {
-          params: { query: { query: q, metadata_provider: newMediaProvider } },
-        });
-        if (error) throw new Error("search failed");
-        setNewMediaResults(data ?? []);
-      }
+      // The search endpoints take only `query`; they search every enabled
+      // provider in precedence order, so the provider picker does not apply.
+      setNewMediaResults(
+        newMediaType === "show"
+          ? await searchMetadataProvidersForAShow({ query: q })
+          : await searchForMovie({ query: q }),
+      );
     } catch (e) {
       const msg = e instanceof Error ? e.message : "unknown error";
       toast.error(`Metadata search failed: ${msg}`);
@@ -113,43 +114,22 @@ export function AddTorrentDialog() {
   async function addNewMedia(result: SearchResult) {
     setAddingExternalId(result.external_id);
     try {
-      const resp =
+      // A title that is not tracked yet comes back as a queued ack (no `id`).
+      const data =
         newMediaType === "show"
-          ? await apiClient.POST("/api/v1/shows", {
-              params: {
-                query: {
-                  show_id: result.external_id,
-                  metadata_provider: newMediaProvider,
-                },
-              },
-            })
-          : await apiClient.POST("/api/v1/movies", {
-              params: {
-                query: {
-                  movie_id: result.external_id,
-                  metadata_provider: newMediaProvider,
-                },
-              },
-            });
-      const { data, error } = resp;
-      if (error || !data) throw new Error("create failed");
-      const payload = data as Record<string, unknown>;
-      if (typeof payload.id !== "string" || typeof payload.name !== "string") {
+          ? await addAShow({ show_id: result.external_id, metadata_provider: newMediaProvider })
+          : await addAMovie({ movie_id: result.external_id, metadata_provider: newMediaProvider });
+      if (!("id" in data)) {
         toast.info(
           `${newMediaType === "show" ? "Show" : "Movie"} queued. Wait a moment, then re-open this dialog to attach the torrent.`,
         );
         return;
       }
-      const created = {
-        id: payload.id,
-        name: payload.name,
-        year: typeof payload.year === "number" ? payload.year : null,
-      };
       const candidate: ManualParseCandidate = {
         media_type: newMediaType,
-        media_id: created.id,
-        media_name: created.name,
-        media_year: created.year,
+        media_id: data.id,
+        media_name: data.name,
+        media_year: data.year,
         confidence: 1,
         breakdown: null,
       };
@@ -162,7 +142,7 @@ export function AddTorrentDialog() {
         );
         setStep("review");
       });
-      toast.success(`${newMediaType === "show" ? "Show" : "Movie"} "${created.name}" added.`);
+      toast.success(`${newMediaType === "show" ? "Show" : "Movie"} "${data.name}" added.`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "unknown";
       toast.error(`Failed to add ${newMediaType}: ${msg}`);
@@ -183,33 +163,10 @@ export function AddTorrentDialog() {
     setIsLoading(true);
     setDownloadError(null);
     try {
-      const formData = new FormData();
-      if (magnetLink) formData.append("magnet_link", magnetLink);
-      if (torrentFile) formData.append("torrent_file", torrentFile);
-
-      const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
-      const response = await fetch(`${baseUrl}/api/v1/torrents/manual/parse`, {
-        method: "POST",
-        body: formData,
-        credentials: "include",
+      const parsed = await manualParse({
+        ...(magnetLink ? { magnet_link: magnetLink } : {}),
+        ...(torrentFile ? { torrent_file: torrentFile } : {}),
       });
-
-      if (!response.ok) {
-        let detail = response.statusText;
-        try {
-          const body = await response.clone().json();
-          if (body?.detail) detail = String(body.detail);
-        } catch {
-          try {
-            detail = (await response.text()) || detail;
-          } catch {
-            /* ignore */
-          }
-        }
-        throw new Error(detail);
-      }
-
-      const parsed: ManualParseResponse = await response.json();
       setParseResult(parsed);
       setSelectedCandidate(parsed.candidates[0] ?? null);
       setStep("review");
@@ -223,41 +180,40 @@ export function AddTorrentDialog() {
   }
 
   async function handleDownload() {
+    if (downloadPendingRef.current) return;
     if (!parseResult || !selectedCandidate) {
       toast.error("Please select a media item to link this torrent to.");
       return;
     }
+    downloadPendingRef.current = true;
     setIsLoading(true);
     setDownloadError(null);
-    const { response } = await apiClient.POST("/api/v1/torrents/manual/download", {
-      body: {
+    try {
+      await manualDownload({
         download_token: parseResult.download_token,
         media_type: selectedCandidate.media_type as "show" | "movie",
         media_id: selectedCandidate.media_id,
         variant: variant || "",
         quality_override: quality !== "unknown" ? qualityToNumber(quality) : null,
-      },
-    });
-    if (!response.ok) {
-      const errorText = await response.text();
-      const message = `Download failed: ${errorText}`;
+      });
+      toast.success("Torrent download started!");
+      setOpen(false);
+      reset();
+      await queryClient.invalidateQueries({ queryKey: ["torrents"] });
+    } catch (e) {
+      const detail = e instanceof Error && e.message.trim() ? e.message : "request failed";
+      const message = `Download failed: ${detail}`;
       setDownloadError(message);
       toast.error(message);
+    } finally {
+      downloadPendingRef.current = false;
       setIsLoading(false);
-      return;
     }
-    toast.success("Torrent download started!");
-    setIsLoading(false);
-    setOpen(false);
-    reset();
-    await queryClient.invalidateQueries({ queryKey: ["torrents"] });
   }
 
   // Memoize the synthetic media object so FilePathSuffixSelector and any
   // downstream React.memo can short-circuit when other state changes.
-  const stubMediaForSelected = React.useMemo<
-    components["schemas"]["Show"] | components["schemas"]["Movie"] | null
-  >(() => {
+  const stubMediaForSelected = React.useMemo<Show | Movie | null>(() => {
     if (!selectedCandidate) return null;
     const c = selectedCandidate;
     const base = {
@@ -268,19 +224,43 @@ export function AddTorrentDialog() {
       external_id: "",
       metadata_provider: "native",
       skipped: false,
+      prune_exempt: false,
       library: "Default",
+      continuous_download: null,
+      original_language: null,
+      imdb_id: null,
+      vote_average: null,
+      content_rating: null,
+      genres: null,
+      cast: null,
+      preferred_quality: null,
+      preferred_codec: null,
+      subtitle_languages: null,
+      last_metadata_check: null,
+      metadata_failure_backoff_until: null,
+      auto_download_backoff_until: null,
     };
     if (c.media_type === "show") {
       return {
         ...base,
         ended: false,
+        prune_exempt: null,
+        alternative_titles: null,
+        custom_alternative_titles: null,
         wanted_episode_count: 0,
         downloaded_episode_count: 0,
         list_progress_status: "none",
         seasons: [],
-      } satisfies components["schemas"]["Show"];
+      } satisfies Show;
     }
-    return { ...base, downloaded: false } satisfies components["schemas"]["Movie"];
+    return {
+      ...base,
+      release_date: null,
+      quality_upgrades: null,
+      upgrade_until_quality: null,
+      runtime: null,
+      downloaded: false,
+    } satisfies Movie;
   }, [selectedCandidate]);
 
   return (

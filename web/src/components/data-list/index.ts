@@ -20,7 +20,7 @@ export { DataListEmpty } from "./data-list-empty";
 export { DataListSearchFilter } from "./data-list-search-filter";
 export { DataListSkeleton } from "./data-list-skeleton";
 export { DataListToolbar, DataListDisplayMenu } from "./data-list-toolbar";
-export { useListFilters } from "./use-list-filters";
+export { readListPagination, useListFilters } from "./use-list-filters";
 export { useListHotkeys } from "./use-list-hotkeys";
 export { selectionHeaderState, useListSelection } from "./use-list-selection";
 export { collapseKey, isRowExpanded, nextExpandedRows } from "./expand-utils";

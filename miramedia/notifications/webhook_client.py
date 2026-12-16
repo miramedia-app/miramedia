@@ -10,7 +10,7 @@ from enum import StrEnum
 from typing import Protocol
 from urllib.parse import urljoin, urlparse
 
-import httpx
+import httpx2
 
 from miramedia.notifications.destination_policy import (
     AddrInfoResolver,
@@ -53,7 +53,7 @@ class _HttpPoster(Protocol):
         content: bytes,
         headers: dict[str, str],
         extensions: dict | None = None,
-    ) -> httpx.Response: ...
+    ) -> httpx2.Response: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,9 +67,9 @@ class WebhookDestination:
 
 
 class _HttpxStreamPoster:
-    """Adapts ``httpx.Client`` to the streaming poster protocol."""
+    """Adapts ``httpx2.Client`` to the streaming poster protocol."""
 
-    def __init__(self, client: httpx.Client) -> None:
+    def __init__(self, client: httpx2.Client) -> None:
         self._client = client
 
     def post_stream(
@@ -79,14 +79,14 @@ class _HttpxStreamPoster:
         content: bytes,
         headers: dict[str, str],
         extensions: dict | None = None,
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         request = self._client.build_request(
             "POST", url, content=content, headers=headers, extensions=extensions
         )
         return self._client.send(request, stream=True)
 
 
-def _apply_pin(request: httpx.Request) -> None:
+def _apply_pin(request: httpx2.Request) -> None:
     pinned = request.extensions.get(_PINNED_HOST_EXTENSION)
     if pinned is not None:
         hostname, pinned_ip = pinned
@@ -96,7 +96,7 @@ def _apply_pin(request: httpx.Request) -> None:
             request.url = request.url.copy_with(host=pinned_ip)
 
 
-class _PinnedHostTransport(httpx.HTTPTransport):
+class _PinnedHostTransport(httpx2.HTTPTransport):
     """Connect to a pre-validated IP while verifying TLS against the original hostname.
 
     Reads ``request.extensions[_PINNED_HOST_EXTENSION]`` = (hostname, pinned_ip).
@@ -105,7 +105,7 @@ class _PinnedHostTransport(httpx.HTTPTransport):
     still checks the real name. No global state is touched.
     """
 
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         _apply_pin(request)
         return super().handle_request(request)
 
@@ -119,7 +119,7 @@ def _url_origin(url: str) -> tuple[str, str, int]:
     return parsed.scheme, hostname, port
 
 
-def _read_bounded_response_body(response: httpx.Response) -> None:
+def _read_bounded_response_body(response: httpx2.Response) -> None:
     try:
         content_length = response.headers.get("Content-Length")
         if content_length is not None:
@@ -214,15 +214,15 @@ def _attempt_delivery(
                 extensions={_PINNED_HOST_EXTENSION: (hostname, pinned_ip)},
             )
         except (
-            httpx.ConnectError,
-            httpx.ConnectTimeout,
-            httpx.ReadTimeout,
-            httpx.WriteTimeout,
-            httpx.PoolTimeout,
-            httpx.NetworkError,
+            httpx2.ConnectError,
+            httpx2.ConnectTimeout,
+            httpx2.ReadTimeout,
+            httpx2.WriteTimeout,
+            httpx2.PoolTimeout,
+            httpx2.NetworkError,
         ):
             return _DeliveryOutcome.RETRY
-        except httpx.TransportError:
+        except httpx2.TransportError:
             return _DeliveryOutcome.RETRY
 
         _read_bounded_response_body(response)
@@ -281,7 +281,7 @@ def deliver_webhook(
     destination: WebhookDestination,
     resolver: AddrInfoResolver | None = None,
     sleep: Callable[[float], None] | None = None,
-    client: httpx.Client | _HttpPoster | None = None,
+    client: httpx2.Client | _HttpPoster | None = None,
 ) -> bool:
     """Deliver a signed notification envelope to a constrained webhook destination.
 
@@ -307,16 +307,16 @@ def deliver_webhook(
     pause = sleep or time.sleep
 
     owns_client = client is None
-    raw_client = client or httpx.Client(
+    raw_client = client or httpx2.Client(
         timeout=CONNECT_READ_TIMEOUT_S,
         verify=True,
         trust_env=False,
         follow_redirects=False,
         transport=_PinnedHostTransport(verify=True),
     )
-    if isinstance(raw_client, httpx.Client):
+    if isinstance(raw_client, httpx2.Client):
         poster: _HttpPoster = _HttpxStreamPoster(raw_client)
-        http_client: httpx.Client | None = raw_client
+        http_client: httpx2.Client | None = raw_client
     else:
         poster = raw_client
         http_client = None

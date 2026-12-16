@@ -13,6 +13,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import type { BulkAction } from "./types";
 
+/** Mount-time fade and 0.5rem rise (`starting:` is CSS @starting-style). */
+const BAR_ENTER_MOTION =
+  "transition-[opacity,translate] duration-150 ease-out motion-reduce:transition-none starting:translate-y-2 starting:opacity-0";
+
 /** Actions kept inline on the mobile bottom bar before overflowing to `⋯`. */
 export const MOBILE_INLINE_BULK_ACTIONS = 2;
 
@@ -56,7 +60,7 @@ export function DataListBulkBar<T>({
         data-slot="bulk-bar-mobile"
         className={cn(
           "fixed inset-x-0 bottom-14 z-40 flex flex-wrap items-center gap-1 border-t bg-popover px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-sm shadow-lg lg:bottom-4",
-          "animate-in duration-150 fade-in-0 slide-in-from-bottom-2",
+          BAR_ENTER_MOTION,
           className,
         )}
       >
@@ -113,7 +117,7 @@ export function DataListBulkBar<T>({
       aria-label="Bulk actions"
       className={cn(
         "fixed bottom-4 left-1/2 z-40 flex h-11 max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border bg-popover px-2 text-sm shadow-lg ring-1 ring-foreground/10",
-        "animate-in duration-150 fade-in-0 slide-in-from-bottom-2",
+        BAR_ENTER_MOTION,
         className,
       )}
     >

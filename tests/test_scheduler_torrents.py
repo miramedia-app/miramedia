@@ -124,12 +124,12 @@ def test_detect_finished_downloads_uses_active_query_only(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         scheduler.import_all_movie_torrents_task,
-        "kiq",
+        "enqueue",
         AsyncMock(),
     )
     monkeypatch.setattr(
         scheduler.import_all_show_torrents_task,
-        "kiq",
+        "enqueue",
         AsyncMock(),
     )
 
@@ -182,8 +182,8 @@ def test_detect_finished_downloads_persists_finished_transition(monkeypatch) -> 
     )
     movie_kiq = AsyncMock()
     show_kiq = AsyncMock()
-    monkeypatch.setattr(scheduler.import_all_movie_torrents_task, "kiq", movie_kiq)
-    monkeypatch.setattr(scheduler.import_all_show_torrents_task, "kiq", show_kiq)
+    monkeypatch.setattr(scheduler.import_all_movie_torrents_task, "enqueue", movie_kiq)
+    monkeypatch.setattr(scheduler.import_all_show_torrents_task, "enqueue", show_kiq)
 
     _run(scheduler.detect_finished_downloads_task())
 
@@ -240,8 +240,8 @@ def test_detect_finished_downloads_skips_gate_rejected_torrent(monkeypatch) -> N
     )
     movie_kiq = AsyncMock()
     show_kiq = AsyncMock()
-    monkeypatch.setattr(scheduler.import_all_movie_torrents_task, "kiq", movie_kiq)
-    monkeypatch.setattr(scheduler.import_all_show_torrents_task, "kiq", show_kiq)
+    monkeypatch.setattr(scheduler.import_all_movie_torrents_task, "enqueue", movie_kiq)
+    monkeypatch.setattr(scheduler.import_all_show_torrents_task, "enqueue", show_kiq)
 
     _run(scheduler.detect_finished_downloads_task())
 

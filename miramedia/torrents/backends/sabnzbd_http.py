@@ -6,11 +6,11 @@ import logging
 import urllib.parse
 from typing import Any
 
-import httpx
+import httpx2
 
 log = logging.getLogger(__name__)
 
-_DEFAULT_TIMEOUT = httpx.Timeout(connect=30.0, read=60.0, write=60.0, pool=None)
+_DEFAULT_TIMEOUT = httpx2.Timeout(connect=30.0, read=60.0, write=60.0, pool=None)
 
 
 class SabnzbdApiError(RuntimeError):
@@ -28,7 +28,7 @@ class SabnzbdHttpClient:
         api_key: str,
         base_path: str = "/api",
         verify_tls: bool = True,
-        http_client: httpx.Client | None = None,
+        http_client: httpx2.Client | None = None,
     ) -> None:
         if not host.startswith(("http://", "https://")):
             msg = (
@@ -49,11 +49,11 @@ class SabnzbdHttpClient:
         self._api_url = f"{host.rstrip('/')}:{port}{base_path}"
         self._api_key = api_key
         self._owns_client = http_client is None
-        self._http = http_client or httpx.Client(
+        self._http = http_client or httpx2.Client(
             verify=verify_tls,
             timeout=_DEFAULT_TIMEOUT,
             follow_redirects=False,
-            transport=httpx.HTTPTransport(retries=1),
+            transport=httpx2.HTTPTransport(retries=1),
         )
 
     def close(self) -> None:
@@ -78,7 +78,7 @@ class SabnzbdHttpClient:
             raise SabnzbdApiError(message)
         try:
             response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             message = (
                 f"SABnzbd API error {exc.response.status_code} "
                 f"for mode={params.get('mode')!r}"

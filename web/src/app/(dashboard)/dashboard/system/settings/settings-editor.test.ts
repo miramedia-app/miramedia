@@ -1,16 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 
 const mocks = vi.hoisted(() => ({
-  delete: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
-}));
-
-vi.mock("@/lib/api/client", () => ({
-  default: {
-    DELETE: mocks.delete,
-  },
 }));
 
 vi.mock("sonner", () => ({
@@ -20,6 +13,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
+import { stubApiFetch } from "@/test-utils/api-fetch";
 import {
   composeSavePayload,
   computeDirtyTabs,
@@ -30,6 +24,9 @@ import {
   parseImportOverrides,
   resetAllSettings,
   splitIndexer,
+  splitMisc,
+  reconcileMisc,
+  settingsTabForPath,
   stableStringify,
   stripRowKeys,
 } from "./use-settings-editor";
@@ -146,6 +143,8 @@ describe("isSectionDirty / computeDirtyTabs", () => {
     watchlists: {},
     streams: {},
     playback: {},
+    prune: {},
+    encode: {},
     subtitles: {},
     imports: {},
     updates: {},
@@ -209,6 +208,7 @@ describe("isSectionDirty / computeDirtyTabs", () => {
     expect(computeDirtyTabs(true, local, server)).toEqual(
       new Set([
         "general",
+        "libraries",
         "torrents",
         "indexers",
         "scores",
@@ -264,6 +264,8 @@ describe("composeSavePayload", () => {
     watchlists: { native: { enabled: false } },
     streams: { enabled: true },
     playback: { continue_watching: true },
+    prune: {},
+    encode: {},
     subtitles: { bazarr: {} },
     imports: {},
     updates: {},
@@ -271,9 +273,12 @@ describe("composeSavePayload", () => {
   };
 
   it("includes only dirty sections and strips _key from misc and indexers", () => {
-    expect(composeSavePayload(local, new Set(["general", "indexers", "watchlists"]))).toEqual({
+    expect(
+      composeSavePayload(local, new Set(["general", "libraries", "indexers", "watchlists"])),
+    ).toEqual({
       misc: { show_libraries: [{ path: "/s" }] },
       cloudflare: { enabled: true },
+      prune: {},
       indexers: { quality_options: [{ name: "1080p" }] },
       watchlists: { native: { enabled: false } },
     });
@@ -291,24 +296,38 @@ describe("composeSavePayload", () => {
 });
 
 describe("parseImportOverrides", () => {
-  it("rejects invalid JSON", () => {
-    expect(parseImportOverrides("{")).toEqual({ ok: false, error: "Invalid JSON file" });
+  const invalid = { ok: false, error: "Invalid JSON file" } as const;
+  const missing = { ok: false, error: 'File missing "overrides" object' } as const;
+  const nested = {
+    password: "keep-me",
+    misc: { naming: { series: "x" }, tags: [null, "a"] },
+    enabled: false,
+    count: 0,
+  };
+
+  it.each([
+    ["malformed JSON", "{", invalid],
+    ["a null root", "null", missing],
+    ["an array root", "[]", missing],
+    ["a string root", JSON.stringify("root"), missing],
+    ["a number root", "0", missing],
+    ["a boolean root", "false", missing],
+    ["absent overrides", "{}", missing],
+    ["null overrides", JSON.stringify({ overrides: null }), missing],
+    ["array overrides", JSON.stringify({ overrides: [] }), missing],
+    ["nonempty array overrides", JSON.stringify({ overrides: [{ id: 1 }] }), missing],
+    ["string overrides", JSON.stringify({ overrides: "x" }), missing],
+    ["number overrides", JSON.stringify({ overrides: 1 }), missing],
+    ["boolean overrides", JSON.stringify({ overrides: true }), missing],
+  ])("rejects %s", (_name, text, expected) => {
+    expect(parseImportOverrides(text)).toEqual(expected);
   });
 
-  it("requires an overrides object", () => {
-    expect(parseImportOverrides("{}")).toEqual({
-      ok: false,
-      error: 'File missing "overrides" object',
-    });
-    expect(parseImportOverrides(JSON.stringify({ overrides: null }))).toEqual({
-      ok: false,
-      error: 'File missing "overrides" object',
-    });
-  });
-
-  it("returns the overrides object for import body composition", () => {
-    const overrides = { misc: { naming: { series: "x" } } };
-    expect(parseImportOverrides(JSON.stringify({ overrides }))).toEqual({
+  it.each([
+    ["empty overrides", {}],
+    ["nested overrides", nested],
+  ])("keeps %s", (_name, overrides) => {
+    expect(parseImportOverrides(JSON.stringify({ extra: true, overrides }))).toEqual({
       ok: true,
       overrides,
     });
@@ -320,58 +339,191 @@ describe("resetAllSettings", () => {
     return new QueryClient({ defaultOptions: { queries: { retry: false } } });
   }
 
+  const DELETE = "DELETE /api/v1/system/settings";
+  const GET = "GET /api/v1/system/settings";
+  let api: ReturnType<typeof stubApiFetch>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    api = stubApiFetch({ [DELETE]: () => ({ status: 204 }), [GET]: () => ({ body: {} }) });
   });
 
-  it("sends a bodyless DELETE, notifies once, invalidates settings and features, and clears resetting", async () => {
-    mocks.delete.mockResolvedValueOnce({ error: undefined });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends a bodyless DELETE, stores the reloaded snapshot, invalidates features, and clears resetting", async () => {
+    const snapshot = {
+      misc: { movie_directory: "/toml-movies" },
+      defaults: { misc: { movie_directory: "/schema-movies" } },
+    };
+    api.routes[GET] = () => ({ body: snapshot });
     const queryClient = createQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    const cancelSpy = vi.spyOn(queryClient, "cancelQueries");
+    const onReset = vi.fn();
     const setResetting = vi.fn();
 
-    await resetAllSettings(queryClient, setResetting);
+    await resetAllSettings(queryClient, setResetting, onReset);
 
-    expect(mocks.delete).toHaveBeenCalledTimes(1);
-    expect(mocks.delete).toHaveBeenCalledWith("/api/v1/system/settings");
+    expect(cancelSpy).toHaveBeenCalledWith({ queryKey: ["system", "settings"], exact: true });
+    expect(api.callsTo(DELETE)).toHaveLength(1);
+    expect(api.callsTo(DELETE)[0].body).toBeUndefined();
+    expect(api.callsTo(GET)).toHaveLength(1);
+    expect(onReset).toHaveBeenCalledWith(snapshot);
+    expect(queryClient.getQueryData(["system", "settings"])).toEqual(snapshot);
     expect(mocks.success).toHaveBeenCalledTimes(1);
     expect(mocks.success).toHaveBeenCalledWith("All settings reset to defaults");
     expect(mocks.error).not.toHaveBeenCalled();
-    expect(invalidateSpy).toHaveBeenCalledTimes(2);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["system", "settings"] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["features"] });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["system", "settings"] });
     expect(setResetting.mock.calls).toEqual([[true], [false]]);
   });
 
   it("shows error feedback without success or invalidation when the API returns an error", async () => {
-    mocks.delete.mockResolvedValueOnce({ error: { message: "nope" } });
+    api.routes[DELETE] = () => ({ status: 500, body: { detail: "nope" } });
     const queryClient = createQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     const setResetting = vi.fn();
 
     await resetAllSettings(queryClient, setResetting);
 
-    expect(mocks.delete).toHaveBeenCalledWith("/api/v1/system/settings");
+    expect(api.callsTo(DELETE)).toHaveLength(1);
     expect(mocks.error).toHaveBeenCalledTimes(1);
     expect(mocks.error).toHaveBeenCalledWith("Failed to reset settings");
     expect(mocks.success).not.toHaveBeenCalled();
     expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(api.callsTo(GET)).toHaveLength(0);
     expect(setResetting.mock.calls).toEqual([[true], [false]]);
   });
 
   it("shows error feedback without success or invalidation when the request throws", async () => {
-    mocks.delete.mockRejectedValueOnce(new Error("network"));
+    api.routes[DELETE] = () => {
+      throw new Error("network");
+    };
     const queryClient = createQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     const setResetting = vi.fn();
 
     await resetAllSettings(queryClient, setResetting);
 
-    expect(mocks.delete).toHaveBeenCalledWith("/api/v1/system/settings");
+    expect(api.callsTo(DELETE)).toHaveLength(1);
     expect(mocks.error).toHaveBeenCalledTimes(1);
     expect(mocks.error).toHaveBeenCalledWith("Failed to reset settings");
     expect(mocks.success).not.toHaveBeenCalled();
     expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(api.callsTo(GET)).toHaveLength(0);
     expect(setResetting.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("does not claim success when settings cannot be reloaded after DELETE", async () => {
+    api.routes[GET] = () => ({
+      status: 500,
+      body: { detail: "Fetch to https://leak.example/private failed" },
+    });
+    const queryClient = createQueryClient();
+    const onReset = vi.fn();
+    const setResetting = vi.fn();
+
+    await resetAllSettings(queryClient, setResetting, onReset);
+
+    expect(onReset).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.error).toHaveBeenCalledWith(
+      "Settings were reset on the server, but they could not be reloaded.",
+    );
+    expect(JSON.stringify(mocks.error.mock.calls)).not.toContain("leak.example");
+    expect(queryClient.getQueryData(["system", "settings"])).toBeUndefined();
+    expect(setResetting.mock.calls).toEqual([[true], [false]]);
+  });
+});
+
+describe("misc tab isolation", () => {
+  const server = {
+    misc: {
+      image_directory: "/images",
+      movie_directory: "/movies",
+      completed_torrent_path: "done",
+      naming: {},
+    },
+    prune: {},
+    encode: {},
+    cloudflare: {},
+  };
+  const local = {
+    misc: server.misc,
+    prune: {},
+    encode: {},
+    cloudflare: {},
+    auth: {},
+    notifications: {},
+    torrents: {},
+    indexers: {},
+    metadata: {},
+    requests: {},
+    watchlists: {},
+    streams: {},
+    playback: {},
+    subtitles: {},
+    imports: {},
+    updates: {},
+  };
+  it.each([
+    ["movie_directory", "libraries"],
+    ["image_directory", "general"],
+    ["completed_torrent_path", "torrents"],
+  ])("routes and tracks %s independently", (key, tab) => {
+    expect(
+      computeDirtyTabs(true, { ...local, misc: { ...server.misc, [key]: "changed" } }, server),
+    ).toEqual(new Set([tab]));
+    expect(settingsTabForPath(["misc", key])).toBe(tab);
+  });
+  it("separates library, general, and torrent misc values", () => {
+    expect(splitMisc(server.misc, "libraries")).toEqual({ movie_directory: "/movies", naming: {} });
+    expect(splitMisc(server.misc, "general")).toEqual({ image_directory: "/images" });
+    expect(splitMisc(server.misc, "torrents")).toEqual({ completed_torrent_path: "done" });
+  });
+  it("saves only selected misc slices", () => {
+    expect(composeSavePayload(local, new Set(["libraries"]))).toEqual({
+      misc: { movie_directory: "/movies", naming: {} },
+      prune: {},
+    });
+    expect(composeSavePayload(local, new Set(["general"]))).toEqual({
+      misc: { image_directory: "/images" },
+      cloudflare: {},
+    });
+    expect(composeSavePayload(local, new Set(["torrents"]))).toEqual({
+      misc: { completed_torrent_path: "done" },
+      torrents: {},
+    });
+  });
+  it("preserves other dirty slices after a field reset or server refetch", () => {
+    const edited = {
+      ...server.misc,
+      movie_directory: "/local",
+      completed_torrent_path: "local-done",
+    };
+    const refreshed = { ...server.misc, image_directory: "/new-images" };
+    expect(reconcileMisc(edited, server.misc, refreshed)).toEqual({
+      ...refreshed,
+      movie_directory: "/local",
+      completed_torrent_path: "local-done",
+    });
+  });
+  it("replaces all misc slices on an intentional full reset", () => {
+    expect(
+      reconcileMisc({ ...server.misc, movie_directory: "/dirty" }, undefined, server.misc),
+    ).toEqual(server.misc);
+  });
+  it("tracks prune and native encode independently", () => {
+    expect(
+      computeDirtyTabs(
+        true,
+        { ...local, prune: { enabled: true }, encode: { native: { enabled: true } } },
+        server,
+      ),
+    ).toEqual(new Set(["libraries", "encodes"]));
+    expect(settingsTabForPath(["encode", "native", "enabled"])).toBe("encodes");
+    expect(settingsTabForPath(["prune", "apply"])).toBe("libraries");
   });
 });

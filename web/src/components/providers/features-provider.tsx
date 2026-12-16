@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { getFeatures } from "@/lib/api/gen/endpoints/core/core";
+import type { FeatureFlags } from "@/lib/api/gen/models";
 
-export type Features = components["schemas"]["FeatureFlags"];
+export type Features = FeatureFlags;
 export type FeaturesContextValue = Features & { ready: boolean };
 
 export const DEFAULT_FEATURES: Features = {
+  encodes: false,
   requests: false,
   subtitles: false,
   notifications: true,
@@ -25,6 +26,7 @@ export const DEFAULT_FEATURES: Features = {
 };
 
 const FEATURES_UNAVAILABLE: Features = {
+  encodes: false,
   requests: false,
   subtitles: false,
   notifications: false,
@@ -53,9 +55,7 @@ const FeaturesContext = React.createContext<FeaturesStatusValue>({
 });
 
 export async function fetchFeatures(signal?: AbortSignal): Promise<Features> {
-  const { data, error } = await apiClient.GET("/api/v1/features", { signal });
-  if (error) throw error;
-  return data;
+  return getFeatures({ signal });
 }
 
 export function resolveFeatures(state: { data: Features | undefined; isError: boolean }): Features {

@@ -2,13 +2,14 @@ import asyncio
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.backends.generic import GenericIndexer
 from miramedia.indexers.backends.jackett import Jackett
 from miramedia.indexers.backends.native import get_native_indexer
 from miramedia.indexers.backends.prowlarr import Prowlarr
+from miramedia.indexers.query_text import alias_search_names
 from miramedia.indexers.repository import IndexerRepository
 from miramedia.indexers.schemas import IndexerQueryResult, IndexerQueryResultId
 from miramedia.indexers.utils import sanitize_search_query, search_name_variants
@@ -29,13 +30,19 @@ _BREAKER_COOLDOWN = max(
 _INDEXER_FANOUT_LIMIT = max(1, int(os.getenv("MIRAMEDIA_INDEXER_FANOUT_LIMIT", "8")))
 
 
-def _query_variants(name: str, suffix: str = "", year: int | None = None) -> list[str]:
+def _query_variants(
+    name: str,
+    suffix: str = "",
+    year: int | None = None,
+    aliases: Sequence[str] = (),
+) -> list[str]:
     """Sanitized search queries for a media name.
 
     Always search the full title. A pre-colon fallback is safe only when it
     can be qualified with the media's premiere year; otherwise franchise
     titles such as ``Star Trek: Starfleet Academy`` become a dangerously broad
-    ``Star Trek`` query.
+    ``Star Trek`` query. ``aliases`` are complete alternative titles, so each
+    is searched as given.
     """
     queries: list[str] = []
     for index, variant in enumerate(search_name_variants(name)):
@@ -46,19 +53,36 @@ def _query_variants(name: str, suffix: str = "", year: int | None = None) -> lis
         query = sanitize_search_query(f"{variant}{suffix}")
         if query and query not in queries:
             queries.append(query)
+    for alias in aliases:
+        query = sanitize_search_query(f"{alias}{suffix}")
+        if query and query not in queries:
+            queries.append(query)
     return queries
+
+
+def _merge_seeders(left: int | None, right: int | None) -> int | None:
+    if left is None:
+        return right
+    if right is None:
+        return left
+    return max(left, right)
 
 
 def _dedupe_results(results: list[IndexerQueryResult]) -> list[IndexerQueryResult]:
     """Drop duplicate torrents surfaced by more than one query variant."""
-    seen: set[str] = set()
-    unique: list[IndexerQueryResult] = []
+    by_url: dict[str, IndexerQueryResult] = {}
+    order: list[str] = []
     for result in results:
-        if result.download_url in seen:
-            continue
-        seen.add(result.download_url)
-        unique.append(result)
-    return unique
+        url = result.download_url
+        if url in by_url:
+            existing = by_url[url]
+            merged_seeders = _merge_seeders(existing.seeders, result.seeders)
+            if merged_seeders != existing.seeders:
+                by_url[url] = existing.model_copy(update={"seeders": merged_seeders})
+        else:
+            by_url[url] = result
+            order.append(url)
+    return [by_url[url] for url in order]
 
 
 class IndexerService:
@@ -286,7 +310,12 @@ class IndexerService:
         self, show: Show, season_number: int, on_partial: OnPartial | None = None
     ) -> list[IndexerQueryResult]:
         await self._ensure_initialized()
-        queries = _query_variants(show.name, f" S{season_number:02d}", year=show.year)
+        queries = _query_variants(
+            show.name,
+            f" S{season_number:02d}",
+            year=show.year,
+            aliases=alias_search_names(show),
+        )
 
         extra = {"on_site_result": on_partial} if on_partial is not None else {}
         sem = asyncio.Semaphore(_INDEXER_FANOUT_LIMIT)
@@ -348,6 +377,7 @@ class IndexerService:
             show.name,
             f" S{season_number:02d}E{episode_number:02d}",
             year=show.year,
+            aliases=alias_search_names(show),
         )
 
         extra = {"on_site_result": on_partial} if on_partial is not None else {}

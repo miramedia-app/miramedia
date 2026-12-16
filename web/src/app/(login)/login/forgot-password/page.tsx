@@ -7,31 +7,36 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import apiClient from "@/lib/api/client";
+import { resetForgotPassword } from "@/lib/api/gen/endpoints/auth/auth";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
   const [isSuccess, setIsSuccess] = React.useState(false);
+  const inFlight = React.useRef(false);
 
   async function requestPasswordReset() {
+    if (inFlight.current) return;
     if (!email) {
       toast.error("Please enter your email address.");
       return;
     }
+    inFlight.current = true;
     setIsLoading(true);
-    const { error } = await apiClient.POST("/api/v1/auth/forgot-password", {
-      body: { email },
-    });
-    if (error) {
-      toast.error("Failed to send reset email");
-    } else {
+    try {
+      await resetForgotPassword({ email });
       setIsSuccess(true);
       toast.success(
         "If password reset emails are enabled on this server, check your inbox for instructions.",
       );
+    } catch {
+      // An HTTP failure and a rejected transport (which may carry request
+      // context) both show only the generic notice.
+      toast.error("Failed to send reset email");
+    } finally {
+      inFlight.current = false;
+      setIsLoading(false);
     }
-    setIsLoading(false);
   }
 
   return (

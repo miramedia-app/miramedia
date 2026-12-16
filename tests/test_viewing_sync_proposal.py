@@ -6,7 +6,11 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from miramedia.playback.schemas import PlaybackProgress, WatchState
-from miramedia.viewing_sync.proposal import LocalViewingSnapshot, build_proposal
+from miramedia.viewing_sync.proposal import (
+    LocalViewingSnapshot,
+    build_proposal,
+    remote_at_too_far_in_future,
+)
 from miramedia.viewing_sync.schemas import (
     ExternalViewingEvent,
     MatchConfidence,
@@ -145,3 +149,97 @@ def test_remote_unplayed_proposes_delete_progress() -> None:
         ),
     )
     assert proposal.action == ProposalAction.delete_progress
+
+
+def test_remote_at_too_far_in_future_rejects_beyond_one_hour() -> None:
+    now = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
+    within = now + timedelta(hours=1)
+    beyond = now + timedelta(hours=1, seconds=1)
+    assert remote_at_too_far_in_future(within, now=now) is False
+    assert remote_at_too_far_in_future(beyond, now=now) is True
+
+
+def test_remote_at_too_far_in_future_normalizes_naive_utc() -> None:
+    now = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
+    naive_future = datetime(2026, 6, 15, 15, 0, 0)  # noqa: DTZ001
+    assert remote_at_too_far_in_future(naive_future, now=now) is True
+
+
+def test_remote_played_with_zero_position_proposes_derived_watched() -> None:
+    proposal = build_proposal(
+        _event(position_ms=0, duration_ms=100_000, remote_played=True, play_count=1),
+        miramedia_user_id=uuid4(),
+        match=_match(),
+        file_id=uuid4(),
+        local=LocalViewingSnapshot(progress=None, watch=None),
+    )
+    assert proposal.action == ProposalAction.set_derived_watched
+    assert proposal.completed is True
+
+
+def test_remote_played_with_partial_position_proposes_derived_watched() -> None:
+    proposal = build_proposal(
+        _event(
+            position_ms=25_000,
+            duration_ms=100_000,
+            remote_played=True,
+            play_count=1,
+        ),
+        miramedia_user_id=uuid4(),
+        match=_match(),
+        file_id=uuid4(),
+        local=LocalViewingSnapshot(progress=None, watch=None),
+    )
+    assert proposal.action == ProposalAction.set_derived_watched
+    assert proposal.completed is True
+
+
+def test_incomplete_position_without_played_flag_stays_in_progress() -> None:
+    proposal = build_proposal(
+        _event(
+            position_ms=10_000,
+            duration_ms=100_000,
+            remote_played=False,
+            play_count=0,
+        ),
+        miramedia_user_id=uuid4(),
+        match=_match(),
+        file_id=uuid4(),
+        local=LocalViewingSnapshot(progress=None, watch=None),
+    )
+    assert proposal.action == ProposalAction.upsert_progress
+    assert proposal.completed is False
+
+
+def test_play_count_alone_does_not_mark_completed() -> None:
+    proposal = build_proposal(
+        _event(
+            position_ms=0,
+            duration_ms=100_000,
+            remote_played=False,
+            play_count=3,
+        ),
+        miramedia_user_id=uuid4(),
+        match=_match(),
+        file_id=uuid4(),
+        local=LocalViewingSnapshot(progress=None, watch=None),
+    )
+    assert proposal.action != ProposalAction.set_derived_watched
+    assert proposal.completed is False
+
+
+def test_zero_duration_without_played_flag_stays_incomplete() -> None:
+    proposal = build_proposal(
+        _event(
+            position_ms=0,
+            duration_ms=0,
+            remote_played=False,
+            play_count=1,
+        ),
+        miramedia_user_id=uuid4(),
+        match=_match(),
+        file_id=uuid4(),
+        local=LocalViewingSnapshot(progress=None, watch=None),
+    )
+    assert proposal.completed is False
+    assert proposal.action != ProposalAction.set_derived_watched

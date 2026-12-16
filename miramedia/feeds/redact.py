@@ -10,7 +10,7 @@ _SENSITIVE_QUERY_KEYS = frozenset(
 
 
 def redact_download_url(url: str) -> str:
-    """Strip sensitive query parameters; keep scheme/host/path for dedup hints."""
+    """Strip URL userinfo and sensitive query parameters; keep scheme/host/path for dedup hints."""
     if not url:
         return ""
     if url.startswith("magnet:"):
@@ -33,10 +33,11 @@ def redact_download_url(url: str) -> str:
             else:
                 query_pairs.append((key, value))
     redacted_query = urlencode(query_pairs)
+    safe_netloc = parsed.netloc.rsplit("@", 1)[-1]
     return urlunparse(
         (
             parsed.scheme,
-            parsed.netloc,
+            safe_netloc,
             parsed.path or "/",
             parsed.params,
             redacted_query,

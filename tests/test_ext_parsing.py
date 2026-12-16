@@ -3,21 +3,28 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from selectolax.parser import HTMLParser, Node
+import httpx2
+import pytest
+from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from miramedia.indexers.sites.ext import UNKNOWN_AGE_DAYS, ExtSite
+from miramedia.indexers.sites.ext import (
+    UNKNOWN_AGE_DAYS,
+    ExtCloudflareBlockedError,
+    ExtSite,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "indexer_sites" / "ext.html"
 NOW = datetime(2026, 9, 4, tzinfo=UTC)
 
 
-def _row(html: str) -> Node:
-    row = HTMLParser(f"<table><tbody>{html}</tbody></table>").css_first("tr")
+def _row(html: str) -> LexborNode:
+    row = LexborHTMLParser(f"<table><tbody>{html}</tbody></table>").css_first("tr")
     assert row is not None
     return row
 
@@ -41,7 +48,7 @@ def _result_row(
 
 def test_parse_ext_result_row() -> None:
     site = ExtSite()
-    row = HTMLParser(FIXTURE.read_text()).css_first("tbody tr")
+    row = LexborHTMLParser(FIXTURE.read_text()).css_first("tbody tr")
 
     assert row is not None
     assert site._parse_row(row, now=NOW) == {
@@ -145,9 +152,9 @@ def test_search_uses_page_tokens_to_fetch_magnets() -> None:
         patch.object(
             site,
             "_fetch_magnet",
-            side_effect=lambda _session, _origin, torrent_id, _csrf, _token: magnets[
-                torrent_id
-            ],
+            side_effect=lambda _session, _origin, torrent_id, _csrf, _token, **_kwargs: (
+                magnets[torrent_id]
+            ),
         ),
     ):
         results = site._search("show name")
@@ -160,6 +167,34 @@ def test_search_uses_page_tokens_to_fetch_magnets() -> None:
     assert results[0].seeders == 42
     assert results[0].size == int(1.5 * 1024**3)
     assert all(result.indexer == "ext" for result in results)
+
+
+def test_http_session_detail_fetches_use_workers_and_keep_order() -> None:
+    site = ExtSite()
+    html = FIXTURE.read_text()
+    names: set[str] = set()
+    magnets = {
+        101: "magnet:?xt=urn:btih:" + "a" * 40,
+        202: "magnet:?xt=urn:btih:" + "b" * 40,
+    }
+
+    def fetch(
+        _session: object,
+        _origin: str,
+        torrent_id: int,
+        _csrf: str,
+        _token: str,
+        **_kwargs: object,
+    ) -> str:
+        names.add(threading.current_thread().name)
+        return magnets[torrent_id]
+
+    with httpx2.Client() as session:
+        with patch.object(site, "_fetch_magnet", side_effect=fetch):
+            results = site._results_from_page(html, session, "https://extto.com", "q")
+
+    assert [result.download_url for result in results] == list(magnets.values())
+    assert any(name.startswith("ext-detail") for name in names)
 
 
 def test_search_returns_nothing_when_tokens_are_missing() -> None:
@@ -205,6 +240,39 @@ def test_fetch_magnet_signs_request_and_sends_csrf_header() -> None:
     assert headers["X-CSRF-Token"] == "csrf-value"
 
 
+def test_fetch_magnet_uses_clamped_timeout() -> None:
+    class Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, object]:
+            return {"success": True, "url": "magnet:?xt=urn:btih:" + "c" * 40}
+
+    class Session:
+        kwargs: dict[str, object]
+
+        def post(self, _url: str, **kwargs: object) -> Response:
+            self.kwargs = kwargs
+            return Response()
+
+    session = Session()
+    site = ExtSite(timeout=60)
+    with (
+        patch("miramedia.indexers.sites.ext.time.time", return_value=1_788_537_531),
+        patch("miramedia.indexers.sites.ext.time.monotonic", return_value=1000.0),
+    ):
+        site._fetch_magnet(
+            session,
+            "https://extto.com",
+            101,
+            "csrf-value",
+            "page-value",
+            deadline=1010.0,
+        )
+
+    assert session.kwargs["timeout"] == 10.0
+
+
 def test_ext_is_enabled_by_default() -> None:
     assert ExtSite.default_enabled is True
 
@@ -246,9 +314,11 @@ class _FakeSession:
     def __init__(self, handler: Any) -> None:
         self.handler = handler
         self.gets: list[str] = []
+        self.timeouts: list[object] = []
 
     def get(self, url: str, **_kwargs: object) -> _FakeResponse:
         self.gets.append(url)
+        self.timeouts.append(_kwargs.get("timeout"))
         return self.handler(url)  # type: ignore[no-any-return]
 
     def post(self, _url: str, **_kwargs: object) -> _FakeResponse:
@@ -287,6 +357,89 @@ def test_fetch_search_page_skips_cloudflare_mirrors_without_bypass() -> None:
     assert session is sessions[-1]
     assert any(url.startswith("https://ext.to/") for s in sessions for url in s.gets)
     assert any(url.startswith("https://extto.com/") for s in sessions for url in s.gets)
+
+
+def test_fetch_search_page_reports_cloudflare_when_every_mirror_challenges() -> None:
+    site = _two_mirror_site()
+    session = _FakeSession(_challenge)
+
+    with patch.object(site, "_build_plain_session", return_value=session):
+        with pytest.raises(ExtCloudflareBlockedError, match="bypass is disabled"):
+            site._fetch_search_page("ubuntu")
+
+
+def test_search_returns_nothing_without_traceback_when_cloudflare_blocks(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    site = _two_mirror_site()
+    session = _FakeSession(_challenge)
+
+    with patch.object(site, "_build_plain_session", return_value=session):
+        assert site.search("ubuntu", "tv") == []
+
+    records = [r for r in caplog.records if r.name == "miramedia.indexers.sites.ext"]
+    assert [r.levelname for r in records] == ["WARNING"]
+    assert records[0].exc_info is None
+
+
+def test_fetch_search_page_rejects_offlist_redirect() -> None:
+    site = _two_mirror_site()
+
+    def handler(url: str) -> _FakeResponse:
+        if url.startswith("https://ext.to/"):
+            return _ok_search("https://evil.example/browse/?q=x")
+        return _ok_search("https://extto.com/browse/?q=x")
+
+    session = _FakeSession(handler)
+    with patch.object(site, "_build_plain_session", return_value=session):
+        _html, _session, origin = site._fetch_search_page("x")
+
+    assert origin == "https://extto.com"
+    assert len(session.gets) == 2
+
+
+def test_fetch_search_page_raises_when_every_mirror_redirects_offlist() -> None:
+    site = _two_mirror_site()
+    session = _FakeSession(lambda _url: _ok_search("https://evil.example/browse/?q=x"))
+
+    with patch.object(site, "_build_plain_session", return_value=session):
+        with pytest.raises(RuntimeError, match="unconfigured mirror"):
+            site._fetch_search_page("x")
+
+
+def test_request_timeout_is_clamped_to_search_deadline() -> None:
+    site = _two_mirror_site()
+    session = _FakeSession(lambda _url: _ok_search("https://ext.to/browse/?q=x"))
+    with (
+        patch.object(site, "_build_plain_session", return_value=session),
+        patch("miramedia.indexers.sites.ext.time.monotonic", return_value=1000.0),
+    ):
+        site._fetch_search_page("x", deadline=1010.0)
+
+    assert session.timeouts == [10.0]
+
+
+def test_exhausted_deadline_fails_without_requests() -> None:
+    site = _two_mirror_site()
+    session = _FakeSession(lambda _url: _ok_search("https://ext.to/browse/?q=x"))
+    with (
+        patch.object(site, "_build_plain_session", return_value=session),
+        patch("miramedia.indexers.sites.ext.time.monotonic", return_value=1000.0),
+    ):
+        with pytest.raises(RuntimeError, match="budget exhausted"):
+            site._fetch_search_page("x", deadline=999.0)
+
+    assert session.gets == []
+
+
+def test_no_deadline_keeps_full_timeout() -> None:
+    site = _two_mirror_site()
+    session = _FakeSession(lambda _url: _ok_search("https://ext.to/browse/?q=x"))
+    site.timeout = 42
+    with patch.object(site, "_build_plain_session", return_value=session):
+        site._fetch_search_page("x")
+
+    assert session.timeouts == [42]
 
 
 def test_fetch_search_page_does_not_solve_when_a_plain_mirror_works() -> None:

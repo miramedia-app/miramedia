@@ -7,7 +7,7 @@ import { Network, Plus, TriangleAlert } from "lucide-react";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { Button } from "@/components/ui/button";
 import { DataList, DataListEmpty } from "@/components/data-list";
-import apiClient from "@/lib/api/client";
+import { getSystemSettings } from "@/lib/api/gen/endpoints/system/system";
 import { useIndexerSites } from "@/hooks/use-indexer-sites";
 import { useIndexerSiteTest } from "@/hooks/use-indexer-site-test";
 import {
@@ -70,8 +70,7 @@ export default function IndexersPage() {
   const settingsQuery = useQuery({
     queryKey: ["system", "settings"],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/system/settings", { signal });
-      if (error) throw error;
+      const data = await getSystemSettings({ signal });
       return (data ?? {}) as { cloudflare?: { enabled?: boolean } };
     },
     staleTime: 5 * 60 * 1000,

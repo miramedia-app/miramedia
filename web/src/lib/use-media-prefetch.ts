@@ -14,10 +14,10 @@ import {
   movieDetailBundleQueryOptions,
   showDetailBundleQueryOptions,
 } from "@/lib/api/media-queries";
-import type { components } from "@/lib/api/api";
+import type { PublicMovie, PublicShow } from "@/lib/api/gen/models";
 
-type Show = components["schemas"]["PublicShow"];
-type Movie = components["schemas"]["PublicMovie"];
+type Show = PublicShow;
+type Movie = PublicMovie;
 
 export const DETAIL_BUNDLE_PREFETCH_INTENT_MS = 150;
 

@@ -1,60 +1,66 @@
 [project]
 name = "miramedia"
-version = "1.1.7"
+version = "1.2.0"
 description = "Self-hosted media manager for movies and TV shows"
 # Cap at 3.13 until libtorrent publishes cp314+ wheels and CI adds that interpreter.
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "cachetools>=7.1.7",
-    "fastapi[standard]>=0.141.1",
-    "fastapi-users[sqlalchemy]>=15.0.5",
-    "httpx>=0.28.1",
-    "httpx-oauth>=0.17.0",
-    "psycopg[binary,pool]>=3.3.4",
-    "asyncpg>=0.30.0",
-    # SQLAlchemy asyncio bridge — no direct import; pinned so async engine support never silently disappears.
-    "greenlet>=3.5.5",
-    "pydantic>=2.13.5",
-    "pydantic-settings[toml]>=2.14.2",
+    "cachetools>=8.0.5",
+    # 0.142 added the FastAPI(telemetry=...) argument that main.py passes.
+    # No [standard] extra: its fastapi-cli pulls fastapi-cloud-cli and httpx.
+    # The server starts with uvicorn (scripts/startup.sh).
+    "fastapi>=0.168.1",
+    # Form and file uploads (torrent files, settings import).
+    "python-multipart>=0.0.18",
+    # EmailStr in the auth schemas.
+    "email-validator>=2.0.0",
+    # Own auth: argon2id hashes, legacy bcrypt verification, session JWTs.
+    "argon2-cffi>=25.1.0",
+    "bcrypt>=5.1.0",
+    "pyjwt>=2.15.1",
+    # Maintained httpx fork (Pydantic). TLS uses the OS trust store (truststore).
+    "httpx2>=2.18.1",
+    "psycopg[binary,pool]>=3.3.10",
+    "asyncpg>=0.32.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings[toml]>=2.16.4",
     "python-json-logger>=4.2.0",
-    "qbittorrent-api>=2026.8.1",
+    "qbittorrent-api>=2026.11.0",
     "requests>=2.32.3",
-    "sqlalchemy>=2.0.52",
-    "starlette>=1.6.0",
+    # The asyncio extra installs greenlet, which 2.1 no longer installs by default.
+    "sqlalchemy[asyncio]>=2.1.10",
+    "starlette>=1.10.0",
     "tmdbsimple>=2.9.8",
-    "tvdb-v4-official>=1.1.0",
-    "uvicorn>=0.52.4",
-    # taskiq 0.13 removed taskiq.compat helpers that taskiq-postgresql 0.4.0 still imports.
-    "taskiq>=0.12.6,<0.13",
-    "taskiq-fastapi>=0.5.0",
-    "taskiq-postgresql[psycopg]>=0.4.0",
-    "alembic>=1.19.1",
-    "pillow>=12.3.0",
+    # standard: uvloop, httptools, watchfiles (--reload).
+    "uvicorn[standard]>=0.52.4",
+    # Durable background tasks: Postgres-backed queues, schedules and crash recovery.
+    "dbos>=3.8.0",
+    "alembic>=1.20.1",
+    "pillow>=13.0.0",
     "transmission-rpc>=7.0.11",
-    "libtorrent>=2.1.1",
-    "pathvalidate>=3.3.1",
+    "libtorrent>=2.1.3",
     "asgi-correlation-id>=5.0.1",
     "beautifulsoup4>=4.12",
-    "selectolax>=0.4.11",
-    "nodriver>=0.50.3",
-    "subliminal>=2.7.1",
+    "selectolax>=1.0.2",
+    "nodriver>=0.50.99",
+    "subliminal>=2.8.0",
     "babelfish>=0.6",
     "guessit>=4,<5",
-    "pymediainfo>=7.0.1",
-    "curl-cffi>=0.16.2",
-    "cryptography>=50.0.1",
-    "defusedxml>=0.7.1",
-    "sse-starlette>=3.4.6",
-    "prometheus-fastapi-instrumentator>=8.1.0",
+    "curl-cffi>=0.17.1",
+    "cryptography>=51.0.1",
+    "sse-starlette>=4.0.1",
+    "prometheus-fastapi-instrumentator>=8.1.1",
+    "joserfc>=1.8.0",
+    "ua-generator>=2.1.6",
 ]
 
 [dependency-groups]
 dev = [
-    "anyio>=4.14.1",
-    "pytest>=9.1.1",
+    "anyio>=4.16.0",
+    "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.16.5",
-    "ty>=0.0.75",
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -117,7 +123,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Path", "taskiq.TaskiqDepends"]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Path"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -126,9 +132,6 @@ filterwarnings = [
     # Ratchet: new project-owned deprecations fail the suite.
     "error::DeprecationWarning:miramedia",
     "error::pydantic.warnings.PydanticDeprecatedSince211:miramedia",
-    # Upstream (FastAPI/Starlette): TestClient still imports starlette.testclient + httpx.
-    # Remove when tests migrate to httpx2 per StarletteDeprecationWarning guidance.
-    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning:fastapi.testclient",
     # Upstream (PyJWT): auth cache tests use intentionally short HMAC secrets.
     # Remove when test fixtures use >=32-byte keys (RFC 7518 Section 3.2).
     "ignore:The HMAC key is .* bytes long, which is below the minimum recommended length:jwt.warnings.InsecureKeyLengthWarning:jwt.api_jwt",
@@ -168,9 +171,9 @@ invalid-parameter-default = "ignore"
 # ---------------------------------------------------------------------------
 
 # libtorrent ships as a C extension with no type stubs.  Every libtorrent.*
-# attribute access is an unresolved-attribute / invalid-attribute-access
+# attribute access is an missing-attribute / invalid-attribute-access
 # false-positive (torrent_status properties, info_hash_t.v1, etc.).
-# Also: NativeDownloadClient singleton __new__ emits call-non-callable once
+# Also: NativeDownloadClient singleton __new__ emits not-callable once
 # for the `cls._instance` path that ty can't narrow past None.
 # apply_settings(dict) and torrent_info(bdecode(...)) are valid at runtime but
 # stricter than the libtorrent stub overloads; fetch DNS-pin wrapper uses
@@ -184,9 +187,10 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-attribute-access = "ignore"
-call-non-callable = "ignore"
+not-callable = "ignore"
 invalid-argument-type = "ignore"
 no-matching-overload = "ignore"
 
@@ -197,7 +201,8 @@ no-matching-overload = "ignore"
 include = ["miramedia/core/router.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-argument-type = "ignore"
 
 # startup.py: anyio.to_thread.current_default_thread_limiter resolves against
@@ -206,7 +211,8 @@ invalid-argument-type = "ignore"
 include = ["miramedia/startup.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 # SubtitleService holds ShowService/MovieService as `service: ShowService | None`
 # module-level singletons initialised lazily at startup. ty sees `| None` on every
@@ -216,7 +222,8 @@ unresolved-attribute = "ignore"
 include = ["miramedia/subtitles/service.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 # nodriver browser automation is monkey-patched at runtime (patched_start,
 # patched_connect, patched_request). ty correctly flags the assignments and
@@ -225,7 +232,8 @@ unresolved-attribute = "ignore"
 include = ["miramedia/cloudflare/bypass.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
 
@@ -237,22 +245,25 @@ invalid-assignment = "ignore"
 include = ["miramedia/subtitles/**"]
 
 [tool.ty.overrides.rules]
-invalid-method-override = "ignore"
+incompatible-method-override = "ignore"
+# ty 0.0.88 flags ClassVar provider fields (languages, subtitle_class) against
+# subliminal's mutable base attributes. Same stub gap as incompatible-method-override.
+incompatible-mutable-override = "ignore"
 unsupported-operator = "ignore"
 
 # TVMaze and Cinemeta JSON responses are typed as `dict | list` because the API
 # can return either. Call sites use isinstance checks but ty can't always narrow
-# through the union — unresolved-attribute / invalid-argument-type on the list
+# through the union — missing-union-attribute / invalid-argument-type on the list
 # variant and resolved_imdb | None narrowing are false-positives.
 # Also: urllib3's allowed_gai_family is monkey-patched for IPv4-only requests.
 [[tool.ty.overrides]]
 include = [
     "miramedia/metadata/backends/native.py",
-    "miramedia/metadata/backends/tvdb.py",
 ]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-assignment = "ignore"
 invalid-argument-type = "ignore"
 unsupported-operator = "ignore"
@@ -267,7 +278,8 @@ possibly-missing-submodule = "ignore"
 include = ["miramedia/database/__init__.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 unresolved-reference = "ignore"
 
 # CachedStaticFiles forwards *args/**kwargs to StaticFiles.__init__ using
@@ -283,8 +295,9 @@ include = ["miramedia/main.py"]
 
 [tool.ty.overrides.rules]
 invalid-argument-type = "ignore"
-call-non-callable = "ignore"
-unresolved-attribute = "ignore"
+not-callable = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 possibly-missing-submodule = "ignore"
 
 # Starlette add_exception_handler stubs require `Exception` but we register
@@ -305,7 +318,7 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-call-non-callable = "ignore"
+not-callable = "ignore"
 
 # Same SessionLocal pattern in queue hooks and library watcher.
 # imports/queue/sync.py: ty can't narrow TorrentImportItem | ScanImportItem
@@ -319,8 +332,9 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-call-non-callable = "ignore"
-unresolved-attribute = "ignore"
+not-callable = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-argument-type = "ignore"
 
 # SQLAlchemy CursorResult.rowcount exists at runtime but is not reflected in
@@ -344,7 +358,8 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 # SQLAlchemy Select is invariant in its type parameter but we pass concrete
 # select(Show) / select(func.count()) to functions typed as Select[tuple[object,...]]
@@ -373,47 +388,27 @@ include = [
 [tool.ty.overrides.rules]
 invalid-argument-type = "ignore"
 
-# auth/users.py: SQLAlchemy mapped attribute accessed as str (UserModel.email.in_())
-# ty sees the annotated type str, not the Column[str] descriptor with .in_().
-# call-non-callable: SessionLocal init guard checked at startup.
-# auth/startup_migrations.py: same SQLAlchemy mapped-attribute pattern.
-[[tool.ty.overrides]]
-include = ["miramedia/auth/users.py", "miramedia/auth/startup_migrations.py"]
-
-[tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
-invalid-argument-type = "ignore"
-call-non-callable = "ignore"
-no-matching-overload = "ignore"
-
-# auth/router.py: fastapi-users generic invariance (fastapi_users stubs use
-# covariant type params that ty treats as invariant in the installed stubs).
-[[tool.ty.overrides]]
-include = ["miramedia/auth/router.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-unresolved-attribute = "ignore"
-
 # requests/backends: SeerrClient / provider are optional singletons wired
 # during startup; ty sees X | None at every call site.
 [[tool.ty.overrides]]
 include = ["miramedia/requests/backends/composite.py", "miramedia/requests/backends/seerr.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-argument-type = "ignore"
 
 # metadata/dependencies.py: get_metadata_provider accepts a runtime str from
 # DB rows but is typed as Literal["native","tmdb","tvdb"].
-# call-non-callable: lazy ShowService/MovieService globals.
+# not-callable: lazy ShowService/MovieService globals.
 [[tool.ty.overrides]]
 include = ["miramedia/metadata/dependencies.py"]
 
 [tool.ty.overrides.rules]
 invalid-argument-type = "ignore"
-call-non-callable = "ignore"
-unresolved-attribute = "ignore"
+not-callable = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 # Torznab XML parsing calls item.find().text / .attrib without None checks.
 # The whole loop is wrapped in except Exception so a None dereference is
@@ -424,7 +419,8 @@ unresolved-attribute = "ignore"
 include = ["miramedia/indexers/backends/torznab_mixin.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 unknown-argument = "ignore"
 
 # indexers/backends: jackett/prowlarr/native/generic share same pattern.
@@ -443,7 +439,8 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
 unsupported-operator = "ignore"
@@ -457,7 +454,8 @@ include = ["miramedia/torrents/backends/qbittorrent.py"]
 [tool.ty.overrides.rules]
 invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 unsupported-operator = "ignore"
 
 # subliminal provider stubs: various invalid-argument-type from vendored/external
@@ -471,13 +469,15 @@ include = [
     "miramedia/subtitles/plugins/vendored/my_subs.py",
     "miramedia/subtitles/plugins/vendored/tvsubtitles.py",
     "miramedia/subtitles/plugins/vendored/embeddedsubtitles.py",
+    "miramedia/subtitles/plugins/vendored/subtitlecat.py",
     "miramedia/subtitles/plugins/adapter.py",
 ]
 
 [tool.ty.overrides.rules]
 invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 no-matching-overload = "ignore"
 
 # exceptions.py: Starlette add_exception_handler stubs require exact Exception
@@ -495,7 +495,8 @@ invalid-argument-type = "ignore"
 include = ["miramedia/config.py", "miramedia/metadata/config.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 no-matching-overload = "ignore"
 invalid-argument-type = "ignore"
 
@@ -515,7 +516,8 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-argument-type = "ignore"
 unsupported-operator = "ignore"
 
@@ -525,7 +527,8 @@ unsupported-operator = "ignore"
 include = ["miramedia/events/bus.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 # subtitles/plugins/adapter.py: hub_class is `type | None` (nullable class ref),
 # guarded by initialisation — ty can't prove non-None at instantiation.
@@ -537,9 +540,10 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-call-non-callable = "ignore"
+not-callable = "ignore"
 invalid-assignment = "ignore"
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 unsupported-operator = "ignore"
 
 # metadata/utils.py: fn.__name__ — ty says not all callables have __name__
@@ -550,8 +554,9 @@ unsupported-operator = "ignore"
 include = ["miramedia/metadata/utils.py", "miramedia/movies/router.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
-call-non-callable = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
+not-callable = "ignore"
 
 # cloudflare/session.py: super().request(*args, **kwargs) forwarding to
 # curl_cffi; stub gap for Session.request signature.

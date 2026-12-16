@@ -16,14 +16,19 @@ import {
 } from "lucide-react";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { DataListEmpty } from "@/components/data-list/data-list-empty";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import apiClient from "@/lib/api/client";
+import { SectionTabsList, SectionTabsTrigger } from "@/components/section-tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import {
+  getSettingsSchemaEndpoint,
+  getSystemSettings,
+} from "@/lib/api/gen/endpoints/system/system";
 import { OverrideCtx, type AnyObj, type OverrideCtxValue } from "./_shared";
 import { retrySettingsReads, settingsReadViewState } from "./settings-read-state";
-import { INDEXER_SCORING_KEYS, useSettingsEditor } from "./use-settings-editor";
+import { settingsTabForPath, useSettingsEditor } from "./use-settings-editor";
 
 // Mimics the settings page layout (toolbar + sidebar tab list + form area)
 // so the load state doesn't shift the page when content arrives.
@@ -108,7 +113,9 @@ const TAB_DEFS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "scores", label: "Scores" },
   { value: "subtitles", label: "Subtitles" },
   { value: "imports", label: "Imports" },
+  { value: "libraries", label: "Libraries" },
   { value: "playback", label: "Playback" },
+  { value: "encodes", label: "Encodes" },
   { value: "watchlists", label: "Watchlists" },
   { value: "requests", label: "Requests" },
   { value: "notifications", label: "Notifications" },
@@ -155,35 +162,53 @@ const GeneralTab = React.lazy(() =>
   import("./tabs/general-tab").then((m) => ({ default: m.GeneralTab })),
 );
 
+const LibrariesTab = React.lazy(() =>
+  import("./tabs/libraries-tab").then((m) => ({ default: m.LibrariesTab })),
+);
+const EncodesTab = React.lazy(() =>
+  import("./tabs/encodes-tab").then((m) => ({ default: m.EncodesTab })),
+);
+
+// Keys that navigate or dismiss rather than edit stay usable while a write is pending.
+const PENDING_ALLOWED_KEYS = new Set(["Escape", "Tab"]);
+
 export default function SystemSettingsPage() {
   const settingsQuery = useQuery({
     queryKey: ["system", "settings"],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/system/settings", { signal });
-      if (error) throw error;
-      return (data ?? {}) as Settings;
+      const data = await getSystemSettings({ signal });
+      return (data ?? {}) as unknown as Settings;
     },
   });
   const schemaQuery = useQuery({
     queryKey: ["system", "settings", "schema"],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/system/settings/schema", { signal });
-      if (error) throw error;
+      const data = await getSettingsSchemaEndpoint({ signal });
       return (data ?? []) as unknown as SchemaEntry[];
     },
   });
+  // Only a failed first read replaces the editor. A failed refresh keeps the
+  // last loaded values and any drafts on screen with an inline retry.
   const readView = settingsReadViewState({
     settingsIsPending: settingsQuery.isPending,
-    settingsIsError: settingsQuery.isError,
+    settingsIsError: settingsQuery.isLoadingError,
     schemaIsPending: schemaQuery.isPending,
-    schemaIsError: schemaQuery.isError,
+    schemaIsError: schemaQuery.isLoadingError,
   });
+  const refreshFailed = settingsQuery.isRefetchError || schemaQuery.isRefetchError;
+  const retryReads = () =>
+    retrySettingsReads({
+      settingsIsError: settingsQuery.isError,
+      schemaIsError: schemaQuery.isError,
+      refetchSettings: () => settingsQuery.refetch(),
+      refetchSchema: () => schemaQuery.refetch(),
+    });
   const settings = React.useMemo(
     () => settingsQuery.data ?? ({} as Settings),
     [settingsQuery.data],
   );
   const schema = React.useMemo(() => schemaQuery.data ?? [], [schemaQuery.data]);
-  // Ready only after both reads succeed — do not gate on misc presence (empty
+  // Ready once both reads have loaded — do not gate on misc presence (empty
   // optional sections are valid) or coerce failed reads into an editable form.
   const loaded = readView === "ready";
 
@@ -222,11 +247,7 @@ export default function SystemSettingsPage() {
   }, [schema, searchQuery]);
 
   function jumpToEntry(entry: SchemaEntry) {
-    const [section, ...rest] = entry.path;
-    let tab = section ?? "general";
-    if (section === "misc") tab = "general";
-    if (section === "streams") tab = "playback";
-    if (section === "indexers" && INDEXER_SCORING_KEYS.has(rest[0] ?? "")) tab = "scores";
+    const tab = settingsTabForPath(entry.path);
     setActiveTab(tab);
     setSearchQuery("");
     toast.info(`In ${entry.section}: ${entry.label}`, { description: entry.key });
@@ -241,6 +262,17 @@ export default function SystemSettingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editor.overrides, editor.defaults],
   );
+
+  // `inert` covers the in-tree DOM; React capture also reaches portaled popups
+  // (React events bubble through portals). The hook guards remain authoritative.
+  const pending = editor.mutationPending;
+  const blockWhilePending = (event: React.SyntheticEvent) => {
+    if (!pending) return;
+    if (event.type === "keydown" && PENDING_ALLOWED_KEYS.has((event as React.KeyboardEvent).key))
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   return (
     <OverrideCtx.Provider value={overrideCtx}>
@@ -260,18 +292,7 @@ export default function SystemSettingsPage() {
             title="Failed to load settings"
             description="Check that the server is reachable and try again."
             action={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  retrySettingsReads({
-                    settingsIsError: settingsQuery.isError,
-                    schemaIsError: schemaQuery.isError,
-                    refetchSettings: () => settingsQuery.refetch(),
-                    refetchSchema: () => schemaQuery.refetch(),
-                  })
-                }
-              >
+              <Button variant="outline" size="sm" onClick={retryReads}>
                 Retry
               </Button>
             }
@@ -343,7 +364,7 @@ export default function SystemSettingsPage() {
                 size="default"
                 className="text-xs"
                 onClick={editor.pickImportFile}
-                disabled={editor.importing}
+                disabled={editor.importing || pending}
               >
                 {editor.importing ? (
                   <LoaderCircle className="mr-1 h-4 w-4 animate-spin" />
@@ -357,7 +378,7 @@ export default function SystemSettingsPage() {
                 size="default"
                 className="text-xs"
                 onClick={() => void editor.resetAll()}
-                disabled={editor.resetting}
+                disabled={editor.resetting || pending}
               >
                 {editor.resetting ? (
                   <LoaderCircle className="mr-1 h-4 w-4 animate-spin" />
@@ -376,7 +397,7 @@ export default function SystemSettingsPage() {
                 )}
                 <Button
                   onClick={() => void editor.saveAllSettings()}
-                  disabled={editor.saving || !editor.isDirty}
+                  disabled={editor.saving || pending || !editor.isDirty}
                   size="default"
                   className="gap-1 text-xs max-lg:min-w-28"
                 >
@@ -390,140 +411,186 @@ export default function SystemSettingsPage() {
               </div>
             </div>
 
-            <Tabs
-              value={activeTab}
-              onValueChange={setActiveTab}
-              className="w-full min-w-0 pb-16 lg:pb-0"
+            {refreshFailed && (
+              <Alert variant="destructive">
+                <TriangleAlert />
+                <AlertTitle>Failed to refresh settings</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center gap-2">
+                  Showing the last loaded values. Unsaved changes are kept.
+                  {/* A reload during a pending write could replace the submitted draft. */}
+                  <Button variant="outline" size="sm" onClick={retryReads} disabled={pending}>
+                    Retry
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+            {pending && (
+              <p
+                role="status"
+                className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+              >
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                Settings controls are unavailable until the current operation finishes.
+              </p>
+            )}
+            <div
+              className="min-w-0"
+              inert={pending}
+              aria-busy={pending}
+              onClickCapture={blockWhilePending}
+              onChangeCapture={blockWhilePending}
+              onInputCapture={blockWhilePending}
+              onKeyDownCapture={blockWhilePending}
             >
-              <div className="grid min-w-0 gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-                <TabsList className="flex h-auto w-full min-w-0 flex-col items-stretch justify-start self-start bg-transparent p-0 max-lg:static max-lg:h-auto! max-lg:w-full max-lg:max-w-full max-lg:snap-x max-lg:[scrollbar-width:none] max-lg:flex-row max-lg:items-center max-lg:gap-1 max-lg:overflow-x-auto max-lg:overscroll-x-contain max-lg:rounded-none max-lg:px-1 max-lg:py-2 lg:sticky lg:top-4 max-lg:[&::-webkit-scrollbar]:hidden">
-                  {TAB_DEFS.map(({ value, label }) => (
-                    <TabsTrigger
-                      key={value}
-                      value={value}
-                      className="relative justify-start rounded-md px-3 py-2 text-left text-sm font-medium data-[active]:border-border data-[active]:bg-muted data-[active]:shadow-none! max-lg:min-h-11 max-lg:flex-none max-lg:snap-start max-lg:whitespace-nowrap max-lg:after:hidden"
-                    >
-                      {label}
-                      {editor.dirtyTabs.has(value) && (
-                        <span
-                          className="ml-auto h-2 w-2 rounded-full bg-primary"
-                          title="Unsaved changes"
-                          aria-label={`Unsaved changes in ${label}`}
+              <Tabs
+                value={activeTab}
+                onValueChange={setActiveTab}
+                className="w-full min-w-0 pb-16 lg:pb-0"
+              >
+                <div className="grid min-w-0 gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+                  <SectionTabsList>
+                    {TAB_DEFS.map(({ value, label }) => (
+                      <SectionTabsTrigger key={value} value={value}>
+                        {label}
+                        {editor.dirtyTabs.has(value) && (
+                          <span
+                            className="ml-auto h-2 w-2 rounded-full bg-primary"
+                            title="Unsaved changes"
+                            aria-label={`Unsaved changes in ${label}`}
+                          />
+                        )}
+                      </SectionTabsTrigger>
+                    ))}
+                  </SectionTabsList>
+                  <div className="min-w-0">
+                    <React.Suspense fallback={<SettingsTabSkeleton />}>
+                      <TabsContent value="general">
+                        <GeneralTab
+                          misc={editor.misc}
+                          setMiscPath={editor.setMiscPath}
+                          cloudflare={editor.cloudflare}
+                          setCloudflarePath={editor.setCloudflarePath}
                         />
-                      )}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                <div className="min-w-0">
-                  <React.Suspense fallback={<SettingsTabSkeleton />}>
-                    <TabsContent value="general">
-                      <GeneralTab
-                        misc={editor.misc}
-                        setMiscPath={editor.setMiscPath}
-                        cloudflare={editor.cloudflare}
-                        setCloudflarePath={editor.setCloudflarePath}
-                      />
-                    </TabsContent>
+                      </TabsContent>
 
-                    <TabsContent value="torrents">
-                      <TorrentsTab
-                        misc={editor.misc}
-                        setMiscPath={editor.setMiscPath}
-                        torrents={editor.torrents}
-                        setTorrentsPath={editor.setTorrentsPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="torrents">
+                        <TorrentsTab
+                          misc={editor.misc}
+                          setMiscPath={editor.setMiscPath}
+                          torrents={editor.torrents}
+                          setTorrentsPath={editor.setTorrentsPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="indexers">
-                      <IndexersTab
-                        indexers={editor.indexers}
-                        setIndexersPath={editor.setIndexersPath}
-                        misc={editor.misc}
-                        setMiscPath={editor.setMiscPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="indexers">
+                        <IndexersTab
+                          indexers={editor.indexers}
+                          setIndexersPath={editor.setIndexersPath}
+                          misc={editor.misc}
+                          setMiscPath={editor.setMiscPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="scores">
-                      <ScoresTab
-                        indexers={editor.indexers}
-                        setIndexersPath={editor.setIndexersPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="scores">
+                        <ScoresTab
+                          indexers={editor.indexers}
+                          setIndexersPath={editor.setIndexersPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="notifications">
-                      <NotificationsTab
-                        notifications={editor.notifications}
-                        setNotificationsPath={editor.setNotificationsPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="notifications">
+                        <NotificationsTab
+                          notifications={editor.notifications}
+                          setNotificationsPath={editor.setNotificationsPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="metadata">
-                      <MetadataTab
-                        metadata={editor.metadata}
-                        setMetadataPath={editor.setMetadataPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="metadata">
+                        <MetadataTab
+                          metadata={editor.metadata}
+                          setMetadataPath={editor.setMetadataPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="watchlists">
-                      <WatchlistsTab
-                        watchlists={editor.watchlists}
-                        setWatchlistsPath={editor.setWatchlistsPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="watchlists">
+                        <WatchlistsTab
+                          watchlists={editor.watchlists}
+                          setWatchlistsPath={editor.setWatchlistsPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="playback">
-                      <PlaybackTab
-                        streams={editor.streams}
-                        setStreamsPath={editor.setStreamsPath}
-                        playback={editor.playback}
-                        setPlaybackPath={editor.setPlaybackPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="libraries" className="mt-0">
+                        <LibrariesTab
+                          misc={editor.misc}
+                          setMiscPath={editor.setMiscPath}
+                          prune={editor.prune}
+                          setPrunePath={editor.setPrunePath}
+                          active={activeTab === "libraries"}
+                          dirty={editor.dirtyTabs.has("libraries")}
+                        />
+                      </TabsContent>
+                      <TabsContent value="encodes" className="mt-0">
+                        <EncodesTab encode={editor.encode} setEncodePath={editor.setEncodePath} />
+                      </TabsContent>
+                      <TabsContent value="playback">
+                        <PlaybackTab
+                          streams={editor.streams}
+                          setStreamsPath={editor.setStreamsPath}
+                          playback={editor.playback}
+                          setPlaybackPath={editor.setPlaybackPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="requests">
-                      <RequestsTab
-                        requests={editor.requests}
-                        setRequestsPath={editor.setRequestsPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="requests">
+                        <RequestsTab
+                          requests={editor.requests}
+                          setRequestsPath={editor.setRequestsPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="imports">
-                      <ImportsTab
-                        imports={editor.imports}
-                        setImportsPath={editor.setImportsPath}
-                        misc={editor.misc}
-                        setMiscPath={editor.setMiscPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="imports">
+                        <ImportsTab
+                          imports={editor.imports}
+                          setImportsPath={editor.setImportsPath}
+                          misc={editor.misc}
+                          setMiscPath={editor.setMiscPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="subtitles">
-                      <SubtitlesTab
-                        subtitles={editor.subtitles}
-                        setSubtitlesPath={editor.setSubtitlesPath}
-                      />
-                    </TabsContent>
+                      <TabsContent value="subtitles">
+                        <SubtitlesTab
+                          subtitles={editor.subtitles}
+                          setSubtitlesPath={editor.setSubtitlesPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="updates" className="space-y-4">
-                      <UpdatesTab updates={editor.updates} setUpdatesPath={editor.setUpdatesPath} />
-                    </TabsContent>
+                      <TabsContent value="updates" className="space-y-4">
+                        <UpdatesTab
+                          updates={editor.updates}
+                          setUpdatesPath={editor.setUpdatesPath}
+                        />
+                      </TabsContent>
 
-                    <TabsContent value="auth" className="space-y-4">
-                      <AuthTab auth={editor.auth} setAuthPath={editor.setAuthPath} />
-                    </TabsContent>
-                  </React.Suspense>
-                  <p className="mt-4 text-xs text-muted-foreground">
-                    Saved values override{" "}
-                    <code className="rounded bg-muted px-1 py-0.5 text-[0.7rem]">config.toml</code>.
-                    Fields with an{" "}
-                    <Badge variant="outline" className="mx-0.5 text-[0.7rem]">
-                      overridden
-                    </Badge>{" "}
-                    badge differ from the file default — hover for the original or click the reset
-                    icon to revert. Changes apply immediately, no restart required.
-                  </p>
+                      <TabsContent value="auth" className="space-y-4">
+                        <AuthTab auth={editor.auth} setAuthPath={editor.setAuthPath} />
+                      </TabsContent>
+                    </React.Suspense>
+                    <p className="mt-4 text-xs text-muted-foreground">
+                      Saved values override{" "}
+                      <code className="rounded bg-muted px-1 py-0.5 text-[0.7rem]">
+                        config.toml
+                      </code>
+                      . Fields with an{" "}
+                      <Badge variant="outline" className="mx-0.5 text-[0.7rem]">
+                        overridden
+                      </Badge>{" "}
+                      badge differ from the file default — hover for the original or click the reset
+                      icon to revert. Changes apply immediately, no restart required.
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </Tabs>
+              </Tabs>
+            </div>
           </>
         )}
       </main>

@@ -9,7 +9,7 @@ export interface FacetOption {
   icon?: React.ReactNode;
   /** Optional small count badge shown after the label. */
   count?: number;
-  /** Optional keywords for fuzzy search in the cmdk popover. */
+  /** Optional keywords matched by the filter popover search. */
   keywords?: string[];
 }
 

@@ -20,7 +20,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import apiClient from "@/lib/api/client";
+import { moveShowLibrary } from "@/lib/api/gen/endpoints/shows/shows";
+import { moveMovieLibrary } from "@/lib/api/gen/endpoints/movies/movies";
 import { useLibraries } from "@/hooks/use-libraries";
 
 export function MoveLibraryButton({
@@ -45,31 +46,17 @@ export function MoveLibraryButton({
   function move() {
     startBusy(async () => {
       try {
-        const { response } =
+        const query = { target_library: target, delete_source: deleteSource };
+        const data =
           mediaType === "show"
-            ? await apiClient.POST("/api/v1/shows/{show_id}/move-library", {
-                params: {
-                  path: { show_id: mediaId },
-                  query: { target_library: target, delete_source: deleteSource },
-                },
-              })
-            : await apiClient.POST("/api/v1/movies/{movie_id}/move-library", {
-                params: {
-                  path: { movie_id: mediaId },
-                  query: { target_library: target, delete_source: deleteSource },
-                },
-              });
-        if (!response.ok) {
-          const body = await response.text();
-          throw new Error(body || response.statusText);
-        }
-        const data = await response.json();
+            ? await moveShowLibrary(mediaId, query)
+            : await moveMovieLibrary(mediaId, query);
         if (data.skipped) {
           toast.info(`Skipped: ${data.reason}`);
         } else {
           toast.success(
             `Moved ${data.moved} file(s)` +
-              (data.errors?.length ? `, ${data.errors.length} error(s)` : ""),
+              (data.errors.length ? `, ${data.errors.length} error(s)` : ""),
           );
         }
         setOpen(false);

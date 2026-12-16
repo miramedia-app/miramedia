@@ -131,25 +131,53 @@ def has_meaningful_video(
 ) -> bool:
     """Return True if the file list looks like a real video release.
 
-    Filters out sample/extras/trailer files first, then requires either
-    (a) at least one video file whose size is unknown, or (b) at least one
-    video file whose size meets ``min_video_bytes``. A torrent with only
-    tiny decoy videos alongside an ``.exe`` fails this check.
+    A video that meets ``min_video_bytes`` always passes, regardless of its
+    name. Otherwise, filters sample/extras/trailer files and accepts a video
+    only when its size is unknown. A torrent with only tiny decoy videos
+    alongside an ``.exe`` fails this check.
     """
     from miramedia.torrents.parsing import is_sample_or_extra, is_video_file
 
-    real_videos = [
-        f for f in files if is_video_file(f.path) and not is_sample_or_extra(f.path)
-    ]
+    videos = [f for f in files if is_video_file(f.path)]
+    # The name filter also matches normal titles and release folders. It must
+    # not reject a full-size video: a False result can delete the download.
+    if any(f.size >= min_video_bytes for f in videos):
+        return True
+    real_videos = [f for f in videos if not is_sample_or_extra(f.path)]
     if not real_videos:
         return False
-    sized = [f.size for f in real_videos if f.size > 0]
-    if not sized:
-        # Backend / payload didn't expose sizes; we can't gauge legitimacy.
-        # Falling back to "any non-sample video file" matches the pre-size
-        # behaviour rather than failing closed on missing data.
-        return True
-    return max(sized) >= min_video_bytes
+    # No video met the floor. Unknown sizes cannot be judged, so preserve the
+    # pre-size behavior and accept only if every remaining size is unknown.
+    return not any(f.size > 0 for f in real_videos)
+
+
+# File suffixes are unambiguous, unlike executable tokens in release titles.
+SUSPICIOUS_FILE_SUFFIXES = frozenset(
+    {
+        ".exe",
+        ".msi",
+        ".lnk",
+        ".pif",
+        ".scr",
+        ".bat",
+        ".cmd",
+        ".com",
+        ".vbs",
+        ".vbe",
+        ".js",
+        ".jse",
+        ".wsf",
+        ".wsh",
+        ".ps1",
+        ".jar",
+        ".apk",
+    }
+)
+
+
+def suspicious_payload_files(files: list["TorrentFile"]) -> list["TorrentFile"]:
+    """Return files with an executable or script suffix for log-only signals."""
+    return [f for f in files if f.path.suffix.lower() in SUSPICIOUS_FILE_SUFFIXES]
 
 
 def get_torrent_hash(torrent: IndexerQueryResult) -> str:

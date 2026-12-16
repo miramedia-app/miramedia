@@ -3,7 +3,7 @@ from uuid import UUID
 
 from cachetools import TTLCache
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from miramedia.auth.users import (
     current_active_user,
@@ -11,8 +11,13 @@ from miramedia.auth.users import (
     require_can_add_media,
 )
 from miramedia.config import LibraryItem, MiraMediaConfig
+from miramedia.core.schemas import LibraryMoveResult, MediaAddQueued, ResponseModel
 from miramedia.database import release_session_before_external_io
 from miramedia.exceptions import NotFoundError
+from miramedia.indexers.query_text import (
+    clean_alternative_titles,
+    is_truncated_title,
+)
 from miramedia.metadata.dependencies import metadata_provider_dep
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.recommended_discovery_cache import _RECOMMENDED_SHOWS_CACHE
@@ -65,13 +70,21 @@ class PreferredCodecBody(BaseModel):
     preferred_codec: list[str] | None = None
 
 
-class MediaFacetOptions(BaseModel):
+class AlternativeTitlesBody(BaseModel):
+    custom_alternative_titles: list[
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+        ]
+    ] = Field(default_factory=list, max_length=10)
+
+
+class MediaFacetOptions(ResponseModel):
     libraries: list[str] = Field(default_factory=list)
     genres: list[str] = Field(default_factory=list)
     decades: list[int] = Field(default_factory=list)
 
 
-class ShowDetailBundle(BaseModel):
+class ShowDetailBundle(ResponseModel):
     show: PublicShow
     torrents: list[RichTorrent] = Field(default_factory=list)
     subtitles_by_episode: dict[str, list[SubtitleFile]] = Field(default_factory=dict)
@@ -187,7 +200,7 @@ async def add_a_show(
     metadata_provider: metadata_provider_dep,
     show_id: Annotated[str, Query()],
     language: Annotated[str | None, Query()] = None,
-) -> Show | dict:
+) -> Show | MediaAddQueued:
     """Add a show to the library.
 
     If the show is already tracked, returns it synchronously so the UI can
@@ -207,16 +220,16 @@ async def add_a_show(
 
     from miramedia.scheduler import add_show_task
 
-    await add_show_task.kiq(
+    await add_show_task.enqueue(
         external_id=show_id,
         metadata_provider_name=metadata_provider.name,
         language=language,
     )
-    return {"status": "queued", "external_id": show_id}
+    return MediaAddQueued(external_id=show_id)
 
 
 @router.get("/libraries")
-def get_available_libraries() -> list[LibraryItem]:
+def get_show_libraries() -> list[LibraryItem]:
     """
     Get available show libraries from configuration.
     """
@@ -296,7 +309,7 @@ async def update_shows_metadata(
     "/{show_id}/continuous-download",
     dependencies=[Depends(current_superuser)],
 )
-async def set_continuous_download(
+async def set_show_continuous_download(
     show: show_dep,
     show_service: show_service_dep,
     continuous_download: Annotated[bool | None, Query()] = None,
@@ -323,9 +336,7 @@ async def set_show_skipped(
     """
     Set the skipped status for a show.
     """
-    await show_service.show_repository.update_show_skipped(
-        show_id=show.id, skipped=skipped
-    )
+    await show_service.set_show_skipped(show_id=show.id, skipped=skipped)
 
 
 @seasons_router.post(
@@ -386,6 +397,19 @@ async def delete_episode_file(
     )
 
 
+@router.post(
+    "/{show_id}/prune-exempt",
+    dependencies=[Depends(current_superuser)],
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def set_show_prune_exempt(
+    show: show_dep,
+    show_service: show_service_dep,
+    prune_exempt: Annotated[bool, Query()],
+) -> None:
+    await show_service.show_repository.update_show_prune_exempt(show.id, prune_exempt)
+
+
 @seasons_router.delete(
     "/{season_id}",
     dependencies=[Depends(current_superuser)],
@@ -409,7 +433,7 @@ async def delete_season(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def set_library(
+async def set_show_library(
     show: show_dep,
     show_service: show_service_dep,
     library: Annotated[str, Query()],
@@ -431,7 +455,7 @@ async def move_show_library(
     show_service: show_service_dep,
     target_library: Annotated[str, Query()],
     delete_source: Annotated[bool, Query()] = True,
-) -> dict:
+) -> LibraryMoveResult:
     """Phase 8.1 — physically move a show's directory under a new library.
 
     Hardlinks every file to the new root, rewrites ``show.library``, and
@@ -449,7 +473,7 @@ async def move_show_library(
     "/{show_id}/preferred-quality",
     dependencies=[Depends(current_superuser)],
 )
-async def set_preferred_quality(
+async def set_show_preferred_quality(
     show: show_dep,
     show_service: show_service_dep,
     body: PreferredQualityBody,
@@ -477,7 +501,7 @@ async def set_preferred_quality(
     "/{show_id}/preferred-codec",
     dependencies=[Depends(current_superuser)],
 )
-async def set_preferred_codec(
+async def set_show_preferred_codec(
     show: show_dep,
     show_service: show_service_dep,
     body: PreferredCodecBody,
@@ -495,10 +519,45 @@ async def set_preferred_codec(
 
 
 @router.post(
+    "/{show_id}/alternative-titles",
+    dependencies=[Depends(current_superuser)],
+)
+async def set_alternative_titles(
+    show: show_dep,
+    show_service: show_service_dep,
+    body: AlternativeTitlesBody,
+) -> PublicShow:
+    """Set the user's own alternative titles for a show.
+
+    Each one is searched and accepted like the show's name, for releases that
+    use another name (``Law and Order SVU``). Titles from the metadata provider
+    are kept apart and not changed here. Duplicates and the show's own name are
+    dropped. A title that is only the first words of the show's name is
+    refused: it would match other shows of the same franchise.
+    """
+    truncated = [
+        title
+        for title in body.custom_alternative_titles
+        if is_truncated_title(show.name, title)
+    ]
+    if truncated:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"{truncated!r} is only the start of the show's name and would match "
+            "other shows. Use a complete alternative title.",
+        )
+    show = await show_service.set_show_custom_alternative_titles(
+        show=show,
+        titles=clean_alternative_titles(show.name, body.custom_alternative_titles),
+    )
+    return await show_service.get_public_show_by_id(show=show)
+
+
+@router.post(
     "/{show_id}/subtitle-languages",
     dependencies=[Depends(current_superuser)],
 )
-async def set_subtitle_languages(
+async def set_show_subtitle_languages(
     show: show_dep,
     show_service: show_service_dep,
     subtitle_languages: Annotated[list[str] | None, Query()] = None,

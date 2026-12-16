@@ -32,18 +32,34 @@ export const qk = {
   },
   imports: {
     all: ["imports"] as const,
-    list: (tab?: string, page?: number, pageSize?: number) =>
+    // `q` is the trimmed search text (case preserved); "" when not searching.
+    list: (tab?: string, page?: number, pageSize?: number, q = "") =>
       tab !== undefined
-        ? (["imports", "list", tab, page, pageSize] as const)
+        ? (["imports", "list", tab, page, pageSize, q] as const)
         : (["imports", "list"] as const),
     searchAll: (tab: string) => ["imports", "search-all", tab] as const,
     counts: () => ["imports", "counts"] as const,
     scan: () => ["imports", "scan"] as const,
   },
+  prune: {
+    all: ["prune"] as const,
+    preview: () => ["prune", "preview"] as const,
+    runs: () => ["prune", "runs"] as const,
+  },
+  encode: {
+    all: ["encode"] as const,
+    list: (tab: string, page: number, pageSize: number) =>
+      ["encode", "list", tab, page, pageSize] as const,
+    status: () => ["encode", "status"] as const,
+  },
   diagnostics: {
+    encode: () => ["diagnostics", "encode"] as const,
     all: ["diagnostics"] as const,
     database: () => ["diagnostics", "database"] as const,
     scheduler: () => ["diagnostics", "scheduler"] as const,
+    notifications: () => ["diagnostics", "notifications"] as const,
+    blockedReleases: () => ["diagnostics", "blocked-releases"] as const,
+    ignoredImports: () => ["diagnostics", "ignored-imports"] as const,
     storage: {
       summary: () => ["diagnostics", "storage"] as const,
       list: (params: {
@@ -53,8 +69,6 @@ export const qk = {
         mediaType?: string;
         q?: string;
       }) => ["diagnostics", "storage", "list", params] as const,
-      searchAll: (params: { state?: string; mediaType?: string }) =>
-        ["diagnostics", "storage", "search-all", params] as const,
       detail: (mediaType: string, fileId: string) =>
         ["diagnostics", "storage", "detail", mediaType, fileId] as const,
     },

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import json
 import logging
 import os
 import re
@@ -26,6 +27,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     import requests as req
@@ -34,6 +36,24 @@ if TYPE_CHECKING:
     from miramedia.cloudflare.solvers import CloudflareSolver
 
 log = logging.getLogger(__name__)
+
+
+def _bypass_log_url(url: str) -> str:
+    """Return only the URL origin for log messages."""
+    try:
+        parsed = urlparse(url)
+        if not parsed.scheme or not parsed.hostname:
+            return "<redacted-url>"
+        host = parsed.hostname
+        if ":" in host:
+            host = f"[{host}]"
+        if parsed.port is not None:
+            host = f"{host}:{parsed.port}"
+    except ValueError:
+        return "<redacted-url>"
+    else:
+        return f"{parsed.scheme}://{host}"
+
 
 # Optional human-readable progress sink for a solve. Invoked from the bypass
 # worker loop, so implementations MUST be cheap + non-blocking (e.g. hand the
@@ -215,7 +235,7 @@ class CloudflareBypass:
         # eating the full ``solve`` timeout (up to 120s) on every retry,
         # and the auto-download sweeps hammer the same dead host repeatedly —
         # minutes of wall-clock burned per sweep, and the long idle gaps that
-        # trip the taskiq broker's idle-in-transaction reaper. After
+        # trip the idle-in-transaction reaper. After
         # ``_breaker_threshold`` consecutive failures we OPEN the breaker for
         # ``_breaker_cooldown`` seconds: ``solve`` returns None instantly
         # for that domain instead of launching chromium. A single success
@@ -509,14 +529,8 @@ class CloudflareBypass:
 
     @staticmethod
     async def _debug_dump_challenge(page, url: str) -> None:  # noqa: ANN001
-        """TEMP: log a deep snapshot of the challenge page to tell apart an
-        automation leak (``navigator.webdriver`` true, headless UA, missing
-        plugins) from a withheld/wedged widget (interactive challenge that never
-        renders its ``challenges.cloudflare.com`` iframe). One eval, best-effort.
-        Logs at DEBUG and only runs the eval when DEBUG is enabled, so it stays
-        permanently for diagnosis yet costs nothing at the default INFO level.
-        (Dev forces root DEBUG, so it's live there — see dev-mode-forces-debug.)
-        """
+        """Log a small, safe challenge summary at DEBUG level only."""
+        safe_url = _bypass_log_url(url)
         if not log.isEnabledFor(logging.DEBUG):
             return
         js = r"""
@@ -526,31 +540,13 @@ class CloudflareBypass:
                 const r = el.getBoundingClientRect();
                 return [Math.round(r.width), Math.round(r.height)];
             };
-            const opt = window._cf_chl_opt || null;
             const body = (document.body ? document.body.innerText : "") || "";
-            let webgl = "n/a";
-            try {
-                const gl = document.createElement("canvas").getContext("webgl");
-                const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
-                if (dbg) webgl = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
-            } catch (e) { webgl = "err"; }
             return JSON.stringify({
-                title: document.title,
-                url: location.href,
                 webdriver: navigator.webdriver,
-                ua: navigator.userAgent,
-                langs: navigator.languages,
-                plugins: navigator.plugins ? navigator.plugins.length : -1,
-                hardwareConcurrency: navigator.hardwareConcurrency,
-                webglRenderer: webgl,
-                cfOpt: opt ? { cType: opt.cType, cRay: opt.cRay } : null,
+                iframeCount: document.querySelectorAll("iframe").length,
                 cfIframe: rect(document.querySelector(
                     'iframe[src*="challenges.cloudflare.com"]')),
-                allIframes: [...document.querySelectorAll("iframe")].map((f) => ({
-                    src: (f.src || "").slice(0, 90), size: rect(f),
-                })),
-                bodyLen: body.length,
-                bodySnippet: body.slice(0, 280),
+                bodyLength: body.length,
             });
         })()
         """
@@ -558,9 +554,28 @@ class CloudflareBypass:
             res = await asyncio.wait_for(
                 page.evaluate(js, return_by_value=True), timeout=10
             )
-            log.debug("CF DEBUG DUMP %s -> %s", url, res)
+            try:
+                details = json.loads(res) if isinstance(res, str) else res
+            except (TypeError, ValueError):
+                details = None
+            safe_details: dict[str, object] = {}
+            if isinstance(details, dict):
+                if isinstance(details.get("webdriver"), bool):
+                    safe_details["webdriver"] = details["webdriver"]
+                for key in ("iframeCount", "bodyLength"):
+                    value = details.get(key)
+                    if isinstance(value, int) and not isinstance(value, bool):
+                        safe_details[key] = value
+                geometry = details.get("cfIframe")
+                if (
+                    isinstance(geometry, list)
+                    and len(geometry) == 2
+                    and all(isinstance(value, int) for value in geometry)
+                ):
+                    safe_details["cfIframe"] = geometry
+            log.debug("CF DEBUG DUMP %s -> %s", safe_url, safe_details)
         except Exception as exc:
-            log.debug("CF DEBUG DUMP failed for %s: %s", url, exc)
+            log.debug("CF DEBUG DUMP failed for %s (%s)", safe_url, type(exc).__name__)
 
     @staticmethod
     def _cookie_domain_matches(cookie_domain: str, domain_suffix: str) -> bool:
@@ -638,6 +653,7 @@ class CloudflareBypass:
         for JS-only-gated sites that issue no cf_clearance) the title gate alone
         decides.
         """
+        safe_url = _bypass_log_url(url)
         if settle_seconds is None:
             settle_seconds = self.config.challenge_wait_seconds
         if solve_timeout is None:
@@ -683,7 +699,7 @@ class CloudflareBypass:
             log.info(
                 "CF challenge %s on %s; reloading page (%d/%d)",
                 reason,
-                url,
+                safe_url,
                 reloads,
                 max_reloads,
             )
@@ -715,7 +731,7 @@ class CloudflareBypass:
                     log.info(
                         "Challenge cleared for %s but cf_clearance not captured; "
                         "using the page without caching a cookie",
-                        url,
+                        safe_url,
                     )
                     _emit(progress, "Challenge cleared (no cookie to cache)")
                     return True
@@ -729,7 +745,7 @@ class CloudflareBypass:
                     solve_attempts += 1
                     log.info(
                         "Solving Cloudflare Turnstile checkbox for %s (attempt %d)",
-                        url,
+                        safe_url,
                         solve_attempts,
                     )
                     _emit(
@@ -754,7 +770,7 @@ class CloudflareBypass:
                 log.warning(
                     "CF served a hard block for %s (not a solvable challenge); "
                     "giving up",
-                    url,
+                    safe_url,
                 )
                 _emit(progress, "Blocked by Cloudflare (not a solvable challenge)")
                 return False
@@ -766,7 +782,7 @@ class CloudflareBypass:
                 if not await _reload("errored"):
                     log.warning(
                         "CF challenge errored on %s and reload budget spent; giving up",
-                        url,
+                        safe_url,
                     )
                     _emit(progress, "Challenge failed to run; giving up")
                     return False
@@ -795,7 +811,7 @@ class CloudflareBypass:
                         log.warning(
                             "CF interstitial on %s never produced a checkbox or "
                             "cleared (likely IP-flagged soft block); giving up",
-                            url,
+                            safe_url,
                         )
                         _emit(progress, "Challenge never appeared; giving up")
                         return False
@@ -1179,7 +1195,7 @@ class CloudflareBypass:
         Idempotent + cached across instances."""
         if cls._nodriver_patched:
             return
-        from nodriver.core._contradict import ContraDict
+        from nodriver import ContraDict
         from nodriver.core.browser import Browser as _NDBrowser
 
         original_start = _NDBrowser.start
@@ -1573,8 +1589,9 @@ class CloudflareBypass:
         ``await_pending_solve``) and then rides the freshly-cached cookie instead
         of launching a duplicate solve.
         """
+        safe_url = _bypass_log_url(url)
         if not self.config.enabled:
-            log.debug("Cloudflare bypass disabled; skipping solve of %s", url)
+            log.debug("Cloudflare bypass disabled; skipping solve of %s", safe_url)
             return None
         # ``timeout`` is the whole-operation budget. It defaults to the sum of
         # the per-phase timeouts (``total_timeout_seconds``): browser launch +
@@ -1588,7 +1605,7 @@ class CloudflareBypass:
             log.debug(
                 "Cloudflare bypass breaker open for %s; skipping solve of %s",
                 domain,
-                url,
+                safe_url,
             )
             _emit(
                 progress,
@@ -1621,15 +1638,19 @@ class CloudflareBypass:
                     result = future.result(timeout=timeout + 10)
                 except concurrent.futures.TimeoutError:
                     future.cancel()
-                    log.warning("Cloudflare solve timed out for %s", url)
+                    log.warning("Cloudflare solve timed out for %s", safe_url)
                     self._breaker_record_failure(domain)
                     return None
                 except MissingChromiumError:
                     # Already warned once with an actionable hint; no traceback.
                     self._breaker_record_failure(domain)
                     return None
-                except Exception:
-                    log.exception("Cloudflare solve failed for %s", url)
+                except Exception as exc:
+                    log.error(  # noqa: TRY400 — exception text can contain the target URL
+                        "Cloudflare solve failed for %s (%s)",
+                        safe_url,
+                        type(exc).__name__,
+                    )
                     self._breaker_record_failure(domain)
                     return None
         finally:
@@ -1655,6 +1676,7 @@ class CloudflareBypass:
         """Run an external HTTP solver and fold its cookies into the shared
         cache so curl_cffi can ride them next time (when the backend exposes
         them). Returns the page HTML, or None on any failure."""
+        safe_url = _bypass_log_url(url)
         try:
             solver = self._get_external_solver()
         except Exception:
@@ -1662,8 +1684,12 @@ class CloudflareBypass:
             return None
         try:
             res = solver.solve(url, progress)
-        except Exception:
-            log.exception("External Cloudflare solver raised for %s", url)
+        except Exception as exc:
+            log.error(  # noqa: TRY400 — exception text can contain the target URL
+                "External Cloudflare solver raised for %s (%s)",
+                safe_url,
+                type(exc).__name__,
+            )
             return None
         if res is None:
             return None
@@ -1827,13 +1853,14 @@ class CloudflareBypass:
         nav timeout/error we tear it down and relaunch a fresh browser, then
         retry navigation once. Returns the page Tab, or None if both fail.
         """
+        safe_url = _bypass_log_url(url)
         for attempt in (1, 2):
             browser = await self._ensure_shared_browser()
             with self._fetch_count_lock:
                 self._fetch_count += 1
             log.info(
                 "Navigating to %s for Cloudflare solve (pid %s, attempt %d)",
-                url,
+                safe_url,
                 self._shared_browser_pid,
                 attempt,
             )
@@ -1850,13 +1877,13 @@ class CloudflareBypass:
                 )
             except Exception as exc:
                 log.warning(
-                    "Navigation to %s failed/timed out (attempt %d): %s",
-                    url,
+                    "Navigation to %s failed/timed out (attempt %d; %s)",
+                    safe_url,
                     attempt,
-                    exc,
+                    type(exc).__name__,
                 )
                 if attempt == 1:
-                    log.info("Recycling chromium after nav failure for %s", url)
+                    log.info("Recycling chromium after nav failure for %s", safe_url)
                     _emit(progress, "Browser stalled; recycling…")
                     try:
                         await self._teardown_shared_browser()
@@ -1869,11 +1896,13 @@ class CloudflareBypass:
     async def _async_solve_locked(
         self, url: str, progress: ProgressCb | None = None
     ) -> str | None:
+        safe_url = _bypass_log_url(url)
         domain = self._domain_of(url)
         page = await self._navigate_with_recycle(url, progress)
         if page is None:
             log.warning(
-                "CF navigation failed for %s (chromium unresponsive); no HTML", url
+                "CF navigation failed for %s (chromium unresponsive); no HTML",
+                safe_url,
             )
             return None
         try:
@@ -1892,7 +1921,9 @@ class CloudflareBypass:
                 # masquerade as a successful fetch (non-empty string) and feed
                 # the "Just a moment" page to the parser. Signal failure so the
                 # caller can fall back to the cached-cookie curl_cffi path.
-                log.warning("CF challenge did not clear for %s; returning no HTML", url)
+                log.warning(
+                    "CF challenge did not clear for %s; returning no HTML", safe_url
+                )
                 return None
             # Cache whatever cf_clearance landed so the NEXT request can skip
             # chromium and ride the cookie via curl_cffi until it expires.
@@ -1908,8 +1939,12 @@ class CloudflareBypass:
                     page.evaluate("document.documentElement.outerHTML"),
                     timeout=30,
                 )
-            except Exception:
-                log.exception("Failed to extract HTML from %s", url)
+            except Exception as exc:
+                log.error(  # noqa: TRY400 — exception text can contain the target URL
+                    "Failed to extract HTML from %s (%s)",
+                    safe_url,
+                    type(exc).__name__,
+                )
                 return None
             if not isinstance(html, str):
                 return None
@@ -1923,7 +1958,7 @@ class CloudflareBypass:
                 log.warning(
                     "CF solve for %s cleared but body is empty "
                     "(site blocked/parked for this host?); returning no HTML",
-                    url,
+                    safe_url,
                 )
                 return None
             return html

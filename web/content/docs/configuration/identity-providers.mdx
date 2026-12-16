@@ -1,0 +1,135 @@
+---
+title: Identity providers
+description: "Set up Keycloak, Zitadel, Authentik, Authelia, Pocket ID or Kanidm for OpenID Connect login."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+MiraMedia works with any OpenID Connect provider. This page lists the settings
+for common self-hosted providers. The general options are in
+[Authentication](/docs/configuration/authentication).
+
+Every provider needs:
+
+- A **confidential** client (with a client secret) that uses the
+  authorization code flow.
+- The redirect URI `{FRONTEND_URL}/api/v1/auth/oauth/callback`.
+- An ID token signed with an asymmetric key (RS256, ES256, …).
+
+Group names below are examples. Use your own names in `admin_groups`.
+
+## Keycloak
+
+- `configuration_endpoint`:
+  `https://HOST/realms/REALM/.well-known/openid-configuration`
+- Create the client in **Clients → Create client** with type OpenID Connect,
+  **Standard flow** on and client authentication on. Add the redirect URI under
+  **Valid redirect URIs**. The secret is on the **Credentials** tab.
+- Groups: add a **Group Membership** mapper to the client's dedicated scope.
+  Set the token claim name to `groups`, turn **Full group path** off (else names
+  look like `/parent/child`), and keep **Add to userinfo** on.
+- Make sure users have **Email verified** set, or new accounts stay unverified.
+
+```toml
+groups_claim = "groups"
+admin_groups = ["miramedia-admins"]
+```
+
+## Zitadel
+
+- `configuration_endpoint`: `https://YOUR-DOMAIN/.well-known/openid-configuration`
+- Create a **Web** application with the **Code** authentication method (not
+  PKCE-only, which has no secret), and add the redirect URI.
+- Zitadel has project roles instead of groups. In the project, turn on
+  **Assert Roles on Authentication**, and in the application turn on
+  **User Roles Inside ID Token**. Request the role scope:
+
+```toml
+extra_scopes = ["urn:zitadel:iam:org:project:roles"]
+groups_claim = "urn:zitadel:iam:org:project:roles"
+admin_groups = ["admin"]
+```
+
+`admin_groups` holds role keys. The claim is an object keyed by role, which
+MiraMedia reads as a list of names.
+
+## Authentik
+
+- `configuration_endpoint`:
+  `https://HOST/application/o/APPLICATION_SLUG/.well-known/openid-configuration`
+- Create an **OAuth2/OpenID Provider** with client type **Confidential**, set
+  the redirect URI explicitly, and link it to an application.
+
+<Callout type="warn">
+
+Select a **Signing Key** on the provider. Without one, Authentik signs ID tokens
+with HS256, and MiraMedia rejects the login.
+
+</Callout>
+
+- Groups are in the `groups` claim of the default `profile` scope; no extra
+  scope is needed.
+- Since Authentik 2025.10, `email_verified` is `false` unless the email scope
+  mapping sets it. Change the mapping to return `true` for addresses you trust,
+  or new accounts stay unverified until an admin verifies them.
+
+```toml
+groups_claim = "groups"
+admin_groups = ["miramedia-admins"]
+```
+
+## Authelia
+
+- `configuration_endpoint`: `https://AUTH-HOST/.well-known/openid-configuration`
+- Add a client under `identity_providers.oidc.clients` with the redirect URI and
+  a hashed `client_secret`. The defaults (`client_secret_basic`, RS256 ID tokens)
+  work. The provider needs an RS256 key in its `jwks`.
+- Groups come from the `groups` scope in the `groups` claim:
+
+```toml
+extra_scopes = ["groups"]
+groups_claim = "groups"
+admin_groups = ["miramedia-admins"]
+```
+
+MiraMedia reads groups from userinfo as well as the ID token, so no
+`claims_policy` is needed.
+
+## Pocket ID
+
+- `configuration_endpoint`: `https://POCKET-ID-HOST/.well-known/openid-configuration`
+- In **Administration → OIDC Clients**, add a client, keep it confidential, and
+  add the callback URL. Copy the secret; it is shown once.
+- Groups come from the `groups` scope. The claim holds each group's internal
+  name, not its display name.
+
+```toml
+extra_scopes = ["groups"]
+groups_claim = "groups"
+admin_groups = ["miramedia_admins"]
+```
+
+Users without an email address cannot log in: MiraMedia needs the `email` claim.
+
+## Kanidm
+
+- `configuration_endpoint`:
+  `https://IDM-HOST/oauth2/openid/CLIENT_NAME/.well-known/openid-configuration`
+- Create the client and its scope map:
+
+```sh
+kanidm system oauth2 create miramedia "MiraMedia" https://media.example.com
+kanidm system oauth2 add-redirect-url miramedia https://media.example.com/api/v1/auth/oauth/callback
+kanidm system oauth2 update-scope-map miramedia media_users openid email profile groups_name
+kanidm system oauth2 show-basic-secret miramedia
+```
+
+- Kanidm requires PKCE and signs with ES256; MiraMedia supports both.
+- Every requested scope must be in the scope map, or Kanidm refuses the login.
+  `groups_name` gives plain group names (`groups` gives UUIDs and SPNs):
+
+```toml
+extra_scopes = ["groups_name"]
+groups_claim = "groups"
+admin_groups = ["media_admins"]
+```

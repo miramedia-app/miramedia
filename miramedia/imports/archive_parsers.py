@@ -5,13 +5,12 @@ from __future__ import annotations
 import bz2
 import contextlib
 import gzip
-import os
 import stat as stat_mod
 import struct
 import tarfile
 import zipfile
-from collections.abc import Iterable, Iterator
-from pathlib import Path
+from collections.abc import Generator, Iterable
+from pathlib import Path, PurePosixPath
 from typing import IO, NamedTuple, cast
 
 from miramedia.imports.archive_extraction import (
@@ -23,6 +22,7 @@ from miramedia.imports.archive_extraction import (
     _validate_entry_name,
 )
 from miramedia.imports.archive_staging_io import (
+    _FdWriter,
     mkdir_entry,
     open_entry_for_write,
     write_entry_stream,
@@ -316,7 +316,7 @@ def extract_tar_archive(
 
 
 @contextlib.contextmanager
-def _open_tar_stream(archive: Path, compression: str | None) -> Iterator[IO[bytes]]:
+def _open_tar_stream(archive: Path, compression: str | None) -> Generator[IO[bytes]]:
     if compression is None:
         with archive.open("rb") as stream:
             yield stream
@@ -370,17 +370,12 @@ def _parse_tar_stream(
         if member.size > budget.remaining:
             msg = f"archive exceeds expanded-byte limit ({budget.limit})"
             raise ArchiveExtractionError(msg)
+        parent_parts = PurePosixPath(member.name).parts[:-1]
+        if parent_parts:
+            mkdir_entry(staging_fd, "/".join(parent_parts))
         with open_entry_for_write(staging_fd, member.name) as dst_fd:
             _copy_tar_payload(stream, _FdWriter(dst_fd), member.size, budget=budget)
         _debit_tar_padding(stream, member.size, budget=budget)
-
-
-class _FdWriter:
-    def __init__(self, fd: int) -> None:
-        self._fd = fd
-
-    def write(self, data: bytes, /) -> int:
-        return os.write(self._fd, data)
 
 
 def _read_exact(stream: IO[bytes], size: int) -> bytes:

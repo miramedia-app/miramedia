@@ -136,11 +136,11 @@ class SubDLSubtitle(Subtitle):
                 matches.add("season")
             if video.episode and video.episode == self.episode:
                 matches.add("episode")
-            if video.series_imdb_id:
+            if video.external_ids.get("series_imdb_id"):
                 matches.add("series_imdb_id")
         elif isinstance(video, Movie):
             matches.add("title")
-            if video.imdb_id:
+            if video.external_ids.get("imdb_id"):
                 matches.add("imdb_id")
         return matches
 
@@ -169,11 +169,11 @@ class SubDLProvider(Provider):
     def query(self, languages: set[Language], video: Video) -> list[SubDLSubtitle]:
         if isinstance(video, Episode):
             title = video.series
-            imdb_id = getattr(video, "series_imdb_id", None)
+            imdb_id = video.external_ids.get("series_imdb_id")
             media_type = "tv"
         else:
             title = video.title
-            imdb_id = video.imdb_id
+            imdb_id = video.external_ids.get("imdb_id")
             media_type = "movie"
 
         # Convert languages to SubDL codes

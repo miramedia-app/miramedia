@@ -310,7 +310,7 @@ def imports_resolve_client(
         ),
         patch("miramedia.imports.tasks.resolve_import_task") as task_module,
     ):
-        task_module.kiq = task_mock
+        task_module.enqueue = task_mock
         try:
             client = TestClient(app, raise_server_exceptions=False)
             yield client, task_mock, repo

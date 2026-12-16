@@ -5,22 +5,24 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { apiFetchResponse } from "@/lib/api/fetch";
+import { listWatchNext } from "@/lib/api/gen/endpoints/playback/playback";
+import * as watchlistsApi from "@/lib/api/gen/endpoints/watchlists/watchlists";
+import type {
+  UpNextItem,
+  WatchlistCreate,
+  WatchlistDetail,
+  WatchlistItemCreate,
+  WatchlistItemView,
+  WatchlistSummary,
+  WatchlistUpdate,
+} from "@/lib/api/gen/models";
 import {
   addToWatchlistToast,
   reorderWatchlistItems,
   removeWatchlistItemOptimistic,
   watchlistItemIds,
 } from "@/lib/watchlists";
-
-type WatchlistCreate = components["schemas"]["WatchlistCreate"];
-type WatchlistDetail = components["schemas"]["WatchlistDetail"];
-type WatchlistItemCreate = components["schemas"]["WatchlistItemCreate"];
-type WatchlistItemView = components["schemas"]["WatchlistItemView"];
-type WatchlistSummary = components["schemas"]["WatchlistSummary"];
-type WatchlistUpdate = components["schemas"]["WatchlistUpdate"];
-type UpNextItem = components["schemas"]["UpNextItem"];
 
 export const EMPTY_WATCHLISTS: WatchlistSummary[] = [];
 
@@ -34,96 +36,67 @@ export const WATCH_NEXT_PAGE_SIZE = 50;
 export const WATCH_NEXT_MAX_LIMIT = 200;
 
 export async function fetchWatchlists(signal?: AbortSignal): Promise<WatchlistSummary[]> {
-  const { data, error } = await apiClient.GET("/api/v1/watchlists", { signal });
-  if (error) throw error;
-  return data ?? [];
+  return (await watchlistsApi.listWatchlists({ signal })) ?? [];
 }
 
 export async function fetchWatchlistDetail(
   watchlistId: string,
   signal?: AbortSignal,
 ): Promise<WatchlistDetail> {
-  const { data, error } = await apiClient.GET("/api/v1/watchlists/{watchlist_id}", {
-    params: { path: { watchlist_id: watchlistId } },
-    signal,
-  });
-  if (error) throw error;
-  return data!;
+  return watchlistsApi.getWatchlist(watchlistId, { signal });
 }
 
-export async function fetchWatchNext(
+export function fetchWatchNext(
   signal?: AbortSignal,
   includeSpecials?: boolean,
   limit = WATCH_NEXT_PAGE_SIZE,
 ): Promise<UpNextItem[]> {
-  const { data, error } = await apiClient.GET("/api/v1/playback/watch-next", {
-    params: {
-      query: {
-        limit,
-        ...(includeSpecials != null ? { include_specials: includeSpecials } : {}),
-      },
-    },
-    signal,
-  });
-  if (error) throw error;
-  return data ?? [];
+  return listWatchNext(
+    { limit, ...(includeSpecials != null ? { include_specials: includeSpecials } : {}) },
+    { signal },
+  );
 }
 
 export async function createWatchlist(body: WatchlistCreate): Promise<WatchlistDetail> {
-  const { data, error } = await apiClient.POST("/api/v1/watchlists", { body });
-  if (error) throw error;
-  return data!;
+  return watchlistsApi.createWatchlist(body);
 }
 
 export async function updateWatchlist(
   watchlistId: string,
   body: WatchlistUpdate,
 ): Promise<WatchlistDetail> {
-  const { data, error } = await apiClient.PATCH("/api/v1/watchlists/{watchlist_id}", {
-    params: { path: { watchlist_id: watchlistId } },
-    body,
-  });
-  if (error) throw error;
-  return data!;
+  return watchlistsApi.updateWatchlist(watchlistId, body);
 }
 
 export async function deleteWatchlist(watchlistId: string): Promise<void> {
-  const { error } = await apiClient.DELETE("/api/v1/watchlists/{watchlist_id}", {
-    params: { path: { watchlist_id: watchlistId } },
-  });
-  if (error) throw error;
+  await watchlistsApi.deleteWatchlist(watchlistId);
 }
 
 export async function addWatchlistItem(
   watchlistId: string,
   body: WatchlistItemCreate,
 ): Promise<{ item: WatchlistItemView; created: boolean }> {
-  const result = await apiClient.POST("/api/v1/watchlists/{watchlist_id}/items", {
-    params: { path: { watchlist_id: watchlistId } },
-    body,
-  });
-  if (result.error) throw result.error;
-  const created = result.response?.status === 201;
-  return { item: result.data!, created };
+  // 201 means a new item; 200 means it was already on the list.
+  const response = await apiFetchResponse<WatchlistItemView>(
+    watchlistsApi.getAddWatchlistItemUrl(watchlistId),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  return { item: response.data, created: response.status === 201 };
 }
 
 export async function removeWatchlistItem(watchlistId: string, itemId: string): Promise<void> {
-  const { error } = await apiClient.DELETE("/api/v1/watchlists/{watchlist_id}/items/{item_id}", {
-    params: { path: { watchlist_id: watchlistId, item_id: itemId } },
-  });
-  if (error) throw error;
+  await watchlistsApi.removeWatchlistItem(watchlistId, itemId);
 }
 
 export async function reorderWatchlist(
   watchlistId: string,
   itemIds: string[],
 ): Promise<WatchlistDetail> {
-  const { data, error } = await apiClient.PUT("/api/v1/watchlists/{watchlist_id}/items/order", {
-    params: { path: { watchlist_id: watchlistId } },
-    body: { item_ids: itemIds },
-  });
-  if (error) throw error;
-  return data!;
+  return watchlistsApi.reorderWatchlistItems(watchlistId, { item_ids: itemIds });
 }
 
 async function invalidateWatchlistQueries(queryClient: QueryClient, watchlistId?: string) {

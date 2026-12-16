@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.torrents.schemas import Torrent, TorrentStatus
+from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 if TYPE_CHECKING:
     from miramedia.torrents.inspection import TorrentFile
@@ -20,7 +20,9 @@ class AbstractDownloadClient(ABC):
         pass
 
     @abstractmethod
-    def download_torrent(self, indexer_result: IndexerQueryResult) -> Torrent:
+    def download_torrent(
+        self, indexer_result: IndexerQueryResult
+    ) -> TorrentClientAddResult:
         """
         Add a torrent to the download client and return the torrent object.
 

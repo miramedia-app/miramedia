@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, cast
 
-import httpx
+import httpx2
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -88,7 +88,7 @@ def backoff_delay(
     return jittered
 
 
-def should_fast_fail_response(response: httpx.Response) -> bool:
+def should_fast_fail_response(response: httpx2.Response) -> bool:
     """Cloudflare/DDOS challenge pages must not be retried on the plain path."""
     from miramedia.cloudflare.bypass import is_cloudflare_challenge
 
@@ -112,16 +112,16 @@ def _remaining_budget(
 
 
 def _clamp_timeout(
-    timeout: float | httpx.Timeout | None,
+    timeout: float | httpx2.Timeout | None,
     remaining: float | None,
-) -> float | httpx.Timeout | None:
+) -> float | httpx2.Timeout | None:
     if remaining is None:
         return timeout
     if remaining <= 0:
         return 0.0
     if timeout is None:
         return remaining
-    if isinstance(timeout, httpx.Timeout):
+    if isinstance(timeout, httpx2.Timeout):
         return timeout
     return min(float(timeout), remaining)
 
@@ -146,11 +146,11 @@ def _wait(
 
 
 def indexer_get(
-    client: httpx.Client,
+    client: httpx2.Client,
     url: str,
     *,
     params: Mapping[str, object] | None = None,
-    timeout: float | httpx.Timeout | None = None,
+    timeout: float | httpx2.Timeout | None = None,
     deadline: float | None = None,
     max_retries: int = DEFAULT_MAX_RETRIES,
     base_delay: float = DEFAULT_BASE_DELAY,
@@ -159,7 +159,7 @@ def indexer_get(
     sleep: Callable[[float], None] = time.sleep,
     rand: Callable[[], float] = random.random,
     now: datetime | None = None,
-) -> httpx.Response:
+) -> httpx2.Response:
     """GET with bounded transient retries, respecting a shared monotonic deadline."""
     last_exc: Exception | None = None
 
@@ -207,6 +207,11 @@ def indexer_get(
 
         retry_after_header = response.headers.get("retry-after")
         retry_after = parse_retry_after(retry_after_header, now=now)
+        if retry_after is not None and retry_after > MAX_RETRY_AFTER:
+            # The host asks for a longer wait than one search can spend (an
+            # outage, not a blip): a retry now cannot work, so fail at once
+            # instead of pinning the worker for the capped sleep.
+            return response
         delay = backoff_delay(
             attempt,
             base_delay,

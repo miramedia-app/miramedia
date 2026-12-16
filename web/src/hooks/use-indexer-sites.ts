@@ -4,8 +4,24 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import apiClient from "@/lib/api/client";
-import { type MirrorEntry, type Site, siteMirrors } from "@/lib/indexers";
+import {
+  createIndexerSite,
+  deleteIndexerSite,
+  listIndexerSites,
+  updateIndexerSite,
+} from "@/lib/api/gen/endpoints/indexers/indexers";
+import { ApiError } from "@/lib/api/fetch";
+import { apiErrorDetail } from "@/lib/api/error-detail";
+import {
+  type MirrorEntry,
+  type Site,
+  siteMirrors,
+  activateMirror,
+  toggleMirrorEnabled,
+  moveMirrorEntry,
+  addUserMirror,
+  removeMirror,
+} from "@/lib/indexers";
 
 const SITES_KEY = ["indexers", "sites"];
 
@@ -41,8 +57,7 @@ export function useIndexerSites() {
   const sitesQuery = useQuery({
     queryKey: SITES_KEY,
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/indexers/sites", { signal });
-      if (error) throw error;
+      const data = await listIndexerSites({ signal });
       return (data ?? []) as unknown as Site[];
     },
   });
@@ -50,15 +65,13 @@ export function useIndexerSites() {
 
   const updateSite = React.useCallback(
     async (siteId: string, body: Record<string, unknown>) => {
-      const { error } = await apiClient.PUT("/api/v1/indexers/sites/{site_id}", {
-        params: { path: { site_id: siteId } },
-        body: body as never,
-      });
-      if (!error) {
-        await qc.invalidateQueries({ queryKey: SITES_KEY });
-      } else {
+      try {
+        await updateIndexerSite(siteId, body as never);
+      } catch {
         toast.error("Failed to update site");
+        return;
       }
+      await qc.invalidateQueries({ queryKey: SITES_KEY });
     },
     [qc],
   );
@@ -70,8 +83,8 @@ export function useIndexerSites() {
 
   const addSite = React.useCallback(async () => {
     setAddLoading(true);
-    const { error } = await apiClient.POST("/api/v1/indexers/sites", {
-      body: {
+    try {
+      await createIndexerSite({
         name: newSite.name,
         url: newSite.url,
         available_urls: [newSite.url],
@@ -84,30 +97,28 @@ export function useIndexerSites() {
         categories_tv: "5000",
         categories_movies: "2000",
         priority: 100,
-      } as never,
-    });
-    setAddLoading(false);
-    if (!error) {
+      } as never);
       toast.success(`Added indexer site "${newSite.name}"`);
       setAddOpen(false);
       setNewSite(EMPTY_NEW_SITE);
       await qc.invalidateQueries({ queryKey: SITES_KEY });
-    } else {
+    } catch {
       toast.error("Failed to add site");
+    } finally {
+      setAddLoading(false);
     }
   }, [newSite, qc]);
 
   const deleteSite = React.useCallback(
     async (siteId: string, siteName: string) => {
-      const { error } = await apiClient.DELETE("/api/v1/indexers/sites/{site_id}", {
-        params: { path: { site_id: siteId } },
-      });
-      if (!error) {
-        toast.success(`Deleted "${siteName}"`);
-        await qc.invalidateQueries({ queryKey: SITES_KEY });
-      } else {
+      try {
+        await deleteIndexerSite(siteId);
+      } catch {
         toast.error("Failed to delete site");
+        return;
       }
+      toast.success(`Deleted "${siteName}"`);
+      await qc.invalidateQueries({ queryKey: SITES_KEY });
     },
     [qc],
   );
@@ -125,9 +136,8 @@ export function useIndexerSites() {
   const saveEdit = React.useCallback(async () => {
     if (!editSite) return;
     setEditLoading(true);
-    const { error } = await apiClient.PUT("/api/v1/indexers/sites/{site_id}", {
-      params: { path: { site_id: editSite.id } },
-      body: {
+    try {
+      await updateIndexerSite(editSite.id, {
         name: editSite.name,
         url: editSite.url,
         api_key: editSite.api_key,
@@ -136,16 +146,15 @@ export function useIndexerSites() {
         cloudflare_protected: editSite.cloudflare_protected,
         enabled: editSite.enabled,
         priority: Number.isFinite(editSite.priority) ? editSite.priority : 100,
-      } as never,
-    });
-    setEditLoading(false);
-    if (!error) {
+      } as never);
       toast.success(`Updated "${editSite.name}"`);
       setEditOpen(false);
       setEditSite(null);
       await qc.invalidateQueries({ queryKey: SITES_KEY });
-    } else {
+    } catch {
       toast.error("Failed to update site");
+    } finally {
+      setEditLoading(false);
     }
   }, [editSite, qc]);
 
@@ -172,53 +181,43 @@ export function useIndexerSites() {
   // Selecting an active mirror also enables it — the active URL cannot be off.
   const setActiveUrl = React.useCallback((url: string) => {
     setUrlActive(url);
-    setUrlMirrors((prev) => prev.map((m) => (m.url === url ? { ...m, enabled: true } : m)));
+    setUrlMirrors((prev) => activateMirror(prev, url));
   }, []);
 
   const toggleMirror = React.useCallback(
     (url: string) => {
-      if (url === urlActive) {
-        toast.error("Can't disable the active mirror — switch active first");
+      const edit = toggleMirrorEnabled(urlMirrors, urlActive, url);
+      if (!edit.ok) {
+        toast.error(edit.error);
         return;
       }
-      setUrlMirrors((prev) => prev.map((m) => (m.url === url ? { ...m, enabled: !m.enabled } : m)));
+      setUrlMirrors(edit.mirrors);
     },
-    [urlActive],
+    [urlActive, urlMirrors],
   );
 
   const moveMirror = React.useCallback((index: number, dir: -1 | 1) => {
-    setUrlMirrors((prev) => {
-      const next = index + dir;
-      if (next < 0 || next >= prev.length) return prev;
-      const copy = [...prev];
-      [copy[index], copy[next]] = [copy[next], copy[index]];
-      return copy;
-    });
+    setUrlMirrors((prev) => moveMirrorEntry(prev, index, dir));
   }, []);
 
   const addUrl = React.useCallback(() => {
-    const trimmed = newUrl.trim();
-    if (!trimmed) return;
-    if (urlMirrors.some((m) => m.url === trimmed)) {
-      toast.error("URL already exists");
+    const edit = addUserMirror(urlMirrors, newUrl, { originOnly: urlSite?.site_type === "native" });
+    if (!edit.ok) {
+      if (edit.error) toast.error(edit.error);
       return;
     }
-    setUrlMirrors((prev) => [...prev, { url: trimmed, enabled: true, source: "user" }]);
+    setUrlMirrors(edit.mirrors);
     setNewUrl("");
-  }, [newUrl, urlMirrors]);
+  }, [newUrl, urlMirrors, urlSite]);
 
   const removeUrl = React.useCallback(
     (url: string) => {
-      if (url === urlActive) {
-        toast.error("Can't remove the active mirror");
+      const edit = removeMirror(urlMirrors, urlActive, url);
+      if (!edit.ok) {
+        toast.error(edit.error);
         return;
       }
-      const entry = urlMirrors.find((m) => m.url === url);
-      if (entry?.source === "seeded") {
-        toast.error("Built-in mirrors can't be deleted — disable it instead");
-        return;
-      }
-      setUrlMirrors((prev) => prev.filter((m) => m.url !== url));
+      setUrlMirrors(edit.mirrors);
     },
     [urlActive, urlMirrors],
   );
@@ -226,18 +225,19 @@ export function useIndexerSites() {
   const saveUrls = React.useCallback(async () => {
     if (!urlSite) return;
     setUrlLoading(true);
-    const { error } = await apiClient.PUT("/api/v1/indexers/sites/{site_id}", {
-      params: { path: { site_id: urlSite.id } },
-      body: { url: urlActive, mirrors: urlMirrors } as never,
-    });
-    setUrlLoading(false);
-    if (!error) {
+    try {
+      await updateIndexerSite(urlSite.id, { url: urlActive, mirrors: urlMirrors } as never);
       toast.success("Mirrors updated");
       setUrlOpen(false);
       await qc.invalidateQueries({ queryKey: SITES_KEY });
-    } else {
-      const detail = (error as { detail?: string })?.detail;
-      toast.error(detail ?? "Failed to update mirrors");
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError
+          ? apiErrorDetail({ detail: err.detail }, "Failed to update mirrors")
+          : "Failed to update mirrors",
+      );
+    } finally {
+      setUrlLoading(false);
     }
   }, [urlSite, urlActive, urlMirrors, qc]);
 

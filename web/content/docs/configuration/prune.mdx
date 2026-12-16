@@ -1,0 +1,140 @@
+---
+title: Library pruning
+description: "Preview eligible library files, then reclaim space with explicit delete controls."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+**Prune** is a first-party cleanup job on **System → Settings → Libraries**.
+It can remove imported movie files or episode files. It does not remove
+Movie, Show, or Season records. Pruning is separate from quality upgrades:
+upgrades retain old files, while Prune can later select those files if they
+meet its rules.
+
+## Safe defaults
+
+The job is off by default. `enabled = true` starts scheduled runs, but
+`apply = false` remains a dry run: MiraMedia records what it would select and
+does not delete files or mark titles as skipped. Review the run before you
+set `apply = true`. Deletion needs both switches: the job must be enabled and
+apply must be on. In the **Prune Settings** card on the Libraries tab, the
+**Automatic Prune** switch is `enabled` and **Delete files** is `apply`. The
+**Preview** section shows the current selection and the last run.
+
+<Callout type="warn">
+
+When apply is on, the native prune action deletes files from disk. There is
+no recycle bin or remote-delete step. Back up important media before you
+enable apply.
+
+Deleting a title with several files is not atomic. If a later file cannot be
+deleted, earlier files may already be gone. MiraMedia keeps the failed file's
+database row and reports the title as failed, but it cannot restore files that
+were already deleted.
+
+</Callout>
+
+If a run stops early (for example, MiraMedia shuts down during the run),
+MiraMedia finishes the deletion that is in progress, starts no new deletion,
+and saves the run with the error `cancelled`. The deleted count includes only
+titles whose files were all deleted. A failed or partial title is not counted.
+If MiraMedia cannot save the run result, it tries once more and adds
+`history write failed` to the error.
+
+## Eligibility and protection
+
+A title must pass the hard exclusions and **every** enabled rule. These
+thresholds are independent filters: watched age, play count, imported age,
+and release or air date. A threshold of `0` turns that rule off. Null or
+unknown dates do not count as old. If all four rules are off, nothing is
+eligible, and apply cannot be enabled with an empty rule set.
+
+`watched_by = "all"` (the default) requires every user to meet watched and
+play-count rules. `watched_by = "any"` requires one user to meet them.
+Missing watch-state data is treated as not watched. After all active rules
+first match, `grace_days` must also pass before selection.
+
+Prune protects titles marked **Keep forever**. A kept movie is excluded; a
+kept show protects its episodes. By default, the latest imported episode in
+a show and titles on any user's custom watchlist are also protected. The
+run limit caps the number of titles selected in one run.
+
+## Triggers and disk space
+
+The **Deletion Triggers** section of **Prune Settings** holds these options.
+
+You can enable either or both triggers:
+
+- **Expiry** selects every eligible title, subject to the per-run limit.
+- **Free-space reclaim** acts only when a library volume is below
+  `min_free_gb`. It selects eligible files on that volume until free space
+  reaches `target_free_gb`, or the run limit is reached.
+
+This two-threshold behavior avoids repeated small deletes when free space is
+near a target. Space reclamation does not select files from other volumes.
+
+## Settings reference
+
+All settings are flat under `[prune]`; there are no backend-specific
+subsections.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Run the scheduled job. |
+| `apply` | `false` | Delete selected files instead of recording a dry run. Requires `enabled`. |
+| `include_movies` / `include_episodes` | `true` | Include movies and/or episodes in selection. |
+| `watched_days` | `0` | Require watched state to be at least this old; `0` disables this rule. |
+| `play_count` | `0` | Require this many plays; `0` disables this rule. |
+| `added_days` | `0` | Require imported files to be at least this old; `0` disables this rule. |
+| `released_days` | `0` | Require release or air date to be at least this old; `0` disables this rule. |
+| `watched_by` | `"all"` | Apply watch and play-count checks to every user (`all`) or any user (`any`). |
+| `grace_days` | `7` | Extra time after all active rules match before a title is eligible. |
+| `expiry_enabled` | `false` | Select all eligible titles, up to the run limit. |
+| `space_enabled` | `false` | Select eligible files on volumes below the free-space threshold. |
+| `min_free_gb` | `0` | Start a space run below this free-space amount. Must be greater than zero when space reclaim is enabled. |
+| `target_free_gb` | `0` | Reclaim until this free-space amount is reached; must be at least `min_free_gb`. |
+| `max_deletes_per_run` | `50` | Maximum titles selected in one run. |
+| `keep_latest_episode` | `true` | Protect the latest imported episode in each show. |
+| `protect_watchlisted` | `true` | Protect titles on any user's custom watchlist. |
+| `notify` | `true` | Send a summary after a run selects titles. |
+
+## After deletion
+
+After a successful delete, MiraMedia marks the movie or episode skipped so
+continuous download does not immediately acquire it again. A dry run does
+not change this state. MiraMedia does not delete database title records.
+
+Named libraries, default movie/show directories, and naming templates are
+edited on **System → Settings → Libraries**. Their file keys remain under
+`[misc]`; Prune is its own `[prune]` section. See [Libraries](libraries).
+
+External Jellyfin, Plex, or Emby servers are not called by Prune. If they
+use the same folders, they can detect removed files on their next scan.
+Watch rules use MiraMedia's own per-user watch state. Prune has no remote
+delete integrations, recycle bin, or visual rule builder.
+
+## Example
+
+```toml title="config.toml"
+[prune]
+enabled = false
+apply = false
+include_movies = true
+include_episodes = true
+watched_days = 180
+play_count = 0
+added_days = 90
+released_days = 0
+watched_by = "all"
+grace_days = 7
+expiry_enabled = true
+space_enabled = false
+max_deletes_per_run = 50
+keep_latest_episode = true
+protect_watchlisted = true
+notify = true
+```
+
+The example keeps both safety switches off. Set thresholds and protections
+for your library, enable the job, review dry-run results, then enable apply
+only when the selections are correct.

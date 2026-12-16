@@ -4,23 +4,28 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from starlette.responses import FileResponse
 
 from miramedia.auth.users import current_active_user, current_superuser
 from miramedia.config import MiraMediaConfig
+from miramedia.core.schemas import (
+    HealthCheck,
+    HealthDetails,
+    HealthSummary,
+    ResponseModel,
+)
 from miramedia.database import DbSessionDependency
+from miramedia.version import APP_VERSION
 
 log = logging.getLogger(__name__)
 config = MiraMediaConfig()
 
-router = APIRouter()
+router = APIRouter(tags=["core"])
 
 _VARIANT_WIDTHS = (200, 300, 400, 600, 800)
 # Deliberately never removed: key space is bounded (poster files x clamped
@@ -60,7 +65,7 @@ async def _run_health_db_query(
 async def _detailed_health() -> dict:
     payload: dict = {
         "status": "ok",
-        "version": os.getenv("PUBLIC_VERSION"),
+        "version": APP_VERSION,
         "message": "Hello World!",
     }
 
@@ -172,7 +177,7 @@ async def _detailed_health() -> dict:
 
 
 @router.get("/health")
-async def hello_world() -> dict:
+async def hello_world() -> HealthSummary:
     """Healthcheck must never raise — partial degradation is reported via
     per-section ``.ok`` flags so the docker compose healthcheck does not flap
     when an optional subsystem (cache, pool) is temporarily unavailable.
@@ -187,24 +192,27 @@ async def hello_world() -> dict:
     use ``GET /health/details`` (superuser) for the full diagnostic payload.
     """
     detailed = await _detailed_health()
-    return {
-        "status": detailed["status"],
-        "db": {"ok": detailed["db"]["ok"]},
-        "alembic": {"ok": detailed["alembic"]["ok"]},
-        "cache": {"ok": detailed["cache"]["ok"]},
-    }
+    return HealthSummary(
+        status=detailed["status"],
+        db=HealthCheck(ok=detailed["db"]["ok"]),
+        alembic=HealthCheck(ok=detailed["alembic"]["ok"]),
+        cache=HealthCheck(ok=detailed["cache"]["ok"]),
+    )
 
 
 @router.get(
     "/health/details",
     dependencies=[Depends(current_superuser)],
+    # A section only carries the keys that apply to its state.
+    response_model_exclude_unset=True,
 )
-async def health_details() -> dict:
+async def health_details() -> HealthDetails:
     """Full health diagnostics for operators (superuser only)."""
-    return await _detailed_health()
+    return HealthDetails.model_validate(await _detailed_health())
 
 
-class FeatureFlags(BaseModel):
+class FeatureFlags(ResponseModel):
+    encodes: bool
     requests: bool
     subtitles: bool
     notifications: bool
@@ -223,6 +231,7 @@ class FeatureFlags(BaseModel):
 @router.get("/features")
 async def get_features() -> FeatureFlags:
     return FeatureFlags(
+        encodes=config.encode.enabled,
         requests=config.requests.enabled,
         subtitles=config.subtitles.enabled,
         notifications=config.notifications.native.enabled,
@@ -239,7 +248,7 @@ async def get_features() -> FeatureFlags:
     )
 
 
-class DashboardSummary(BaseModel):
+class DashboardSummary(ResponseModel):
     shows: int = 0
     movies: int = 0
     torrents: int = 0

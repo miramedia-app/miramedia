@@ -44,6 +44,7 @@ def _show_with_special(*, special_skipped: list[bool]) -> Show:
         library="/data",
         ended=False,
         skipped=False,
+        prune_exempt=False,
         wanted_episode_count=0,
         downloaded_episode_count=0,
         seasons=[season],
@@ -72,3 +73,10 @@ def test_all_specials_skipped_stay_skipped():
     public = _public(show)
     assert all(ep.status == MediaStatus.skipped for ep in public.seasons[0].episodes)
     assert public.seasons[0].status == MediaStatus.skipped
+
+
+def test_public_show_projection_includes_prune_exemption():
+    show = _show_with_special(special_skipped=[])
+    show.prune_exempt = True
+
+    assert _public(show).prune_exempt is True

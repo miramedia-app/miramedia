@@ -1,13 +1,18 @@
 """The Pirate Bay — Public torrent site via ApiBay JSON API."""
 
 import logging
+import re
 
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, build_magnet
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
 log = logging.getLogger(__name__)
+
+# A query that ends in a season with no episode number (``... S26``).
+_BARE_SEASON_RE = re.compile(r"\bS\d{1,3}$", re.IGNORECASE)
 
 
 class ThePirateBaySite(BaseSite):
@@ -27,7 +32,14 @@ class ThePirateBaySite(BaseSite):
         show: Show,
         season_number: int,
     ) -> list[IndexerQueryResult]:
-        return self._search_tpb(query)
+        results = self._search_tpb(query)
+        if results or not _BARE_SEASON_RE.search(query):
+            return results
+        # ApiBay matches whole words, so ``S26`` finds season packs only and
+        # never ``S26E15``. When a season has no pack, the prefix form
+        # (``S26*``) finds its episodes. Used as a fallback only, so episode
+        # rows cannot push packs out of ApiBay's 100-row limit.
+        return self._search_tpb(f"{query}*")
 
     def search_movie(
         self,
@@ -44,9 +56,7 @@ class ThePirateBaySite(BaseSite):
         # browser-facing /search.php?q=... endpoint.
         params = {"q": query}
         try:
-            data = self._fetch_over_mirrors(
-                "/q.php", params=params, fetch=self._fetch_json
-            )
+            data = self._fetch_over_mirrors("/q.php", params=params, as_json=True)
         except Exception:
             log.exception("TPB search failed")
             return []
@@ -78,10 +88,7 @@ class ThePirateBaySite(BaseSite):
             except (ValueError, TypeError):
                 size = 0
 
-            try:
-                seeders = int(item.get("seeders", 0))
-            except (ValueError, TypeError):
-                seeders = 0
+            seeders = parse_seeders(item.get("seeders"))
 
             results.append(
                 IndexerQueryResult(

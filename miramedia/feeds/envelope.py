@@ -8,11 +8,12 @@ from email.utils import parsedate_to_datetime
 from xml.etree.ElementTree import Element
 
 import libtorrent
-from defusedxml import ElementTree as DefusedET
 
+from miramedia import xml_safety
 from miramedia.feeds.schemas import FeedEnvelope
 from miramedia.indexers.backends.torznab_mixin import TorznabMixin
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.indexers.seeders import parse_seeders
 
 log = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ class FeedTorznabParser(TorznabMixin):
 
     def process_feed_search_result(self, xml: str | bytes) -> list[FeedEnvelope]:
         envelopes: list[FeedEnvelope] = []
-        xml_tree = DefusedET.fromstring(xml)
+        xml_tree = xml_safety.fromstring(xml)
         for item in xml_tree.findall("channel/item"):
             try:
                 envelope = self._parse_feed_item(item)
@@ -88,7 +89,7 @@ class FeedTorznabParser(TorznabMixin):
 
     def _parse_feed_item(self, item: Element) -> FeedEnvelope | None:
         flags: list[str] = []
-        seeders = 0
+        seeders: int | None = None
         age = 0
         indexer_name = "unknown"
 
@@ -117,11 +118,8 @@ class FeedTorznabParser(TorznabMixin):
                 except (TypeError, ValueError):
                     pass
         else:
-            if attrs.get("seeders"):
-                try:
-                    seeders = int(attrs["seeders"])
-                except ValueError:
-                    seeders = 0
+            if "seeders" in attrs:
+                seeders = parse_seeders(attrs["seeders"])
             download_volume_factor = attrs.get("downloadvolumefactor")
             if download_volume_factor is not None:
                 dvf = float(download_volume_factor)

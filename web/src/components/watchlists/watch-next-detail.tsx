@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { ListTodo, TriangleAlert, EllipsisVertical } from "lucide-react";
+import { ListTodo, TriangleAlert, EllipsisVertical, Play } from "lucide-react";
 
 import { DirectDownloadAction } from "@/components/direct-download-action";
 import { DataListEmpty } from "@/components/data-list";
@@ -52,6 +52,9 @@ export function WatchNextDetail() {
     useFeatures();
   const { isError: featuresError } = useFeaturesStatus();
   const [limit, setLimit] = React.useState(WATCH_NEXT_PAGE_SIZE);
+  const [session, setSession] = React.useState<WatchNextSession | null>(null);
+  const [playerOpen, setPlayerOpen] = React.useState(false);
+  const playerOpenRef = React.useRef(false);
   const watchNextQuery = useWatchNext(watchNextEnabled, includeSpecials, limit);
   const items = watchNextQuery.data ?? [];
   const truncated = items.length >= limit;
@@ -61,85 +64,134 @@ export function WatchNextDetail() {
     count: items.length,
   });
 
+  const setPlayerOpenState = React.useCallback((next: boolean) => {
+    playerOpenRef.current = next;
+    setPlayerOpen(next);
+  }, []);
+
+  function launch(item: UpNextItem) {
+    setSession((current) => {
+      if (playerOpenRef.current && current?.fileId === item.file_id) return current;
+      return {
+        fileId: item.file_id,
+        mediaId: item.media_id,
+        title: item.title,
+        resumeFromMs: item.position_ms > 0 ? item.position_ms : undefined,
+      };
+    });
+    setPlayerOpenState(true);
+  }
+
+  const player = session ? (
+    // The player stays outside the list. A query update must not unmount it.
+    <VideoPlayerDialog
+      key={session.fileId}
+      open={playerOpen}
+      onOpenChange={setPlayerOpenState}
+      mediaType="show"
+      mediaId={session.mediaId}
+      fileId={session.fileId}
+      title={session.title}
+      resumeFromMs={session.resumeFromMs}
+    />
+  ) : null;
+
   if (!watchNextEnabled) {
     return (
-      <DataListEmpty
-        icon={<ListTodo />}
-        title={featuresError ? "Features could not be loaded" : `${WATCH_NEXT_LABEL} is disabled`}
-        description={
-          featuresError
-            ? "The feature settings request failed. Check that the backend is reachable."
-            : "Enable it in System → Settings → Watchlists."
-        }
-      />
+      <>
+        {player}
+        <DataListEmpty
+          icon={<ListTodo />}
+          title={featuresError ? "Features could not be loaded" : `${WATCH_NEXT_LABEL} is disabled`}
+          description={
+            featuresError
+              ? "The feature settings request failed. Check that the backend is reachable."
+              : "Enable it in System → Settings → Watchlists."
+          }
+        />
+      </>
     );
   }
 
   return (
-    <div className="space-y-8">
-      <WatchNextHero
-        countLabel={
-          viewState === "ready" || viewState === "empty"
-            ? formatCappedItemCount(items.length, truncated)
-            : null
-        }
-        coverId={items[0]?.poster_media_id ?? null}
-      />
-
-      {viewState === "error" ? (
-        <div role="alert">
-          <DataListEmpty
-            icon={<TriangleAlert />}
-            title={`${WATCH_NEXT_LABEL} could not be loaded`}
-            description="Check that the backend is reachable, then retry."
-            action={
-              <Button variant="outline" size="sm" onClick={() => void watchNextQuery.refetch()}>
-                Retry
-              </Button>
-            }
-          />
-        </div>
-      ) : viewState === "pending" ? (
-        <div className="space-y-3" aria-busy="true">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="h-20 rounded-lg bg-muted/30" />
-          ))}
-        </div>
-      ) : viewState === "empty" ? (
-        <DataListEmpty
-          icon={<ListTodo />}
-          title="Nothing queued yet"
-          description="Shows with a next episode to watch will appear here."
+    <>
+      {player}
+      <div className="space-y-8">
+        <WatchNextHero
+          countLabel={
+            viewState === "ready" || viewState === "empty"
+              ? formatCappedItemCount(items.length, truncated)
+              : null
+          }
+          coverId={items[0]?.poster_media_id ?? null}
         />
-      ) : (
-        <>
-          <ul className="divide-y border-y">
-            {items.map((item) => (
-              <WatchNextRow key={`${item.show_id}-${item.media_id}`} item={item} />
+
+        {viewState === "error" ? (
+          <div role="alert">
+            <DataListEmpty
+              icon={<TriangleAlert />}
+              title={`${WATCH_NEXT_LABEL} could not be loaded`}
+              description="Check that the backend is reachable, then retry."
+              action={
+                <Button variant="outline" size="sm" onClick={() => void watchNextQuery.refetch()}>
+                  Retry
+                </Button>
+              }
+            />
+          </div>
+        ) : viewState === "pending" ? (
+          <div className="space-y-3" aria-busy="true">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="h-20 rounded-lg bg-muted/30" />
             ))}
-          </ul>
-          {truncated && limit < WATCH_NEXT_MAX_LIMIT ? (
-            <div className="flex justify-center pt-4">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setLimit((prev) => Math.min(prev + WATCH_NEXT_PAGE_SIZE, WATCH_NEXT_MAX_LIMIT))
-                }
-              >
-                Show more
-              </Button>
-            </div>
-          ) : truncated ? (
-            <p className="pt-4 text-center text-sm text-muted-foreground">
-              Not all items shown. Mark episodes watched to see more.
-            </p>
-          ) : null}
-        </>
-      )}
-    </div>
+          </div>
+        ) : viewState === "empty" ? (
+          <DataListEmpty
+            icon={<ListTodo />}
+            title="Nothing queued yet"
+            description="Shows with a next episode to watch will appear here."
+          />
+        ) : (
+          <>
+            <ul className="divide-y border-y">
+              {items.map((item) => (
+                <WatchNextRow
+                  key={`${item.show_id}-${item.media_id}`}
+                  item={item}
+                  onPlay={launch}
+                />
+              ))}
+            </ul>
+            {truncated && limit < WATCH_NEXT_MAX_LIMIT ? (
+              <div className="flex justify-center pt-4">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setLimit((prev) => Math.min(prev + WATCH_NEXT_PAGE_SIZE, WATCH_NEXT_MAX_LIMIT))
+                  }
+                >
+                  Show more
+                </Button>
+              </div>
+            ) : truncated ? (
+              <p className="pt-4 text-center text-sm text-muted-foreground">
+                Not all items shown. Mark episodes watched to see more.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+    </>
   );
 }
+
+type WatchNextSession = {
+  fileId: string;
+  mediaId: string;
+  title: string;
+  resumeFromMs?: number;
+};
 
 function WatchNextHero({
   countLabel,
@@ -178,7 +230,7 @@ function WatchNextHero({
   );
 }
 
-function WatchNextRow({ item }: { item: UpNextItem }) {
+function WatchNextRow({ item, onPlay }: { item: UpNextItem; onPlay: (item: UpNextItem) => void }) {
   const { streaming, downloads } = useFeatures();
   const { showPlayer, showDownload } = importedFileRowActions({
     streaming,
@@ -217,17 +269,16 @@ function WatchNextRow({ item }: { item: UpNextItem }) {
       <div className="flex shrink-0 items-center gap-1">
         <PlaybackProgressMeter positionMs={item.position_ms} durationMs={item.duration_ms} />
         {showPlayer ? (
-          <VideoPlayerDialog
-            mediaType="show"
-            mediaId={item.media_id}
-            fileId={item.file_id}
-            title={item.title}
-            resumeFromMs={item.position_ms > 0 ? item.position_ms : undefined}
-            buttonVariant="ghost"
-            buttonSize="icon"
-            buttonClassName="min-h-11 min-w-11"
-            triggerLabel={playLabel}
-          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="min-h-11 min-w-11 text-muted-foreground"
+            aria-label={playLabel}
+            onClick={() => onPlay(item)}
+          >
+            <Play className="size-4" />
+          </Button>
         ) : null}
         {showDownload ? (
           <DirectDownloadAction

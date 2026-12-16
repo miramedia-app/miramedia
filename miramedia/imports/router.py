@@ -4,10 +4,12 @@ Mounted at ``/api/v1/imports``. Wraps existing torrent-import + library-scan
 internals; does not duplicate their persistence logic.
 """
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from miramedia.auth.token_scopes import SCOPE_DOWNLOADS_WRITE, token_scope
 from miramedia.auth.users import (
     CurrentUserDep,
     current_active_user,
@@ -20,6 +22,7 @@ from miramedia.imports.scan_resolve import (
     validate_scan_resolve_target,
 )
 from miramedia.imports.schemas import (
+    IgnoredImportPathRead,
     IgnoreRequest,
     ImportCounts,
     ImportTab,
@@ -44,10 +47,17 @@ async def list_imports(
     tab: Annotated[ImportTab, Query()] = ImportTab.review,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(gt=0, le=200)] = 50,
+    q: Annotated[str | None, Query(max_length=200)] = None,
 ) -> PaginatedImports:
+    """One page of the tab. ``q`` keeps rows whose name, release title or path
+    contains it as a lowercased substring; blank ``q`` lists the whole tab."""
     # Integrity (corrupt-file) rows are superuser-only.
     return await service.list_imports(
-        tab=tab, offset=offset, limit=limit, include_integrity=user.is_superuser
+        tab=tab,
+        offset=offset,
+        limit=limit,
+        include_integrity=user.is_superuser,
+        q=q,
     )
 
 
@@ -101,7 +111,7 @@ async def resolve_item(
             scan_claim_token=claim.claim_token,
         )
         try:
-            await resolve_import_task.kiq(task_payload.model_dump(mode="json"))
+            await resolve_import_task.enqueue(task_payload.model_dump(mode="json"))
         except Exception as exc:
             await repository.compensate_scan_cache_claim(
                 cache_key,
@@ -115,7 +125,7 @@ async def resolve_item(
         return ResolveResult(ok=True, detail="queued")
 
     task_payload = ResolveImportTaskPayload(body=body)
-    await resolve_import_task.kiq(task_payload.model_dump(mode="json"))
+    await resolve_import_task.enqueue(task_payload.model_dump(mode="json"))
     return ResolveResult(ok=True, detail="queued")
 
 
@@ -128,6 +138,37 @@ async def ignore_item(
     body: IgnoreRequest, service: imports_service_dep
 ) -> ResolveResult:
     return await service.ignore(body)
+
+
+@router.get(
+    "/ignored",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(current_superuser)],
+)
+async def list_ignored_paths(
+    repository: imports_repository_dep,
+) -> list[IgnoredImportPathRead]:
+    return [
+        IgnoredImportPathRead.model_validate(row)
+        for row in await repository.list_ignored_path_rows()
+    ]
+
+
+@router.delete(
+    "/ignored/{ignored_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(current_superuser)],
+)
+@token_scope(SCOPE_DOWNLOADS_WRITE)
+async def unignore_path(
+    ignored_id: uuid.UUID,
+    repository: imports_repository_dep,
+) -> None:
+    """Allow the folder to reappear after the next library scan.
+
+    This call does not import the folder automatically.
+    """
+    await repository.remove_ignored_path(ignored_id)
 
 
 @router.post(

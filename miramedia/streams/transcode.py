@@ -15,9 +15,13 @@ import os
 import shutil
 import subprocess
 import time
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
+
+from miramedia.owned_tasks import wait_owned
 
 log = logging.getLogger(__name__)
 
@@ -34,12 +38,30 @@ _COMPLETE_MARKER = ".complete"
 _inflight: dict[str, _InflightEntry] = {}
 _inflight_lock = asyncio.Lock()
 _warm_tasks: set[asyncio.Task[Path]] = set()
+_readiness_tasks: set[asyncio.Task[None]] = set()
+_hls_shutdown_pass: asyncio.Task[None] | None = None
+_hls_shutdown_active = False
+_hls_cleanup_errors: list[BaseException] = []
+_TERMINATE_GRACE_S = 5.0
 
 
 @dataclass
 class _InflightEntry:
     task: asyncio.Task[None]
     tmp_dir: Path
+
+
+@dataclass
+class _ProcessWait:
+    """One retained ``proc.wait()`` thread for the lifetime of an encode owner."""
+
+    task: asyncio.Task[int] | None = None
+    owner_cancelled: bool = False
+
+    def ensure(self, proc: subprocess.Popen[bytes]) -> asyncio.Task[int]:
+        if self.task is None:
+            self.task = asyncio.create_task(asyncio.to_thread(proc.wait))
+        return self.task
 
 
 def _complete_marker(out_dir: Path) -> Path:
@@ -213,28 +235,145 @@ def _publish_tmp_dir(tmp_dir: Path, out_dir: Path) -> None:
     tmp_dir.replace(out_dir)
 
 
+def _retained_task_pending(task: asyncio.Task[object] | None) -> bool:
+    """A finished cancellation has no result to retrieve and must not be awaited again."""
+    return task is not None and not (task.done() and task.cancelled())
+
+
+def _uncancel_current() -> None:
+    current = asyncio.current_task()
+    if current is None:
+        return
+    while current.cancelling():
+        current.uncancel()
+
+
+def _record_cleanup_error(exc: BaseException) -> None:
+    log.error("HLS encode cleanup failed", exc_info=exc)
+    if _hls_shutdown_active:
+        _hls_cleanup_errors.append(exc)
+
+
+async def _shield_until_done[T](
+    task: asyncio.Task[T],
+    on_cancel: Callable[[], Coroutine[Any, Any, None]] | None = None,
+) -> T:
+    """Await ``task`` without cancelling it. Uncancel the owner until it finishes."""
+    if asyncio.current_task() is None:
+        msg = "HLS ownership requires a running task"
+        raise RuntimeError(msg)
+    cancel_action: asyncio.Task[None] | None = None
+    callback_error: BaseException | None = None
+
+    async def _consume_cancel_action() -> None:
+        nonlocal callback_error
+        if cancel_action is None or callback_error is not None:
+            return
+        while not cancel_action.done():
+            try:
+                await asyncio.shield(cancel_action)
+            except asyncio.CancelledError:
+                _uncancel_current()
+            except Exception as exc:
+                if not (
+                    cancel_action.done()
+                    and not cancel_action.cancelled()
+                    and cancel_action.exception() is exc
+                ):
+                    callback_error = exc
+                    _record_cleanup_error(exc)
+                    return
+        if cancel_action.cancelled():
+            return
+        action_error = cancel_action.exception()
+        if action_error is not None:
+            callback_error = action_error
+            _record_cleanup_error(action_error)
+
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            _uncancel_current()
+            if on_cancel is not None and cancel_action is None:
+                cancel_action = asyncio.create_task(on_cancel())
+            await _consume_cancel_action()
+        except Exception as exc:
+            if task.done() and not task.cancelled() and task.exception() is exc:
+                break
+            raise
+    await _consume_cancel_action()
+    if task.cancelled():
+        raise asyncio.CancelledError
+    error = task.exception()
+    if error is not None:
+        raise error
+    if callback_error is not None:
+        raise asyncio.CancelledError
+    return task.result()
+
+
+async def _wait_for_exit(wait_task: asyncio.Task[int], remaining: float) -> None:
+    """Wait up to ``remaining`` seconds for the process; cancelling this keeps ``wait_task``."""
+    await asyncio.wait_for(asyncio.shield(wait_task), timeout=remaining)
+
+
+async def _request_process_stop(
+    proc: subprocess.Popen[bytes],
+    process_wait: _ProcessWait,
+) -> None:
+    """Terminate, keep one wait task through the grace period, then kill if needed."""
+    if proc.poll() is not None:
+        wait_task = process_wait.task
+        if wait_task is not None and not wait_task.done():
+            await _shield_until_done(wait_task)
+        return
+    proc.terminate()
+    wait_task = process_wait.ensure(proc)
+    deadline = time.monotonic() + _TERMINATE_GRACE_S
+
+    async def _note_cancel() -> None:
+        process_wait.owner_cancelled = True
+
+    while proc.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            await _wait_for_exit(wait_task, remaining)
+        except TimeoutError:
+            break
+        except asyncio.CancelledError:
+            process_wait.owner_cancelled = True
+            _uncancel_current()
+    if proc.poll() is None:
+        proc.kill()
+    await _shield_until_done(wait_task, on_cancel=_note_cancel)
+
+
 async def _wait_for_playlist_start(
     proc: subprocess.Popen[bytes],
     *,
     out_dir: Path,
+    process_wait: _ProcessWait,
 ) -> None:
     """Return once the first segment exists; ffmpeg keeps running in the background."""
     deadline = time.monotonic() + _HLS_START_TIMEOUT_S
     while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            break
         if _dir_hls_started(out_dir):
             return
+        if proc.poll() is not None:
+            break
         await asyncio.sleep(_HLS_POLL_INTERVAL_S)
 
-    if proc.poll() is None:
-        proc.terminate()
-        try:
-            await asyncio.wait_for(asyncio.to_thread(proc.wait), timeout=5.0)
-        except TimeoutError:
-            proc.kill()
-            await asyncio.to_thread(proc.wait)
+    if _dir_hls_started(out_dir):
+        return
 
+    if proc.poll() is None:
+        await _request_process_stop(proc, process_wait)
+
+    if process_wait.owner_cancelled:
+        raise asyncio.CancelledError
     if _dir_hls_started(out_dir):
         return
     msg = "HLS transcode failed or timed out waiting for first segment"
@@ -282,6 +421,100 @@ def _resolve_playlist_path(source: Path, tmp_dir: Path) -> Path:
     return segment_dir(source) / "index.m3u8"
 
 
+def _close_stderr(proc: subprocess.Popen[bytes]) -> None:
+    stderr = proc.stderr
+    if stderr is None:
+        return
+    try:
+        stderr.close()
+    except OSError:
+        pass
+
+
+async def _read_process_stderr(proc: subprocess.Popen[bytes]) -> bytes:
+    stderr = proc.stderr
+    if stderr is None:
+        return b""
+    return await asyncio.to_thread(stderr.read)
+
+
+async def _finish_hls_drain(
+    proc: subprocess.Popen[bytes],
+    stderr_task: asyncio.Task[bytes],
+    process_wait: _ProcessWait,
+    *,
+    source: Path,
+    tmp_dir: Path,
+    out_dir: Path,
+    publish_ok: list[bool],
+) -> None:
+    """Await the retained stderr read and process wait. Publish only while allowed."""
+
+    async def _disallow_publish() -> None:
+        publish_ok[0] = False
+        process_wait.owner_cancelled = True
+        await _request_process_stop(proc, process_wait)
+
+    err = await _shield_until_done(stderr_task, on_cancel=_disallow_publish)
+    _close_stderr(proc)
+    code = await _shield_until_done(
+        process_wait.ensure(proc),
+        on_cancel=_disallow_publish,
+    )
+    current = asyncio.current_task()
+    if current is not None and current.cancelling() > 0:
+        publish_ok[0] = False
+    if not publish_ok[0]:
+        _uncancel_current()
+        return
+    if code == 0:
+        _complete_marker(tmp_dir).touch()
+        try:
+            _publish_tmp_dir(tmp_dir, out_dir)
+        except OSError:
+            log.exception(
+                "HLS publish failed for %s",
+                source.name,
+            )
+    else:
+        msg = f"HLS background encode failed for {source.name} (exit code {code})"
+        if err:
+            msg = f"{msg}: {err.decode(errors='replace')[-2000:]}"
+        log.error(msg)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+async def _cleanup_owned_hls_process(
+    proc: subprocess.Popen[bytes],
+    stderr_task: asyncio.Task[bytes] | None,
+    drain_task: asyncio.Task[None] | None,
+    process_wait: _ProcessWait,
+    *,
+    tmp_dir: Path,
+) -> None:
+    """Stop the child, finish the retained read, close stderr, then remove this temp dir."""
+    while True:
+        try:
+            await _request_process_stop(proc, process_wait)
+            if stderr_task is not None and _retained_task_pending(stderr_task):
+                await _shield_until_done(stderr_task)
+            _close_stderr(proc)
+            process_task = process_wait.task
+            if process_task is not None and _retained_task_pending(process_task):
+                await _shield_until_done(process_task)
+            if drain_task is not None and _retained_task_pending(drain_task):
+                await _shield_until_done(drain_task)
+            if await asyncio.to_thread(tmp_dir.is_dir):
+                await asyncio.to_thread(shutil.rmtree, tmp_dir)
+        except asyncio.CancelledError:
+            _uncancel_current()
+        except Exception as exc:
+            _record_cleanup_error(exc)
+            return
+        else:
+            return
+
+
 async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
     out_dir = segment_dir(source)
     if hls_playlist_ready(source):
@@ -305,49 +538,148 @@ async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
             stderr=subprocess.PIPE,
         )
 
-    proc = await asyncio.to_thread(_popen)
-    drained = False
+    publish_ok = [True]
+    owner_cancel = [False]
+    proc: subprocess.Popen[bytes] | None = None
+    stderr_task: asyncio.Task[bytes] | None = None
+    drain_task: asyncio.Task[None] | None = None
+    process_wait = _ProcessWait()
 
-    async def _drain_stderr() -> None:
-        """Always read stderr and reap the process to avoid pipe-buffer deadlock/zombies."""
-        nonlocal drained
-        if drained:
+    async def _on_owner_cancel() -> None:
+        owner_cancel[0] = True
+        publish_ok[0] = False
+        if proc is not None:
+            await _request_process_stop(proc, process_wait)
+
+    async def _cleanup_cancelled() -> None:
+        if proc is None:
             return
-        drained = True
-        if proc.stderr is not None:
-            err = await asyncio.to_thread(proc.stderr.read)
-        else:
-            err = b""
-        code = await asyncio.to_thread(proc.wait)
-        if code == 0:
-            _complete_marker(tmp_dir).touch()
-            try:
-                _publish_tmp_dir(tmp_dir, out_dir)
-            except OSError:
-                log.exception(
-                    "HLS publish failed for %s",
-                    source.name,
-                )
-        else:
-            msg = f"HLS background encode failed for {source.name} (exit code {code})"
-            if err:
-                msg = f"{msg}: {err.decode(errors='replace')[-2000:]}"
-            log.error(msg)
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+        publish_ok[0] = False
+        await _cleanup_owned_hls_process(
+            proc,
+            stderr_task,
+            drain_task,
+            process_wait,
+            tmp_dir=tmp_dir,
+        )
+
+    spawn_task = asyncio.create_task(asyncio.to_thread(_popen))
+    try:
+        proc = await _shield_until_done(spawn_task, on_cancel=_on_owner_cancel)
+    except asyncio.CancelledError:
+        _uncancel_current()
+        owner_cancel[0] = True
+        await _cleanup_cancelled()
+        raise
+    except Exception as exc:
+        if owner_cancel[0]:
+            log.exception(
+                "HLS spawn failed during cancellation for %s",
+                source.name,
+                exc_info=exc,
+            )
+            raise asyncio.CancelledError from exc
+        raise
+    if owner_cancel[0]:
+        stderr_task = asyncio.create_task(_read_process_stderr(proc))
+        await _cleanup_cancelled()
+        raise asyncio.CancelledError
+
+    stderr_task = asyncio.create_task(_read_process_stderr(proc))
 
     try:
-        await _wait_for_playlist_start(proc, out_dir=tmp_dir)
-        log.info("HLS ready for playback: %s", source.name)
-        # Keep this task (and the _inflight entry) alive until ffmpeg exits and the
-        # completion marker is written — waiters return earlier via _wait_until_hls_playable.
-        await _drain_stderr()
-    except Exception:
-        if proc.poll() is None:
-            proc.kill()
-        await _drain_stderr()
-        if await asyncio.to_thread(tmp_dir.is_dir):
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+        await _wait_for_playlist_start(proc, out_dir=tmp_dir, process_wait=process_wait)
+        owner_stopped = owner_cancel[0] or process_wait.owner_cancelled
+        if not owner_stopped:
+            log.info("HLS ready for playback: %s", source.name)
+            drain_task = asyncio.create_task(
+                _finish_hls_drain(
+                    proc,
+                    stderr_task,
+                    process_wait,
+                    source=source,
+                    tmp_dir=tmp_dir,
+                    out_dir=out_dir,
+                    publish_ok=publish_ok,
+                )
+            )
+            # Keep this task alive until ffmpeg exits. Waiters return earlier.
+            await _shield_until_done(drain_task, on_cancel=_on_owner_cancel)
+            owner_stopped = owner_cancel[0] or process_wait.owner_cancelled
+    except asyncio.CancelledError:
+        _uncancel_current()
+        owner_cancel[0] = True
+        await _cleanup_cancelled()
         raise
+    except BaseException:
+        publish_ok[0] = False
+        await _cleanup_owned_hls_process(
+            proc,
+            stderr_task,
+            drain_task,
+            process_wait,
+            tmp_dir=tmp_dir,
+        )
+        raise
+    if owner_stopped:
+        await _cleanup_cancelled()
+        raise asyncio.CancelledError
+
+
+async def _settle_owned_tasks(
+    tasks: list[asyncio.Task[object]],
+) -> list[BaseException]:
+    pending = {task for task in tasks if not task.done()}
+    while pending:
+        try:
+            _, pending = await asyncio.wait(pending)
+        except asyncio.CancelledError:
+            _uncancel_current()
+    failures: list[BaseException] = []
+    for task in tasks:
+        if task.cancelled():
+            continue
+        exc = task.exception()
+        if exc is not None and not isinstance(exc, asyncio.CancelledError):
+            failures.append(exc)
+    return failures
+
+
+async def _shutdown_hls_impl() -> None:
+    global _hls_shutdown_active
+    _hls_cleanup_errors.clear()
+    _hls_shutdown_active = True
+    try:
+        owned: list[asyncio.Task[object]] = [
+            entry.task for entry in list(_inflight.values())
+        ]
+        owned.extend(list(_warm_tasks))
+        owned.extend(list(_readiness_tasks))
+        for task in owned:
+            task.cancel()
+        failures = await _settle_owned_tasks(owned)
+        failures.extend(_hls_cleanup_errors)
+        if failures:
+            raise failures[0]
+    finally:
+        _hls_shutdown_active = False
+        _hls_cleanup_errors.clear()
+        _inflight.clear()
+        _warm_tasks.clear()
+        _readiness_tasks.clear()
+
+
+async def shutdown_hls_transcode() -> None:
+    """Cancel and settle owned HLS encode, warm, and readiness work."""
+    global _hls_shutdown_pass
+    if _hls_shutdown_pass is None:
+        _hls_shutdown_pass = asyncio.create_task(_shutdown_hls_impl())
+    pass_task = _hls_shutdown_pass
+    try:
+        await wait_owned(pass_task)
+    finally:
+        if _hls_shutdown_pass is pass_task:
+            _hls_shutdown_pass = None
 
 
 async def ensure_hls_playlist(source: Path) -> Path:
@@ -355,8 +687,15 @@ async def ensure_hls_playlist(source: Path) -> Path:
     if hls_playlist_ready(source):
         return segment_dir(source) / "index.m3u8"
 
+    if _hls_shutdown_active:
+        msg = "HLS transcode shutdown in progress"
+        raise HlsTranscodeError(msg)
+
     key = cache_key_for(source)
     async with _inflight_lock:
+        if _hls_shutdown_active:
+            msg = "HLS transcode shutdown in progress"
+            raise HlsTranscodeError(msg)
         entry = _inflight.get(key)
         if entry is None:
             tmp_dir = hls_cache_root() / f"{_TMP_DIR_PREFIX}{key}-{uuid4().hex[:8]}"
@@ -373,10 +712,20 @@ async def ensure_hls_playlist(source: Path) -> Path:
 
             task.add_done_callback(_cleanup)
 
+    readiness = asyncio.create_task(
+        _wait_until_hls_playable(source, entry.task, entry.tmp_dir)
+    )
+    _readiness_tasks.add(readiness)
+    readiness.add_done_callback(_readiness_tasks.discard)
+
     # A waiter may be cancelled on client disconnect; shield so cancellation stays
     # local to that waiter and never kills the shared encode. Wait only until the
     # first segment is playable — not until ffmpeg finishes.
-    await asyncio.shield(_wait_until_hls_playable(source, entry.task, entry.tmp_dir))
+    try:
+        await asyncio.shield(readiness)
+    finally:
+        if readiness.done():
+            _readiness_tasks.discard(readiness)
 
     return _resolve_playlist_path(source, entry.tmp_dir)
 

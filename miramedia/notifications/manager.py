@@ -8,28 +8,50 @@ import threading
 from time import monotonic
 
 from miramedia.config import MiraMediaConfig
+from miramedia.notifications.delivery_health import (
+    PROVIDER_RETURNED_FALSE,
+    SUPPRESSION_ID,
+    DeliveryObservation,
+    HealthId,
+    HealthOutcome,
+    publish_delivery_observation,
+    safe_error_class,
+)
+from miramedia.notifications.provider_snapshot import (
+    ProviderBuildCapture,
+    capture_provider_build,
+    ensure_provider_build_snapshot,
+    provider_id_for,
+)
 from miramedia.notifications.schemas import MessageNotification
-from miramedia.notifications.service_providers.abstract_notification_service_provider import (
-    AbstractNotificationServiceProvider,
-)
-from miramedia.notifications.service_providers.email import (
-    EmailNotificationServiceProvider,
-)
-from miramedia.notifications.service_providers.gotify import (
-    GotifyNotificationServiceProvider,
-)
-from miramedia.notifications.service_providers.ntfy import (
-    NtfyNotificationServiceProvider,
-)
-from miramedia.notifications.service_providers.pushover import (
-    PushoverNotificationServiceProvider,
-)
-from miramedia.settings.reload import get_local_committed_revision
 
 logger = logging.getLogger(__name__)
 
 _SUPPRESS_WINDOW_S = float(os.environ.get("MIRAMEDIA_NOTIFY_SUPPRESS_SECONDS", "900"))
 _MAX_RECENT_SENDS = 256
+
+
+def _record(
+    provider_id: HealthId,
+    outcome: HealthOutcome,
+    error_class: str | None,
+    attempt_revision: int,
+) -> None:
+    """Publish one health observation. Never raise into the send path."""
+    try:
+        publish_delivery_observation(
+            DeliveryObservation(
+                provider_id=provider_id,
+                outcome=outcome,
+                error_class=error_class,
+                attempt_revision=attempt_revision,
+            )
+        )
+    except Exception as exc:
+        logger.warning(
+            "Notification delivery health publish failed (%s)",
+            safe_error_class(exc),
+        )
 
 
 class NotificationManager:
@@ -38,67 +60,15 @@ class NotificationManager:
     """
 
     def __init__(self) -> None:
-        self._providers_lock = threading.Lock()
-        self._cached_revision: int | None = None
-        self._cached_providers: list[AbstractNotificationServiceProvider] | None = None
-
         self._suppress_lock = threading.Lock()
         self._recent_sends: dict[tuple[str, str], float] = {}
         self._suppressed_counts: dict[tuple[str, str], int] = {}
 
-    def _build_providers_uncached(self) -> list[AbstractNotificationServiceProvider]:
-        config = MiraMediaConfig().notifications
-        providers: list[AbstractNotificationServiceProvider] = []
-
-        # Email provider
-        if config.email_notifications.enabled:
-            try:
-                providers.append(EmailNotificationServiceProvider())
-                logger.debug("Email notification provider initialized")
-            except Exception:
-                logger.exception("Failed to initialize Email provider")
-
-        # Gotify provider
-        if config.gotify.enabled:
-            try:
-                providers.append(GotifyNotificationServiceProvider())
-                logger.debug("Gotify notification provider initialized")
-            except Exception:
-                logger.exception("Failed to initialize Gotify provider")
-
-        # Ntfy provider
-        if config.ntfy.enabled:
-            try:
-                providers.append(NtfyNotificationServiceProvider())
-                logger.debug("Ntfy notification provider initialized")
-            except Exception:
-                logger.exception("Failed to initialize Ntfy provider")
-
-        # Pushover provider
-        if config.pushover.enabled:
-            try:
-                providers.append(PushoverNotificationServiceProvider())
-                logger.debug("Pushover notification provider initialized")
-            except Exception:
-                logger.exception("Failed to initialize Pushover provider")
-
-        logger.debug("Initialized %d notification providers", len(providers))
-        return providers
-
-    def _build_providers(self) -> list[AbstractNotificationServiceProvider]:
+    def _capture(self) -> ProviderBuildCapture:
         injected = getattr(self, "providers", None)
-        if injected is not None:
-            return injected
-
-        revision = get_local_committed_revision()
-        with self._providers_lock:
-            if self._cached_revision == revision and self._cached_providers is not None:
-                return self._cached_providers
-
-            providers = self._build_providers_uncached()
-            self._cached_revision = revision
-            self._cached_providers = providers
-            return providers
+        if injected is None:
+            ensure_provider_build_snapshot()
+        return capture_provider_build(None if injected is None else tuple(injected))
 
     def _prune_recent_sends(self, now: float) -> None:
         if len(self._recent_sends) <= _MAX_RECENT_SENDS:
@@ -115,7 +85,9 @@ class NotificationManager:
         dedup_key = (title, message)
         now = monotonic()
 
-        providers = self._build_providers()
+        capture = self._capture()
+        providers = capture.providers
+        revision = capture.attempt_revision
         if not providers:
             return
 
@@ -125,11 +97,16 @@ class NotificationManager:
                 self._suppressed_counts[dedup_key] = (
                     self._suppressed_counts.get(dedup_key, 0) + 1
                 )
-                return
+                suppressed_now = True
+            else:
+                suppressed_now = False
+                suppressed = self._suppressed_counts.pop(dedup_key, 0)
+                self._recent_sends[dedup_key] = now
+                self._prune_recent_sends(now)
 
-            suppressed = self._suppressed_counts.pop(dedup_key, 0)
-            self._recent_sends[dedup_key] = now
-            self._prune_recent_sends(now)
+        if suppressed_now:
+            _record(SUPPRESSION_ID, "suppressed", None, revision)
+            return
 
         prefix = (MiraMediaConfig().notifications.subject_prefix or "").strip()
         if prefix:
@@ -146,6 +123,7 @@ class NotificationManager:
 
         for provider in providers:
             provider_name = provider.__class__.__name__
+            provider_id = provider_id_for(provider)
             try:
                 success = provider.send_notification(notification)
                 if success:
@@ -153,14 +131,28 @@ class NotificationManager:
                 else:
                     logger.warning("Failed to send notification via %s", provider_name)
 
-            except Exception:
-                logger.exception("Error sending notification via %s", provider_name)
+            except Exception as exc:
+                logger.warning(
+                    "Error sending notification via %s: %s",
+                    provider_name,
+                    exc.__class__.__name__,
+                )
+                if provider_id is not None:
+                    _record(provider_id, "failure", safe_error_class(exc), revision)
+                continue
+
+            if provider_id is None:
+                continue
+            if success:
+                _record(provider_id, "success", None, revision)
+            else:
+                _record(provider_id, "failure", PROVIDER_RETURNED_FALSE, revision)
 
     def get_configured_providers(self) -> list[str]:
-        return [provider.__class__.__name__ for provider in self._build_providers()]
+        return [provider.__class__.__name__ for provider in self._capture().providers]
 
     def is_configured(self) -> bool:
-        return len(self._build_providers()) > 0
+        return len(self._capture().providers) > 0
 
 
 notification_manager = NotificationManager()

@@ -6,7 +6,7 @@ import socket
 from collections.abc import Callable
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from miramedia.notifications.destination_policy import (
@@ -38,9 +38,9 @@ def _dns(ip: str) -> Callable[..., list]:
     return resolver
 
 
-def _mock_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
-    return httpx.Client(
-        transport=httpx.MockTransport(handler),
+def _mock_client(handler: Callable[[httpx2.Request], httpx2.Response]) -> httpx2.Client:
+    return httpx2.Client(
+        transport=httpx2.MockTransport(handler),
         timeout=10.0,
         verify=True,
         trust_env=False,
@@ -51,11 +51,11 @@ def _mock_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Cl
 def test_deliver_success_posts_signed_envelope() -> None:
     seen: dict[str, Any] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen["url"] = str(request.url)
         seen["headers"] = dict(request.headers)
         seen["body"] = request.content
-        return httpx.Response(204)
+        return httpx2.Response(204)
 
     destination = WebhookDestination(
         url="https://hooks.example.invalid/miramedia",
@@ -80,10 +80,10 @@ def test_deliver_success_posts_signed_envelope() -> None:
 def test_deliver_denies_http_without_insecure_transport_flag() -> None:
     calls = 0
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
-        return httpx.Response(204)
+        return httpx2.Response(204)
 
     ok = deliver_webhook(
         "t",
@@ -103,10 +103,10 @@ def test_deliver_denies_http_without_insecure_transport_flag() -> None:
 def test_deliver_allows_http_with_insecure_transport_flag() -> None:
     calls = 0
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
-        return httpx.Response(204)
+        return httpx2.Response(204)
 
     ok = deliver_webhook(
         "t",
@@ -126,10 +126,10 @@ def test_deliver_allows_http_with_insecure_transport_flag() -> None:
 def test_deliver_denies_private_destination_before_http() -> None:
     calls = 0
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     ok = deliver_webhook(
         "t",
@@ -147,7 +147,7 @@ def test_deliver_denies_private_destination_before_http() -> None:
 
 
 def test_apply_pin_rewrites_url_host_and_sni() -> None:
-    request = httpx.Request(
+    request = httpx2.Request(
         "POST",
         "https://hooks.example.invalid/x",
         extensions={_PINNED_HOST_EXTENSION: ("hooks.example.invalid", "93.184.216.34")},
@@ -161,10 +161,10 @@ def test_apply_pin_rewrites_url_host_and_sni() -> None:
 def test_deliver_webhook_does_not_mutate_getaddrinfo() -> None:
     before = socket.getaddrinfo
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         assert socket.getaddrinfo is before
         _ = request
-        return httpx.Response(204)
+        return httpx2.Response(204)
 
     destination = WebhookDestination(
         url="https://hooks.example.invalid/miramedia",
@@ -185,14 +185,14 @@ def test_deliver_webhook_does_not_mutate_getaddrinfo() -> None:
 def test_redirect_hop_revalidated_and_followed() -> None:
     urls: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         urls.append(str(request.url))
         if len(urls) == 1:
-            return httpx.Response(
+            return httpx2.Response(
                 307,
                 headers={"Location": "https://hooks.example.invalid/final"},
             )
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     ok = deliver_webhook(
         "t",
@@ -212,15 +212,15 @@ def test_redirect_hop_revalidated_and_followed() -> None:
 def test_redirect_to_link_local_denied() -> None:
     calls = 0
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
         if calls == 1:
-            return httpx.Response(
+            return httpx2.Response(
                 307,
                 headers={"Location": "https://169.254.169.254/latest/meta-data"},
             )
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     ok = deliver_webhook(
         "t",
@@ -238,10 +238,10 @@ def test_redirect_to_link_local_denied() -> None:
 def test_redirect_status_does_not_repost_body(status_code: int) -> None:
     calls = 0
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
-        return httpx.Response(
+        return httpx2.Response(
             status_code,
             headers={"Location": "https://hooks.example.invalid/other"},
         )
@@ -261,17 +261,17 @@ def test_redirect_status_does_not_repost_body(status_code: int) -> None:
 def test_307_followed_with_post_body() -> None:
     first_body: bytes | None = None
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal first_body
         if first_body is None:
             first_body = request.content
-            return httpx.Response(
+            return httpx2.Response(
                 307,
                 headers={"Location": "https://hooks.example.invalid/final"},
             )
         assert request.method == "POST"
         assert request.content == first_body
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     ok = deliver_webhook(
         "t",
@@ -295,11 +295,11 @@ def test_extensions_plumbed_through_poster() -> None:
             content: bytes,
             headers: dict[str, str],
             extensions: dict | None = None,
-        ) -> httpx.Response:
+        ) -> httpx2.Response:
             recorded["content"] = content
             recorded["headers"] = headers
             recorded["extensions"] = extensions
-            return httpx.Response(204)
+            return httpx2.Response(204)
 
     ok = deliver_webhook(
         "t",
@@ -319,12 +319,12 @@ def test_retryable_5xx_then_success() -> None:
     attempts = 0
     sleeps: list[float] = []
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal attempts
         attempts += 1
         if attempts < 3:
-            return httpx.Response(503)
-        return httpx.Response(200)
+            return httpx2.Response(503)
+        return httpx2.Response(200)
 
     ok = deliver_webhook(
         "t",
@@ -342,10 +342,10 @@ def test_retryable_5xx_then_success() -> None:
 def test_non_retryable_4xx_fails_without_retry() -> None:
     attempts = 0
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal attempts
         attempts += 1
-        return httpx.Response(404)
+        return httpx2.Response(404)
 
     ok = deliver_webhook(
         "t",
@@ -363,12 +363,12 @@ def test_non_retryable_4xx_fails_without_retry() -> None:
 def test_retryable_status_codes(status_code: int) -> None:
     attempts = 0
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            return httpx.Response(status_code)
-        return httpx.Response(200)
+            return httpx2.Response(status_code)
+        return httpx2.Response(200)
 
     ok = deliver_webhook(
         "t",
@@ -393,12 +393,12 @@ def test_connect_error_retries_until_exhausted() -> None:
             content: bytes,
             headers: dict[str, str],
             extensions: dict | None = None,
-        ) -> httpx.Response:
+        ) -> httpx2.Response:
             nonlocal attempts
             attempts += 1
             _ = content, headers, extensions
             msg = "connection refused"
-            raise httpx.ConnectError(msg)
+            raise httpx2.ConnectError(msg)
 
     ok = deliver_webhook(
         "t",
@@ -423,14 +423,14 @@ def test_timeout_error_retries() -> None:
             content: bytes,
             headers: dict[str, str],
             extensions: dict | None = None,
-        ) -> httpx.Response:
+        ) -> httpx2.Response:
             nonlocal attempts
             attempts += 1
             _ = content, headers, extensions
             if attempts == 1:
                 msg = "read timed out"
-                raise httpx.ReadTimeout(msg)
-            return httpx.Response(200)
+                raise httpx2.ReadTimeout(msg)
+            return httpx2.Response(200)
 
     ok = deliver_webhook(
         "t",
@@ -447,10 +447,10 @@ def test_timeout_error_retries() -> None:
 def test_redirect_limit_exceeded() -> None:
     hops = 0
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal hops
         hops += 1
-        return httpx.Response(
+        return httpx2.Response(
             307,
             headers={"Location": f"{request.url}/next{hops}"},
         )
@@ -470,10 +470,10 @@ def test_redirect_limit_exceeded() -> None:
 def test_private_opt_in_allows_http_delivery() -> None:
     seen = False
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal seen
         seen = True
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     ok = deliver_webhook(
         "t",
@@ -503,7 +503,7 @@ def test_default_deny_reason_matches_policy() -> None:
 
 
 def test_streamed_over_cap_body_stops_reading_and_completes() -> None:
-    from httpx._content import IteratorByteStream
+    from httpx2._content import IteratorByteStream
 
     chunk_reads = 0
     chunk_size = MAX_RESPONSE_BYTES // 2 + 1
@@ -523,9 +523,9 @@ def test_streamed_over_cap_body_stops_reading_and_completes() -> None:
             content: bytes,
             headers: dict[str, str],
             extensions: dict | None = None,
-        ) -> httpx.Response:
+        ) -> httpx2.Response:
             _ = content, headers, extensions
-            return httpx.Response(200, stream=IteratorByteStream(chunks()))
+            return httpx2.Response(200, stream=IteratorByteStream(chunks()))
 
     ok = deliver_webhook(
         "t",
@@ -542,9 +542,9 @@ def test_streamed_over_cap_body_stops_reading_and_completes() -> None:
 def test_cross_host_redirect_refused_without_foreign_request() -> None:
     urls: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         urls.append(str(request.url))
-        return httpx.Response(
+        return httpx2.Response(
             307,
             headers={"Location": "https://evil.example.invalid/steal"},
         )
@@ -574,12 +574,12 @@ def test_headers_rebuilt_per_retry_with_stable_webhook_id() -> None:
         captured_ids.append(headers.get("X-MiraMedia-Webhook-Id", ""))
         return headers
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            return httpx.Response(503)
-        return httpx.Response(200)
+            return httpx2.Response(503)
+        return httpx2.Response(200)
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(

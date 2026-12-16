@@ -8,9 +8,9 @@ import pytest
 
 from miramedia.metadata.backends import tmdb as tmdb_module
 from miramedia.metadata.backends.tmdb import TmdbMetadataProvider
-from miramedia.notifications.manager import NotificationManager
+from miramedia.notifications.manager import notification_manager
 
-_TMDB_DOWN = "tmdb down"
+_LEAKY_INTERNAL_DETAIL = "internal tmdb failure detail must not leak"
 
 
 def test_tmdb_backend_has_no_is_configured_guards() -> None:
@@ -38,11 +38,7 @@ def test_tmdb_api_error_calls_send_notification_without_is_configured(
         "miramedia.metadata.backends.tmdb.notification_manager.is_configured",
         forbid_is_configured,
     )
-    monkeypatch.setattr(
-        NotificationManager,
-        "_build_providers_uncached",
-        lambda _self: [],
-    )
+    monkeypatch.setattr(notification_manager, "providers", [], raising=False)
 
     provider = TmdbMetadataProvider.__new__(TmdbMetadataProvider)
     provider.primary_languages = []
@@ -53,16 +49,16 @@ def test_tmdb_api_error_calls_send_notification_without_is_configured(
             pass
 
         def info(self, **_kwargs: object) -> dict:
-            raise RuntimeError(_TMDB_DOWN)
+            raise RuntimeError(_LEAKY_INTERNAL_DETAIL)
 
     monkeypatch.setattr("miramedia.metadata.backends.tmdb.tmdbsimple.TV", _BoomTV)
 
-    with pytest.raises(RuntimeError, match=_TMDB_DOWN):
+    with pytest.raises(RuntimeError, match="TMDB API error during"):
         provider._TmdbMetadataProvider__get_show_metadata(123)
 
     assert send_calls == [
         (
             "TMDB API Error",
-            "Failed to fetch show metadata for ID 123 from TMDB. Error: tmdb down",
+            "Failed to fetch show metadata for ID 123 from TMDB. (RuntimeError)",
         )
     ]

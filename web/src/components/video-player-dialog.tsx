@@ -40,6 +40,8 @@ export function VideoPlayerDialog({
   triggerLabel,
   resumeFromMs,
   trigger,
+  open: openProp,
+  onOpenChange,
 }: {
   mediaType: "show" | "movie";
   mediaId: string;
@@ -55,8 +57,13 @@ export function VideoPlayerDialog({
   resumeFromMs?: number;
   /** Replaces the default play button. Use for poster/card triggers. */
   trigger?: React.ReactElement;
+  /** Controlled visibility. Omit it to keep the trigger-owned dialog. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = React.useState(false);
+  const isControlled = openProp !== undefined;
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+  const open = isControlled ? openProp : uncontrolledOpen;
   const [playerState, setPlayerState] = React.useState<PlayerState>("idle");
   const [errorMessage, setErrorMessage] = React.useState("");
   const [videoSrc, setVideoSrc] = React.useState<string | undefined>(undefined);
@@ -68,6 +75,7 @@ export function VideoPlayerDialog({
   const loadControllerRef = React.useRef<AbortController | null>(null);
   // True while the native <video> src is the HLS playlist (Safari warm-cache path).
   const usingHlsRef = React.useRef(false);
+  const fallbackTriedRef = React.useRef(false);
   const appliedResumeFromMsRef = React.useRef(false);
 
   const { downloads: downloadsEnabled } = useFeatures();
@@ -77,6 +85,17 @@ export function VideoPlayerDialog({
     mediaKind,
     enabled: open,
   });
+  const openRef = React.useRef(open);
+  const reporterRef = React.useRef(reporter);
+  const loadAndPlayRef = React.useRef<() => Promise<void>>(async () => {});
+  const cleanupRef = React.useRef<() => void>(() => {});
+  openRef.current = open;
+  reporterRef.current = reporter;
+
+  function setOpen(next: boolean) {
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  }
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "";
   const endpoint = mediaType === "movie" ? "movies" : "episodes";
@@ -153,8 +172,7 @@ export function VideoPlayerDialog({
     setPlayerState("idle");
     setErrorMessage("");
   }, []);
-
-  React.useEffect(() => () => cleanup(), [cleanup]);
+  cleanupRef.current = cleanup;
 
   async function waitForVideoElement(signal: AbortSignal) {
     await new Promise<void>((resolve, reject) => {
@@ -180,7 +198,11 @@ export function VideoPlayerDialog({
   }
 
   /** Mediabunny playback via UrlSource (range/HLS) or blob — no full-file download for URLs. */
-  async function playWithMediabunny(source: MediaStreamSource, signal: AbortSignal) {
+  async function playWithMediabunny(
+    source: MediaStreamSource,
+    signal: AbortSignal,
+    opts: { forceRemux?: boolean } = {},
+  ) {
     const mb = await import("@/lib/mediabunny");
     if (!mb.hasWebCodecsSupport()) {
       setErrorMessage("This browser cannot play this file.");
@@ -191,8 +213,10 @@ export function VideoPlayerDialog({
     const probe = await mb.probeMedia(source);
     if (signal.aborted) return;
 
-    const useNativeElement =
-      source.type === "url" && !mb.isHlsPlaylistUrl(source.url) && !probe.needsConversion;
+    // A replacement source needs its own metadata-time resume seek.
+    appliedResumeFromMsRef.current = false;
+    const direct = !opts.forceRemux && !probe.needsConversion;
+    const useNativeElement = source.type === "url" && !mb.isHlsPlaylistUrl(source.url) && direct;
 
     if (useNativeElement) {
       setVideoSrc(source.url);
@@ -200,7 +224,7 @@ export function VideoPlayerDialog({
       return;
     }
 
-    if (source.type === "blob" && !probe.needsConversion) {
+    if (source.type === "blob" && direct) {
       setVideoSrc(URL.createObjectURL(source.blob));
       setPlayerState("playing");
       return;
@@ -214,12 +238,23 @@ export function VideoPlayerDialog({
 
     const streamPlayer = new mb.StreamingPlayer(source, probe.duration);
     streamPlayerRef.current = streamPlayer;
+    streamPlayer.onFatalError = () => {
+      if (signal.aborted) return;
+      setErrorMessage("Playback failed");
+      setPlayerState("error");
+    };
     setVideoSrc(undefined);
     setPlayerState("playing");
     await waitForVideoElement(signal);
     const startSeconds = resumeFromMs != null ? resumeFromMs / 1000 : 0;
-    await streamPlayer.attach(videoRef.current!, startSeconds);
-    if (resumeFromMs != null) appliedResumeFromMsRef.current = true;
+    try {
+      await streamPlayer.attach(videoRef.current!, startSeconds, { signal });
+    } catch (err) {
+      streamPlayer.dispose();
+      if (streamPlayerRef.current === streamPlayer) streamPlayerRef.current = null;
+      throw err;
+    }
+    if (signal.aborted) return;
   }
 
   function canPlayHlsNatively(): boolean {
@@ -228,11 +263,13 @@ export function VideoPlayerDialog({
   }
 
   async function loadAndPlay() {
+    fallbackTriedRef.current = false;
     loadControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
     const { signal } = controller;
 
+    appliedResumeFromMsRef.current = false;
     setPlayerState("loading");
     setVideoReady(false);
 
@@ -266,9 +303,32 @@ export function VideoPlayerDialog({
       },
     });
   }
+  loadAndPlayRef.current = loadAndPlay;
+
+  // Open and close share this transition. A dialog that mounts already open
+  // still starts here. Close cancels both deferred frames before they start.
+  React.useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        if (cancelled || !openRef.current) return;
+        void loadAndPlayRef.current();
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(outer);
+      if (inner !== 0) cancelAnimationFrame(inner);
+      if (!openRef.current) reporterRef.current.flush("close");
+      cleanupRef.current();
+    };
+  }, [open]);
 
   // Native <video> failed — transcode/remux via Mediabunny with HTTP range reads.
   async function fallbackToMediabunny() {
+    fallbackTriedRef.current = true;
     loadControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
@@ -277,7 +337,7 @@ export function VideoPlayerDialog({
     usingHlsRef.current = false;
     try {
       setPlayerState("loading");
-      await playWithMediabunny({ type: "url", url: streamUrl }, signal);
+      await playWithMediabunny({ type: "url", url: streamUrl }, signal, { forceRemux: true });
     } catch (err: unknown) {
       const e = err as { name?: string; message?: string };
       if (e?.name === "AbortError") return;
@@ -285,16 +345,6 @@ export function VideoPlayerDialog({
       setErrorMessage(e?.message || "Playback failed");
       setPlayerState("error");
     }
-  }
-
-  function handleOpen(isOpen: boolean) {
-    setOpen(isOpen);
-    if (!isOpen) {
-      reporter.flush("close");
-      cleanup();
-      return;
-    }
-    requestAnimationFrame(() => requestAnimationFrame(() => loadAndPlay()));
   }
 
   function sampleFromVideo(video: HTMLVideoElement) {
@@ -354,30 +404,35 @@ export function VideoPlayerDialog({
     video.currentTime = 0;
   }
 
+  let dialogTrigger: React.ReactNode = null;
+  if (trigger) {
+    dialogTrigger = <DialogTrigger render={trigger} />;
+  } else if (!isControlled) {
+    dialogTrigger = (
+      <DialogTrigger
+        render={
+          <Button
+            variant={buttonVariant}
+            size={buttonSize}
+            className={cn(
+              buttonSize === "icon" ? "text-muted-foreground" : undefined,
+              buttonSize === "icon" && !buttonClassName ? "h-7 w-7" : undefined,
+              buttonClassName,
+            )}
+            aria-label={triggerLabel ?? "Play"}
+          />
+        }
+      >
+        <Play className={buttonSize === "icon" ? "size-4" : "h-3.5 w-3.5"} />
+        {triggerLabel && buttonSize !== "icon" ? <span>{triggerLabel}</span> : null}
+      </DialogTrigger>
+    );
+  }
+
   return (
-    <Dialog open={open} onOpenChange={handleOpen}>
-      {trigger ? (
-        <DialogTrigger render={trigger} />
-      ) : (
-        <DialogTrigger
-          render={
-            <Button
-              variant={buttonVariant}
-              size={buttonSize}
-              className={cn(
-                buttonSize === "icon" ? "text-muted-foreground" : undefined,
-                buttonSize === "icon" && !buttonClassName ? "h-7 w-7" : undefined,
-                buttonClassName,
-              )}
-              aria-label={triggerLabel ?? "Play"}
-            />
-          }
-        >
-          <Play className={buttonSize === "icon" ? "size-4" : "h-3.5 w-3.5"} />
-          {triggerLabel && buttonSize !== "icon" ? <span>{triggerLabel}</span> : null}
-        </DialogTrigger>
-      )}
-      <DialogContent className="flex max-h-[90vh] w-[95vw] max-w-6xl flex-col max-lg:top-0 max-lg:left-0 max-lg:h-dvh max-lg:max-h-none max-lg:w-screen max-lg:max-w-none max-lg:translate-x-0 max-lg:translate-y-0 max-lg:transform-none max-lg:rounded-none max-lg:pb-safe-b max-lg:data-[state=closed]:animate-none max-lg:data-[state=open]:animate-none sm:max-w-6xl">
+    <Dialog open={open} onOpenChange={setOpen}>
+      {dialogTrigger}
+      <DialogContent className="flex max-h-[90vh] w-[95vw] max-w-6xl flex-col max-lg:top-0 max-lg:left-0 max-lg:h-dvh max-lg:max-h-none max-lg:w-screen max-lg:max-w-none max-lg:translate-x-0 max-lg:translate-y-0 max-lg:transform-none max-lg:rounded-none max-lg:pb-safe-b max-lg:transition-none sm:max-w-6xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -413,7 +468,10 @@ export function VideoPlayerDialog({
                     // without hardware support, or a failed HLS playlist load (Safari
                     // warm-cache path). Fall back to mediabunny re-encode for both; if
                     // that fails too, fallbackToMediabunny surfaces the error UI.
-                    if (videoSrc === streamUrl || usingHlsRef.current) {
+                    if (fallbackTriedRef.current) {
+                      setErrorMessage("This browser cannot play this file.");
+                      setPlayerState("error");
+                    } else if (videoSrc === streamUrl || usingHlsRef.current) {
                       void fallbackToMediabunny();
                     }
                   }}

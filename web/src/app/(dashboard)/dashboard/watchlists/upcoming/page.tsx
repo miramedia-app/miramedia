@@ -15,7 +15,6 @@ import {
 import { WatchlistsPageShell } from "@/components/watchlists/watchlists-nav";
 import { UPCOMING_LABEL } from "@/components/watchlists/watchlists-routes";
 import { useFeatures, useFeaturesStatus } from "@/components/providers/features-provider";
-import apiClient from "@/lib/api/client";
 import type { ActiveFilter } from "@/components/data-list/types";
 import {
   filterUpcomingItems,
@@ -26,6 +25,7 @@ import {
   upcomingItemHref,
   type UpcomingSort,
 } from "@/lib/upcoming";
+import { getWatchlistsUpcoming } from "@/lib/api/gen/endpoints/watchlists/watchlists";
 
 export default function UpcomingPage() {
   const {
@@ -47,14 +47,8 @@ export default function UpcomingPage() {
 
   const upcomingQuery = useQuery({
     queryKey: ["watchlists", "upcoming", window?.start, window?.end],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/watchlists/upcoming", {
-        params: { query: { start: window!.start, end: window!.end } },
-        signal,
-      });
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) =>
+      getWatchlistsUpcoming({ start: window!.start, end: window!.end }, { signal }),
     staleTime: 60 * 1000,
     enabled: upcomingEnabled && window != null,
   });

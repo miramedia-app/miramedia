@@ -8,8 +8,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi_users import exceptions as user_exceptions
 
+from miramedia.auth import exceptions as user_exceptions
 from miramedia.auth.oauth_provider import (
     OAuthProviderConflictError,
     plan_legacy_oauth_migration,
@@ -109,7 +109,7 @@ def test_reconcile_legacy_oauth_account_renames_row() -> None:
 
     async def _lookup(oauth: str, _account_id: str) -> object:
         if oauth == KEY_DEFAULT:
-            raise user_exceptions.UserNotExists()
+            raise user_exceptions.UserNotFoundError()
         return user
 
     user_db.get_by_oauth_account = AsyncMock(side_effect=_lookup)

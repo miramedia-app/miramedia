@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from miramedia.diagnostics.schemas import DiagnosticsScheduledTask, DiagnosticsScheduler
-from miramedia.scheduler import (
-    _STARTUP_SCHEDULES,
-    background_broker,
-    get_dynamic_schedule_targets,
-    interactive_broker,
+from miramedia.diagnostics.schemas import (
+    DiagnosticsScheduledTask,
+    DiagnosticsScheduler,
+    DiagnosticsWorkerHealth,
+    DiagnosticsWorkerHealthWorker,
 )
+from miramedia.scheduler import scheduled_crons
+from miramedia.scheduler_worker_health import (
+    STALE_AFTER_SECONDS,
+    WORKER_ROLES,
+    WorkerHealthRow,
+    age_seconds_floor,
+    derive_worker_state,
+    public_error_class,
+    public_stop_reason,
+    read_worker_health_db_now,
+    read_worker_health_rows,
+)
+from miramedia.task_runtime import TASKS
 
 log = logging.getLogger(__name__)
 
@@ -23,18 +34,6 @@ log = logging.getLogger(__name__)
 def task_display_name(task_name: str) -> str:
     short = task_name.rsplit(":", 1)[-1].removesuffix("_task")
     return short.replace("_", " ")
-
-
-def _cron_from_schedule_payload(payload: object) -> str | None:
-    if isinstance(payload, str):
-        try:
-            payload = json.loads(payload)
-        except json.JSONDecodeError:
-            return None
-    if not isinstance(payload, dict):
-        return None
-    cron = payload.get("cron")
-    return str(cron) if cron else None
 
 
 async def _safe_rollback(db: AsyncSession) -> None:
@@ -65,15 +64,6 @@ async def _try_rows(db: AsyncSession, sql: str) -> list[dict[str, object]] | Non
     return out
 
 
-def _catalog_crons() -> dict[str, str]:
-    crons: dict[str, str] = {}
-    for task_name, entries in _STARTUP_SCHEDULES.items():
-        if entries and "cron" in entries[0]:
-            crons[task_name] = entries[0]["cron"]
-    crons.update(get_dynamic_schedule_targets())
-    return crons
-
-
 def _as_int(value: object) -> int | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -93,91 +83,154 @@ def _as_datetime(value: object) -> datetime | None:
     return value if isinstance(value, datetime) else None
 
 
-def _broker_for(task_name: str) -> str:
-    if task_name in interactive_broker.get_all_tasks():
-        return "interactive"
-    return "background"
+def _lane_for(task_name: str) -> str:
+    spec = TASKS.get(task_name)
+    return spec.lane if spec is not None else "background"
+
+
+def _worker_health_from_rows(
+    rows: list[WorkerHealthRow] | None,
+    db_now: datetime | None,
+) -> DiagnosticsWorkerHealth:
+    if rows is None:
+        return DiagnosticsWorkerHealth(
+            status="unknown",
+            published=None,
+            stale_after_seconds=STALE_AFTER_SECONDS,
+            db_now=None,
+            workers=None,
+        )
+    if not rows:
+        return DiagnosticsWorkerHealth(
+            status="ok",
+            published=False,
+            stale_after_seconds=STALE_AFTER_SECONDS,
+            db_now=db_now,
+            workers=[
+                DiagnosticsWorkerHealthWorker(
+                    role=role,
+                    state="unknown",
+                    owner_epoch=None,
+                    observed_at=None,
+                    age_seconds=None,
+                    error_class=None,
+                    stop_reason=None,
+                )
+                for role in WORKER_ROLES
+            ],
+        )
+    by_role = {row.role: row for row in rows}
+    workers: list[DiagnosticsWorkerHealthWorker] = []
+    for role in WORKER_ROLES:
+        row = by_role.get(role)
+        if row is None:
+            workers.append(
+                DiagnosticsWorkerHealthWorker(
+                    role=role,
+                    state="unknown",
+                    owner_epoch=None,
+                    observed_at=None,
+                    age_seconds=None,
+                    error_class=None,
+                    stop_reason=None,
+                )
+            )
+            continue
+        state = derive_worker_state(row.phase, row.observed_at, db_now)
+        workers.append(
+            DiagnosticsWorkerHealthWorker(
+                role=role,
+                state=state,
+                owner_epoch=row.owner_epoch,
+                observed_at=row.observed_at,
+                age_seconds=age_seconds_floor(row.observed_at, db_now),
+                error_class=public_error_class(state, row.error_class),
+                stop_reason=public_stop_reason(state, row.stop_reason),
+            )
+        )
+    return DiagnosticsWorkerHealth(
+        status="ok",
+        published=True,
+        stale_after_seconds=STALE_AFTER_SECONDS,
+        db_now=db_now,
+        workers=workers,
+    )
+
+
+async def _collect_worker_health(db: AsyncSession) -> DiagnosticsWorkerHealth:
+    rows, db_now = await read_worker_health_rows(db)
+    if rows is None:
+        return _worker_health_from_rows(None, None)
+    if not rows:
+        db_now = await read_worker_health_db_now(db)
+        if db_now is None:
+            return _worker_health_from_rows(None, None)
+        return _worker_health_from_rows([], db_now)
+    if db_now is None:
+        db_now = await read_worker_health_db_now(db)
+        if db_now is None:
+            return _worker_health_from_rows(None, None)
+    return _worker_health_from_rows(rows, db_now)
 
 
 async def get_scheduler_diagnostics(db: AsyncSession) -> DiagnosticsScheduler:
-    catalog = _catalog_crons()
+    catalog = scheduled_crons()
     schedule_rows = await _try_rows(
-        db,
-        "SELECT task_name, schedule, created_at, updated_at FROM taskiq_schedulers",
+        db, "SELECT schedule_name, schedule FROM dbos.workflow_schedules"
     )
     schedules_loaded = schedule_rows is not None
-    overlay: dict[str, dict[str, object]] = {}
+    stored_crons: dict[str, str] = {}
     for row in schedule_rows or []:
-        name = str(row.get("task_name") or "")
-        if not name:
-            continue
-        overlay[name] = row
+        name = str(row.get("schedule_name") or "")
+        if name:
+            stored_crons[name] = str(row.get("schedule") or "")
 
+    # Waiting jobs per task and lane. Scheduled runs wait under the cron
+    # wrapper workflow, so they count toward the lane total only.
+    queue_rows = await _try_rows(
+        db,
+        "SELECT name, queue_name, count(*)::int AS queued "
+        "FROM dbos.workflow_status "
+        "WHERE status IN ('ENQUEUED', 'DELAYED') "
+        "AND queue_name IN ('interactive', 'background') "
+        "GROUP BY name, queue_name",
+    )
     queued_by_task: dict[str, int] = {}
-    queue_background: int | None = None
-    queue_interactive: int | None = None
-    queue_sql = {
-        background_broker.table_name: (
-            "SELECT task_name, count(*)::int AS queued "
-            "FROM taskiq_messages_background GROUP BY task_name"
-        ),
-        interactive_broker.table_name: (
-            "SELECT task_name, count(*)::int AS queued "
-            "FROM taskiq_messages_interactive GROUP BY task_name"
-        ),
-    }
-    for table, attr in (
-        (background_broker.table_name, "background"),
-        (interactive_broker.table_name, "interactive"),
-    ):
-        sql = queue_sql.get(table)
-        if sql is None:
-            continue
-        rows = await _try_rows(db, sql)
-        if rows is None:
-            continue
-        total = 0
-        for row in rows:
-            name = str(row.get("task_name") or "")
+    lane_totals: dict[str, int] | None = None
+    if queue_rows is not None:
+        lane_totals = {"interactive": 0, "background": 0}
+        for row in queue_rows:
             count = _as_int0(row.get("queued"))
-            total += count
-            if name:
+            lane = str(row.get("queue_name") or "")
+            if lane in lane_totals:
+                lane_totals[lane] += count
+            name = str(row.get("name") or "")
+            if name in TASKS:
                 queued_by_task[name] = queued_by_task.get(name, 0) + count
-        if attr == "background":
-            queue_background = total
-        else:
-            queue_interactive = total
 
-    names = set(catalog) | set(overlay)
+    names = (set(catalog) | set(stored_crons)) & set(TASKS)
     tasks: list[DiagnosticsScheduledTask] = []
     for task_name in names:
-        row = overlay.get(task_name, {})
-        cron = _cron_from_schedule_payload(row.get("schedule")) or catalog.get(
-            task_name
-        )
-        broker = _broker_for(task_name)
+        lane = _lane_for(task_name)
         queued = queued_by_task.get(task_name)
-        if queued is None and (
-            (broker == "background" and queue_background is not None)
-            or (broker == "interactive" and queue_interactive is not None)
-        ):
+        if queued is None and lane_totals is not None:
             queued = 0
         tasks.append(
             DiagnosticsScheduledTask(
                 task_name=task_name,
                 display_name=task_display_name(task_name),
-                broker="interactive" if broker == "interactive" else "background",
-                cron=cron,
+                broker="interactive" if lane == "interactive" else "background",
+                cron=stored_crons.get(task_name) or catalog.get(task_name),
                 queued=queued,
-                schedule_created_at=_as_datetime(row.get("created_at")),
-                schedule_updated_at=_as_datetime(row.get("updated_at")),
             )
         )
     tasks.sort(key=lambda item: item.display_name)
+    worker_health = await _collect_worker_health(db)
     return DiagnosticsScheduler(
         generated_at=datetime.now(UTC),
         tasks=tasks,
-        queue_background=queue_background,
-        queue_interactive=queue_interactive,
+        queue_background=None if lane_totals is None else lane_totals["background"],
+        queue_interactive=None if lane_totals is None else lane_totals["interactive"],
         schedules_loaded=schedules_loaded,
+        worker_health=worker_health,
     )

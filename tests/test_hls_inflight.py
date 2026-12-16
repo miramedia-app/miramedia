@@ -25,8 +25,18 @@ def _run(coro: Any) -> Any:
 @pytest.fixture(autouse=True)
 def _reset_inflight() -> Iterator[None]:
     transcode._inflight.clear()
+    transcode._warm_tasks.clear()
+    transcode._readiness_tasks.clear()
+    transcode._hls_shutdown_active = False
+    transcode._hls_shutdown_pass = None
+    transcode._hls_cleanup_errors.clear()
     yield
     transcode._inflight.clear()
+    transcode._warm_tasks.clear()
+    transcode._readiness_tasks.clear()
+    transcode._hls_shutdown_active = False
+    transcode._hls_shutdown_pass = None
+    transcode._hls_cleanup_errors.clear()
 
 
 @pytest.fixture

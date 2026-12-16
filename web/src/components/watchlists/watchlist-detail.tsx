@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -7,6 +8,7 @@ import {
   ArrowUp,
   EllipsisVertical,
   ListChecks,
+  Play,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
@@ -32,7 +34,7 @@ import {
   useWatchlist,
 } from "@/hooks/use-watchlists";
 import { importedFileRowActions } from "@/lib/media-download";
-import type { WatchlistItemView } from "@/lib/watchlists";
+import type { WatchlistItemView, WatchlistPlayTarget } from "@/lib/watchlists";
 import {
   showStatusCopy,
   upNextPlayLabel,
@@ -79,10 +81,58 @@ export function getMoveControlState(
   return { disabled, label };
 }
 
+type PlaybackSession = {
+  fileId: string;
+  mediaId: string;
+  mediaType: "movie" | "show";
+  title: string;
+  resumeFromMs?: number;
+};
+
+function sessionFromTarget(target: WatchlistPlayTarget): PlaybackSession {
+  return {
+    fileId: target.fileId,
+    mediaId: target.mediaId,
+    mediaType: target.mediaType,
+    title: target.title,
+    resumeFromMs: target.resumeFromMs && target.resumeFromMs > 0 ? target.resumeFromMs : undefined,
+  };
+}
+
 export function WatchlistDetail({ watchlistId }: { watchlistId: string }) {
   const detailQuery = useWatchlist(watchlistId);
   const removeItem = useRemoveWatchlistItem();
   const reorderItem = useReorderWatchlistItem();
+  const [session, setSession] = useState<PlaybackSession | null>(null);
+  const [playerOpen, setPlayerOpen] = useState(false);
+  const playerOpenRef = useRef(false);
+
+  const setPlayerOpenState = useCallback((next: boolean) => {
+    playerOpenRef.current = next;
+    setPlayerOpen(next);
+  }, []);
+
+  function launch(target: WatchlistPlayTarget) {
+    setSession((current) => {
+      if (playerOpenRef.current && current?.fileId === target.fileId) return current;
+      return sessionFromTarget(target);
+    });
+    setPlayerOpenState(true);
+  }
+
+  const player = session ? (
+    // The player stays outside the list. A query update must not unmount it.
+    <VideoPlayerDialog
+      key={session.fileId}
+      open={playerOpen}
+      onOpenChange={setPlayerOpenState}
+      mediaType={session.mediaType}
+      mediaId={session.mediaId}
+      fileId={session.fileId}
+      title={session.title}
+      resumeFromMs={session.resumeFromMs}
+    />
+  ) : null;
 
   const items = detailQuery.data?.items ?? [];
   const viewState = getWatchlistDetailViewState({
@@ -94,80 +144,93 @@ export function WatchlistDetail({ watchlistId }: { watchlistId: string }) {
 
   if (viewState === "pending") {
     return (
-      <div className="space-y-6" aria-busy="true">
-        <div className="h-48 rounded-lg bg-muted/30" />
-        {Array.from({ length: 3 }).map((_, index) => (
-          <div key={index} className="h-20 rounded-lg bg-muted/30" />
-        ))}
-      </div>
+      <>
+        {player}
+        <div className="space-y-6" aria-busy="true">
+          <div className="h-48 rounded-lg bg-muted/30" />
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="h-20 rounded-lg bg-muted/30" />
+          ))}
+        </div>
+      </>
     );
   }
 
   if (viewState === "not-found") {
     return (
-      <DataListEmpty
-        icon={<ListChecks />}
-        title="Watchlist not found"
-        description="This list may have been deleted or you may not have access."
-        action={
-          <Button variant="outline" size="sm" render={<Link href={WATCHLISTS_BASE} />}>
-            Back to Watchlists
-          </Button>
-        }
-      />
+      <>
+        {player}
+        <DataListEmpty
+          icon={<ListChecks />}
+          title="Watchlist not found"
+          description="This list may have been deleted or you may not have access."
+          action={
+            <Button variant="outline" size="sm" render={<Link href={WATCHLISTS_BASE} />}>
+              Back to Watchlists
+            </Button>
+          }
+        />
+      </>
     );
   }
 
   if (viewState === "error") {
     return (
-      <div role="alert">
-        <DataListEmpty
-          icon={<TriangleAlert />}
-          title="Watchlist could not be loaded"
-          description="Check that the backend is reachable, then retry."
-          action={
-            <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      </div>
+      <>
+        {player}
+        <div role="alert">
+          <DataListEmpty
+            icon={<TriangleAlert />}
+            title="Watchlist could not be loaded"
+            description="Check that the backend is reachable, then retry."
+            action={
+              <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        </div>
+      </>
     );
   }
 
   const detail = detailQuery.data!;
 
   return (
-    <div className="space-y-8">
-      <WatchlistDetailHero detail={detail} />
+    <>
+      {player}
+      <div className="space-y-8">
+        <WatchlistDetailHero detail={detail} />
 
-      {viewState === "empty" ? (
-        <DataListEmpty
-          icon={<ListChecks />}
-          title="This list is empty"
-          description="Add movies, shows, or episodes from their detail pages."
-        />
-      ) : (
-        <ul className="divide-y border-y">
-          {items.map((item, index) => (
-            <WatchlistItemRow
-              key={item.id}
-              item={item}
-              index={index}
-              total={items.length}
-              onRemove={() => removeItem.mutate({ watchlistId, itemId: item.id })}
-              onMove={(direction) =>
-                reorderItem
-                  .mutateSerialized({ watchlistId, itemId: item.id, direction })
-                  .catch(() => {
-                    // Failure UX (toast + optimistic rollback) is handled by the mutation's onError.
-                  })
-              }
-            />
-          ))}
-        </ul>
-      )}
-    </div>
+        {viewState === "empty" ? (
+          <DataListEmpty
+            icon={<ListChecks />}
+            title="This list is empty"
+            description="Add movies, shows, or episodes from their detail pages."
+          />
+        ) : (
+          <ul className="divide-y border-y">
+            {items.map((item, index) => (
+              <WatchlistItemRow
+                key={item.id}
+                item={item}
+                index={index}
+                total={items.length}
+                onPlay={launch}
+                onRemove={() => removeItem.mutate({ watchlistId, itemId: item.id })}
+                onMove={(direction) =>
+                  reorderItem
+                    .mutateSerialized({ watchlistId, itemId: item.id, direction })
+                    .catch(() => {
+                      // Failure UX (toast + optimistic rollback) is handled by the mutation's onError.
+                    })
+                }
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -175,12 +238,14 @@ function WatchlistItemRow({
   item,
   index,
   total,
+  onPlay,
   onRemove,
   onMove,
 }: {
   item: WatchlistItemView;
   index: number;
   total: number;
+  onPlay: (target: WatchlistPlayTarget) => void;
   onRemove: () => void;
   onMove: (direction: "up" | "down") => void;
 }) {
@@ -236,21 +301,16 @@ function WatchlistItemRow({
                 durationMs={durationMs}
               />
               {showPlayer ? (
-                <VideoPlayerDialog
-                  mediaType={playTarget.mediaType}
-                  mediaId={playTarget.mediaId}
-                  fileId={playTarget.fileId}
-                  title={playTarget.title}
-                  resumeFromMs={
-                    playTarget.resumeFromMs && playTarget.resumeFromMs > 0
-                      ? playTarget.resumeFromMs
-                      : undefined
-                  }
-                  buttonVariant="ghost"
-                  buttonSize="icon"
-                  buttonClassName="min-h-11 min-w-11"
-                  triggerLabel={upNextPlayLabel(playTarget.resumeFromMs ?? 0, durationMs)}
-                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="min-h-11 min-w-11 text-muted-foreground"
+                  aria-label={upNextPlayLabel(playTarget.resumeFromMs ?? 0, durationMs)}
+                  onClick={() => onPlay(playTarget)}
+                >
+                  <Play className="size-4" />
+                </Button>
               ) : null}
               {showDownload ? (
                 <DirectDownloadAction

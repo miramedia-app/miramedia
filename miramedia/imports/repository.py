@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import enum
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -261,6 +263,57 @@ WHERE directory = :directory
 RETURNING directory
 """
 
+# Lock every cache row in directory order before the conditional writes.
+# PostgreSQL does not promise a lock order unless ORDER BY is present, and a
+# manual claim UPDATE locks one of these rows. Same-order locks avoid a
+# deadlock cycle. https://www.postgresql.org/docs/17/explicit-locking.html
+RECONCILE_LOCK_SCAN_CACHE_SQL = """
+SELECT directory
+FROM scan_result_cache
+ORDER BY directory
+FOR UPDATE
+"""
+
+RECONCILE_UPDATE_SCAN_CACHE_SQL = """
+UPDATE scan_result_cache AS q
+SET payload = v.payload::jsonb,
+    scanned_at = CAST(:scanned_at AS timestamptz)
+FROM {values_from}
+WHERE q.directory = v.directory
+  AND q.payload = v.expected_payload::jsonb
+  AND q.payload->>'status' IS DISTINCT FROM 'queued'
+RETURNING q.directory
+"""
+
+RECONCILE_DELETE_SCAN_CACHE_SQL = """
+DELETE FROM scan_result_cache AS q
+USING {values_from}
+WHERE q.directory = v.directory
+  AND q.payload = v.expected_payload::jsonb
+  AND q.payload->>'status' IS DISTINCT FROM 'queued'
+RETURNING q.directory
+"""
+
+RECONCILE_INSERT_SCAN_CACHE_SQL = """
+INSERT INTO scan_result_cache (id, directory, payload, scanned_at)
+SELECT v.id::uuid,
+       v.directory,
+       v.payload::jsonb,
+       CAST(:scanned_at AS timestamptz)
+FROM {values_from}
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM scan_result_cache AS existing
+    WHERE existing.directory = v.directory
+)
+AND NOT EXISTS (
+    SELECT 1
+    FROM ignored_import_path AS ignored
+    WHERE ignored.path = v.directory
+)
+RETURNING directory
+"""
+
 RESET_IMPORT_BATCH_IF_IDLE_SQL = """
 UPDATE import_batch SET total = 0
 WHERE id = :id AND total <> 0 AND NOT EXISTS (
@@ -353,6 +406,69 @@ def _chunked[T](items: list[T], size: int) -> list[list[T]]:
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
+def _is_active_scan_claim(payload: dict) -> bool:
+    """A queued row belongs to a manual worker, not to the scanner."""
+    return payload.get("status") == "queued"
+
+
+def _json_text(payload: dict) -> str:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+@dataclass(frozen=True)
+class ScanCacheReconciliationPlan:
+    """Conditional writes for one scan publish.
+
+    ``updates`` and ``deletes`` carry the snapshot payload. The SQL applies
+    them only when the live row is still that payload. ``inserts`` are
+    directories that were absent from the snapshot.
+    """
+
+    updates: tuple[tuple[str, dict, dict], ...]
+    deletes: tuple[tuple[str, dict], ...]
+    inserts: tuple[tuple[str, dict], ...]
+
+
+def plan_scan_cache_reconciliation(
+    snapshot: dict[str, dict],
+    discovered: list[tuple[str, dict]],
+) -> ScanCacheReconciliationPlan:
+    """Choose cache writes from the pre-publish snapshot and scan output.
+
+    Active queued claims are left untouched, including claims that the scan
+    no longer discovers. A directory that was in the snapshot is never
+    inserted again, so a path removed after the snapshot stays removed.
+    A newer terminal payload does not match the snapshot, and the SQL then
+    skips the stale discovered write.
+    """
+    discovered_map = dict(discovered)
+
+    updates: list[tuple[str, dict, dict]] = []
+    deletes: list[tuple[str, dict]] = []
+    for directory in sorted(snapshot):
+        current = snapshot[directory]
+        if _is_active_scan_claim(current):
+            continue
+        new_payload = discovered_map.get(directory)
+        if new_payload is None:
+            deletes.append((directory, current))
+            continue
+        if new_payload != current:
+            updates.append((directory, current, new_payload))
+
+    inserts = [
+        (directory, payload)
+        for directory, payload in discovered_map.items()
+        if directory not in snapshot
+    ]
+
+    return ScanCacheReconciliationPlan(
+        updates=tuple(updates),
+        deletes=tuple(deletes),
+        inserts=tuple(inserts),
+    )
+
+
 class ImportsRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -364,6 +480,10 @@ class ImportsRepository:
 
         Single-statement bulk insert. Previously this loop-added one row
         per item which round-trips per row on flush.
+
+        This remains the administrative clear (``replace_scan_cache([])``).
+        The library scanner must call :meth:`reconcile_scan_cache` so a live
+        manual claim is not deleted.
         """
         await self.db.execute(delete(ScanResultCache))
         if items:
@@ -382,6 +502,105 @@ class ImportsRepository:
         from miramedia.imports.queue_hooks import schedule_import_queue_rebuild
 
         schedule_import_queue_rebuild()
+
+    async def list_scan_cache_snapshot(self) -> dict[str, dict]:
+        """Copy every cache payload before a scan is allowed to publish.
+
+        The copy is detached from the live row. A later claim updates the
+        database row and must not change this snapshot.
+        """
+        stmt = select(ScanResultCache.directory, ScanResultCache.payload).order_by(
+            ScanResultCache.directory
+        )
+        result = await self.db.execute(stmt)
+        return {row.directory: copy.deepcopy(dict(row.payload)) for row in result.all()}
+
+    async def reconcile_scan_cache(
+        self,
+        items: list[tuple[str, dict]],
+        snapshot: dict[str, dict],
+    ) -> None:
+        """Merge scan output into the cache without erasing newer claims.
+
+        One short transaction locks cache rows in directory order, then
+        applies :func:`plan_scan_cache_reconciliation` with payload equality.
+        Re-reading the rows and then deleting every row is not used: a claim
+        can commit between that read and the delete. The queue rebuild is
+        scheduled once, after commit.
+
+        AsyncSession.execute is the SQLAlchemy 2.0 async API:
+        https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html
+        """
+        plan = plan_scan_cache_reconciliation(snapshot, items)
+        scanned_at = datetime.now(UTC)
+        try:
+            await self._apply_scan_cache_reconciliation(plan, scanned_at=scanned_at)
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        from miramedia.imports.queue_hooks import schedule_import_queue_rebuild
+
+        schedule_import_queue_rebuild()
+
+    async def _apply_scan_cache_reconciliation(
+        self,
+        plan: ScanCacheReconciliationPlan,
+        *,
+        scanned_at: datetime,
+    ) -> None:
+        await self.db.execute(text(RECONCILE_LOCK_SCAN_CACHE_SQL))
+        await self._execute_reconcile_values(
+            RECONCILE_UPDATE_SCAN_CACHE_SQL,
+            rows=[
+                (directory, _json_text(expected), _json_text(payload))
+                for directory, expected, payload in plan.updates
+            ],
+            fields=("directory", "expected_payload", "payload"),
+            prefix="reconcile_update",
+            extra={"scanned_at": scanned_at},
+        )
+        await self._execute_reconcile_values(
+            RECONCILE_DELETE_SCAN_CACHE_SQL,
+            rows=[
+                (directory, _json_text(expected))
+                for directory, expected in plan.deletes
+            ],
+            fields=("directory", "expected_payload"),
+            prefix="reconcile_delete",
+            extra={},
+        )
+        await self._execute_reconcile_values(
+            RECONCILE_INSERT_SCAN_CACHE_SQL,
+            rows=[
+                (str(uuid.uuid4()), directory, _json_text(payload))
+                for directory, payload in plan.inserts
+            ],
+            fields=("id", "directory", "payload"),
+            prefix="reconcile_insert",
+            extra={"scanned_at": scanned_at},
+        )
+
+    async def _execute_reconcile_values(
+        self,
+        template: str,
+        *,
+        rows: list[tuple[object, ...]],
+        fields: tuple[str, ...],
+        prefix: str,
+        extra: dict[str, object],
+    ) -> None:
+        for chunk in _chunked(rows, _RECLAIM_BATCH_CHUNK_SIZE):
+            values_from, params = _build_values_from_clause(
+                rows=chunk,
+                fields=fields,
+                prefix=prefix,
+            )
+            params.update(extra)
+            await self.db.execute(
+                text(template.format(values_from=values_from)), params
+            )
 
     async def get_scan_cache_entry(self, directory: str) -> dict | None:
         """Exact-key lookup for one scan-cache row."""
@@ -899,23 +1118,6 @@ class ImportsRepository:
         schedule_scan_queue_sync(directory)
         return True
 
-    async def list_terminal_scan_cache(self) -> list[tuple[str, dict]]:
-        """(directory, payload) pairs in a terminal state (imported or
-        failed) — carried across a full rescan so finished / needs-attention
-        rows don't vanish when the dir is no longer detected.
-
-        Filter pushed into SQL via the functional ``payload->>'status'``
-        index added in revision e2f3a4b5c6d7 — avoids a full table scan +
-        Python-side filter on large libraries.
-        """
-        from sqlalchemy import text
-
-        stmt = select(ScanResultCache.directory, ScanResultCache.payload).where(
-            text("payload->>'status' IN ('imported','failed')")
-        )
-        result = await self.db.execute(stmt)
-        return [(row.directory, row.payload) for row in result.all()]
-
     # ---- scan run singleton -----------------------------------------------
 
     async def get_scan_run(self) -> ScanRunStatus:
@@ -978,8 +1180,12 @@ class ImportsRepository:
         )
         await self.db.commit()
 
-    async def remove_ignored_path(self, path: str) -> bool:
-        stmt = delete(IgnoredImportPath).where(IgnoredImportPath.path == path)
+    async def list_ignored_path_rows(self) -> list[IgnoredImportPath]:
+        stmt = select(IgnoredImportPath).order_by(IgnoredImportPath.created_at.desc())
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def remove_ignored_path(self, ignored_id: uuid.UUID) -> bool:
+        stmt = delete(IgnoredImportPath).where(IgnoredImportPath.id == ignored_id)
         result = await self.db.execute(stmt)
         await self.db.commit()
         return (result.rowcount or 0) > 0

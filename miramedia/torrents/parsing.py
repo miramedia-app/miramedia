@@ -462,12 +462,17 @@ def match_subtitle_file(
     return parse_subtitle_filename(filename)
 
 
+def is_sample_or_extra_name(name: str) -> bool:
+    """True when a single file or directory NAME looks like a sample/extra."""
+    return _SAMPLE_RE.search(name) is not None
+
+
 def is_sample_or_extra(path: Path) -> bool:
     """True for sample/trailer/extras/etc. files we should ignore."""
-    if _SAMPLE_RE.search(path.name):
+    if is_sample_or_extra_name(path.name):
         return True
     # Files under an "extras" / "featurettes" subdir
-    return any(_SAMPLE_RE.search(part) for part in path.parts[:-1])
+    return any(is_sample_or_extra_name(part) for part in path.parts[:-1])
 
 
 def is_video_file(path: Path) -> bool:
@@ -481,7 +486,7 @@ def is_video_file(path: Path) -> bool:
 # — "com" (site tags: "[rarbg.com]"), "scr" (screener), "bat" ("The Bat 1959")
 # and "jar" all have legitimate uses in release names and are excluded, since a
 # false positive here silently blocks a real download.
-_EXECUTABLE_TITLE_TOKENS = (
+EXECUTABLE_TITLE_TOKENS = (
     "exe",
     "msi",
     "lnk",
@@ -498,7 +503,7 @@ _EXECUTABLE_TITLE_TOKENS = (
 
 _MALWARE_TITLE_RE = re.compile(
     r"(?:^|[\s._()\[\]-])(?:"
-    + "|".join(_EXECUTABLE_TITLE_TOKENS)
+    + "|".join(EXECUTABLE_TITLE_TOKENS)
     + r")(?:$|[\s._()\[\]-])",
     re.IGNORECASE,
 )

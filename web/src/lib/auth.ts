@@ -2,7 +2,9 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 
-import apiClient from "@/lib/api/client";
+import { ApiError } from "@/lib/api/fetch";
+import { authCookieLogout } from "@/lib/api/gen/endpoints/auth/auth";
+import { oauthOidcCookieAuthorize } from "@/lib/api/gen/endpoints/openid/openid";
 import { authCoordinator, authTransition } from "@/lib/auth-generation";
 
 /**
@@ -135,7 +137,13 @@ export function hardNavigate(path: string): boolean {
 export async function handleLogout(queryClient: QueryClient) {
   try {
     await beginAuthTransition(queryClient);
-    await apiClient.POST("/api/v1/auth/cookie/logout");
+    try {
+      await authCookieLogout();
+    } catch (err) {
+      // An HTTP failure is not fatal (we leave either way); a transport failure
+      // still propagates, as before.
+      if (!(err instanceof ApiError)) throw err;
+    }
   } finally {
     hardNavigate("/login");
   }
@@ -153,14 +161,13 @@ export async function handleLogout(queryClient: QueryClient) {
  * the old session.
  */
 export async function handleOauth(queryClient: QueryClient, toastError: (msg: string) => void) {
-  const { error, data } = await apiClient.GET("/api/v1/auth/oauth/authorize", {
-    params: {
-      query: {
-        scopes: ["openid", "email", "profile"],
-      },
-    },
-  });
-  if (!error && data?.authorization_url) {
+  let data: Awaited<ReturnType<typeof oauthOidcCookieAuthorize>> | undefined;
+  try {
+    data = await oauthOidcCookieAuthorize({ scopes: ["openid", "email", "profile"] });
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+  }
+  if (data?.authorization_url) {
     await beginAuthTransition(queryClient);
     if (!hardNavigate(data.authorization_url)) {
       toastError("Could not open the OAuth provider.");

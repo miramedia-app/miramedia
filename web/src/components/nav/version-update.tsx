@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import apiClient from "@/lib/api/client";
+import { getUpdates } from "@/lib/api/gen/endpoints/system/system";
 
 const DISMISS_KEY = "mm.update.dismissed";
 const LEGACY_DISMISS_PREFIX = "mm.update.dismissed.";
@@ -41,11 +41,7 @@ function writeDismiss(target: string | null) {
 export function VersionUpdate() {
   const { data, isError } = useQuery({
     queryKey: ["system", "updates"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/system/updates", { signal });
-      if (error) throw error;
-      return data ?? null;
-    },
+    queryFn: async ({ signal }) => (await getUpdates(undefined, { signal })) ?? null,
     retry: 1,
     staleTime: 60 * 60 * 1000,
   });

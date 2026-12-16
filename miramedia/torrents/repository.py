@@ -39,8 +39,14 @@ from miramedia.torrents.models import (
     TorrentBlock,
     TorrentHistory,
 )
+from miramedia.torrents.schemas import (
+    HashConflictMode,
+    SaveTorrentOutcome,
+    TorrentHistoryOutcome,
+    TorrentId,
+    TorrentStatus,
+)
 from miramedia.torrents.schemas import Torrent as TorrentSchema
-from miramedia.torrents.schemas import TorrentHistoryOutcome, TorrentId, TorrentStatus
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +89,22 @@ class TorrentRepository:
             return None
         return ShowSchema.model_validate(result)
 
-    async def save_torrent(self, torrent: TorrentSchema) -> TorrentSchema:
+    async def save_torrent(
+        self,
+        torrent: TorrentSchema,
+        *,
+        on_hash_conflict: HashConflictMode = "merge",
+    ) -> TorrentSchema:
+        return (
+            await self.save_torrent_outcome(torrent, on_hash_conflict=on_hash_conflict)
+        ).torrent
+
+    async def save_torrent_outcome(
+        self,
+        torrent: TorrentSchema,
+        *,
+        on_hash_conflict: HashConflictMode = "merge",
+    ) -> SaveTorrentOutcome:
         # Atomic upsert keyed on the unique ``hash`` column. INSERT...ON
         # CONFLICT DO UPDATE avoids the race between a select-then-insert
         # pattern (two concurrent callers with the same hash would both
@@ -94,28 +115,52 @@ class TorrentRepository:
         payload = torrent.model_dump(
             exclude={"progress", "num_peers", "num_seeds", "download_speed"}
         )
-        stmt = (
-            pg_insert(Torrent.__table__)
-            .values(**payload)
-            .on_conflict_do_update(
-                index_elements=["hash"],
-                set_={
-                    "status": payload.get("status"),
-                    "title": payload.get("title"),
-                    "quality": payload.get("quality"),
-                    "usenet": payload.get("usenet"),
-                },
+        if on_hash_conflict == "preserve":
+            stmt = (
+                pg_insert(Torrent.__table__)
+                .values(**payload)
+                .on_conflict_do_nothing(index_elements=["hash"])
+                .returning(Torrent.__table__.c.id)
             )
-            .returning(Torrent.__table__.c.id)
-        )
-        result_id = (await self.db.execute(stmt)).scalar_one()
+            result_id = (await self.db.execute(stmt)).scalar_one_or_none()
+            inserted = result_id is not None
+            if not inserted:
+                row = (
+                    await self.db.execute(
+                        select(Torrent).where(Torrent.hash == payload["hash"])
+                    )
+                ).scalar_one()
+                result_id = row.id
+        else:
+            stmt = (
+                pg_insert(Torrent.__table__)
+                .values(**payload)
+                .on_conflict_do_update(
+                    index_elements=["hash"],
+                    set_={
+                        "status": payload.get("status"),
+                        "title": payload.get("title"),
+                        "quality": payload.get("quality"),
+                        "usenet": payload.get("usenet"),
+                    },
+                )
+                .returning(
+                    Torrent.__table__.c.id,
+                    text("(xmax = 0) AS inserted"),
+                )
+            )
+            row = (await self.db.execute(stmt)).one()
+            result_id = row.id
+            inserted = bool(row.inserted)
         await self.db.commit()
-        row = (
+        saved = (
             (await self.db.execute(select(Torrent).where(Torrent.id == result_id)))
             .unique()
             .scalar_one()
         )
-        return TorrentSchema.model_validate(row)
+        return SaveTorrentOutcome(
+            torrent=TorrentSchema.model_validate(saved), inserted=inserted
+        )
 
     async def get_all_torrents(self) -> list[TorrentSchema]:
         stmt = select(Torrent)
@@ -166,15 +211,15 @@ class TorrentRepository:
         """
         from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-        norm = self._normalize_hash(torrent.hash) if torrent.hash else None
-        if norm is None:
+        info_hash = self._history_info_hash(torrent)
+        if info_hash is None and not torrent.usenet:
             return
         stmt = (
             pg_insert(TorrentHistory.__table__)
             .values(
                 id=uuid.uuid4(),
                 torrent_id=torrent.id,
-                info_hash=norm,
+                info_hash=info_hash,
                 title=torrent.title,
                 quality=torrent.quality,
                 usenet=torrent.usenet,
@@ -203,6 +248,24 @@ class TorrentRepository:
                 },
             )
         )
+        if torrent.usenet:
+            await self._upsert_usenet_history_row(
+                torrent,
+                base_values={
+                    "title": torrent.title,
+                    "quality": torrent.quality,
+                    "usenet": torrent.usenet,
+                    "media_type": media_type,
+                    "media_id": media_id,
+                    "media_name": media_name,
+                    "media_year": media_year,
+                    "outcome": TorrentHistoryOutcome.downloaded.value,
+                    "files": [],
+                    "files_total": files_total,
+                    "files_imported": 0,
+                },
+            )
+            return
         await self.db.execute(stmt)
         await self.db.commit()
 
@@ -224,15 +287,15 @@ class TorrentRepository:
         """Upsert the history row with the import outcome + file snapshot."""
         from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-        norm = self._normalize_hash(torrent.hash) if torrent.hash else None
-        if norm is None:
+        info_hash = self._history_info_hash(torrent)
+        if info_hash is None and not torrent.usenet:
             return
         stmt = (
             pg_insert(TorrentHistory.__table__)
             .values(
                 id=uuid.uuid4(),
                 torrent_id=torrent.id,
-                info_hash=norm,
+                info_hash=info_hash,
                 title=torrent.title,
                 quality=torrent.quality,
                 usenet=torrent.usenet,
@@ -268,6 +331,26 @@ class TorrentRepository:
                 },
             )
         )
+        if torrent.usenet:
+            await self._upsert_usenet_history_row(
+                torrent,
+                base_values={
+                    "title": torrent.title,
+                    "quality": torrent.quality,
+                    "usenet": torrent.usenet,
+                    "media_type": media_type,
+                    "media_id": media_id,
+                    "media_name": media_name,
+                    "media_year": media_year,
+                    "outcome": outcome,
+                    "files": files,
+                    "files_total": files_total,
+                    "files_imported": files_imported,
+                    "import_error": import_error,
+                    "imported_at": imported_at,
+                },
+            )
+            return
         await self.db.execute(stmt)
         await self.db.commit()
 
@@ -405,9 +488,15 @@ class TorrentRepository:
         if torrent is not None:
             # Stamp the durable history row (keeps its outcome — an imported
             # torrent stays "imported", just records it left the client).
-            if torrent.hash:
-                from sqlalchemy import update
+            from sqlalchemy import update
 
+            if torrent.usenet:
+                await self.db.execute(
+                    update(TorrentHistory)
+                    .where(TorrentHistory.torrent_id == torrent_id)
+                    .values(removed_at=datetime.now(UTC))
+                )
+            elif torrent.hash:
                 await self.db.execute(
                     update(TorrentHistory)
                     .where(
@@ -513,6 +602,44 @@ class TorrentRepository:
     @staticmethod
     def _normalize_hash(info_hash: str) -> str:
         return info_hash.strip().lower()
+
+    @staticmethod
+    def _history_info_hash(torrent: TorrentSchema) -> str | None:
+        """Torrent info-hash for history provenance; Usenet jobs have no hash."""
+        if torrent.usenet or not torrent.hash:
+            return None
+        return TorrentRepository._normalize_hash(torrent.hash)
+
+    async def _upsert_usenet_history_row(
+        self,
+        torrent: TorrentSchema,
+        *,
+        base_values: dict,
+    ) -> None:
+        from sqlalchemy import update
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        values = {
+            "torrent_id": torrent.id,
+            "info_hash": None,
+            **base_values,
+        }
+        result = await self.db.execute(
+            update(TorrentHistory)
+            .where(
+                TorrentHistory.torrent_id == torrent.id,
+                TorrentHistory.info_hash.is_(None),
+            )
+            .values(**values)
+        )
+        if (result.rowcount or 0) == 0:
+            await self.db.execute(
+                pg_insert(TorrentHistory.__table__).values(
+                    id=uuid.uuid4(),
+                    **values,
+                )
+            )
+        await self.db.commit()
 
     async def is_hash_blocked(self, info_hash: str) -> bool:
         if not info_hash:
@@ -629,8 +756,10 @@ class TorrentRepository:
             ep_n,
             vtag,
         ) in (await self.db.execute(stmt)).all():
+            if tid is None:  # excluded by the IN filter
+                continue
             ctx = result.setdefault(
-                tid,
+                TorrentId(tid),
                 {
                     "show_id": show_id,
                     "show_name": show_name,
@@ -667,9 +796,9 @@ class TorrentRepository:
         for tid, movie_id, movie_name, movie_year, metadata_provider, vtag in (
             await self.db.execute(stmt)
         ).all():
-            if tid in result:
-                continue  # first row wins for variant
-            result[tid] = {
+            if tid is None or tid in result:  # first row wins for variant
+                continue
+            result[TorrentId(tid)] = {
                 "movie_id": movie_id,
                 "movie_name": movie_name,
                 "movie_year": movie_year,
@@ -697,7 +826,9 @@ class TorrentRepository:
         )
         result: dict[TorrentId, dict] = {}
         for tid, episode_id, season_n, ep_n in (await self.db.execute(stmt)).all():
-            result.setdefault(tid, {})[episode_id] = (season_n, ep_n)
+            if tid is None:  # excluded by the IN filter
+                continue
+            result.setdefault(TorrentId(tid), {})[episode_id] = (season_n, ep_n)
         return result
 
     async def get_import_status_aggregates_for_torrents(
@@ -719,7 +850,8 @@ class TorrentRepository:
             EpisodeFile.last_attempt_at,
         ).where(EpisodeFile.torrent_id.in_(torrent_ids))
         for tid, st, err, attempt in (await self.db.execute(ep_stmt)).all():
-            result.setdefault(tid, []).append((st, err, attempt))
+            if tid is not None:  # excluded by the IN filter
+                result.setdefault(TorrentId(tid), []).append((st, err, attempt))
         mv_stmt = select(
             MovieFile.torrent_id,
             MovieFile.import_status,
@@ -727,7 +859,8 @@ class TorrentRepository:
             MovieFile.last_attempt_at,
         ).where(MovieFile.torrent_id.in_(torrent_ids))
         for tid, st, err, attempt in (await self.db.execute(mv_stmt)).all():
-            result.setdefault(tid, []).append((st, err, attempt))
+            if tid is not None:  # excluded by the IN filter
+                result.setdefault(TorrentId(tid), []).append((st, err, attempt))
         return result
 
     async def paginate_sha1_mismatch_keys(

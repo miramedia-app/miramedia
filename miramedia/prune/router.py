@@ -1,0 +1,74 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from miramedia import database
+from miramedia.auth.token_scopes import SCOPE_LIBRARY_WRITE, SCOPE_OPS_READ, token_scope
+from miramedia.auth.users import current_superuser
+from miramedia.core.schemas import ResponseModel
+from miramedia.prune.dependencies import prune_service_dep
+from miramedia.prune.repository import PruneRepository
+from miramedia.prune.schemas import PrunePreview, PrunePreviewItem, PruneRunRead
+
+router = APIRouter(
+    prefix="/prune", tags=["prune"], dependencies=[Depends(current_superuser)]
+)
+
+
+def _sessionmaker() -> async_sessionmaker[AsyncSession]:
+    factory = database.SessionLocalBackground
+    if factory is None:
+        msg = "Background database session is not initialized"
+        raise RuntimeError(msg)
+    return factory
+
+
+class QueuedResponse(ResponseModel):
+    queued: bool
+
+
+@router.get("/preview")
+@token_scope(SCOPE_OPS_READ)
+async def preview_prune(
+    service: prune_service_dep,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+) -> PrunePreview:
+    plan, _candidates, free = await service.preview()
+    selected = [
+        PrunePreviewItem(
+            kind=item.kind,
+            media_id=item.media_id,
+            title=item.title,
+            size_bytes=item.size_bytes,
+            reason=plan.reasons.get(item.media_id, "eligible"),
+        )
+        for item in plan.selected[:limit]
+    ]
+    return PrunePreview(
+        eligible_count=len(plan.eligible),
+        selected=selected,
+        volumes=[
+            {"path": path, "free_bytes": bytes_free}
+            for path, bytes_free in free.items()
+        ],
+    )
+
+
+@router.get("/runs")
+@token_scope(SCOPE_OPS_READ)
+async def list_prune_runs(
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+) -> list[PruneRunRead]:
+    async with _sessionmaker()() as db:
+        rows = await PruneRepository(db).list_runs(limit)
+        return [PruneRunRead.model_validate(row) for row in rows]
+
+
+@router.post("/run", status_code=status.HTTP_202_ACCEPTED)
+@token_scope(SCOPE_LIBRARY_WRITE)
+async def enqueue_prune() -> QueuedResponse:
+    from miramedia.scheduler import prune_task
+
+    await prune_task.enqueue(trigger="manual")
+    return QueuedResponse(queued=True)

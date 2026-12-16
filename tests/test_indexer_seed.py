@@ -10,7 +10,6 @@ import pytest
 from miramedia.indexers.models import IndexerSite
 from miramedia.indexers.schemas import IndexerSiteId
 from miramedia.indexers.seed import _preloaded_id, seed_preloaded_sites
-from miramedia.indexers.sites.bittorrented import BitTorrentedSite
 from miramedia.indexers.sites.x1337 import X1337Site
 from miramedia.indexers.sites.yts import YtsSite
 
@@ -48,20 +47,43 @@ def _seeded_urls(site_cls: type) -> list[str]:
 
 
 @pytest.mark.anyio
-async def test_new_install_enables_1337x_and_bittorrented() -> None:
+async def test_new_install_enables_1337x() -> None:
     db = _FakeSession()
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
         await seed_preloaded_sites(db)  # type: ignore[arg-type]
 
     by_name = {site.name: site for site in db.added}
     assert by_name["1337x"].enabled is True
-    assert by_name["bittorrented"].enabled is True
     assert by_name["1337x"].url == X1337Site.url
-    assert by_name["bittorrented"].url == BitTorrentedSite.url
     assert by_name["1337x"].supports_tv is True
-    assert by_name["bittorrented"].supports_movies is True
+    assert "bittorrented" not in by_name
     assert by_name["1337x"].available_urls == _seeded_urls(X1337Site)
     assert db.committed is True
+
+
+_NEW_2026_11_SITES = {
+    "knaben": False,
+    "torrentscsv": False,
+    "uindex": True,
+    "torrentdownload": False,
+    "showrss": False,
+    "tokyotosho": False,
+    "nekobt": False,
+    "subsplease": False,
+}
+
+
+@pytest.mark.anyio
+async def test_new_install_seeds_new_sites_enabled() -> None:
+    db = _FakeSession()
+    with patch("miramedia.indexers.seed.invalidate_native_indexer"):
+        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+
+    by_name = {site.name: site for site in db.added}
+    for name, cloudflare in _NEW_2026_11_SITES.items():
+        assert by_name[name].enabled is True, name
+        assert by_name[name].cloudflare_protected is cloudflare, name
+    assert by_name["showrss"].supports_movies is False
 
 
 @pytest.mark.anyio
@@ -206,9 +228,7 @@ def test_preloaded_ids_are_deterministic() -> None:
     assert _preloaded_id("1337x") == IndexerSiteId(
         uuid5(NAMESPACE_DNS, "preloaded.1337x")
     )
-    assert _preloaded_id("bittorrented") == IndexerSiteId(
-        uuid5(NAMESPACE_DNS, "preloaded.bittorrented")
-    )
+    assert _preloaded_id("yts") == IndexerSiteId(uuid5(NAMESPACE_DNS, "preloaded.yts"))
 
 
 @pytest.mark.anyio
@@ -221,3 +241,110 @@ async def test_new_install_seeds_yts_mirrors_without_overwriting_active_url() ->
     assert yts.url == YtsSite.url
     assert yts.available_urls == _seeded_urls(YtsSite)
     assert "https://yts.gg" in yts.available_urls
+
+
+def _existing_1337x(url: str, mirrors: list[dict]) -> IndexerSite:
+    return IndexerSite(
+        id=_preloaded_id("1337x"),
+        name="1337x",
+        site_type="native",
+        url=url,
+        available_urls=[m["url"] for m in mirrors if m["enabled"]],
+        mirrors=mirrors,
+        api_key="",
+        supports_tv=True,
+        supports_movies=True,
+        categories_tv="",
+        categories_movies="",
+        cloudflare_protected=True,
+        enabled=True,
+        is_preloaded=True,
+    )
+
+
+@pytest.mark.anyio
+async def test_retired_bittorrented_row_is_deleted() -> None:
+    db = _FakeSession()
+    site_id = _preloaded_id("bittorrented")
+    db._sites[site_id] = IndexerSite(
+        id=site_id,
+        name="bittorrented",
+        site_type="native",
+        url="https://bittorrented.com",
+        available_urls=["https://bittorrented.com"],
+        api_key="",
+        supports_tv=True,
+        supports_movies=True,
+        categories_tv="",
+        categories_movies="",
+        cloudflare_protected=False,
+        enabled=True,
+        is_preloaded=True,
+    )
+
+    with patch("miramedia.indexers.seed.invalidate_native_indexer"):
+        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+
+    assert site_id not in db._sites
+
+
+@pytest.mark.anyio
+async def test_retired_mirror_is_deleted_and_others_kept() -> None:
+    db = _FakeSession()
+    existing = _existing_1337x(
+        "https://1337x.to",
+        [
+            {"url": "https://1337x.to", "enabled": True, "source": "seeded"},
+            {"url": "https://1337xx.to", "enabled": True, "source": "seeded"},
+            {"url": "https://my-mirror.example", "enabled": False, "source": "user"},
+        ],
+    )
+    db._sites[IndexerSiteId(existing.id)] = existing
+
+    with patch("miramedia.indexers.seed.invalidate_native_indexer"):
+        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+
+    urls = [m["url"] for m in existing.mirrors]
+    assert "https://1337xx.to" not in urls
+    assert "https://1337xx.to" not in existing.available_urls
+    assert urls[:2] == ["https://1337x.to", "https://my-mirror.example"]
+    assert existing.url == "https://1337x.to"
+
+
+@pytest.mark.anyio
+async def test_active_retired_mirror_moves_to_first_enabled_mirror() -> None:
+    db = _FakeSession()
+    existing = _existing_1337x(
+        "https://1337xx.to",
+        [
+            {"url": "https://1337xx.to", "enabled": True, "source": "seeded"},
+            {"url": "https://1337x.to", "enabled": False, "source": "seeded"},
+            {"url": "https://1337x.st", "enabled": True, "source": "seeded"},
+        ],
+    )
+    db._sites[IndexerSiteId(existing.id)] = existing
+
+    with patch("miramedia.indexers.seed.invalidate_native_indexer"):
+        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+
+    assert existing.url == "https://1337x.st"
+    assert existing.available_urls[0] == "https://1337x.st"
+    assert "https://1337x.to" not in existing.available_urls
+
+
+@pytest.mark.anyio
+async def test_active_retired_mirror_reenables_default_when_none_enabled() -> None:
+    db = _FakeSession()
+    mirrors = [{"url": "https://1337xx.to", "enabled": True, "source": "seeded"}]
+    mirrors += [
+        {"url": url, "enabled": False, "source": "seeded"}
+        for url in _seeded_urls(X1337Site)
+    ]
+    existing = _existing_1337x("https://1337xx.to", mirrors)
+    db._sites[IndexerSiteId(existing.id)] = existing
+
+    with patch("miramedia.indexers.seed.invalidate_native_indexer"):
+        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+
+    assert existing.url == X1337Site.url
+    assert existing.available_urls == [X1337Site.url]

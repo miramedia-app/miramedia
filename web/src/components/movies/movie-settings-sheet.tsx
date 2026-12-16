@@ -25,10 +25,11 @@ import { LanguageMultiCombobox } from "@/components/ui/language-multi-combobox";
 import { LibraryCombobox } from "@/components/library-combobox";
 import { MoveLibraryButton } from "@/components/move-library-button";
 import { PreferenceMultiSelect } from "@/components/preference-multi-select";
+import { useUser } from "@/components/providers/user-provider";
 import { useMediaPreferences } from "@/hooks/use-media-preferences";
-import type { components } from "@/lib/api/api";
+import type { PublicMovie } from "@/lib/api/gen/models";
 
-type Movie = components["schemas"]["PublicMovie"];
+type Movie = PublicMovie;
 
 export function MovieSettingsSheet({ movie }: { movie: Movie }) {
   const [open, setOpen] = React.useState(false);
@@ -48,6 +49,7 @@ export function MovieSettingsSheet({ movie }: { movie: Movie }) {
 
 function MovieSettingsBody({ movie }: { movie: Movie }) {
   const prefs = useMediaPreferences(movie, "movie");
+  const { user } = useUser();
 
   return (
     <>
@@ -120,6 +122,31 @@ function MovieSettingsBody({ movie }: { movie: Movie }) {
           </div>
           <Switch checked={!!movie.skipped} onCheckedChange={prefs.toggleSkipped} />
         </div>
+
+        {user?.is_superuser && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <Label htmlFor="movie-keep-forever">Keep forever</Label>
+                <p className="text-xs text-muted-foreground">
+                  Library prune will never delete this title’s files.
+                </p>
+              </div>
+              <Switch
+                id="movie-keep-forever"
+                className="coarse:after:-inset-y-3.5"
+                checked={!!movie.prune_exempt}
+                disabled={prefs.savingPruneExempt}
+                onCheckedChange={prefs.setPruneExempt}
+              />
+            </div>
+            {prefs.pruneExemptError && (
+              <p role="alert" className="text-sm text-destructive">
+                {prefs.pruneExemptError}
+              </p>
+            )}
+          </div>
+        )}
 
         <Separator />
 

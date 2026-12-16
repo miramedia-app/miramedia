@@ -33,7 +33,7 @@ get started. Plug in external services later if you want them.
 - Configurable media libraries (split shows/movies across multiple roots)
 
 **Acquisition**
-- Native torrent indexer with 7 preloaded sites (YTS, EZTV, TPB, 1337x, TorrentGalaxy, LimeTorrents, Nyaa); add custom Torznab/private trackers
+- Native torrent indexer with 16 preloaded sites (YTS, EZTV, EXT, TPB, 1337x, LimeTorrents, Nyaa, TorrentDownloads, Knaben, Torrents-CSV, Uindex, TorrentDownload, showRSS, Tokyo Toshokan, nekoBT, SubsPlease) and per-site mirror failover; add custom Torznab/private trackers
 - Optional external indexers: Prowlarr, Jackett
 - Native libtorrent download client; or qBittorrent / Transmission / SABnzbd
 - Unified torrent search & download across TV and movies with a configurable scoring engine (quality/codec/title/flag rules, per-library rulesets)
@@ -42,7 +42,7 @@ get started. Plug in external services later if you want them.
 - Shared Cloudflare bypass (in-process nodriver + curl_cffi) for protected sites
 
 **Import & library management**
-- Robust import pipeline with `guessit` filename parsing + mediainfo analysis
+- Robust import pipeline with `guessit` filename parsing and ffprobe analysis (filename fallback when ffprobe is missing)
 - Safe archive extraction for imports: ZIP, TAR, TAR.GZ, TAR.BZ2, GZIP, and BZIP2
   are supported; RAR, 7z, FreeArc, TAR.XZ, and ZIP64 are intentionally rejected
   because they are not bounded by the fail-closed parser policy (convert these
@@ -50,6 +50,8 @@ get started. Plug in external services later if you want them.
 - Per-file import status with automatic retry (exponential backoff)
 - Import recovery dashboard: inspect, remap, retry, or ignore failed/ambiguous imports
 - Library scanner to ingest existing on-disk media
+- Optional native ffmpeg encode queue (off by default). A successful encode replaces the library file only after verification
+- Optional library prune (off by default) with a preview before file deletion
 
 **Playback & extras**
 - In-browser streaming (original-file HTTP range playback, with WebCodecs/Mediabunny fallback when native decode fails)
@@ -109,12 +111,14 @@ them from inside the container.
 | `miramedia/streams/` | Media streaming & subtitle delivery | `/api/v1/streams/` |
 | `miramedia/subtitles/` | Subtitle management (subliminal; subdl/subsource/yifysubtitles; vendored keyless plugins; optional Bazarr) | `/api/v1/subtitles/` |
 | `miramedia/playback/` | Playback progress, continue watching, watch state | `/api/v1/playback/` |
+| `miramedia/encode/` | Native ffmpeg library encode queue and previews | `/api/v1/encode/` |
+| `miramedia/prune/` | Library expiry preview and file deletion | `/api/v1/prune/` |
 | `miramedia/viewing_sync/` | Jellyfin viewing-state dry-run sync. Scheduler task composes the service; dry-run does not apply playback mutations. No HTTP router or admin UI. | - |
 | `miramedia/watchlists/` | Watchlists, watch next, custom lists, upcoming library view | `/api/v1/watchlists/` |
 | `miramedia/events/` | Server-sent events for live dashboard updates | `/api/v1/events/` |
 | `miramedia/requests/` | Media request system (native + Seerr composite, optional) | `/api/v1/requests/` |
 | `miramedia/ops/` | Operational endpoints (superuser metrics-adjacent summary) | `/api/v1/ops/` |
-| `miramedia/diagnostics/` | Read-only operator diagnostics (storage health, database, scheduled tasks). Consumes `storage` health; does not own storage rules. | `/api/v1/diagnostics/` |
+| `miramedia/diagnostics/` | Operator diagnostics for storage, the database, scheduled tasks, notification delivery, and encodes. Blocked-release unblock and ignored-import stop-ignoring live on the same page. Consumes `storage` health; does not own storage rules. | `/api/v1/diagnostics/` |
 | `miramedia/storage/` | Library/volume health probes and storage summary used by diagnostics. No HTTP router. | - |
 | `miramedia/cloudflare/` | Shared Cloudflare bypass (nodriver + curl_cffi) | - |
 | `miramedia/core/` | Health, features, dashboard summary, static poster images | - |
@@ -148,14 +152,14 @@ All torrent search and download flows go through these unified endpoints regardl
 
 `web/` — Next.js 16 (App Router, **static-export SPA**), React 19, Tailwind v4,
 shadcn/ui, TanStack Query/Table, react-hook-form + zod. The frontend talks to
-the backend over CORS; types are generated from the backend OpenAPI schema into
-`web/src/lib/api/api.d.ts`. Key component patterns:
+the backend over CORS; a typed fetch client is generated from the backend OpenAPI
+schema into `web/src/lib/api/gen/` (Orval). Key component patterns:
 - `download-dialogs/download-media-dialog.tsx` — unified search + download dialog for any media type
 - `torrents/add-torrent-dialog.tsx` — manual torrent add (magnet / .torrent upload with media matching)
 
 ### Stack
 
-Python 3.13 · FastAPI · SQLAlchemy · Alembic · Pydantic-Settings · taskiq
+Python 3.13 · FastAPI · SQLAlchemy · Alembic · Pydantic-Settings · DBOS
 (scheduler) · PostgreSQL · libtorrent · guessit · subliminal (+ subdl/subsource/yifysubtitles, vendored plugins) · TypeScript ·
 Next.js 16 · React 19.
 
@@ -190,8 +194,8 @@ Common commands:
 | `make frontend-smoke-real` | one real browser workflow against FastAPI + disposable PostgreSQL (`make frontend-build` first; needs `MIRAMEDIA_TEST_DATABASE_URL`) |
 | `make lint` / `make format` / `make format-check` / `make ty` | backend lint, format, format check, typecheck |
 | `make test` | run the backend test suite on the host |
-| `make frontend-bootstrap` | fresh-clone web setup (`pnpm install` + fumadocs-mdx + next typegen) |
-| `make openapi` | regenerate `web/src/lib/api/api.d.ts` from the OpenAPI schema |
+| `make frontend-bootstrap` | fresh-clone web setup (`pnpm install` + next typegen) |
+| `make openapi` | regenerate `web/public/openapi.json` and the API client in `web/src/lib/api/gen/` |
 | `make tsc` | type-check the frontend |
 
 Alembic migrations run automatically on backend startup. Create one with

@@ -23,6 +23,7 @@ from miramedia.indexers.schemas import (
     IndexerSiteUpdate,
     MirrorEntry,
 )
+from miramedia.indexers.seeders import parse_seeders
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +88,7 @@ class IndexerRepository:
             seen_keys.add(key)
             result_data = result.model_dump()
             result_data["download_url"] = str(result.download_url)
+            result_data["seeders"] = parse_seeders(result_data.get("seeders"))
             self.db.add(IndexerQueryResult(**result_data))
 
         await self.db.commit()
@@ -184,7 +186,12 @@ class IndexerRepository:
 
         reconciled: list[MirrorEntry] | None = None
         if incoming is not None:
-            reconciled = apply_user_update(existing_mirrors, incoming, new_url)
+            reconciled = apply_user_update(
+                existing_mirrors,
+                incoming,
+                new_url,
+                validate_new_urls=site.site_type == "native",
+            )
         elif data.url is not None and new_url not in derive_available_urls(
             existing_mirrors
         ):
@@ -198,6 +205,7 @@ class IndexerRepository:
                     *existing_mirrors,
                 ],
                 new_url,
+                validate_new_urls=site.site_type == "native",
             )
 
         if reconciled is not None:

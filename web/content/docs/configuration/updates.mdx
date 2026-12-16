@@ -42,6 +42,27 @@ updates.
 
 </Callout>
 
+## Upgrading to 1.2.0
+
+1.2.0 replaces the taskiq job runner with DBOS. DBOS stores its queue and
+cron tables in the `dbos` schema of the same PostgreSQL database.
+
+On startup, Alembic drops these tables when they exist:
+
+- `taskiq_messages_interactive`
+- `taskiq_messages_background`
+- `taskiq_schedulers`
+
+Jobs still waiting in those tables are discarded. Scheduled tasks run again
+on their next tick. Repeat a user action that did not finish before the
+upgrade, such as a manual download or an import.
+
+`docker compose pull && docker compose up -d` runs the migrations. No separate
+migration command is required for the Docker deployment. Existing user
+accounts stay in place. A fresh database still bootstraps
+`admin@example.com` / `miramedia` only when the user table is empty. See
+[Authentication](authentication#bootstrap-admin).
+
 ## Example
 
 ```toml title="config.toml"
@@ -55,5 +76,8 @@ image_repository = "ghcr.io/miramedia-app/miramedia"
 image_tag = "latest"
 ```
 
-The current version is always visible via `GET /api/v1/system/version`.
-Update checks are superuser-only.
+The current version is always visible via `GET /api/v1/system/version`, on the
+login page, and in the sidebar. Update checks are superuser-only.
+
+In development mode (`[misc] development = true`) MiraMedia never reports an
+update, because a source checkout is not a release install.

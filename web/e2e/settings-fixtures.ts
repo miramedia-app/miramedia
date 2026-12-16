@@ -43,6 +43,39 @@ export const SETTINGS_SCHEMA_FIXTURE = [
 
 /** TOML-shaped defaults used for override tooltips / reset. */
 export const SETTINGS_DEFAULTS = {
+  prune: {
+    enabled: false,
+    apply: false,
+    include_movies: true,
+    include_episodes: true,
+    watched_days: 0,
+    play_count: 0,
+    added_days: 0,
+    released_days: 0,
+    watched_by: "all",
+    grace_days: 7,
+    expiry_enabled: false,
+    space_enabled: false,
+    min_free_gb: 0,
+    target_free_gb: 0,
+    max_deletes_per_run: 50,
+    keep_latest_episode: true,
+    protect_watchlisted: true,
+    notify: true,
+  },
+  encode: {
+    target_video_codec: "h264",
+    target_audio_codec: "aac",
+    target_container: "mp4",
+    max_height: 0,
+    reencode_hdr: false,
+    replace_only_if_smaller: false,
+    max_concurrent: 1,
+    window_start: "",
+    window_end: "",
+    scan_interval_hours: 24,
+    native: { enabled: false, crf: 20, preset: "medium" },
+  },
   misc: {
     frontend_url: FRONTEND_URL_DEFAULT,
     cors_urls: ["http://localhost:8000"],
@@ -50,6 +83,12 @@ export const SETTINGS_DEFAULTS = {
     continuous_download: true,
     download_specials: false,
     cleanup_after_import: true,
+    image_directory: "/images",
+    torrent_directory: "/torrents",
+    movie_directory: "/movies",
+    show_directory: "/shows",
+    completed_torrent_path: "completed",
+    incomplete_torrent_path: "incomplete",
     naming: {
       movie_folder_format: "{title} ({year}) {provider_tag}",
       show_folder_format: "{title} ({year}) {provider_tag}",
@@ -249,8 +288,7 @@ export function settingsApiRoutes(state: SettingsMockState): Record<string, ApiH
         };
       }
       state.read = {
-        ...(structuredClone(SETTINGS_DEFAULTS) as Record<string, unknown>),
-        ...structuredClone(patch),
+        ...deepMerge(structuredClone(state.read), structuredClone(patch)),
         overrides: nextOverrides,
         defaults: structuredClone(SETTINGS_DEFAULTS),
       };

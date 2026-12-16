@@ -12,8 +12,8 @@ ARGS ?=
 APP_SVC ?= api
 FRONTEND_SVC ?= web
 
-.PHONY: help up up-all dev down logs ps restart app frontend openapi openapi-json \
-	lint format format-check ty test coverage integration-test migration-head-audit check check-ci audit \
+.PHONY: help up up-all dev down logs ps restart app frontend openapi openapi-json bump \
+	lint format format-check ty test coverage integration-test migration-head-audit check check-ci audit vendored-check \
 	frontend-bootstrap frontend-generate \
 	tsc frontend-build frontend-test frontend-e2e frontend-smoke-real frontend-lint plans-link
 
@@ -38,6 +38,8 @@ help:
 	@echo "  make lint | format | format-check | ty  # Backend lint, format, format check, typecheck"
 	@echo "  make check                  # Fast local gate (lint, format-check, ty, test, tsc, frontend-test, frontend-lint, migration-head-audit)"
 	@echo "  make check-ci               # Pre-PR CI parity: check + build + OpenAPI drift + integration + Playwright + real smoke (needs MIRAMEDIA_TEST_DATABASE_URL and Chromium)"
+	@echo "  make audit                  # Dependency vulnerability scan (pip-audit on locked prod deps + pnpm audit; mirrors the CI security-audit job)"
+	@echo "  make vendored-check         # Compare vendored subtitle plugins with upstream (weekly in CI)"
 	@echo "  make frontend-bootstrap     # Fresh-clone web setup (install + generate)"
 	@echo "  make frontend-generate      # Generate web build prerequisites (web 'generate' script)"
 	@echo "  make frontend-build         # Generate prerequisites, then build the static export"
@@ -46,8 +48,9 @@ help:
 	@echo "  make frontend-e2e           # Playwright browser smoke tests (install Chromium first; see developer guide)"
 	@echo "  make frontend-smoke-real    # Real frontend→FastAPI→Postgres smoke (needs Chromium, Postgres, frontend-build)"
 	@echo "  make frontend-lint          # Frontend lint + format check (oxlint, oxfmt --check)"
-	@echo "  make openapi                # Regenerate web/src/lib/api/api.d.ts from OpenAPI schema"
+	@echo "  make openapi                # Regenerate web/public/openapi.json and the API client (web/src/lib/api/gen)"
 	@echo "  make openapi-json           # Write web/public/openapi.json (bundled into static export)"
+	@echo "  make bump VERSION=X.Y.Z     # Set the app version in pyproject, uv.lock, package.json, openapi"
 	@echo "  make plans-link             # Symlink the shared (untracked) plans/ dir into this worktree"
 
 # Core lifecycle
@@ -80,15 +83,24 @@ frontend:
 	@$(DC) exec -it $(FRONTEND_SVC) bash 2>/dev/null || $(DC) exec -it $(FRONTEND_SVC) sh
 
 # Write the static OpenAPI spec (web/public/openapi.json) — bundled into the export so the
-# backendless GitHub Pages docs site can render the Scalar API reference. PUBLIC_VERSION is
-# unset so the committed spec is deterministic (pyproject version), not a stray shell/CI value;
-# CI diffs this target's output against the committed file to catch drift.
+# backendless GitHub Pages docs site can render the Scalar API reference. CI diffs this
+# target's output against the committed file to catch drift.
 openapi-json:
-	@env -u PUBLIC_VERSION MIRAMEDIA_LOG_FILE=/tmp/mm.log uv run --python 3.13 python -c "import sys, io, json; buf = io.StringIO(); sys.stdout = buf; from miramedia.main import app; sys.stdout = sys.__stdout__; sys.stdout.write(json.dumps(app.openapi(), indent=2))" > web/public/openapi.json
+	@MIRAMEDIA_LOG_FILE=/tmp/mm.log uv run --python 3.13 python -c "import sys, io, json; buf = io.StringIO(); sys.stdout = buf; from miramedia.main import app; sys.stdout = sys.__stdout__; sys.stdout.write(json.dumps(app.openapi(), indent=2))" > web/public/openapi.json
 
-# Regenerate frontend OpenAPI client types (web/src/lib/api/api.d.ts) without running the server.
+# Set the app version everywhere. pyproject.toml is the source; the other files are copies.
+# Usage: make bump VERSION=1.2.3. Only X.Y.Z is accepted: uv rewrites "v1.2.3" and
+# "1.2.3-rc1" to PEP 440 forms, but pnpm and the release tag keep them as typed.
+bump:
+	@echo "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "Usage: make bump VERSION=X.Y.Z"; exit 1; }
+	@uv version --python 3.13 "$(VERSION)"
+	@cd web && pnpm pkg set version="$(VERSION)"
+	@$(MAKE) openapi
+
+# Regenerate the frontend API client (Orval fetch functions and types in
+# web/src/lib/api/gen/) from web/public/openapi.json, without running the server.
 openapi: openapi-json
-	@cd web && pnpm run openapi:from-file
+	@cd web && pnpm run openapi:orval
 
 lint:
 	@uv run --python 3.13 ruff check .
@@ -102,17 +114,8 @@ format-check:
 ty:
 	@uv run --python 3.13 ty check miramedia
 
-# Canonical frontend generation, for workflows that need the generated artifacts
-# WITHOUT running a build: `web/src` imports the Fumadocs collections
-# (`collections/*` -> `web/.source`) and Next's generated type declarations, both
-# gitignored, so a bare `tsc --noEmit` on a fresh clone would fail without this.
-#
-# Do NOT wrap this around `pnpm build` — the build script generates on its own
-# (see web/package.json). Both scripts run `fumadocs-mdx` explicitly and then set
-# _FUMADOCS_MDX=1, which is Fumadocs' own guard sentinel: it suppresses the
-# fire-and-forget re-init inside createMDX, whose write is NOT awaited and races
-# the compile on a clean tree ("Can't resolve 'collections/server'"). Net effect:
-# exactly one MDX run per path, deterministically ordered before compilation.
+# Writes Next's route type declarations (`next typegen`) without a build. They
+# are gitignored, so a bare `tsc --noEmit` on a fresh clone fails without them.
 # Assumes dependencies are already installed (see frontend-bootstrap).
 frontend-generate:
 	@cd web && pnpm run generate
@@ -122,6 +125,9 @@ frontend-bootstrap:
 	@$(MAKE) frontend-generate
 
 # Scan production Python deps for known vulnerabilities (CI parity).
+vendored-check:
+	@python3 scripts/check_vendored_plugins.py
+
 audit:
 	@uv export --locked --no-dev --format requirements-txt > /tmp/req.txt
 	@uvx pip-audit --strict -r /tmp/req.txt --disable-pip
@@ -134,24 +140,20 @@ check: lint format-check ty test tsc frontend-test frontend-lint migration-head-
 # Slower CI-parity gate before opening a PR. Requires MIRAMEDIA_TEST_DATABASE_URL
 # for integration-test and a Playwright Chromium install for frontend-e2e.
 # Regenerates OpenAPI artifacts; fails if web/public/openapi.json or
-# web/src/lib/api/api.d.ts drift (run make openapi and commit).
+# web/src/lib/api/gen drift (run make openapi and commit).
 check-ci: check frontend-build
 	@$(MAKE) openapi
-	@git diff --exit-code web/public/openapi.json web/src/lib/api/api.d.ts \
+	@test -z "$$(git status --porcelain -- web/public/openapi.json web/src/lib/api/gen)" \
 		|| { echo "OpenAPI artifacts stale — run 'make openapi' and commit the changes." >&2; exit 1; }
 	@$(MAKE) integration-test
 	@$(MAKE) frontend-e2e
 	@$(MAKE) frontend-smoke-real
 
-# Type-check the Next.js frontend. Standalone: `tsc` needs the generated
-# collections + Next type declarations, and nothing here runs `next build`, so
-# `pnpm run typecheck` generates them exactly once first. Use
-# `pnpm run typecheck:generated` in a path that has already generated.
+# Type-check the Next.js frontend. `pnpm run typecheck` runs `next typegen`
+# first; use `pnpm run typecheck:generated` in a path that already ran it.
 tsc:
 	@cd web && pnpm run typecheck
 
-# The `build` script is self-sufficient: it generates, then compiles. Do not add
-# a generation step here — it would just run Fumadocs twice.
 frontend-build:
 	@cd web && pnpm build
 

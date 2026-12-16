@@ -6,6 +6,7 @@ import asyncio
 import io
 import logging
 import os
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -38,8 +39,18 @@ def _run(coro: Any) -> Any:
 @pytest.fixture(autouse=True)
 def _reset_transcode_state() -> Iterator[None]:
     transcode._inflight.clear()
+    transcode._warm_tasks.clear()
+    transcode._readiness_tasks.clear()
+    transcode._hls_shutdown_active = False
+    transcode._hls_shutdown_pass = None
+    transcode._hls_cleanup_errors.clear()
     yield
     transcode._inflight.clear()
+    transcode._warm_tasks.clear()
+    transcode._readiness_tasks.clear()
+    transcode._hls_shutdown_active = False
+    transcode._hls_shutdown_pass = None
+    transcode._hls_cleanup_errors.clear()
 
 
 @pytest.fixture
@@ -88,30 +99,53 @@ def _encode_args(source: Path, suffix: str = "test") -> tuple[str, Path]:
 
 class FakePopen:
     recorded_cmds: ClassVar[list[list[str]]] = []
+    live: ClassVar[list[FakePopen]] = []
 
     def __init__(self, cmd: list[str], **_kwargs: Any) -> None:
         self.args = cmd
         self._returncode: int | None = None
         self.stderr = io.BytesIO(b"")
+        self.terminate_called = False
+        self.kill_called = False
+        self.wait_calls = 0
+        self._wait_done = threading.Event()
         FakePopen.recorded_cmds.append(cmd)
+        FakePopen.live.append(self)
 
     def poll(self) -> int | None:
         return self._returncode
 
+    def _finish(self, code: int) -> None:
+        if self._returncode is None:
+            self._returncode = code
+            self._wait_done.set()
+
     def wait(self) -> int:
+        self.wait_calls += 1
+        if self._returncode is None:
+            self._wait_done.wait(timeout=30.0)
         return self._returncode if self._returncode is not None else 0
 
     def terminate(self) -> None:
-        if self._returncode is None:
-            self._returncode = -15
+        self.terminate_called = True
+        self._finish(-15)
 
     def kill(self) -> None:
-        self._returncode = -9
+        self.kill_called = True
+        self._finish(-9)
 
 
 def _install_fake_popen(monkeypatch: pytest.MonkeyPatch) -> None:
     FakePopen.recorded_cmds.clear()
+    FakePopen.live.clear()
     monkeypatch.setattr(transcode.subprocess, "Popen", FakePopen)
+
+
+def _finish_live_fake_process(exit_code: int = 0) -> None:
+    if FakePopen.live:
+        proc = FakePopen.live[-1]
+        if proc._returncode is None:
+            proc._finish(exit_code)
 
 
 def _fast_wait_constants(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -207,10 +241,12 @@ def test_hls_playlist_ready_requires_completion_marker(tmp_path: Path) -> None:
 
 
 async def _create_segment_after_delay(
-    playlist: Path, out_dir: Path, delay: float
+    playlist: Path, out_dir: Path, delay: float, *, finish_proc: bool = True
 ) -> None:
     await asyncio.sleep(delay)
     await asyncio.to_thread(_write_playlist_segment, playlist, out_dir)
+    if finish_proc:
+        await asyncio.to_thread(_finish_live_fake_process, 0)
 
 
 def test_wait_for_playlist_start_succeeds_when_segment_appears(
@@ -222,8 +258,9 @@ def test_wait_for_playlist_start_succeeds_when_segment_appears(
     proc = FakePopen([])
 
     async def _run_wait() -> None:
+        process_wait = transcode._ProcessWait()
         task = asyncio.create_task(_create_segment_after_delay(playlist, out_dir, 0.1))
-        await _wait_for_playlist_start(proc, out_dir=out_dir)
+        await _wait_for_playlist_start(proc, out_dir=out_dir, process_wait=process_wait)
         await task
 
     _run(_run_wait())
@@ -237,7 +274,13 @@ def test_wait_for_playlist_start_times_out_when_segment_never_appears(
     proc = FakePopen([])
 
     with pytest.raises(HlsTranscodeError, match="timed out waiting for first segment"):
-        _run(_wait_for_playlist_start(proc, out_dir=out_dir))
+        _run(
+            _wait_for_playlist_start(
+                proc,
+                out_dir=out_dir,
+                process_wait=transcode._ProcessWait(),
+            )
+        )
 
     assert proc.poll() is not None
 
@@ -252,7 +295,13 @@ def test_wait_for_playlist_start_fails_fast_when_process_exits(
     proc.stderr = io.BytesIO(b"encode failed")
 
     with pytest.raises(HlsTranscodeError, match="timed out waiting for first segment"):
-        _run(_wait_for_playlist_start(proc, out_dir=out_dir))
+        _run(
+            _wait_for_playlist_start(
+                proc,
+                out_dir=out_dir,
+                process_wait=transcode._ProcessWait(),
+            )
+        )
 
 
 @pytest.mark.usefixtures("hls_cache")
@@ -566,13 +615,15 @@ def test_encode_hls_nonzero_exit_empty_stderr_removes_tmp_and_logs(
     _fast_wait_constants(monkeypatch)
     _install_fake_popen(monkeypatch)
     monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(FakePopen, "wait", lambda _self: 1)
-
     key, tmp_dir = _encode_args(source, "empty-stderr")
+
+    async def _segment_then_fail(playlist: Path, out_dir: Path) -> None:
+        await _create_segment_after_delay(playlist, out_dir, 0.1, finish_proc=False)
+        await asyncio.to_thread(_finish_live_fake_process, 1)
 
     async def _run_encode() -> None:
         playlist = tmp_dir / "index.m3u8"
-        task = asyncio.create_task(_create_segment_after_delay(playlist, tmp_dir, 0.1))
+        task = asyncio.create_task(_segment_then_fail(playlist, tmp_dir))
         await _encode_hls(source, key, tmp_dir)
         await task
 
@@ -617,6 +668,541 @@ def test_publish_tmp_dir_oserror_leaves_temp_dir(
 
     assert tmp_dir.is_dir()
     assert not out_dir.exists()
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_owner_cancel_reaps_process_and_tmp(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    _fast_wait_constants(monkeypatch)
+    _install_fake_popen(monkeypatch)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+
+    key, tmp_dir = _encode_args(source, "owner-cancel")
+    proc_holder: list[FakePopen] = []
+    original_init = FakePopen.__init__
+
+    def _tracking_init(self: FakePopen, cmd: list[str], **kwargs: Any) -> None:
+        original_init(self, cmd, **kwargs)
+        proc_holder.append(self)
+
+    monkeypatch.setattr(FakePopen, "__init__", _tracking_init)
+
+    async def _run_cancel() -> None:
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        for _ in range(200):
+            if proc_holder:
+                break
+            await asyncio.sleep(0)
+        assert proc_holder, "encode never spawned a process"
+        encode_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await encode_task
+        assert proc_holder[0].terminate_called or proc_holder[0].kill_called
+        assert proc_holder[0].wait_calls >= 1
+        assert not tmp_dir.exists()
+
+    _run(_run_cancel())
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_cancel_before_spawn_returns_reaps_child(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    _fast_wait_constants(monkeypatch)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    spawn_release = threading.Event()
+    proc_holder: list[FakePopen] = []
+
+    class SlowSpawnPopen(FakePopen):
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            spawn_release.wait(timeout=5.0)
+            super().__init__(cmd, **kwargs)
+            proc_holder.append(self)
+
+    monkeypatch.setattr(transcode.subprocess, "Popen", SlowSpawnPopen)
+
+    key, tmp_dir = _encode_args(source, "spawn-race")
+
+    async def _run_cancel() -> None:
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        await asyncio.sleep(0.05)
+        encode_task.cancel()
+        spawn_release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await encode_task
+        for _ in range(200):
+            if proc_holder:
+                break
+            await asyncio.sleep(0)
+        assert proc_holder, "spawn thread never returned a process"
+        proc = proc_holder[0]
+        assert proc.terminate_called or proc.kill_called
+        assert proc.wait_calls >= 1
+        assert not tmp_dir.exists()
+
+    _run(_run_cancel())
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_cancel_does_not_publish_after_zero_exit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    _fast_wait_constants(monkeypatch)
+    _install_fake_popen(monkeypatch)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    key, tmp_dir = _encode_args(source, "no-publish")
+    out_dir = segment_dir(source)
+
+    async def _run_cancel() -> None:
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        for _ in range(200):
+            if FakePopen.live:
+                break
+            await asyncio.sleep(0)
+        encode_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await encode_task
+
+    _run(_run_cancel())
+    assert not (out_dir / _COMPLETE_MARKER).exists()
+    assert not hls_playlist_ready(source)
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_cancel_waits_for_spawn_then_terminates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    entered = threading.Event()
+    release = threading.Event()
+    proc_holder: list[FakePopen] = []
+
+    class LatePopen(FakePopen):
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            entered.set()
+            if not release.wait(timeout=5):
+                msg = "spawn release timed out"
+                raise RuntimeError(msg)
+            super().__init__(cmd, **kwargs)
+            proc_holder.append(self)
+
+    monkeypatch.setattr(transcode.subprocess, "Popen", LatePopen)
+    key, tmp_dir = _encode_args(source, "late-spawn")
+
+    async def _run_cancel() -> None:
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        for _ in range(200):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0)
+        assert entered.is_set()
+        encode_task.cancel()
+        await asyncio.sleep(0)
+        assert not encode_task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await encode_task
+        assert proc_holder
+        assert proc_holder[0].terminate_called or proc_holder[0].kill_called
+        assert not tmp_dir.exists()
+
+    _run(_run_cancel())
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_cancel_during_spawn_failure_logs_and_cancels(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    source = _make_source(tmp_path)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BoomPopen(FakePopen):
+        def __init__(self, _cmd: list[str], **_kwargs: Any) -> None:
+            entered.set()
+            if not release.wait(timeout=5):
+                msg = "spawn release timed out"
+                raise RuntimeError(msg)
+            msg = "spawn failed"
+            raise OSError(msg)
+
+    monkeypatch.setattr(transcode.subprocess, "Popen", BoomPopen)
+    key, tmp_dir = _encode_args(source, "spawn-fail")
+
+    async def _run_cancel() -> None:
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        for _ in range(200):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0)
+        encode_task.cancel()
+        await asyncio.sleep(0)
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await encode_task
+
+    with caplog.at_level(logging.ERROR, logger="miramedia.streams.transcode"):
+        _run(_run_cancel())
+    assert any("spawn failed" in record.message for record in caplog.records)
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_cancel_awaits_stderr_before_close(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    _fast_wait_constants(monkeypatch)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    proc_holder: list[FakePopen] = []
+
+    class HoldingStderr:
+        def __init__(self) -> None:
+            self.release = threading.Event()
+            self.in_read = False
+            self.closed_during_read = False
+            self.closed = False
+
+        def read(self, _size: int = -1) -> bytes:
+            self.in_read = True
+            self.release.wait(timeout=5)
+            self.in_read = False
+            return b"encode-error"
+
+        def close(self) -> None:
+            if self.in_read:
+                self.closed_during_read = True
+            self.closed = True
+
+    class HoldingPopen(FakePopen):
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            super().__init__(cmd, **kwargs)
+            self.stderr = HoldingStderr()
+            proc_holder.append(self)
+
+    monkeypatch.setattr(transcode.subprocess, "Popen", HoldingPopen)
+    key, tmp_dir = _encode_args(source, "stderr-hold")
+
+    async def _run_cancel() -> None:
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        stderr: HoldingStderr | None = None
+        for _ in range(200):
+            if proc_holder and proc_holder[0].stderr.in_read:  # type: ignore[union-attr]
+                stderr = proc_holder[0].stderr  # type: ignore[assignment]
+                break
+            await asyncio.sleep(0)
+        assert stderr is not None
+        encode_task.cancel()
+        for _ in range(200):
+            if proc_holder[0].terminate_called or proc_holder[0].kill_called:
+                break
+            await asyncio.sleep(0)
+        assert proc_holder[0].terminate_called or proc_holder[0].kill_called
+        assert stderr.closed_during_read is False
+        assert stderr.closed is False
+        stderr.release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await encode_task
+        assert stderr.closed_during_read is False
+        assert stderr.closed is True
+
+    _run(_run_cancel())
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_repeated_cancel_kills_after_one_grace_period(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    grace = transcode._TERMINATE_GRACE_S
+    step = grace / 4
+
+    class ManualClock:
+        now = 0.0
+
+        def monotonic(self) -> float:
+            return self.now
+
+        def time(self) -> float:
+            return time.time()
+
+    clock = ManualClock()
+    monkeypatch.setattr(transcode, "time", clock)
+    spawned = threading.Event()
+
+    class StubbornPopen(FakePopen):
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            super().__init__(cmd, **kwargs)
+            self.terminated_at: list[float] = []
+            self.killed_at: list[float] = []
+            proc_holder.append(self)
+            spawned.set()
+
+        def terminate(self) -> None:
+            self.terminated_at.append(clock.now)
+
+        def kill(self) -> None:
+            self.killed_at.append(clock.now)
+            self._finish(-9)
+
+    proc_holder: list[StubbornPopen] = []
+    monkeypatch.setattr(transcode.subprocess, "Popen", StubbornPopen)
+    key, tmp_dir = _encode_args(source, "stubborn")
+    grace_waits: list[float] = []
+
+    async def _run_cancel() -> None:
+        waiting = asyncio.Event()
+
+        async def _record_grace_wait(
+            wait_task: asyncio.Task[int], remaining: float
+        ) -> None:
+            grace_waits.append(remaining)
+            waiting.set()
+            await asyncio.shield(wait_task)
+
+        monkeypatch.setattr(transcode, "_wait_for_exit", _record_grace_wait)
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+
+        async def _next_grace_wait() -> None:
+            waiter = asyncio.create_task(waiting.wait())
+            await asyncio.wait(
+                {waiter, encode_task}, return_when=asyncio.FIRST_COMPLETED
+            )
+            waiter.cancel()
+            waiting.clear()
+
+        try:
+            assert await asyncio.to_thread(spawned.wait, 30)
+            encode_task.cancel()
+            for _ in range(4):
+                await _next_grace_wait()
+                clock.now += step
+                encode_task.cancel()
+            await _next_grace_wait()
+            assert grace_waits == [grace, grace - step, grace - 2 * step, step]
+            assert encode_task.done()
+            with pytest.raises(asyncio.CancelledError):
+                await encode_task
+        finally:
+            # A stop that never kills would otherwise keep the encode task alive.
+            for proc in proc_holder:
+                proc._finish(-9)
+            await asyncio.wait({encode_task})
+
+    _run(_run_cancel())
+    proc = proc_holder[0]
+    assert proc.terminated_at == [0.0]
+    assert proc.killed_at == [grace]
+    assert proc.wait_calls == 1
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_shutdown_cancelled_before_pass_still_settles_encode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    _install_fake_popen(monkeypatch)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+
+    original_create_task = transcode.asyncio.create_task
+
+    def _capture(coro: Any, **kwargs: Any) -> asyncio.Task[Any]:
+        task = original_create_task(coro, **kwargs)
+        code = getattr(coro, "cr_code", None)
+        if code is not None and code.co_name == "_shutdown_hls_impl":
+            current = asyncio.current_task()
+            assert current is not None
+            assert not task.done()
+            current.cancel()
+        return task
+
+    monkeypatch.setattr(transcode.asyncio, "create_task", _capture)
+
+    async def _run_shutdown() -> None:
+        waiter = asyncio.create_task(ensure_hls_playlist(source))
+        encode_task = None
+        for _ in range(200):
+            entry = transcode._inflight.get(cache_key_for(source))
+            if entry is not None:
+                encode_task = entry.task
+                break
+            await asyncio.sleep(0)
+        assert encode_task is not None
+        try:
+            await transcode.shutdown_hls_transcode()
+        except asyncio.CancelledError:
+            pass
+        assert encode_task.done()
+        assert transcode._inflight == {}
+        assert transcode._hls_shutdown_active is False
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+
+    _run(_run_shutdown())
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_cancelled_drain_does_not_publish_completion_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    monkeypatch.setattr(transcode, "_HLS_POLL_INTERVAL_S", 0.01)
+    monkeypatch.setattr(transcode, "_HLS_START_TIMEOUT_S", 5)
+    _install_fake_popen(monkeypatch)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    drain_tasks: list[asyncio.Task[object]] = []
+    original_create_task = transcode.asyncio.create_task
+
+    def _capture(coro: Any, **kwargs: Any) -> asyncio.Task[Any]:
+        task = original_create_task(coro, **kwargs)
+        code = getattr(coro, "cr_code", None)
+        if code is not None and code.co_name == "_finish_hls_drain":
+            drain_tasks.append(task)
+        return task
+
+    monkeypatch.setattr(transcode.asyncio, "create_task", _capture)
+    key, tmp_dir = _encode_args(source, "drain-cancel")
+
+    async def _run_drain() -> None:
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        for _ in range(200):
+            if FakePopen.live:
+                break
+            await asyncio.sleep(0)
+        assert FakePopen.live
+        await asyncio.to_thread(
+            _write_playlist_segment, tmp_dir / "index.m3u8", tmp_dir
+        )
+        for _ in range(100):
+            if drain_tasks:
+                break
+            await asyncio.sleep(0.01)
+        assert drain_tasks
+        await asyncio.sleep(0)
+        assert not drain_tasks[0].done()
+        drain_tasks[0].cancel()
+        await asyncio.to_thread(_finish_live_fake_process, 0)
+        with pytest.raises(asyncio.CancelledError):
+            await encode_task
+        assert not (tmp_dir / _COMPLETE_MARKER).exists()
+        assert not (segment_dir(source) / _COMPLETE_MARKER).exists()
+
+    _run(_run_drain())
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_cancelled_drain_stops_child_that_does_not_exit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    monkeypatch.setattr(transcode, "_HLS_POLL_INTERVAL_S", 0.01)
+    monkeypatch.setattr(transcode, "_HLS_START_TIMEOUT_S", 5)
+    monkeypatch.setattr(transcode, "_TERMINATE_GRACE_S", 0.2)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    proc_holder: list[FakePopen] = []
+
+    class StubbornPopen(FakePopen):
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            super().__init__(cmd, **kwargs)
+            proc_holder.append(self)
+
+        def terminate(self) -> None:
+            self.terminate_called = True
+
+        def kill(self) -> None:
+            self.kill_called = True
+            self._finish(-9)
+
+    monkeypatch.setattr(transcode.subprocess, "Popen", StubbornPopen)
+    drain_tasks: list[asyncio.Task[object]] = []
+    original_create_task = transcode.asyncio.create_task
+
+    def _capture(coro: Any, **kwargs: Any) -> asyncio.Task[Any]:
+        task = original_create_task(coro, **kwargs)
+        code = getattr(coro, "cr_code", None)
+        if code is not None and code.co_name == "_finish_hls_drain":
+            drain_tasks.append(task)
+        return task
+
+    monkeypatch.setattr(transcode.asyncio, "create_task", _capture)
+    key, tmp_dir = _encode_args(source, "drain-stubborn")
+
+    async def _run_drain() -> None:
+        encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        for _ in range(200):
+            if proc_holder:
+                break
+            await asyncio.sleep(0)
+        assert proc_holder
+        await asyncio.to_thread(
+            _write_playlist_segment, tmp_dir / "index.m3u8", tmp_dir
+        )
+        for _ in range(100):
+            if drain_tasks:
+                break
+            await asyncio.sleep(0.01)
+        assert drain_tasks
+        await asyncio.sleep(0)
+        assert not drain_tasks[0].done()
+        drain_tasks[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await encode_task
+        assert proc_holder[0].kill_called
+        assert proc_holder[0].wait_calls == 1
+        assert not (tmp_dir / _COMPLETE_MARKER).exists()
+        assert not (segment_dir(source) / _COMPLETE_MARKER).exists()
+
+    _run(_run_drain())
+
+
+def test_cancel_callback_error_is_recorded_and_owner_stays_cancelled(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def _run_callback() -> None:
+        release = asyncio.Event()
+
+        async def _retained() -> None:
+            await release.wait()
+
+        retained = asyncio.create_task(_retained())
+
+        async def _boom() -> None:
+            msg = "callback failed"
+            raise OSError(msg)
+
+        owner = asyncio.create_task(
+            transcode._shield_until_done(retained, on_cancel=_boom)
+        )
+        await asyncio.sleep(0)
+        owner.cancel()
+        await asyncio.sleep(0)
+        assert not owner.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await owner
+        assert retained.done()
+        assert retained.exception() is None
+
+    with caplog.at_level(logging.ERROR, logger="miramedia.streams.transcode"):
+        _run(_run_callback())
+    assert "callback failed" in caplog.text
 
 
 @pytest.mark.usefixtures("hls_cache")

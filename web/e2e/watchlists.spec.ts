@@ -120,6 +120,55 @@ test.describe("watchlists browser coverage", () => {
     expect(mock.unhandled).toEqual([]);
   });
 
+  test("hub search filter is keyboard-drivable: facet, value, Apply, chip, Backspace", async ({
+    page,
+  }) => {
+    const state = createWatchlistMockState();
+    const mock = await installApiMock(page, watchlistApiRoutes(state));
+    await login(page, USER_A_EMAIL);
+    await page.goto("/dashboard/watchlists/");
+
+    const watchNext = page.getByRole("link", { name: /Watch Next/ });
+    await expect(watchNext).toBeVisible();
+
+    const search = page.getByPlaceholder("Search or filter watchlists…");
+    await search.click();
+    await search.fill("typ");
+    await expect(page.getByRole("option", { name: "Type" })).toBeVisible();
+    await search.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Type" })).toHaveAttribute(
+      "data-highlighted",
+      "",
+    );
+    await search.press("Enter");
+
+    const values = page.getByPlaceholder("Filter type…");
+    await expect(values).toBeFocused();
+    await values.fill("cust");
+    await expect(page.getByRole("option", { name: "Custom" })).toBeVisible();
+    await values.press("Enter");
+    await expect(page.getByRole("option", { name: "Custom" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.getByRole("button", { name: "Apply" }).click();
+
+    await expect(
+      page.getByRole("button", { name: "Remove Type filter", exact: true }),
+    ).toBeVisible();
+    await expect(watchNext).toHaveCount(0);
+
+    // The placeholder is hidden while a chip is present.
+    const chipSearch = page.locator("input[role=combobox]");
+    await chipSearch.focus();
+    await chipSearch.press("Backspace");
+    await expect(page.getByRole("button", { name: "Remove Type filter", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(watchNext).toBeVisible();
+    expect(mock.unhandled).toEqual([]);
+  });
+
   test("watch next disabled flag and load-failure retry", async ({ page }) => {
     const state = createWatchlistMockState();
     const disabledMock = await installApiMock(page, {

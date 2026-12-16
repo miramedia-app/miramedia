@@ -35,3 +35,7 @@ change the password here, change it for the `db` service's
 
 Database migrations run automatically on container startup — there is no
 manual migration step for the Docker deployment.
+
+The background scheduler (DBOS) stores its queue and cron tables in the
+`dbos` schema of this same database. MiraMedia creates that schema. Do not
+share it with another application.

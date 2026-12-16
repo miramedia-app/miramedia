@@ -7,7 +7,11 @@ import { Switch } from "@/components/ui/switch";
 import { SecretInput } from "@/components/ui/secret-input";
 import { TestButton } from "@/components/ui/test-button";
 import { OverrideMarker } from "../_marker";
-import type { AnyObj, SetPath } from "../_shared";
+import { csvToArray, type AnyObj, type SetPath } from "../_shared";
+
+function listText(value: unknown): string {
+  return Array.isArray(value) ? (value as string[]).join(", ") : "";
+}
 
 export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetPath }) {
   const au = auth;
@@ -91,6 +95,54 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
                 placeholder="https://example.com/.well-known/openid-configuration"
               />
             </div>
+            <div className="space-y-2">
+              <Label>Extra Scopes (comma-separated)</Label>
+              <Input
+                value={listText(oidc.extra_scopes)}
+                onChange={(e) =>
+                  setAuthPath(["openid_connect", "extra_scopes"], csvToArray(e.target.value))
+                }
+                placeholder="groups"
+              />
+              <p className="text-xs text-muted-foreground">
+                Requested in addition to openid, email and profile.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label>Groups Claim</Label>
+              <Input
+                value={String(oidc.groups_claim ?? "")}
+                onChange={(e) => setAuthPath(["openid_connect", "groups_claim"], e.target.value)}
+                placeholder="groups"
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Admin Groups (comma-separated)</Label>
+              <Input
+                value={listText(oidc.admin_groups)}
+                onChange={(e) =>
+                  setAuthPath(["openid_connect", "admin_groups"], csvToArray(e.target.value))
+                }
+                placeholder="miramedia-admins"
+              />
+              <p className="text-xs text-muted-foreground">
+                Members become superusers when they log in with OpenID Connect; other OIDC users
+                lose superuser. Leave empty to manage roles in System → Users only.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
+            <div className="space-y-1">
+              <Label>Disable Password Login</Label>
+              <p className="text-xs text-muted-foreground">
+                Only OpenID Connect sign-in while the provider is active. If the provider fails to
+                load, password login comes back.
+              </p>
+            </div>
+            <Switch
+              checked={Boolean(oidc.disable_password_login)}
+              onCheckedChange={(v) => setAuthPath(["openid_connect", "disable_password_login"], v)}
+            />
           </div>
         </CardContent>
       </Card>

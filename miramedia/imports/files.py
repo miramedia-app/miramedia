@@ -24,9 +24,10 @@ from miramedia.imports.archive_extraction import (
     extract_archive_to_directory,
 )
 from miramedia.imports.archive_publication import list_importable_files
+from miramedia.torrents.inspection import MIN_MEANINGFUL_VIDEO_BYTES
 from miramedia.torrents.parsing import (
     SubtitleInfo,
-    is_sample_or_extra,
+    is_sample_or_extra_name,
     is_subtitle_file,
     is_video_file,
 )
@@ -42,16 +43,31 @@ class ImportConflictError(RuntimeError):
     """Raised when the target path exists with content from a different source."""
 
 
-def files_matching_stem(directory: Path, stem: str) -> list[Path]:
+def files_matching_stem(
+    directory: Path, stem: str, *, strict: bool = False
+) -> list[Path]:
     """Return files in ``directory`` whose name starts with ``stem + "."``.
 
     Equivalent to ``directory.glob(f"{stem}.*")`` but safe for stems
     containing glob metacharacters like ``[`` and ``]`` (which would
     otherwise be interpreted as character classes).
     """
+    prefix = stem + "."
+    if strict:
+        try:
+            directory.stat()
+        except FileNotFoundError:
+            return []
+        except OSError:
+            raise
+        if not directory.is_dir():
+            return []
+        return [
+            p for p in directory.iterdir() if p.is_file() and p.name.startswith(prefix)
+        ]
+
     if not directory.exists() or not directory.is_dir():
         return []
-    prefix = stem + "."
     try:
         return [
             p for p in directory.iterdir() if p.is_file() and p.name.startswith(prefix)
@@ -350,14 +366,18 @@ def ensure_free_space(target_dir: Path, required_bytes: int) -> None:
         raise DiskSpaceError(msg)
 
 
-def delete_files_matching_stems(directory: Path, stems: Iterable[str]) -> None:
+def delete_files_matching_stems(
+    directory: Path, stems: Iterable[str], *, strict: bool = False
+) -> None:
     for stem in stems:
-        for f in files_matching_stem(directory, stem):
+        for f in files_matching_stem(directory, stem, strict=strict):
             try:
                 f.unlink(missing_ok=True)
                 log.info("Deleted file: %s", f)
             except OSError:
                 log.warning("Failed to delete file: %s", f, exc_info=True)
+                if strict:
+                    raise
 
 
 def link_subtitles(
@@ -406,6 +426,29 @@ def link_video_into_slot(
     import_file(target_file=target_video, source_file=source_file)
 
 
+def _is_sample_or_extra_for_import(file: Path, directory: Path) -> bool:
+    """Check sample/extra names only inside the scanned release directory.
+
+    Folders inside ``directory`` can be extras, but the release folder and
+    completed root above it are titles/paths, not extras folders. A name match
+    alone must not drop a full-size video such as "Trailer.Park.Boys".
+    """
+    try:
+        relative = file.relative_to(directory)
+    except ValueError:
+        relative = Path(file.name)
+    if any(is_sample_or_extra_name(part) for part in relative.parts[:-1]):
+        return True
+    if not is_sample_or_extra_name(file.name):
+        return False
+    if not is_video_file(file):
+        return True
+    try:
+        return file.stat().st_size < MIN_MEANINGFUL_VIDEO_BYTES
+    except OSError:
+        return True
+
+
 def get_files_for_import(
     directory: Path,
 ) -> tuple[list[Path], list[Path], list[Path]]:
@@ -426,9 +469,12 @@ def get_files_for_import(
 
     video_files: list[Path] = []
     subtitle_files: list[Path] = []
+    skipped_subtitles: list[Path] = []
     for file in all_files:
-        if is_sample_or_extra(file):
+        if _is_sample_or_extra_for_import(file, directory):
             log.debug("Skipping sample/extra: %s", file)
+            if is_subtitle_file(file):
+                skipped_subtitles.append(file)
             continue
         if is_video_file(file):
             video_files.append(file)
@@ -441,6 +487,15 @@ def get_files_for_import(
                 "File is neither a video nor a subtitle, will not be imported: %s",
                 file,
             )
+
+    subtitle_files.extend(
+        sub
+        for sub in skipped_subtitles
+        if any(
+            sub.parent == video.parent and sub.name.startswith(video.stem)
+            for video in video_files
+        )
+    )
 
     log.info(
         "Found %s files (%s video files, %s subtitle files) for further processing.",

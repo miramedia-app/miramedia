@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import gzip
 import os
 import struct
 import tarfile
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,13 +21,70 @@ from miramedia.imports.archive_extraction import (
     extract_archive_to_directory,
 )
 from miramedia.imports.files import extract_archives, get_files_for_import
-from tests.archive_test_helpers import container_paths, payload_file
+from tests.archive_test_helpers import (
+    build_ustar_archive_bytes,
+    container_paths,
+    payload_file,
+)
 
 
 def _write_zip(path: Path, entries: dict[str, bytes]) -> None:
     with zipfile.ZipFile(path, "w") as zf:
         for name, data in entries.items():
             zf.writestr(name, data)
+
+
+@contextmanager
+def _patch_member_payload_writes(
+    *,
+    short_first: bool = False,
+    zero_on_member: bool = False,
+    eintr_once: bool = False,
+) -> Iterator[None]:
+    """Inject ``os.write`` faults only for staging member file descriptors."""
+    real_open = os.open
+    real_write = os.write
+    member_fds: set[int] = set()
+    short_remaining = {"count": 1 if short_first else 0}
+    eintr_remaining = {"count": 1 if eintr_once else 0}
+
+    def _track_open(
+        path: str | bytes | int,
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
+    ) -> int:
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        if not isinstance(path, (str, bytes)):
+            return fd
+        leaf = path.decode() if isinstance(path, bytes) else path
+        leaf = Path(leaf).name
+        if (
+            flags & os.O_CREAT
+            and not (flags & os.O_DIRECTORY)
+            and not leaf.startswith(".mm-")
+        ):
+            member_fds.add(fd)
+        return fd
+
+    def _fault_write(fd: int, data: bytes, /) -> int:
+        if fd in member_fds:
+            if zero_on_member:
+                return 0
+            if eintr_remaining["count"] > 0:
+                eintr_remaining["count"] -= 1
+                raise OSError(errno.EINTR, "interrupted write")
+            if short_remaining["count"] > 0 and len(data) > 1:
+                short_remaining["count"] -= 1
+                return real_write(fd, data[: len(data) // 2])
+        return real_write(fd, data)
+
+    with (
+        patch.object(os, "open", new=_track_open),
+        patch.object(os, "write", new=_fault_write),
+    ):
+        yield
 
 
 def test_destination_symlink_rejected_before_publication(tmp_path: Path) -> None:
@@ -111,6 +171,123 @@ def test_zip_preflight_mismatch_skips_zipfile_allocation(tmp_path: Path) -> None
         extract_archive_to_directory(archive, dest)
 
     zipfile_ctor.assert_not_called()
+    assert container_paths(dest) == []
+
+
+def test_tar_member_short_os_write_still_writes_full_payload(tmp_path: Path) -> None:
+    payload = b"12345678"
+    archive = tmp_path / "member.tar"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    archive.write_bytes(build_ustar_archive_bytes(("clip.mkv", payload)))
+
+    with _patch_member_payload_writes(short_first=True):
+        extract_archive_to_directory(archive, dest)
+
+    assert payload_file(dest, "clip.mkv").read_bytes() == payload
+
+
+def test_tar_member_zero_progress_write_aborts_without_publication(
+    tmp_path: Path,
+) -> None:
+    archive = tmp_path / "member.tar"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    archive.write_bytes(build_ustar_archive_bytes(("clip.mkv", b"abcd")))
+
+    with (
+        _patch_member_payload_writes(zero_on_member=True),
+        pytest.raises(ArchiveExtractionError, match="stalled"),
+    ):
+        extract_archive_to_directory(archive, dest)
+
+    assert container_paths(dest) == []
+
+
+def test_tar_member_write_retries_after_eintr(tmp_path: Path) -> None:
+    payload = b"retry-me!"
+    archive = tmp_path / "member.tar"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    archive.write_bytes(build_ustar_archive_bytes(("clip.mkv", payload)))
+
+    with _patch_member_payload_writes(eintr_once=True):
+        extract_archive_to_directory(archive, dest)
+
+    assert payload_file(dest, "clip.mkv").read_bytes() == payload
+
+
+def test_tar_nested_regular_member_without_directory_headers(tmp_path: Path) -> None:
+    payload = b"nested-video"
+    archive = tmp_path / "nested.tar"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    archive.write_bytes(build_ustar_archive_bytes(("sub/video.mkv", payload)))
+
+    extract_archive_to_directory(archive, dest)
+
+    assert payload_file(dest, "sub", "video.mkv").read_bytes() == payload
+
+
+def test_tar_implicit_parent_shared_by_multiple_members(tmp_path: Path) -> None:
+    archive = tmp_path / "shared.tar"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    archive.write_bytes(
+        build_ustar_archive_bytes(
+            ("pkg/a.mkv", b"aaa"),
+            ("pkg/b.mkv", b"bbb"),
+        )
+    )
+
+    extract_archive_to_directory(archive, dest)
+
+    assert payload_file(dest, "pkg", "a.mkv").read_bytes() == b"aaa"
+    assert payload_file(dest, "pkg", "b.mkv").read_bytes() == b"bbb"
+
+
+def test_tar_explicit_directory_header_after_implicit_parent(tmp_path: Path) -> None:
+    archive = tmp_path / "explicit-dir.tar"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    archive.write_bytes(
+        build_ustar_archive_bytes(
+            ("sub/video.mkv", b"clip"),
+            ("sub/", b"", True),
+        )
+    )
+
+    extract_archive_to_directory(archive, dest)
+
+    assert payload_file(dest, "sub", "video.mkv").read_bytes() == b"clip"
+
+
+def test_tar_regular_file_parent_blocks_nested_member(tmp_path: Path) -> None:
+    archive = tmp_path / "conflict.tar"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    archive.write_bytes(
+        build_ustar_archive_bytes(
+            ("sub", b"not-a-dir"),
+            ("sub/video.mkv", b"x"),
+        )
+    )
+
+    with pytest.raises(ArchiveExtractionError):
+        extract_archive_to_directory(archive, dest)
+
+    assert container_paths(dest) == []
+
+
+def test_tar_rejects_traversal_entry_without_publication(tmp_path: Path) -> None:
+    archive = tmp_path / "traversal.tar"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    archive.write_bytes(build_ustar_archive_bytes(("../escape.mkv", b"x")))
+
+    with pytest.raises(ArchiveExtractionError):
+        extract_archive_to_directory(archive, dest)
+
     assert container_paths(dest) == []
 
 

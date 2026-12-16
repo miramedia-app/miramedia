@@ -184,7 +184,8 @@ def test_transmission_get_torrent_status_maps_client_status(status: str) -> None
 
 def test_transmission_get_torrent_status_missing_torrent_returns_unknown() -> None:
     rpc = MagicMock()
-    rpc.get_torrent.return_value = None
+    msg = "Torrent not found in result"
+    rpc.get_torrent.side_effect = KeyError(msg)
     client = _make_transmission_client(rpc)
 
     result = client.get_torrent_status(_sample_torrent())

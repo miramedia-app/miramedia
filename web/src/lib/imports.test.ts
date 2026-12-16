@@ -37,12 +37,15 @@ function torrent(
       torrent_title: "Some.Release.1080p",
       torrent_status: 3,
       source_dir: "/data/downloads/some.release",
+      media: null,
       progress: {
         total: 0,
         imported: 0,
         failed: 0,
         ambiguous: 0,
         pending: 0,
+        last_error: null,
+        last_attempt_at: null,
         ...progress,
       },
       files: [],
@@ -57,6 +60,8 @@ function scan(status: string): ScanImport {
     result: {
       directory: "/data/tv/Some Show",
       detected_name: "Some Show",
+      detected_year: null,
+      media_type_hint: null,
       library_name: "tv",
       size_bytes: 1,
       file_count: 1,
@@ -64,6 +69,10 @@ function scan(status: string): ScanImport {
       provider_candidates: [],
       files: [],
       status,
+      imported_name: null,
+      imported_media_id: null,
+      imported_media_type: null,
+      import_error: null,
     },
   };
 }
@@ -74,9 +83,19 @@ function media(): MediaImport {
     id: "m1",
     media_type: "movie",
     media_name: "Some Movie",
+    media_year: null,
     torrent_title: "",
     source_dir: "",
-    progress: { total: 1, imported: 1, failed: 0, ambiguous: 0, pending: 0 },
+    imported_at: null,
+    progress: {
+      total: 1,
+      imported: 1,
+      failed: 0,
+      ambiguous: 0,
+      pending: 0,
+      last_error: null,
+      last_attempt_at: null,
+    },
     files: [],
   };
 }

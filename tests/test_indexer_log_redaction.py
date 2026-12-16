@@ -9,6 +9,8 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
+from miramedia.cloudflare.bypass import CloudflareBypass
+from miramedia.cloudflare.config import CloudflareConfig
 from miramedia.indexers.backends.generic import GenericIndexer
 from miramedia.indexers.config import TorznabSiteConfig
 from miramedia.indexers.schemas import IndexerQueryResult
@@ -92,13 +94,197 @@ def test_cloudflare_fetch_runtime_error_redacts_query_string() -> None:
         RuntimeError, match="Cloudflare fetch returned no usable HTML"
     ) as exc_info:
         site._fetch(
-            f"{_TORZNAB_ORIGIN}{_TORZNAB_PATH}",
+            "http://URLUSERSECRET:URLPASSSECRET@torznab.example:9117/PRIVATEPASSKEY/api",
             params={"apikey": _FAKE_KEY, "t": "movie", "q": "test"},
         )
 
     message = str(exc_info.value)
     _assert_logs_safe(message)
-    assert f"{_TORZNAB_ORIGIN}{_TORZNAB_PATH}" in message
+    assert (
+        message
+        == f"Cloudflare fetch returned no usable HTML for {_TORZNAB_ORIGIN} (curl_cffi challenged and bypass browser empty)"
+    )
+    for secret in ("URLUSERSECRET", "URLPASSSECRET", "PRIVATEPASSKEY"):
+        assert secret not in message
+
+
+def test_url_log_helpers_return_origin_and_format_ipv6() -> None:
+    from miramedia.cloudflare.bypass import _bypass_log_url
+    from miramedia.indexers.sites.base import _log_safe_url
+
+    url = "http://user:pass@[2001:db8::1]:8090/path?token=secret#fragment"
+    expected = "http://[2001:db8::1]:8090"
+
+    assert _log_safe_url(url) == expected
+    assert _bypass_log_url(url) == expected
+
+
+@pytest.mark.parametrize("outcome", ["exception", "challenge", "http_error"])
+def test_cloudflare_session_logs_redact_query_string(
+    outcome: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    site = TorznabSite(
+        config=TorznabSiteConfig(
+            name=_SITE_NAME,
+            url=f"{_TORZNAB_ORIGIN}{_TORZNAB_PATH}",
+            api_key=_FAKE_KEY,
+            cloudflare_protected=True,
+        ),
+    )
+
+    class Response:
+        def __init__(self) -> None:
+            self.status_code = 403 if outcome == "challenge" else 500
+            self.headers = {"server": "cloudflare"}
+            self.text = "Just a moment..."
+
+    class Session:
+        def get(self, url: str, **_kwargs: object) -> Response:
+            if outcome == "exception":
+                msg = f"boom {url}"
+                raise RuntimeError(msg)
+            return Response()
+
+    site._cf_session = Session()  # type: ignore[attr-defined]
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(RuntimeError):
+            site._fetch(
+                "http://URLUSERSECRET:URLPASSSECRET@torznab.example:9117/PRIVATEPASSKEY/api",
+                params={"apikey": _FAKE_KEY, "t": "search"},
+            )
+
+    _assert_logs_safe(caplog.text)
+    for secret in ("URLUSERSECRET", "URLPASSSECRET", "PRIVATEPASSKEY"):
+        assert secret not in caplog.text
+    assert "torznab.example:9117" in caplog.text
+
+
+def test_disabled_cloudflare_bypass_logs_redact_query_string(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bypass = CloudflareBypass(CloudflareConfig(enabled=False))
+
+    with caplog.at_level(logging.DEBUG):
+        assert (
+            bypass.solve(
+                "http://URLUSERSECRET:URLPASSSECRET@t.example/PRIVATEPASSKEY/api?apikey=FAKEKEY123"
+            )
+            is None
+        )
+
+    _assert_logs_safe(caplog.text)
+    for secret in ("URLUSERSECRET", "URLPASSSECRET", "PRIVATEPASSKEY"):
+        assert secret not in caplog.text
+    assert "http://t.example" in caplog.text
+
+
+def test_cloudflare_debug_dump_logs_only_safe_metadata(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import asyncio
+    import json
+
+    secret_url = "http://URLUSERSECRET:URLPASSSECRET@t.example/PRIVATEPASSKEY/api?apikey=FAKEKEY123"
+    result = json.dumps(
+        {
+            "webdriver": True,
+            "iframeCount": 2,
+            "cfIframe": [300, 250],
+            "bodyLength": 30,
+            "title": "PRIVATE_TITLE",
+            "url": secret_url,
+            "bodySnippet": "PRIVATE_BODY",
+            "allIframes": [{"src": secret_url, "size": [10, 20]}],
+        }
+    )
+
+    class Page:
+        async def evaluate(self, *_args: object, **_kwargs: object) -> str:
+            return result
+
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(CloudflareBypass._debug_dump_challenge(Page(), secret_url))
+
+    for secret in (
+        "URLUSERSECRET",
+        "URLPASSSECRET",
+        "PRIVATEPASSKEY",
+        _FAKE_KEY,
+        "PRIVATE_TITLE",
+        "PRIVATE_BODY",
+    ):
+        assert secret not in caplog.text
+    assert "iframeCount" in caplog.text
+    assert "cfIframe" in caplog.text
+
+
+def test_site_test_unexpected_error_log_hides_exception_url(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import asyncio
+
+    import miramedia.indexers.site_test as site_test
+
+    secret_url = "http://URLUSERSECRET:URLPASSSECRET@t.example/PRIVATEPASSKEY/api?apikey=FAKEKEY123"
+    site = SimpleNamespace(
+        name="private",
+        site_type="torznab",
+        url=secret_url,
+        api_key=_FAKE_KEY,
+        cloudflare_protected=False,
+    )
+
+    def fail(url: str, **_kwargs: object) -> None:
+        msg = f"request failed for {url}?apikey={_FAKE_KEY}"
+        raise RuntimeError(msg)
+
+    class Repo:
+        async def update_site(self, *_args: object) -> None:
+            pass
+
+    monkeypatch.setattr(site_test.requests, "get", fail)
+    with caplog.at_level(logging.DEBUG):
+        result = asyncio.run(site_test.run_site_test(site, "site-1", Repo()))
+
+    assert result.success is False
+    for secret in ("URLUSERSECRET", "URLPASSSECRET", "PRIVATEPASSKEY", _FAKE_KEY):
+        assert secret not in caplog.text
+    assert "http://t.example" in caplog.text
+
+
+def test_torznab_probe_timeout_log_hides_path_and_query_credentials(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import asyncio
+
+    import miramedia.indexers.site_test as site_test
+
+    secret_path = "PRIVATEPASSKEY"
+    site = SimpleNamespace(
+        name="private",
+        site_type="torznab",
+        url=f"http://t.example/{secret_path}/api?apikey=FAKEKEY123",
+        api_key="FAKEKEY123",
+        cloudflare_protected=False,
+    )
+
+    def timeout(*_args: object, **_kwargs: object) -> None:
+        raise requests.Timeout
+
+    class Repo:
+        async def update_site(self, *_args: object) -> None:
+            pass
+
+    monkeypatch.setattr(site_test.requests, "get", timeout)
+    with caplog.at_level(logging.DEBUG):
+        result = asyncio.run(
+            site_test.run_site_test(site, "site-1", Repo(), progress=None)
+        )
+
+    assert result.success is False
+    assert "http://t.example" in caplog.text
+    assert "FAKEKEY123" not in caplog.text
+    assert secret_path not in caplog.text
 
 
 class _FailingIndexer(GenericIndexer):

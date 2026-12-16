@@ -25,10 +25,18 @@ from miramedia.auth.api_tokens import UserApiToken  # noqa: E402, F401
 from miramedia.auth.db import OAuthAccount, User  # noqa: E402
 from miramedia.auth.startup_migrations import AuthStartupMigration  # noqa: E402, F401
 from miramedia.database import Base  # noqa: E402
+from miramedia.encode.models import (  # noqa: E402
+    EncodeJob,
+    EncodePreviewItem,
+    EncodePreviewRun,
+    EncodeQueueState,
+)
 from miramedia.feeds.models import FeedItem, FeedSource  # noqa: E402, F401
 from miramedia.imports.models import (  # noqa: E402, F401
     IgnoredImportPath,
     ImportBatch,
+    ImportQueueBootstrap,
+    ImportQueueItem,
     ScanResultCache,
     ScanRun,
 )
@@ -39,9 +47,14 @@ from miramedia.indexers.models import (  # noqa: E402, F401
 from miramedia.logs.models import ActivityLog  # noqa: E402
 from miramedia.media_inventory import MediaFileInventory  # noqa: E402
 from miramedia.movies.models import Movie, MovieFile  # noqa: E402
+from miramedia.notifications.delivery_health import (  # noqa: E402, F401
+    NotificationDeliveryHealth,
+)
 from miramedia.notifications.models import Notification  # noqa: E402
 from miramedia.playback.models import MediaWatchState, PlaybackProgress  # noqa: E402
-from miramedia.requests.models import MediaRequest  # noqa: E402, F401
+from miramedia.prune.models import PruneRun  # noqa: E402, F401
+from miramedia.requests.models import MediaRequest, SeerrRequestAction  # noqa: E402, F401
+from miramedia.scheduler_worker_health import SchedulerWorkerHealth  # noqa: E402, F401
 from miramedia.settings.models import SystemConfigOverride  # noqa: E402, F401
 from miramedia.shows.models import (  # noqa: E402
     Episode,
@@ -71,6 +84,10 @@ target_metadata = Base.metadata
 # noinspection PyStatementEffect
 __all__ = [
     "ActivityLog",
+    "EncodeJob",
+    "EncodePreviewItem",
+    "EncodePreviewRun",
+    "EncodeQueueState",
     "Episode",
     "EpisodeFile",
     "ImportBatch",

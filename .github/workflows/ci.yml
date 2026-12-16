@@ -11,71 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend:
-    runs-on: ubuntu-latest
-    env:
-      # libtorrent ships cp313 wheels only; keep CI off newer interpreters
-      # until the wheel gap closes.
-      UV_PYTHON: "3.13"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        with:
-          enable-cache: true
-      - name: Sync dependencies (frozen)
-        run: uv sync --frozen
-      - name: Ruff lint
-        run: uv run ruff check .
-      - name: Ruff format check
-        run: uv run ruff format --check .
-      - name: Type check (ty)
-        run: uv run ty check miramedia
-      - name: Tests
-        run: uv run pytest
-        env:
-          MIRAMEDIA_LOG_FILE: /dev/null
-
-  postgres-integration:
-    runs-on: ubuntu-latest
-    env:
-      UV_PYTHON: "3.13"
-      MIRAMEDIA_TEST_DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/miramedia_integration_test
-      MIRAMEDIA_LOG_FILE: /dev/null
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: miramedia_integration_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U test -d miramedia_integration_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        with:
-          enable-cache: true
-      - name: Sync dependencies (frozen)
-        run: uv sync --frozen
-      - name: Migration head audit
-        run: uv run python scripts/migration_head_audit.py
-      - name: Alembic upgrade head (clean database)
-        run: uv run alembic upgrade head
-        env:
-          DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/miramedia_integration_test
-      - name: Verify database revision matches repository head
-        run: uv run python scripts/migration_head_audit.py --verify-db
-        env:
-          DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/miramedia_integration_test
-      - name: PostgreSQL integration tests
-        run: |
-          uv run pytest -m integration tests/integration
-          uv run pytest -m postgresql tests/
+  gates:
+    uses: ./.github/workflows/gates.yml
 
   types-drift:
     if: github.event_name == 'pull_request'
@@ -95,18 +32,19 @@ jobs:
               - 'web/src/lib/api/**'
               - 'web/public/openapi.json'
               - 'web/package.json'
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+              - 'web/orval.config.ts'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.filter.outputs.types-drift == 'true'
         with:
           enable-cache: true
       - name: Sync dependencies (frozen)
         if: steps.filter.outputs.types-drift == 'true'
         run: uv sync --frozen
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.filter.outputs.types-drift == 'true'
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.filter.outputs.types-drift == 'true'
         with:
           node-version: 24
@@ -122,45 +60,11 @@ jobs:
       - name: Fail on drift
         if: steps.filter.outputs.types-drift == 'true'
         run: |
-          git diff --exit-code web/public/openapi.json web/src/lib/api/api.d.ts \
-            || { echo "::error::OpenAPI artifacts stale — run 'make openapi' and commit."; exit 1; }
-
-  frontend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        # version intentionally omitted: pnpm/action-setup reads the
-        # "packageManager" field from web/package.json (pnpm@11.25.0)
-        with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
-      # Generate ONCE for the whole job: the collections (`web/.source`) + Next
-      # type declarations are build prerequisites, and the self-contained
-      # `typecheck` / `build` scripts would each run fumadocs-mdx again. Every
-      # gate below therefore uses the `:generated` variant — exactly one MDX run
-      # per job. Developer/Docker/docs paths keep the self-contained scripts.
-      - name: Generate types (fumadocs source + next typegen)
-        run: pnpm run generate
-      - name: Test
-        run: pnpm test
-      - name: Lint
-        run: pnpm run lint
-      - name: Format check
-        run: pnpm run format:check
-      - name: Typecheck
-        run: pnpm run typecheck:generated
-      - name: Build
-        run: pnpm run build:generated
+          if [ -n "$(git status --porcelain -- web/public/openapi.json web/src/lib/api/gen)" ]; then
+            git status --short -- web/public/openapi.json web/src/lib/api/gen
+            echo "::error::OpenAPI artifacts stale — run 'make openapi' and commit."
+            exit 1
+          fi
 
   # Chromium smoke suite for the critical media mutation workflows (manual
   # torrent add + import recovery). No backend/DB: every /api/** request is
@@ -173,28 +77,23 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile
-      # Playwright's own dev server (`next dev`) needs the generated fumadocs
-      # source + Next type declarations present up front (see web/CLAUDE.md).
-      - name: Generate types (fumadocs source + next typegen)
-        run: pnpm run generate
       - name: Install Chromium runtime
         run: pnpm exec playwright install --with-deps chromium
       - name: Browser smoke tests
         run: pnpm run test:e2e
 
   # Real full-stack smoke: Chromium → static export served by FastAPI → Postgres.
-  # Self-sufficient: builds the frontend in-job (`pnpm build` generates Fumadocs
-  # MDX itself — never prepend `pnpm run generate` here; see CLAUDE.md).
+  # Builds the frontend in-job with `pnpm build`.
   frontend-smoke-real:
     runs-on: ubuntu-latest
     env:
@@ -217,15 +116,15 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Sync dependencies (frozen)
         run: uv sync --frozen
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -233,7 +132,16 @@ jobs:
       - name: Install web deps (frozen lockfile)
         run: pnpm install --frozen-lockfile
         working-directory: web
-      - name: Build static export (self-sufficient — generates MDX itself)
+      # Turbopack build cache only; do not cache the static export.
+      - name: Restore Next build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/.next/cache
+          key: next-cache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('web/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            next-cache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('web/pnpm-lock.yaml') }}-
+
+      - name: Build static export
         run: pnpm build
         working-directory: web
       - name: Install Chromium runtime
@@ -244,7 +152,7 @@ jobs:
         working-directory: web
       - name: Upload Playwright artifacts on failure
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-smoke-real
           path: |
@@ -271,15 +179,15 @@ jobs:
       UV_PYTHON: "3.13"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Sync dependencies (frozen)
         run: uv sync --frozen
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -295,14 +203,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BRANCH: chore/openapi-sync
         run: |
-          if git diff --quiet -- web/public/openapi.json web/src/lib/api/api.d.ts; then
+          if [ -z "$(git status --porcelain -- web/public/openapi.json web/src/lib/api/gen)" ]; then
             echo "OpenAPI spec + types already in sync — nothing to do."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
-          git add web/public/openapi.json web/src/lib/api/api.d.ts
+          git add web/public/openapi.json web/src/lib/api/gen
           git commit -m "Sync OpenAPI spec + client types"
           # Force-push: the branch is a disposable snapshot of the latest main + regen.
           git push --force origin "$BRANCH"
@@ -315,7 +223,7 @@ jobs:
               --title "Sync OpenAPI spec + client types" \
               --body "\`make openapi\` output drifted from the committed files on main.
 
-          Regenerated \`web/public/openapi.json\` and \`web/src/lib/api/api.d.ts\`. Merging this
+          Regenerated \`web/public/openapi.json\` and the API client in \`web/src/lib/api/gen\`. Merging this
           keeps the Pages docs site in sync with the live API schema.
 
           Opened automatically by the \`openapi-sync\` job in \`.github/workflows/ci.yml\`."
@@ -326,9 +234,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build image (amd64, no push)
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -345,17 +253,17 @@ jobs:
       UV_PYTHON: "3.13"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: pip-audit
         run: |
           uv export --locked --no-dev --format requirements-txt > /tmp/req.txt
           uvx pip-audit --strict -r /tmp/req.txt --disable-pip
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -363,7 +271,7 @@ jobs:
       - name: Install web deps (frozen lockfile)
         run: pnpm install --frozen-lockfile
         working-directory: web
-      # Dev-tooling advisories (openapi-typescript, shadcn) remain; visibility only.
+      # Dev-tooling advisories (shadcn) remain; visibility only.
       - name: pnpm audit
         continue-on-error: true
         run: pnpm audit --audit-level high

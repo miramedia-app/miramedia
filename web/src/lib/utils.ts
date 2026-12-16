@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { components } from "@/lib/api/api";
+import type { Movie, Show } from "@/lib/api/gen/models";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -104,10 +104,7 @@ export function formatSecondsToOptimalUnit(seconds: number): string {
   return "0s";
 }
 
-export function saveDirectoryPreview(
-  media: components["schemas"]["Show"] | components["schemas"]["Movie"],
-  suffix: string = "",
-) {
+export function saveDirectoryPreview(media: Show | Movie, suffix: string = "") {
   let path =
     "/" +
     getFullyQualifiedMediaName(media) +

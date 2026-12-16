@@ -55,7 +55,7 @@ auto_pick_confidence_threshold = 0.8
 # metrics_public = false
 
 # Single-worker deployment: size pools for one API process + Postgres.
-# Rule of thumb: pool_size + max_overflow <= postgres max_connections minus headroom for taskiq.
+# Rule of thumb: pool_size + max_overflow <= postgres max_connections minus headroom for the task runtime (DBOS).
 
 # Custom Media Libraries
 # These paths should match your volume mounts in docker-compose.yaml
@@ -213,6 +213,9 @@ max_upload_rate = 0                  # KB/s, 0 = unlimited
 
 [indexers]
 timeout_seconds = 60  # Shared HTTP timeout for all indexer providers
+# Size gate (in MB) hard-filters results before scoring; 0 = no limit on that side.
+# min_size_mb = 0
+# max_size_mb = 0
 
 # Prowlarr settings (external)
 [indexers.prowlarr]
@@ -228,8 +231,9 @@ api_key = ""
 indexers = ["1337x", "torrentleech"]  # List of indexer names to use
 
 # Native indexer — replaces Prowlarr/Jackett with direct site queries
-# Ships with preloaded popular sites: YTS, EZTV, The Pirate Bay, 1337x,
-# TorrentGalaxy, LimeTorrents, Nyaa
+# Ships with preloaded popular sites: YTS, EZTV, EXT, The Pirate Bay,
+# 1337x, LimeTorrents, Nyaa, TorrentDownloads, Knaben, Torrents-CSV, Uindex,
+# TorrentDownload, showRSS, Tokyo Toshokan, nekoBT, SubsPlease
 [indexers.native]
 enabled = true
 max_concurrent_searches = 5
@@ -249,9 +253,6 @@ disabled_sites = []  # e.g. ["nyaa", "limetorrents"] to disable specific preload
 # (added to score when the option matches). Disabling an option rejects
 # torrents whose title only matches that quality AND removes it from the
 # per-show / per-movie override dropdown. At least one must be enabled.
-# Size gate (in MB) hard-filters before scoring; 0 = no limit on that side.
-# min_size_mb = 0
-# max_size_mb = 0
 
 [[indexers.quality_options]]
 name = "4K (UHD)"

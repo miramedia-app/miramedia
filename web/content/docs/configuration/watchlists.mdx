@@ -1,0 +1,53 @@
+---
+title: Watchlists
+description: "The [watchlists] section: list limits and the native Watch Next, Upcoming, and custom-list switches."
+---
+
+The `[watchlists]` section controls list limits and which built-in watchlist
+surfaces are on. Day-to-day use is in the
+[Watchlists user guide](/docs/user-guide/watchlists).
+
+These keys are editable from **System → Settings → Watchlists**. Saving
+applies immediately; no restart.
+
+## Settings (`[watchlists]`)
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `auto_remove_watched` | `false` | Remove a custom-list item when that movie or episode is marked watched, or when playback finishes. Marking a whole show watched also removes show entries. |
+| `max_lists_per_user` | `0` | Maximum custom lists per user. `0` means no limit. |
+| `max_items_per_list` | `0` | Maximum items on one list. `0` means no limit. |
+
+## Native surfaces (`[watchlists.native]`)
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `enabled` | `true` | Master switch. When false, the Watchlists sidebar link is hidden. |
+| `custom_lists` | `true` | User-created private lists. When false, **Create list** and **Add to Watchlist** are hidden. |
+| `watch_next` | `true` | Next downloaded episode for each started show. |
+| `watch_next_include_specials` | `false` | Include season 0 in Watch Next unless a request overrides it. |
+| `upcoming` | `true` | Release schedule for tracked library items. |
+| `upcoming_default_past_days` | `0` | Initial Upcoming window, days before today. |
+| `upcoming_default_future_days` | `30` | Initial Upcoming window, days after today. |
+
+Continue Watching is not a watchlist setting. It lives in
+[Playback](playback). Older configs that stored
+`watchlists.continue_watching` are moved there on load.
+
+## Example
+
+```toml title="config.toml"
+[watchlists]
+auto_remove_watched = false
+max_lists_per_user = 0
+max_items_per_list = 0
+
+[watchlists.native]
+enabled = true
+custom_lists = true
+watch_next = true
+watch_next_include_specials = false
+upcoming = true
+upcoming_default_past_days = 0
+upcoming_default_future_days = 30
+```

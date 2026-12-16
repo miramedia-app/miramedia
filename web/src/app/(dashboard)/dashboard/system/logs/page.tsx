@@ -67,10 +67,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
-
-type ActivityLogRead = components["schemas"]["ActivityLogRead"];
+import {
+  clearAllLogs as clearAllLogsRequest,
+  getLogs,
+} from "@/lib/api/gen/endpoints/system/system";
+import type { ActivityLogRead } from "@/lib/api/gen/models";
 
 const getLogEntryId = (entry: ActivityLogRead) => entry.id;
 
@@ -318,20 +319,16 @@ function LogsPageInner() {
   const logsQuery = useQuery({
     queryKey: ["system", "logs", level, moduleFilter, search, offset, limit],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/system/logs", {
-        signal,
-        params: {
-          query: {
-            offset,
-            limit,
-            ...(level ? { level } : {}),
-            ...(moduleFilter ? { module: moduleFilter } : {}),
-            ...(search ? { search } : {}),
-          },
+      return getLogs(
+        {
+          offset,
+          limit,
+          ...(level ? { level } : {}),
+          ...(moduleFilter ? { module: moduleFilter } : {}),
+          ...(search ? { search } : {}),
         },
-      });
-      if (error) throw error;
-      return data ?? null;
+        { signal },
+      );
     },
     refetchInterval: tailing ? 3000 : false,
     refetchIntervalInBackground: false,
@@ -340,26 +337,36 @@ function LogsPageInner() {
   const items = logsQuery.data?.items ?? [];
   const total = logsQuery.data?.total ?? 0;
 
-  function updateParams(updates: Record<string, string | undefined>) {
-    const params = new URLSearchParams(searchParams.toString());
-    for (const [key, value] of Object.entries(updates)) {
-      if (value) params.set(key, value);
-      else params.delete(key);
-    }
-    router.push(`${pathname}?${params.toString()}`);
-  }
-
-  const [searchInput, setSearchInput] = React.useState(search);
-  React.useEffect(() => setSearchInput(search), [search]);
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      if (searchInput !== search) {
-        updateParams({ search: searchInput || undefined, offset: undefined });
+  // Keyed on the serialized URL so the debounced search below always pushes
+  // from the latest committed navigation, not the URL seen when typing began.
+  const currentQuery = searchParams.toString();
+  const updateParams = React.useCallback(
+    (updates: Record<string, string | undefined>) => {
+      const params = new URLSearchParams(currentQuery);
+      for (const [key, value] of Object.entries(updates)) {
+        if (value) params.set(key, value);
+        else params.delete(key);
       }
+      router.push(`${pathname}?${params.toString()}`);
+    },
+    [currentQuery, pathname, router],
+  );
+
+  // A URL search change (our own push, or back/forward) replaces the draft
+  // during render, so a stale draft never schedules a push against it.
+  const [searchInput, setSearchInput] = React.useState(search);
+  const [syncedSearch, setSyncedSearch] = React.useState(search);
+  if (search !== syncedSearch) {
+    setSyncedSearch(search);
+    setSearchInput(search);
+  }
+  React.useEffect(() => {
+    if (searchInput === search) return;
+    const timer = setTimeout(() => {
+      updateParams({ search: searchInput || undefined, offset: undefined });
     }, 400);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchInput]);
+  }, [searchInput, search, updateParams]);
 
   const levelOptions = React.useMemo(
     () => [
@@ -479,8 +486,9 @@ function LogsPageInner() {
   async function clearAllLogs() {
     setClearing(true);
     try {
-      const { error } = await apiClient.DELETE("/api/v1/system/logs");
-      if (error) {
+      try {
+        await clearAllLogsRequest();
+      } catch {
         toast.error("Failed to clear logs");
         return;
       }
@@ -629,16 +637,16 @@ function LogsPageInner() {
 
           {isMobile ? (
             <Drawer>
-              <DrawerTrigger asChild>
-                <Button variant="outline" size="default" className="gap-1 text-xs">
-                  <SlidersHorizontal className="h-4 w-4" />
-                  Filters
-                  {mobileFilterCount > 0 && (
-                    <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 text-primary-foreground tabular-nums">
-                      {mobileFilterCount}
-                    </span>
-                  )}
-                </Button>
+              <DrawerTrigger
+                render={<Button variant="outline" size="default" className="gap-1 text-xs" />}
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                Filters
+                {mobileFilterCount > 0 && (
+                  <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 text-primary-foreground tabular-nums">
+                    {mobileFilterCount}
+                  </span>
+                )}
               </DrawerTrigger>
               <DrawerContent className="pb-safe-b">
                 <DrawerHeader className="text-left">

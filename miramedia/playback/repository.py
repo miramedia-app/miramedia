@@ -2,15 +2,28 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, or_, select, text, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    case,
+    delete,
+    func,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.dml import Insert, Update
 
+from miramedia.auth.db import User
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.movies.schemas import MovieId
 from miramedia.naming import format_episode_label
@@ -41,6 +54,131 @@ from miramedia.shows.models import Episode, EpisodeFile, Season, Show
 from miramedia.shows.schemas import EpisodeId, ShowId
 
 log = logging.getLogger(__name__)
+
+
+class ProgressWrite(NamedTuple):
+    progress: PlaybackProgress
+    became_completed: bool
+
+
+def user_row_lock_statement(user_id: UUID) -> Select[UUID]:
+    """Lock one user row until this transaction commits or rolls back.
+
+    The engine leaves PostgreSQL at its default READ COMMITTED isolation.
+    After ``FOR UPDATE`` waits, the statement returns the committed row.
+    https://www.postgresql.org/docs/17/transaction-iso.html
+    https://www.postgresql.org/docs/17/explicit-locking.html
+    """
+    user_id_col = User.__table__.c.id
+    return select(user_id_col).where(user_id_col == user_id).with_for_update()
+
+
+def _play_count_increment_statement(
+    user_id: UUID, media_kind: MediaKind, media_id: UUID, now: datetime
+) -> Insert:
+    values = {
+        "id": uuid.uuid4(),
+        "user_id": user_id,
+        "movie_id": media_id if media_kind == MediaKind.movie else None,
+        "episode_id": media_id if media_kind == MediaKind.episode else None,
+        "watched": True,
+        "play_count": 1,
+        "source": WatchStateSource.derived,
+        "watched_at": now,
+        "updated_at": now,
+    }
+    index_column = (
+        MediaWatchStateRow.movie_id
+        if media_kind == MediaKind.movie
+        else MediaWatchStateRow.episode_id
+    )
+    index_name = "movie_id" if media_kind == MediaKind.movie else "episode_id"
+    return (
+        pg_insert(MediaWatchStateRow)
+        .values(**values)
+        .on_conflict_do_update(
+            index_elements=[MediaWatchStateRow.user_id, index_column],
+            index_where=text(f"{index_name} IS NOT NULL"),
+            set_={"play_count": MediaWatchStateRow.play_count + 1},
+        )
+    )
+
+
+def _clear_manual_override_statement(
+    *,
+    user_id: UUID,
+    media_kind: MediaKind,
+    media_id: UUID,
+    now: datetime,
+) -> Update:
+    """Keep play_count and replace a manual row with derived watch state.
+
+    Completed progress sets watched. A positive count does not. The EXISTS
+    check runs in SQL after the user-row lock, so a stale identity-map row
+    cannot decide the flag. ``fetch`` refreshes any loaded row from RETURNING.
+    https://docs.sqlalchemy.org/en/20/tutorial/data_update.html
+    https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html
+    """
+    if media_kind == MediaKind.movie:
+        completed = (
+            select(PlaybackProgressRow.id)
+            .join(MovieFile, PlaybackProgressRow.movie_file_id == MovieFile.id)
+            .where(
+                PlaybackProgressRow.user_id == user_id,
+                MovieFile.movie_id == media_id,
+                PlaybackProgressRow.completed.is_(True),
+            )
+            .exists()
+        )
+        media_filter = MediaWatchStateRow.movie_id == media_id
+    else:
+        completed = (
+            select(PlaybackProgressRow.id)
+            .join(
+                EpisodeFile,
+                PlaybackProgressRow.episode_file_id == EpisodeFile.id,
+            )
+            .where(
+                PlaybackProgressRow.user_id == user_id,
+                EpisodeFile.episode_id == media_id,
+                PlaybackProgressRow.completed.is_(True),
+            )
+            .exists()
+        )
+        media_filter = MediaWatchStateRow.episode_id == media_id
+    return (
+        update(MediaWatchStateRow)
+        .where(
+            MediaWatchStateRow.user_id == user_id,
+            media_filter,
+            MediaWatchStateRow.source == WatchStateSource.manual,
+        )
+        .values(
+            source=WatchStateSource.derived,
+            watched=completed,
+            watched_at=case((completed, now), else_=None),
+            updated_at=now,
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+
+
+def _clear_derived_watch_statement(*, user_id: UUID, now: datetime) -> Update:
+    """Clear derived watched flags for one user and keep play_count.
+
+    Manual rows stay. The user-row lock already serializes this with
+    completion. ``fetch`` refreshes a loaded row from RETURNING.
+    https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html
+    """
+    return (
+        update(MediaWatchStateRow)
+        .where(
+            MediaWatchStateRow.user_id == user_id,
+            MediaWatchStateRow.source == WatchStateSource.derived,
+        )
+        .values(watched=False, watched_at=None, updated_at=now)
+        .execution_options(synchronize_session="fetch")
+    )
 
 
 class PlaybackRepository:
@@ -156,6 +294,47 @@ class PlaybackRepository:
 
         return progress_by_key
 
+    async def _lock_user_row(self, user_id: UUID) -> None:
+        locked_id = (
+            await self.db.execute(user_row_lock_statement(user_id))
+        ).scalar_one_or_none()
+        if locked_id is None:
+            msg = "playback user row missing"
+            raise RuntimeError(msg)
+
+    async def _read_progress_completed(
+        self,
+        *,
+        user_id: UUID,
+        file_id: UUID,
+        media_kind: MediaKind,
+    ) -> bool | None:
+        # Column value from the result, not an identity-mapped entity.
+        # A prior read in this session must not decide the completion.
+        # https://docs.sqlalchemy.org/en/20/faq/sessions.html
+        stmt = select(PlaybackProgressRow.completed).where(
+            PlaybackProgressRow.user_id == user_id,
+            self._file_filter(file_id, media_kind),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def _load_progress_row(
+        self,
+        *,
+        user_id: UUID,
+        file_id: UUID,
+        media_kind: MediaKind | None = None,
+    ) -> PlaybackProgressRow | None:
+        stmt = (
+            select(PlaybackProgressRow)
+            .where(
+                PlaybackProgressRow.user_id == user_id,
+                self._file_filter(file_id, media_kind),
+            )
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(stmt)).scalars().first()
+
     async def upsert_progress(
         self,
         *,
@@ -165,8 +344,15 @@ class PlaybackRepository:
         position_ms: int,
         duration_ms: int,
         completed: bool,
-    ) -> PlaybackProgress:
+    ) -> ProgressWrite:
         now = datetime.now(UTC)
+        await self._lock_user_row(user_id)
+        previous_completed = await self._read_progress_completed(
+            user_id=user_id,
+            file_id=file_id,
+            media_kind=media_kind,
+        )
+        became_completed = completed and previous_completed is not True
         values = {
             "id": new_progress_id(),
             "user_id": user_id,
@@ -196,6 +382,7 @@ class PlaybackRepository:
                     set_=update_set,
                 )
                 .returning(PlaybackProgressRow)
+                .execution_options(populate_existing=True)
             )
         else:
             stmt = (
@@ -210,17 +397,56 @@ class PlaybackRepository:
                     set_=update_set,
                 )
                 .returning(PlaybackProgressRow)
+                .execution_options(populate_existing=True)
             )
         row = (await self.db.execute(stmt)).scalars().one()
+        media_id = await self.get_logical_media_id(
+            file_id=file_id, media_kind=media_kind
+        )
         await self._sync_derived_watch_state(
             user_id=user_id,
             media_kind=media_kind,
-            media_id=await self.get_logical_media_id(
-                file_id=file_id, media_kind=media_kind
-            ),
+            media_id=media_id,
         )
+        if became_completed:
+            await self._increment_play_count(user_id, media_kind, media_id)
         await self.db.commit()
-        return self._to_schema(row)
+        return ProgressWrite(
+            progress=self._to_schema(row),
+            became_completed=became_completed,
+        )
+
+    async def _increment_play_count(
+        self, user_id: UUID, media_kind: MediaKind, media_id: UUID
+    ) -> None:
+        await self.db.execute(
+            _play_count_increment_statement(
+                user_id, media_kind, media_id, datetime.now(UTC)
+            )
+        )
+
+    async def _delete_progress_no_commit(
+        self,
+        *,
+        user_id: UUID,
+        file_id: UUID,
+    ) -> None:
+        row = await self._load_progress_row(user_id=user_id, file_id=file_id)
+        await self.db.execute(
+            delete(PlaybackProgressRow).where(
+                PlaybackProgressRow.user_id == user_id,
+                self._file_filter(file_id, None),
+            )
+        )
+        if row is not None:
+            media_kind = self._row_media_kind(row)
+            await self._sync_derived_watch_state(
+                user_id=user_id,
+                media_kind=media_kind,
+                media_id=await self.get_logical_media_id(
+                    file_id=file_id, media_kind=media_kind
+                ),
+            )
 
     async def delete_progress(
         self,
@@ -228,30 +454,25 @@ class PlaybackRepository:
         user_id: UUID,
         file_id: UUID,
     ) -> None:
-        progress = await self.get_progress(user_id=user_id, file_id=file_id)
-        await self.db.execute(
-            delete(PlaybackProgressRow).where(
-                PlaybackProgressRow.user_id == user_id,
-                self._file_filter(file_id, None),
-            )
-        )
-        if progress is not None:
-            await self._sync_derived_watch_state(
-                user_id=user_id,
-                media_kind=progress.media_kind,
-                media_id=await self.get_logical_media_id(
-                    file_id=file_id, media_kind=progress.media_kind
-                ),
-            )
-        await self.db.commit()
+        try:
+            await self._lock_user_row(user_id)
+            await self._delete_progress_no_commit(user_id=user_id, file_id=file_id)
+            await self.db.commit()
+        except BaseException:
+            await self.db.rollback()
+            raise
 
     async def delete_all_progress(self, *, user_id: UUID) -> None:
+        await self._lock_user_row(user_id)
+        now = datetime.now(UTC)
         await self.db.execute(
             delete(PlaybackProgressRow).where(PlaybackProgressRow.user_id == user_id)
         )
+        await self.db.execute(_clear_derived_watch_statement(user_id=user_id, now=now))
         await self.db.commit()
 
     async def delete_all_viewing_state(self, *, user_id: UUID) -> None:
+        await self._lock_user_row(user_id)
         await self.db.execute(
             delete(PlaybackProgressRow).where(PlaybackProgressRow.user_id == user_id)
         )
@@ -320,7 +541,7 @@ class PlaybackRepository:
                         updated_at=row_obj.updated_at,
                     )
                 )
-            else:
+            elif row_obj.episode_file_id is not None:
                 items.append(
                     continue_episode_item(
                         file_id=row_obj.episode_file_id,
@@ -361,6 +582,7 @@ class PlaybackRepository:
         watched: bool,
         source: WatchStateSource | None,
         watched_at: datetime | None,
+        play_count: int = 0,
     ) -> WatchState:
         schema_source: Literal["derived", "manual"] | None
         if source is None:
@@ -375,6 +597,7 @@ class PlaybackRepository:
             watched=watched,
             source=schema_source,
             watched_at=watched_at,
+            play_count=play_count,
         )
 
     async def _get_watch_state_row(
@@ -383,6 +606,7 @@ class PlaybackRepository:
         user_id: UUID,
         media_kind: MediaKind,
         media_id: UUID,
+        refresh: bool = False,
     ) -> MediaWatchStateRow | None:
         if media_kind == MediaKind.movie:
             stmt = select(MediaWatchStateRow).where(
@@ -394,6 +618,10 @@ class PlaybackRepository:
                 MediaWatchStateRow.user_id == user_id,
                 MediaWatchStateRow.episode_id == media_id,
             )
+        if refresh:
+            # Replace a cached derived row before manual-precedence checks.
+            # https://docs.sqlalchemy.org/en/20/orm/queryguide/api.html#populate-existing
+            stmt = stmt.execution_options(populate_existing=True)
         return (await self.db.execute(stmt)).scalars().first()
 
     async def _has_completed_progress(
@@ -441,6 +669,7 @@ class PlaybackRepository:
             user_id=user_id,
             media_kind=media_kind,
             media_id=media_id,
+            refresh=True,
         )
         if row is not None and row.source == WatchStateSource.manual:
             return
@@ -499,22 +728,13 @@ class PlaybackRepository:
             await self.db.execute(stmt)
             return
 
-        if media_kind == MediaKind.movie:
-            await self.db.execute(
-                delete(MediaWatchStateRow).where(
-                    MediaWatchStateRow.user_id == user_id,
-                    MediaWatchStateRow.movie_id == media_id,
-                    MediaWatchStateRow.source == WatchStateSource.derived,
-                )
-            )
-        else:
-            await self.db.execute(
-                delete(MediaWatchStateRow).where(
-                    MediaWatchStateRow.user_id == user_id,
-                    MediaWatchStateRow.episode_id == media_id,
-                    MediaWatchStateRow.source == WatchStateSource.derived,
-                )
-            )
+        if row is not None and row.source == WatchStateSource.derived:
+            # Keep the play-count history when progress is reset or becomes
+            # incomplete. The watched flag still reflects current completion.
+            row.watched = False
+            row.watched_at = None
+            row.updated_at = now
+            await self.db.flush()
 
     async def get_watched(
         self,
@@ -522,11 +742,13 @@ class PlaybackRepository:
         user_id: UUID,
         media_kind: MediaKind,
         media_id: UUID,
+        refresh: bool = False,
     ) -> WatchState:
         row = await self._get_watch_state_row(
             user_id=user_id,
             media_kind=media_kind,
             media_id=media_id,
+            refresh=refresh,
         )
         if row is not None and row.source == WatchStateSource.manual:
             return self._watch_state_to_schema(
@@ -535,6 +757,7 @@ class PlaybackRepository:
                 watched=row.watched,
                 source=WatchStateSource.manual,
                 watched_at=row.watched_at,
+                play_count=row.play_count,
             )
 
         has_completed = await self._has_completed_progress(
@@ -552,6 +775,7 @@ class PlaybackRepository:
                 watched=True,
                 source=WatchStateSource.derived,
                 watched_at=watched_at,
+                play_count=row.play_count if row is not None else 0,
             )
 
         return self._watch_state_to_schema(
@@ -560,6 +784,7 @@ class PlaybackRepository:
             watched=False,
             source=None,
             watched_at=None,
+            play_count=row.play_count if row is not None else 0,
         )
 
     async def bulk_get_watched(
@@ -692,6 +917,7 @@ class PlaybackRepository:
                         watched=row.watched,
                         source=WatchStateSource.manual,
                         watched_at=row.watched_at,
+                        play_count=row.play_count,
                     )
                     continue
 
@@ -705,6 +931,7 @@ class PlaybackRepository:
                         watched=True,
                         source=WatchStateSource.derived,
                         watched_at=watched_at,
+                        play_count=row.play_count if row is not None else 0,
                     )
                     continue
 
@@ -714,11 +941,12 @@ class PlaybackRepository:
                     watched=False,
                     source=None,
                     watched_at=None,
+                    play_count=row.play_count if row is not None else 0,
                 )
 
         return watch_by_key
 
-    async def set_watched(
+    async def _set_watched_no_commit(
         self,
         *,
         user_id: UUID,
@@ -733,6 +961,7 @@ class PlaybackRepository:
             "movie_id": media_id if media_kind == MediaKind.movie else None,
             "episode_id": media_id if media_kind == MediaKind.episode else None,
             "watched": watched,
+            "play_count": 1 if watched else 0,
             "source": WatchStateSource.manual,
             "watched_at": now if watched else None,
             "updated_at": now,
@@ -743,6 +972,8 @@ class PlaybackRepository:
             "watched_at": now if watched else None,
             "updated_at": now,
         }
+        if watched:
+            update_set["play_count"] = func.greatest(MediaWatchStateRow.play_count, 1)
         if media_kind == MediaKind.movie:
             stmt = (
                 pg_insert(MediaWatchStateRow)
@@ -770,14 +1001,71 @@ class PlaybackRepository:
                 )
             )
         await self.db.execute(stmt)
-        await self.db.commit()
+        current = await self._get_watch_state_row(
+            user_id=user_id,
+            media_kind=media_kind,
+            media_id=media_id,
+            refresh=True,
+        )
         return self._watch_state_to_schema(
             media_kind=media_kind,
             media_id=media_id,
             watched=watched,
             source=WatchStateSource.manual,
             watched_at=now if watched else None,
+            play_count=current.play_count if current is not None else 0,
         )
+
+    async def set_watched(
+        self,
+        *,
+        user_id: UUID,
+        media_kind: MediaKind,
+        media_id: UUID,
+        watched: bool,
+    ) -> WatchState:
+        try:
+            await self._lock_user_row(user_id)
+            state = await self._set_watched_no_commit(
+                user_id=user_id,
+                media_kind=media_kind,
+                media_id=media_id,
+                watched=watched,
+            )
+            await self.db.commit()
+        except BaseException:
+            await self.db.rollback()
+            raise
+        return state
+
+    async def set_watched_clearing_progress(
+        self,
+        *,
+        user_id: UUID,
+        media_kind: MediaKind,
+        media_id: UUID,
+        watched: bool,
+        clear_progress_file_id: UUID,
+        before_commit: Callable[[], Awaitable[None]] | None = None,
+    ) -> WatchState:
+        try:
+            await self._lock_user_row(user_id)
+            await self._delete_progress_no_commit(
+                user_id=user_id, file_id=clear_progress_file_id
+            )
+            state = await self._set_watched_no_commit(
+                user_id=user_id,
+                media_kind=media_kind,
+                media_id=media_id,
+                watched=watched,
+            )
+            if before_commit is not None:
+                await before_commit()
+            await self.db.commit()
+        except BaseException:
+            await self.db.rollback()
+            raise
+        return state
 
     async def clear_watched_override(
         self,
@@ -786,28 +1074,23 @@ class PlaybackRepository:
         media_kind: MediaKind,
         media_id: UUID,
     ) -> WatchState:
-        if media_kind == MediaKind.movie:
-            await self.db.execute(
-                delete(MediaWatchStateRow).where(
-                    MediaWatchStateRow.user_id == user_id,
-                    MediaWatchStateRow.movie_id == media_id,
-                    MediaWatchStateRow.source == WatchStateSource.manual,
-                )
+        await self._lock_user_row(user_id)
+        await self.db.execute(
+            _clear_manual_override_statement(
+                user_id=user_id,
+                media_kind=media_kind,
+                media_id=media_id,
+                now=datetime.now(UTC),
             )
-        else:
-            await self.db.execute(
-                delete(MediaWatchStateRow).where(
-                    MediaWatchStateRow.user_id == user_id,
-                    MediaWatchStateRow.episode_id == media_id,
-                    MediaWatchStateRow.source == WatchStateSource.manual,
-                )
-            )
-        await self.db.commit()
-        return await self.get_watched(
+        )
+        state = await self.get_watched(
             user_id=user_id,
             media_kind=media_kind,
             media_id=media_id,
+            refresh=True,
         )
+        await self.db.commit()
+        return state
 
     async def set_episodes_watched(
         self,
@@ -818,6 +1101,7 @@ class PlaybackRepository:
     ) -> None:
         if not episode_ids:
             return
+        await self._lock_user_row(user_id)
         now = datetime.now(UTC)
         values = [
             {
@@ -826,6 +1110,7 @@ class PlaybackRepository:
                 "movie_id": None,
                 "episode_id": episode_id,
                 "watched": watched,
+                "play_count": 1 if watched else 0,
                 "source": WatchStateSource.manual,
                 "watched_at": now if watched else None,
                 "updated_at": now,
@@ -838,6 +1123,8 @@ class PlaybackRepository:
             "watched_at": now if watched else None,
             "updated_at": now,
         }
+        if watched:
+            update_set["play_count"] = func.greatest(MediaWatchStateRow.play_count, 1)
         stmt = (
             pg_insert(MediaWatchStateRow)
             .values(values)

@@ -4,13 +4,18 @@
 // must agree on query key AND queryFn, or a prefetch warms a cache the detail
 // page never reads. Co-locating them here keeps the two in lockstep.
 
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { getMovieDetailBundle } from "@/lib/api/gen/endpoints/movies/movies";
+import { getShowDetailBundle } from "@/lib/api/gen/endpoints/shows/shows";
+import type {
+  MovieDetailBundle as GenMovieDetailBundle,
+  PublicShow,
+  ShowDetailBundle as GenShowDetailBundle,
+} from "@/lib/api/gen/models";
 
-type Show = components["schemas"]["PublicShow"];
+type Show = PublicShow;
 
-export type ShowDetailBundle = components["schemas"]["ShowDetailBundle"];
-export type MovieDetailBundle = components["schemas"]["MovieDetailBundle"];
+export type ShowDetailBundle = GenShowDetailBundle;
+export type MovieDetailBundle = GenMovieDetailBundle;
 
 /** Sort seasons (and their episodes) once, so the detail render path never
  * re-sorts on every parent render. Mirrors what the detail queryFn expects. */
@@ -28,12 +33,7 @@ export function showDetailBundleQueryOptions(showId: string) {
   return {
     queryKey: ["show", showId, "bundle"] as const,
     queryFn: async ({ signal }: { signal?: AbortSignal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/shows/{show_id}/detail-bundle", {
-        signal,
-        params: { path: { show_id: showId } },
-      });
-      if (error) throw error;
-      if (!data) throw new Error("Missing show detail bundle");
+      const data = await getShowDetailBundle(showId, { signal });
       return {
         ...data,
         show: sortShowSeasons(data.show),
@@ -46,13 +46,7 @@ export function movieDetailBundleQueryOptions(movieId: string) {
   return {
     queryKey: ["movie", movieId, "bundle"] as const,
     queryFn: async ({ signal }: { signal?: AbortSignal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/movies/{movie_id}/detail-bundle", {
-        signal,
-        params: { path: { movie_id: movieId } },
-      });
-      if (error) throw error;
-      if (!data) throw new Error("Missing movie detail bundle");
-      return data;
+      return getMovieDetailBundle(movieId, { signal });
     },
   };
 }

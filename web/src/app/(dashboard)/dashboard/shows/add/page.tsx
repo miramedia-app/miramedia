@@ -7,9 +7,9 @@ import { MediaGridSkeleton } from "@/components/media-grid-skeleton";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { AddMediaSearch } from "@/components/add-media-search";
 import { AddMediaCard } from "@/components/add-media-card";
-import type { components } from "@/lib/api/api";
+import type { MetaDataProviderSearchResult } from "@/lib/api/gen/models";
 
-type SearchResult = components["schemas"]["MetaDataProviderSearchResult"];
+type SearchResult = MetaDataProviderSearchResult;
 
 export default function ShowsAddPage() {
   const [results, setResults] = React.useState<SearchResult[] | null>(null);

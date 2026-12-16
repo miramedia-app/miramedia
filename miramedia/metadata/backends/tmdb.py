@@ -1,13 +1,18 @@
 import logging
-from typing import override
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import NoReturn, override
 
 import tmdbsimple
 
 import miramedia.metadata.utils
 from miramedia.config import MiraMediaConfig
+from miramedia.exceptions import MetadataProviderUnavailableError
+from miramedia.indexers.query_text import clean_alternative_titles
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
-from miramedia.metadata.cache import cached
+from miramedia.metadata.cache import cached, metadata_cache_namespace
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
+from miramedia.metadata.utils import ALTERNATIVE_TITLE_COUNTRIES
 from miramedia.movies.schemas import Movie
 from miramedia.notifications.manager import notification_manager
 from miramedia.shows.schemas import Episode, EpisodeNumber, Season, SeasonNumber, Show
@@ -20,6 +25,22 @@ def _extract_show_content_rating(ratings_data: dict, country: str = "US") -> str
         if entry.get("iso_3166_1") == country:
             return entry.get("rating") or None
     return results[0].get("rating") if results else None
+
+
+def _extract_alternative_titles(
+    titles_data: dict, origin_countries: object
+) -> list[str]:
+    """Titles from a ``/tv/{id}/alternative_titles`` payload for usable countries."""
+    countries = set(ALTERNATIVE_TITLE_COUNTRIES)
+    if isinstance(origin_countries, list):
+        countries.update(c for c in origin_countries if isinstance(c, str))
+    return [
+        entry["title"]
+        for entry in titles_data.get("results") or []
+        if isinstance(entry, dict)
+        and entry.get("iso_3166_1") in countries
+        and isinstance(entry.get("title"), str)
+    ]
 
 
 def _extract_movie_content_rating(
@@ -47,6 +68,68 @@ TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
 log = logging.getLogger(__name__)
 
 
+def _safe_exception_label(exc: BaseException) -> str:
+    response = getattr(exc, "response", None)
+    if response is not None:
+        status_code = getattr(response, "status_code", None)
+        if isinstance(status_code, int):
+            return f"{type(exc).__name__} (HTTP {status_code})"
+    return type(exc).__name__
+
+
+@dataclass(frozen=True)
+class _TmdbApiFailure:
+    operation: str
+    notification_detail: str
+    label: str
+    unreachable: bool
+
+
+def _capture_tmdb_api_failure(
+    operation: str,
+    notification_detail: str,
+    exc: BaseException,
+) -> _TmdbApiFailure:
+    return _TmdbApiFailure(
+        operation=operation,
+        notification_detail=notification_detail,
+        label=_safe_exception_label(exc),
+        unreachable=miramedia.metadata.utils.is_provider_unreachable(exc),
+    )
+
+
+def _finalize_tmdb_api_failure(failure: _TmdbApiFailure) -> NoReturn:
+    log.error("TMDB API error during %s: %s", failure.operation, failure.label)
+    try:
+        notification_manager.send_notification(
+            title="TMDB API Error",
+            message=f"{failure.notification_detail} ({failure.label})",
+        )
+    except Exception as notify_exc:
+        log.error(  # noqa: TRY400 — must not use log.exception here
+            "TMDB API error notification delivery failed: %s",
+            type(notify_exc).__name__,
+        )
+    if failure.unreachable:
+        raise MetadataProviderUnavailableError() from None
+    msg = f"TMDB API error during {failure.operation}: {failure.label}"
+    raise RuntimeError(msg) from None
+
+
+def _tmdb_api_call(
+    operation: str, notification_detail: str, call: Callable[[], dict]
+) -> dict:
+    failure: _TmdbApiFailure | None = None
+    try:
+        return call()
+    except Exception as e:
+        failure = _capture_tmdb_api_failure(operation, notification_detail, e)
+    if failure is not None:
+        _finalize_tmdb_api_failure(failure)
+    msg = "TMDB API call completed without result or raised error"
+    raise AssertionError(msg)
+
+
 def _discovery_poster_url(poster_path: str) -> str:
     return f"{TMDB_IMAGE_BASE}/{TMDB_DISCOVERY_POSTER_SIZE}{poster_path}"
 
@@ -55,10 +138,12 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
     name = "tmdb"
 
     def __init__(self) -> None:
-        config = MiraMediaConfig().metadata.tmdb
-        tmdbsimple.API_KEY = config.api_key
-        self.primary_languages = config.primary_languages
-        self.default_language = config.default_language
+        snapshot = MiraMediaConfig().metadata.model_copy(deep=True)
+        self._metadata_cache_namespace = metadata_cache_namespace(snapshot)
+        tmdb = snapshot.tmdb
+        tmdbsimple.API_KEY = tmdb.api_key
+        self.primary_languages = tmdb.primary_languages
+        self.default_language = tmdb.default_language
 
     def __get_language_param(self, original_language: str | None) -> str:
         """
@@ -75,16 +160,11 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
     def __get_show_metadata(self, show_id: int, language: str | None = None) -> dict:
         if language is None:
             language = self.default_language
-        try:
-            tv = tmdbsimple.TV(id=show_id)
-            return tv.info(language=language)
-        except Exception as e:
-            log.exception("TMDB API error getting show metadata for ID %s", show_id)
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to fetch show metadata for ID {show_id} from TMDB. Error: {e}",
-            )
-            raise
+        return _tmdb_api_call(
+            f"get show metadata for ID {show_id}",
+            f"Failed to fetch show metadata for ID {show_id} from TMDB.",
+            lambda: tmdbsimple.TV(id=show_id).info(language=language),
+        )
 
     def __get_show_content_ratings(self, show_id: int) -> dict:
         try:
@@ -94,17 +174,20 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
             log.warning("Failed to fetch content ratings for show %s", show_id)
             return {}
 
-    def __get_show_external_ids(self, show_id: int) -> dict:
+    def __get_show_alternative_titles(self, show_id: int) -> dict | None:
         try:
             tv = tmdbsimple.TV(id=show_id)
-            return tv.external_ids()
-        except Exception as e:
-            log.exception("TMDB API error getting show external IDs for ID %s", show_id)
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to fetch show external IDs for ID {show_id} from TMDB. Error: {e}",
-            )
-            raise
+            return tv.alternative_titles()
+        except Exception:
+            log.warning("Failed to fetch alternative titles for show %s", show_id)
+            return None
+
+    def __get_show_external_ids(self, show_id: int) -> dict:
+        return _tmdb_api_call(
+            f"get show external IDs for ID {show_id}",
+            f"Failed to fetch show external IDs for ID {show_id} from TMDB.",
+            lambda: tmdbsimple.TV(id=show_id).external_ids(),
+        )
 
     def __get_show_credits(self, show_id: int) -> list[str]:
         try:
@@ -121,73 +204,47 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
     ) -> dict:
         if language is None:
             language = self.default_language
-        try:
-            season = tmdbsimple.TV_Seasons(tv_id=show_id, season_number=season_number)
-            return season.info(language=language)
-        except Exception as e:
-            log.exception(
-                "TMDB API error getting season %s metadata for show ID %s",
-                season_number,
-                show_id,
-            )
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to fetch season {season_number} metadata for show ID {show_id} from TMDB. Error: {e}",
-            )
-            raise
+        return _tmdb_api_call(
+            f"get season {season_number} metadata for show ID {show_id}",
+            f"Failed to fetch season {season_number} metadata for show ID {show_id} from TMDB.",
+            lambda: tmdbsimple.TV_Seasons(
+                tv_id=show_id, season_number=season_number
+            ).info(language=language),
+        )
 
     def __search_tv(self, query: str, page: int) -> dict:
-        try:
-            search = tmdbsimple.Search()
-            return search.tv(query=query, page=page, language=self.default_language)
-        except Exception as e:
-            log.exception("TMDB API error searching TV shows with query '%s'", query)
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to search TV shows with query '{query}' on TMDB. Error: {e}",
-            )
-            raise
+        return _tmdb_api_call(
+            f"search TV shows with query '{query}'",
+            f"Failed to search TV shows with query '{query}' on TMDB.",
+            lambda: tmdbsimple.Search().tv(
+                query=query, page=page, language=self.default_language
+            ),
+        )
 
     def __get_trending_tv(self) -> dict:
-        try:
-            trending = tmdbsimple.Trending(media_type="tv")
-            return trending.info(language=self.default_language)
-        except Exception as e:
-            log.exception("TMDB API error getting trending TV")
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to fetch trending TV shows from TMDB. Error: {e}",
-            )
-            raise
+        return _tmdb_api_call(
+            "get trending TV",
+            "Failed to fetch trending TV shows from TMDB.",
+            lambda: tmdbsimple.Trending(media_type="tv").info(
+                language=self.default_language
+            ),
+        )
 
     def __get_movie_metadata(self, movie_id: int, language: str | None = None) -> dict:
         if language is None:
             language = self.default_language
-        try:
-            movie = tmdbsimple.Movies(id=movie_id)
-            return movie.info(language=language)
-        except Exception as e:
-            log.exception("TMDB API error getting movie metadata for ID %s", movie_id)
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to fetch movie metadata for ID {movie_id} from TMDB. Error: {e}",
-            )
-            raise
+        return _tmdb_api_call(
+            f"get movie metadata for ID {movie_id}",
+            f"Failed to fetch movie metadata for ID {movie_id} from TMDB.",
+            lambda: tmdbsimple.Movies(id=movie_id).info(language=language),
+        )
 
     def __get_movie_external_ids(self, movie_id: int) -> dict:
-        try:
-            movie = tmdbsimple.Movies(id=movie_id)
-            return movie.external_ids()
-        except Exception as e:
-            log.exception(
-                "TMDB API error getting movie external IDs for ID %s",
-                movie_id,
-            )
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to fetch movie external IDs for ID {movie_id} from TMDB. Error: {e}",
-            )
-            raise
+        return _tmdb_api_call(
+            f"get movie external IDs for ID {movie_id}",
+            f"Failed to fetch movie external IDs for ID {movie_id} from TMDB.",
+            lambda: tmdbsimple.Movies(id=movie_id).external_ids(),
+        )
 
     def __get_movie_release_dates(self, movie_id: int) -> dict:
         try:
@@ -208,28 +265,22 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
             return []
 
     def __search_movie(self, query: str, page: int) -> dict:
-        try:
-            search = tmdbsimple.Search()
-            return search.movie(query=query, page=page, language=self.default_language)
-        except Exception as e:
-            log.exception("TMDB API error searching movies with query '%s'", query)
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to search movies with query '{query}' on TMDB. Error: {e}",
-            )
-            raise
+        return _tmdb_api_call(
+            f"search movies with query '{query}'",
+            f"Failed to search movies with query '{query}' on TMDB.",
+            lambda: tmdbsimple.Search().movie(
+                query=query, page=page, language=self.default_language
+            ),
+        )
 
     def __get_trending_movies(self) -> dict:
-        try:
-            trending = tmdbsimple.Trending(media_type="movie")
-            return trending.info(language=self.default_language)
-        except Exception as e:
-            log.exception("TMDB API error getting trending movies")
-            notification_manager.send_notification(
-                title="TMDB API Error",
-                message=f"Failed to fetch trending movies from TMDB. Error: {e}",
-            )
-            raise
+        return _tmdb_api_call(
+            "get trending movies",
+            "Failed to fetch trending movies from TMDB.",
+            lambda: tmdbsimple.Trending(media_type="movie").info(
+                language=self.default_language
+            ),
+        )
 
     @override
     def download_show_poster_image(self, show: Show) -> bool:
@@ -322,6 +373,19 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         # Extract cast
         cast = self.__get_show_credits(tmdb_id)
 
+        # None (lookup failed) keeps the titles already stored for the show.
+        titles_data = self.__get_show_alternative_titles(tmdb_id)
+        alternative_titles = (
+            None
+            if titles_data is None
+            else clean_alternative_titles(
+                show_metadata["name"],
+                _extract_alternative_titles(
+                    titles_data, show_metadata.get("origin_country")
+                ),
+            )
+        )
+
         season_list = []
         # inserting all the metadata into the objects
         for season in show_metadata["seasons"]:
@@ -368,6 +432,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
             ),
             genres=genres,
             cast=cast,
+            alternative_titles=alternative_titles,
         )
 
     @override

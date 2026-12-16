@@ -13,9 +13,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-import httpx
+import httpx2
 
 from miramedia.cloudflare.solvers import SolveResult
+from miramedia.cloudflare.solvers.logging import solver_log_url
 
 if TYPE_CHECKING:
     from miramedia.cloudflare.config import FirecrawlConfig
@@ -48,7 +49,7 @@ class FirecrawlSolver:
         # Firecrawl's "stealth" proxy mode is the one that beats Cloudflare.
         payload["proxy"] = "stealth" if not self.proxy else self.proxy
         try:
-            resp = httpx.post(
+            resp = httpx2.post(
                 f"{self.base_url}/v1/scrape",
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json=payload,
@@ -56,19 +57,32 @@ class FirecrawlSolver:
             )
             resp.raise_for_status()
             data = resp.json()
-        except Exception:
-            log.exception("firecrawl request failed for %s", url)
+        except Exception as exc:
+            log.error(  # noqa: TRY400 — must not log exception text or traceback
+                "firecrawl request failed for %s (%s)",
+                solver_log_url(url),
+                type(exc).__name__,
+            )
             return None
 
         if not data.get("success", True):
-            log.warning("firecrawl did not scrape %s: %s", url, data)
+            log.warning(
+                "firecrawl did not scrape %s (provider error)",
+                solver_log_url(url),
+            )
             return None
         body = data.get("data")
         if not body:
-            log.warning("firecrawl returned ok with empty data for %s", url)
+            log.warning(
+                "firecrawl returned ok with empty data for %s",
+                solver_log_url(url),
+            )
             return None
         html = body.get("rawHtml") or body.get("html")
         if not html:
-            log.warning("firecrawl returned ok with no html for %s", url)
+            log.warning(
+                "firecrawl returned ok with no html for %s",
+                solver_log_url(url),
+            )
             return None
         return SolveResult(html=html)

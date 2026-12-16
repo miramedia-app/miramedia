@@ -3,12 +3,13 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import apiClient from "@/lib/api/client";
 import { invalidateWatchedCaches } from "@/hooks/use-watched-state";
-import type { components } from "@/lib/api/api";
-
-type MediaKind = components["schemas"]["MediaKind"];
-type PlaybackProgress = components["schemas"]["PlaybackProgress"];
+import {
+  deleteProgress,
+  getProgress,
+  upsertProgress,
+} from "@/lib/api/gen/endpoints/playback/playback";
+import type { MediaKind, PlaybackProgress } from "@/lib/api/gen/models";
 
 // Server coalesces writes <5s apart with <2s position delta
 // (miramedia/playback/service.py) and ignores positions <5s
@@ -26,9 +27,10 @@ type ProgressPutBody = {
 
 export type ProgressReporter = {
   report: (positionMs: number, durationMs: number) => void;
-  flush: (reason?: string) => void;
+  /** Resolves when every queued PUT has settled (success or failure). Never rejects. */
+  flush: (reason?: string) => Promise<void>;
   dispose: () => void;
-  /** DELETE saved progress. Returns false when the request fails. */
+  /** Wait for the open PUT, then DELETE saved progress. Returns false when DELETE fails. */
   clearProgress: () => Promise<boolean>;
 };
 
@@ -61,18 +63,22 @@ export function createProgressReporter({
   onTerminalPut,
 }: {
   put: (body: ProgressPutBody) => void | Promise<unknown>;
-  clear: () => Promise<{ error?: unknown }>;
+  /** DELETE saved progress; rejects when the DELETE fails. */
+  clear: () => Promise<unknown>;
   fileId: string;
   mediaKind: MediaKind;
   intervalMs?: number;
   onTerminalPut?: () => void;
 }): ProgressReporter {
   let disposed = false;
+  let clearing = false;
+  let clearPromise: Promise<boolean> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let windowActive = false;
   let pending: ProgressSample | null = null;
   let lastSent: ProgressSample | null = null;
   let inFlight = false;
+  let drain: Promise<void> = Promise.resolve();
   let queued: ProgressSample | null = null;
   let queuedTerminal = false;
 
@@ -103,7 +109,7 @@ export function createProgressReporter({
 
     inFlight = true;
     lastSent = sample;
-    void (async () => {
+    drain = (async () => {
       let current: ProgressSample | null = sample;
       let currentTerminal = terminal;
       while (current != null) {
@@ -141,7 +147,7 @@ export function createProgressReporter({
 
   function onWindowEnd() {
     timer = null;
-    if (disposed) {
+    if (disposed || clearing) {
       windowActive = false;
       return;
     }
@@ -155,7 +161,7 @@ export function createProgressReporter({
   }
 
   function report(positionMs: number, durationMs: number) {
-    if (disposed) return;
+    if (disposed || clearing) return;
     const sample = normalizeSample(positionMs, durationMs);
     if (!sample) return;
     pending = sample;
@@ -167,38 +173,57 @@ export function createProgressReporter({
     }
   }
 
-  function flush(reason?: string) {
-    if (disposed) return;
+  function flush(reason?: string): Promise<void> {
+    if (disposed) return Promise.resolve();
+    if (clearing) return drain;
     clearTimer();
     windowActive = false;
-    if (pending == null) return;
+    if (pending == null) return drain;
     if (sameSample(pending, lastSent) && !inFlight) {
       pending = null;
-      return;
+      return drain;
     }
     // If the same sample is already in flight, skip a duplicate enqueue unless
     // this flush is terminal and the in-flight send is not yet known terminal.
     if (sameSample(pending, lastSent) && inFlight && !isTerminalSample(pending, reason)) {
       pending = null;
-      return;
+      return drain;
     }
     enqueuePut(pending, isTerminalSample(pending, reason));
     pending = null;
+    return drain;
   }
 
-  async function clearProgress(): Promise<boolean> {
-    if (disposed) return false;
+  function clearProgress(): Promise<boolean> {
+    if (clearPromise) return clearPromise;
+    if (disposed) return Promise.resolve(false);
+    clearPromise = clearAfterOpenWrite();
+    return clearPromise;
+  }
+
+  async function clearAfterOpenWrite(): Promise<boolean> {
+    // Samples here are from before Start over seeks. Drop them, wait for the
+    // open PUT, and drop any sample its failure puts back. Then DELETE.
+    clearing = true;
+    clearTimer();
+    windowActive = false;
+    pending = null;
+    queued = null;
+    queuedTerminal = false;
     try {
-      const { error } = await clear();
-      if (error) {
-        console.warn("playback progress delete failed", error);
-        return false;
-      }
+      await drain;
+      pending = null;
+      queued = null;
+      queuedTerminal = false;
+      await clear();
       resetSentState();
       return true;
     } catch (err: unknown) {
       console.warn("playback progress delete failed", err);
       return false;
+    } finally {
+      clearing = false;
+      clearPromise = null;
     }
   }
 
@@ -209,6 +234,15 @@ export function createProgressReporter({
   }
 
   return { report, flush, dispose, clearProgress };
+}
+
+/** Flush, then run after once the writes have settled, even when they failed. */
+export function flushThen(
+  reporter: ProgressReporter | null,
+  reason: string | undefined,
+  after: () => void,
+): Promise<void> {
+  return (reporter?.flush(reason) ?? Promise.resolve()).then(after);
 }
 
 export function usePlaybackProgress({
@@ -227,28 +261,16 @@ export function usePlaybackProgress({
 
   const progressQuery = useQuery({
     queryKey: ["playback", "progress", fileId],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/playback/progress", {
-        params: { query: { file_id: fileId, media_kind: mediaKind } },
-        signal,
-      });
-      if (error) throw error;
-      return data ?? null;
-    },
+    queryFn: ({ signal }) => getProgress({ file_id: fileId, media_kind: mediaKind }, { signal }),
     enabled,
     staleTime: 0,
   });
 
   const put = React.useCallback(async (body: ProgressPutBody) => {
-    const { error } = await apiClient.PUT("/api/v1/playback/progress", { body });
-    if (error) throw error;
+    await upsertProgress(body);
   }, []);
 
-  const clear = React.useCallback(async () => {
-    return apiClient.DELETE("/api/v1/playback/progress", {
-      params: { query: { file_id: fileId } },
-    });
-  }, [fileId]);
+  const clear = React.useCallback(() => deleteProgress({ file_id: fileId }), [fileId]);
 
   // Create the reporter in an effect so React Strict Mode remounts get a fresh
   // instance. useMemo would reuse the disposed reporter after the first cleanup.
@@ -261,8 +283,9 @@ export function usePlaybackProgress({
     const reporter = createProgressReporter({ put, clear, fileId, mediaKind, onTerminalPut });
     reporterRef.current = reporter;
     return () => {
-      reporter.flush("unmount");
-      void queryClient.invalidateQueries({ queryKey: ["playback", "continue"] });
+      void flushThen(reporter, "unmount", () => {
+        void queryClient.invalidateQueries({ queryKey: ["playback", "continue"] });
+      });
       reporter.dispose();
       if (reporterRef.current === reporter) reporterRef.current = null;
     };
@@ -273,10 +296,10 @@ export function usePlaybackProgress({
       report: (positionMs, durationMs) => {
         reporterRef.current?.report(positionMs, durationMs);
       },
-      flush: (reason?: string) => {
-        reporterRef.current?.flush(reason);
-        void queryClient.invalidateQueries({ queryKey: ["playback", "continue"] });
-      },
+      flush: (reason?: string) =>
+        flushThen(reporterRef.current, reason, () => {
+          void queryClient.invalidateQueries({ queryKey: ["playback", "continue"] });
+        }),
       dispose: () => {
         reporterRef.current?.dispose();
       },

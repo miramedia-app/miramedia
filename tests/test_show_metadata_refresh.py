@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from datetime import time as dt_time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from miramedia.shows.schemas import (
@@ -26,6 +27,7 @@ def _episode(
     title: str = "Pilot",
     overview: str | None = None,
     air_date: date | None = None,
+    air_time: dt_time | None = None,
 ) -> Episode:
     return Episode(
         id=EpisodeId(uuid.uuid4()),
@@ -33,6 +35,7 @@ def _episode(
         title=title,
         overview=overview,
         air_date=air_date,
+        air_time=air_time,
     )
 
 
@@ -149,3 +152,50 @@ class TestUpdateShowMetadataBulkWrites:
         show_repo = _run_refresh(db_show, fresh_show)
 
         show_repo.get_show_by_id.assert_awaited_once_with(show_id=db_show.id)
+
+    def test_new_episode_in_existing_season_keeps_overview_and_air_time(self) -> None:
+        existing = _episode(1, air_date=date(2020, 1, 1))
+        db_show = _show_with_episodes(existing)
+        fresh_show = db_show.model_copy(deep=True)
+        fresh_show.seasons[0].episodes.append(
+            _episode(
+                2,
+                title="Episode 2",
+                overview="A full episode description.",
+                air_date=date(2020, 1, 8),
+                air_time=dt_time(21, 30),
+            )
+        )
+
+        show_repo = _run_refresh(db_show, fresh_show)
+
+        episodes = show_repo.add_episodes_to_season.await_args.kwargs["episodes"]
+        assert len(episodes) == 1
+        assert episodes[0].overview == "A full episode description."
+        assert episodes[0].air_time == dt_time(21, 30)
+
+    def test_new_season_keeps_episode_overview_and_air_time(self) -> None:
+        db_show = _show_with_episodes(_episode(1, air_date=date(2020, 1, 1)))
+        fresh_show = db_show.model_copy(deep=True)
+        fresh_show.seasons.append(
+            Season(
+                id=SeasonId(uuid.uuid4()),
+                show_id=db_show.id,
+                number=SeasonNumber(2),
+                episodes=[
+                    _episode(
+                        1,
+                        title="Season premiere",
+                        overview="Season two opens.",
+                        air_date=date(2021, 1, 1),
+                        air_time=dt_time(20, 0),
+                    )
+                ],
+            )
+        )
+
+        show_repo = _run_refresh(db_show, fresh_show)
+
+        season_data = show_repo.add_season_to_show.await_args.kwargs["season_data"]
+        assert season_data.episodes[0].overview == "Season two opens."
+        assert season_data.episodes[0].air_time == dt_time(20, 0)

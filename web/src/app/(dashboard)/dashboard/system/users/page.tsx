@@ -60,10 +60,21 @@ import type {
   SortOption,
 } from "@/components/data-list";
 import { useUser } from "@/components/providers/user-provider";
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { ApiError } from "@/lib/api/fetch";
+import {
+  adminBulkUserUpdate,
+  adminCreateUser,
+  adminInviteUser,
+  adminTriggerPasswordReset,
+  getAllUsers,
+  usersDeleteUser,
+  usersPatchUser,
+} from "@/lib/api/gen/endpoints/users/users";
+import type { UserRead } from "@/lib/api/gen/models";
 
-type UserRead = components["schemas"]["UserRead"];
+function errorDetail(err: ApiError, fallback: string): string {
+  return typeof err.detail === "string" ? err.detail : fallback;
+}
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return "Never";
@@ -76,11 +87,7 @@ export default function UsersPage() {
 
   const usersQuery = useQuery({
     queryKey: ["users", "all"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/users", { signal });
-      if (error) throw error;
-      return (data ?? []) as UserRead[];
-    },
+    queryFn: async ({ signal }) => (await getAllUsers({ signal })) ?? [],
   });
   const users = usersQuery.data ?? [];
 
@@ -108,19 +115,17 @@ export default function UsersPage() {
     }
     startSaving(async () => {
       try {
-        const { error } = await apiClient.POST("/api/v1/users/create", {
-          body: {
+        try {
+          await adminCreateUser({
             email: newEmail,
             password: newPassword,
             is_active: newIsActive,
             is_superuser: newIsSuperuser,
             is_verified: newIsVerified,
-          },
-        });
-        if (error) {
-          toast.error(
-            `Failed to create user: ${(error as { detail?: string }).detail ?? "Unknown error"}`,
-          );
+          });
+        } catch (err) {
+          if (!(err instanceof ApiError)) throw err;
+          toast.error(`Failed to create user: ${errorDetail(err, "Unknown error")}`);
           return;
         }
         toast.success(`User ${newEmail} created successfully`);
@@ -137,29 +142,80 @@ export default function UsersPage() {
   const [selectedUser, setSelectedUser] = React.useState<UserRead | null>(null);
   const [editEmail, setEditEmail] = React.useState("");
   const [editPassword, setEditPassword] = React.useState("");
+  const [editPending, setEditPending] = React.useState(false);
+  // Advanced on every open, idle close and unmount so a late save cannot touch a newer session.
+  const editSessionRef = React.useRef(0);
+  // The in-flight save; the synchronous lock for opening, closing and editing the draft.
+  const editOpRef = React.useRef<{ sessionId: number } | null>(null);
+
+  React.useEffect(
+    () => () => {
+      editSessionRef.current += 1;
+      editOpRef.current = null;
+    },
+    [],
+  );
+
+  const openEditUser = React.useCallback((user: UserRead) => {
+    if (editOpRef.current) return;
+    editSessionRef.current += 1;
+    setSelectedUser({ ...user });
+    setEditEmail("");
+    setEditPassword("");
+    setEditDialogOpen(true);
+  }, []);
+
+  function closeEditUser() {
+    if (editOpRef.current) return;
+    editSessionRef.current += 1;
+    setEditDialogOpen(false);
+    setSelectedUser(null);
+    setEditPassword("");
+    setEditEmail("");
+  }
+
+  function updateEditDraft(update: () => void) {
+    if (!editOpRef.current) update();
+  }
 
   async function saveUser() {
-    if (!selectedUser) return;
-    const { error } = await apiClient.PATCH("/api/v1/users/{id}", {
-      params: { path: { id: selectedUser.id } },
-      body: {
-        is_verified: selectedUser.is_verified,
-        is_active: selectedUser.is_active,
-        is_superuser: selectedUser.is_superuser,
-        ...(editPassword !== "" && { password: editPassword }),
-        ...(editEmail !== "" && { email: editEmail }),
-      },
-    });
-    if (error) {
-      toast.error(`Failed to update user ${selectedUser.email}`);
-    } else {
-      toast.success(`User ${selectedUser.email} updated successfully.`);
-      setEditDialogOpen(false);
-      setSelectedUser(null);
-      setEditPassword("");
-      setEditEmail("");
+    if (editOpRef.current || !selectedUser) return;
+    const op = { sessionId: editSessionRef.current };
+    editOpRef.current = op;
+    setEditPending(true);
+    const owns = () => editOpRef.current === op && editSessionRef.current === op.sessionId;
+    const target = selectedUser;
+    let saved = false;
+    try {
+      try {
+        await usersPatchUser(target.id, {
+          is_verified: target.is_verified,
+          is_active: target.is_active,
+          is_superuser: target.is_superuser,
+          ...(editPassword !== "" && { password: editPassword }),
+          ...(editEmail !== "" && { email: editEmail }),
+        });
+        saved = true;
+      } catch {
+        // HTTP or transport failure: reported below without exposing the error or the draft.
+      }
+      if (!saved) {
+        if (owns()) toast.error(`Failed to update user ${target.email}`);
+        return;
+      }
+      if (owns()) toast.success(`User ${target.email} updated successfully.`);
+      try {
+        await qc.invalidateQueries({ queryKey: ["users", "all"] }, { throwOnError: true });
+      } catch {
+        if (owns()) toast.error("User saved, but the user list could not be refreshed.");
+      }
+    } finally {
+      if (owns()) {
+        editOpRef.current = null;
+        setEditPending(false);
+        if (saved) closeEditUser();
+      }
     }
-    await qc.invalidateQueries({ queryKey: ["users", "all"] });
   }
 
   const [userToDelete, setUserToDelete] = React.useState<UserRead | null>(null);
@@ -167,15 +223,14 @@ export default function UsersPage() {
 
   async function deleteUser() {
     if (!userToDelete) return;
-    const { error } = await apiClient.DELETE("/api/v1/users/{id}", {
-      params: { path: { id: userToDelete.id } },
-    });
-    if (error) {
-      toast.error(`Failed to delete user ${userToDelete.email}`);
-    } else {
+    try {
+      await usersDeleteUser(userToDelete.id);
       toast.success(`User ${userToDelete.email} deleted successfully.`);
       setDeleteDialogOpen(false);
       setUserToDelete(null);
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
+      toast.error(`Failed to delete user ${userToDelete.email}`);
     }
     await qc.invalidateQueries({ queryKey: ["users", "all"] });
   }
@@ -192,18 +247,24 @@ export default function UsersPage() {
     }
     setInviting(true);
     try {
-      const { data, error } = await apiClient.POST("/api/v1/users/invite", {
-        body: { email: inviteEmail.trim(), is_superuser: inviteIsSuperuser },
-      });
-      if (error) {
-        toast.error(`Invite failed: ${(error as { detail?: string }).detail ?? ""}`);
+      let data: Awaited<ReturnType<typeof adminInviteUser>>;
+      try {
+        data = await adminInviteUser({
+          email: inviteEmail.trim(),
+          is_superuser: inviteIsSuperuser,
+        });
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        toast.error(`Invite failed: ${errorDetail(err, "")}`);
         return;
       }
-      toast.success(
-        (data as { invite_email_sent?: boolean } | undefined)?.invite_email_sent
-          ? `Invite email sent to ${inviteEmail}`
-          : `User created. Email send failed — share the reset link manually.`,
-      );
+      if (data.invite_email_sent) {
+        toast.success(`Invite email sent to ${inviteEmail}`);
+      } else {
+        toast.warning(
+          "User created. Email was not sent. Configure SMTP and enable password-reset email, then use Send password reset for this user.",
+        );
+      }
       setInviteOpen(false);
       setInviteEmail("");
       setInviteIsSuperuser(false);
@@ -215,33 +276,29 @@ export default function UsersPage() {
 
   async function sendPasswordReset(target: UserRead) {
     if (!confirm(`Send password reset email to ${target.email}?`)) return;
-    const { error } = await apiClient.POST("/api/v1/users/{user_id}/password-reset", {
-      params: { path: { user_id: target.id } },
-    });
-    if (error) {
-      toast.error("Failed to send reset email");
-    } else {
+    try {
+      await adminTriggerPasswordReset(target.id);
       toast.success(`Reset email sent to ${target.email}`);
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
+      toast.error("Failed to send reset email");
     }
   }
 
   async function bulkSetActive(items: UserRead[], activate: boolean) {
     if (items.length === 0) return;
-    const { data, error } = await apiClient.POST("/api/v1/users/bulk", {
-      body: {
-        user_ids: items.map((u) => u.id) as never,
+    let data: Awaited<ReturnType<typeof adminBulkUserUpdate>>;
+    try {
+      data = await adminBulkUserUpdate({
+        user_ids: items.map((u) => u.id),
         is_active: activate,
-      },
-    });
-    if (error) {
+      });
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
       toast.error("Bulk update failed");
       return;
     }
-    toast.success(
-      `${(data as { updated?: number } | undefined)?.updated ?? 0} user(s) ${
-        activate ? "activated" : "deactivated"
-      }`,
-    );
+    toast.success(`${data?.updated ?? 0} user(s) ${activate ? "activated" : "deactivated"}`);
     await qc.invalidateQueries({ queryKey: ["users", "all"] });
   }
 
@@ -429,12 +486,7 @@ export default function UsersPage() {
               id: "edit",
               label: "Edit user",
               icon: <Pencil />,
-              onSelect: () => {
-                setSelectedUser({ ...u });
-                setEditEmail("");
-                setEditPassword("");
-                setEditDialogOpen(true);
-              },
+              onSelect: () => openEditUser(u),
             },
             {
               id: "delete",
@@ -448,7 +500,7 @@ export default function UsersPage() {
             },
           ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currentUser?.id],
+    [currentUser?.id, openEditUser],
   );
 
   const renderRowActions = React.useCallback(
@@ -469,12 +521,7 @@ export default function UsersPage() {
             size="icon"
             className="h-7 w-7 text-muted-foreground"
             title="Edit"
-            onClick={() => {
-              setSelectedUser({ ...u });
-              setEditEmail("");
-              setEditPassword("");
-              setEditDialogOpen(true);
-            }}
+            onClick={() => openEditUser(u)}
           >
             <Pencil className="h-3.5 w-3.5" />
           </Button>
@@ -502,7 +549,7 @@ export default function UsersPage() {
         </>
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currentUser?.id],
+    [currentUser?.id, openEditUser],
   );
 
   if (!currentUser?.is_superuser) {
@@ -694,8 +741,13 @@ export default function UsersPage() {
       </Dialog>
 
       {/* Edit user */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent className="sm:max-w-[520px]">
+      <Dialog
+        open={editDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) closeEditUser();
+        }}
+      >
+        <DialogContent className="sm:max-w-[520px]" showCloseButton={!editPending}>
           <DialogHeader>
             <DialogTitle>Edit User</DialogTitle>
             <DialogDescription>
@@ -708,7 +760,8 @@ export default function UsersPage() {
               <Input
                 id="edit-email"
                 value={editEmail}
-                onChange={(e) => setEditEmail(e.target.value)}
+                onChange={(e) => updateEditDraft(() => setEditEmail(e.target.value))}
+                disabled={editPending}
                 placeholder={selectedUser?.email}
                 type="text"
               />
@@ -718,7 +771,8 @@ export default function UsersPage() {
               <Input
                 id="edit-password"
                 value={editPassword}
-                onChange={(e) => setEditPassword(e.target.value)}
+                onChange={(e) => updateEditDraft(() => setEditPassword(e.target.value))}
+                disabled={editPending}
                 placeholder="Keep empty to not change the password"
                 type="password"
               />
@@ -733,8 +787,11 @@ export default function UsersPage() {
                   <Switch
                     id="edit-active"
                     checked={selectedUser?.is_active ?? false}
+                    disabled={editPending}
                     onCheckedChange={(v) =>
-                      setSelectedUser((s) => (s ? { ...s, is_active: v } : s))
+                      updateEditDraft(() =>
+                        setSelectedUser((s) => (s ? { ...s, is_active: v } : s)),
+                      )
                     }
                   />
                 </div>
@@ -747,8 +804,11 @@ export default function UsersPage() {
                   <Switch
                     id="edit-verified"
                     checked={selectedUser?.is_verified ?? false}
+                    disabled={editPending}
                     onCheckedChange={(v) =>
-                      setSelectedUser((s) => (s ? { ...s, is_verified: v } : s))
+                      updateEditDraft(() =>
+                        setSelectedUser((s) => (s ? { ...s, is_verified: v } : s)),
+                      )
                     }
                   />
                 </div>
@@ -761,8 +821,11 @@ export default function UsersPage() {
                   <Switch
                     id="edit-superuser"
                     checked={selectedUser?.is_superuser ?? false}
+                    disabled={editPending}
                     onCheckedChange={(v) =>
-                      setSelectedUser((s) => (s ? { ...s, is_superuser: v } : s))
+                      updateEditDraft(() =>
+                        setSelectedUser((s) => (s ? { ...s, is_superuser: v } : s)),
+                      )
                     }
                   />
                 </div>
@@ -770,14 +833,20 @@ export default function UsersPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button onClick={() => setEditDialogOpen(false)} variant="outline">
+            {editPending && (
+              <p role="status" className="mr-auto self-center text-xs text-muted-foreground">
+                Saving changes…
+              </p>
+            )}
+            <Button onClick={closeEditUser} variant="outline" disabled={editPending}>
               Cancel
             </Button>
             <Button
               onClick={() => void saveUser()}
+              disabled={editPending}
               className="border border-white bg-white text-black hover:bg-white/90"
             >
-              Save
+              {editPending ? "Saving..." : "Save"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -789,8 +858,8 @@ export default function UsersPage() {
           <DialogHeader>
             <DialogTitle>Invite User</DialogTitle>
             <DialogDescription>
-              Creates a verified user with a random password and emails them a password reset link
-              to choose their own.
+              Creates a verified user with a random password. A password-reset email is sent only
+              when password-reset email is enabled and sending succeeds.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

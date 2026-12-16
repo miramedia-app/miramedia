@@ -8,15 +8,22 @@ import re
 import time
 from datetime import UTC, date, datetime
 from typing import Any, ClassVar, TypedDict, cast
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
-import httpx
-from selectolax.parser import HTMLParser, Node
+import httpx2
+from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from miramedia.cloudflare.session import CloudflareSession
-from miramedia.indexers.mirrors import is_allowed_mirror_origin
+from miramedia.indexers.http_retry import indexer_fanout_deadline_seconds
+from miramedia.indexers.mirrors import is_allowed_mirror_origin, response_origin
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.indexers.sites.base import _DEFAULT_USER_AGENT, BaseSite
+from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites.base import (
+    _DEFAULT_USER_AGENT,
+    _DETAIL_FETCH_WORKERS,
+    BaseSite,
+    parse_size_to_bytes,
+)
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
@@ -41,10 +48,14 @@ _RELATIVE_AGE_DAYS = {
 }
 
 
+class ExtCloudflareBlockedError(RuntimeError):
+    """Every mirror answered with a Cloudflare challenge and no bypass can solve it."""
+
+
 class _ExtRow(TypedDict):
     torrent_id: int
     title: str
-    seeders: int
+    seeders: int | None
     size: int
     age: int
 
@@ -53,14 +64,14 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def parse_ext_title(title_link: Node) -> str:
+def parse_ext_title(title_link: LexborNode) -> str:
     """Restore spaces EXT's query-highlight ``<span>`` strips from titles."""
     title = _WHITESPACE_RE.sub(" ", title_link.text(separator=" ", strip=True)).strip()
     return _SPACE_BEFORE_PUNCT_RE.sub(r"\1", title)
 
 
 def parse_ext_age_days(
-    age_span: Node | None,
+    age_span: LexborNode | None,
     *,
     now: datetime | None = None,
 ) -> int:
@@ -115,13 +126,14 @@ def _close_session(session: object) -> None:
 
 class ExtSite(BaseSite):
     name = "ext"
-    # Canonical first-party domain. ext.to/ext2.to currently challenge;
-    # extto.com (and t.extto.com, which redirects there) currently serve
-    # search HTML without a Cloudflare interstitial.
+    # Canonical first-party domain. Which mirrors Cloudflare challenges changes
+    # over time (all of them at times), so plain HTTP is tried on each mirror
+    # first and the bypass is used only for the mirrors that challenged.
     url = "https://ext.to"
     available_urls: ClassVar[list[str]] = [
         "https://ext.to",
         "https://ext2.to",
+        "https://search.extto.com",
         "https://t.extto.com",
         # t.extto.com currently redirects here, so allow and try its target.
         "https://extto.com",
@@ -132,7 +144,6 @@ class ExtSite(BaseSite):
     default_enabled = True
 
     _TOKEN_RE = re.compile(r"window\.searchPageToken\s*=\s*['\"]([^'\"]+)")
-    _SIZE_RE = re.compile(r"([\d.]+)\s*(KB|MB|GB|TB)", re.IGNORECASE)
 
     def search(self, query: str, category: str) -> list[IndexerQueryResult]:
         return self._search(query)
@@ -146,14 +157,21 @@ class ExtSite(BaseSite):
         return self._search(query)
 
     def _search(self, query: str) -> list[IndexerQueryResult]:
+        deadline = time.monotonic() + indexer_fanout_deadline_seconds()
         try:
-            html, session, origin = self._fetch_search_page(query)
+            html, session, origin = self._fetch_search_page(query, deadline=deadline)
+        except ExtCloudflareBlockedError as exc:
+            # Expected while the bypass is off: a config state, not a crash.
+            log.warning("EXT search skipped: %s", exc)
+            return []
         except Exception:
             log.exception("EXT search failed")
             return []
 
         try:
-            return self._results_from_page(html, session, origin, query)
+            return self._results_from_page(
+                html, session, origin, query, deadline=deadline
+            )
         finally:
             _close_session(session)
 
@@ -163,8 +181,10 @@ class ExtSite(BaseSite):
         session: Any,  # noqa: ANN401
         origin: str,
         query: str,
+        *,
+        deadline: float | None = None,
     ) -> list[IndexerQueryResult]:
-        tree = HTMLParser(html)
+        tree = LexborHTMLParser(html)
         csrf_meta = tree.css_first('meta[name="csrf-token"]')
         csrf = csrf_meta.attributes.get("content", "") if csrf_meta else ""
         token_match = self._TOKEN_RE.search(html)
@@ -173,31 +193,46 @@ class ExtSite(BaseSite):
             return []
         page_token = token_match.group(1)
 
-        results: list[IndexerQueryResult] = []
+        parsed_rows: list[_ExtRow] = []
         for row in tree.css("table.search-table tbody tr")[:15]:
             try:
                 parsed = self._parse_row(row)
-                if parsed is None:
-                    continue
-                magnet = self._fetch_magnet(
-                    session, origin, parsed["torrent_id"], csrf, page_token
-                )
-                if not magnet:
-                    continue
-                results.append(
-                    IndexerQueryResult(
-                        title=parsed["title"],
-                        download_url=magnet,
-                        seeders=parsed["seeders"],
-                        flags=[],
-                        size=parsed["size"],
-                        usenet=False,
-                        age=parsed["age"],
-                        indexer=self.name,
-                    )
-                )
+                if parsed is not None:
+                    parsed_rows.append(parsed)
             except Exception:
                 log.debug("Failed to parse EXT result", exc_info=True)
+
+        # curl_cffi sessions (CloudflareSession) are not thread-safe; only the
+        # plain httpx2 client may be used from several threads.
+        workers = _DETAIL_FETCH_WORKERS if isinstance(session, httpx2.Client) else 1
+        magnets = self._map_bounded(
+            lambda row: self._fetch_magnet(
+                session,
+                origin,
+                row["torrent_id"],
+                csrf,
+                page_token,
+                deadline=deadline,
+            ),
+            parsed_rows,
+            max_workers=workers,
+        )
+        results: list[IndexerQueryResult] = []
+        for parsed, magnet in zip(parsed_rows, magnets, strict=True):
+            if not magnet:
+                continue
+            results.append(
+                IndexerQueryResult(
+                    title=parsed["title"],
+                    download_url=magnet,
+                    seeders=parsed["seeders"],
+                    flags=[],
+                    size=parsed["size"],
+                    usenet=False,
+                    age=parsed["age"],
+                    indexer=self.name,
+                )
+            )
 
         log.info("EXT returned %s results for: %s", len(results), query)
         return results
@@ -205,10 +240,10 @@ class ExtSite(BaseSite):
     def _bypass_available(self) -> bool:
         return self.bypass is not None and self.bypass.config.enabled
 
-    def _build_plain_session(self) -> httpx.Client:
-        timeout = httpx.Timeout(float(self.timeout), connect=10.0)
-        transport = httpx.HTTPTransport(local_address="0.0.0.0", retries=1)  # noqa: S104
-        return httpx.Client(
+    def _build_plain_session(self) -> httpx2.Client:
+        timeout = httpx2.Timeout(float(self.timeout), connect=10.0)
+        transport = httpx2.HTTPTransport(local_address="0.0.0.0", retries=1)  # noqa: S104
+        return httpx2.Client(
             timeout=timeout,
             follow_redirects=True,
             headers={"User-Agent": _DEFAULT_USER_AGENT},
@@ -228,6 +263,8 @@ class ExtSite(BaseSite):
         session: Any,  # noqa: ANN401
         origin: str,
         query: str,
+        *,
+        deadline: float | None = None,
     ) -> tuple[str, str] | None:
         """Return ``(html, final_origin)``, or ``None`` on a Cloudflare challenge."""
         url = f"{origin}/browse/"
@@ -235,7 +272,7 @@ class ExtSite(BaseSite):
             url,
             params={"q": query},
             headers={"Referer": f"{origin}/"},
-            timeout=self.timeout,
+            timeout=self._timeout_within(deadline),
         )
         if self._is_challenge(response):
             return None
@@ -246,12 +283,11 @@ class ExtSite(BaseSite):
         raise_for_status = getattr(response, "raise_for_status", None)
         if callable(raise_for_status):
             raise_for_status()
-        final = urlparse(str(response.url))
-        final_origin = f"{final.scheme}://{final.netloc}"
+        final_origin = response_origin(response, origin)
         if not is_allowed_mirror_origin(final_origin, self._mirror_list()):
             msg = "EXT redirected to an unconfigured mirror"
             raise RuntimeError(msg)
-        if not HTMLParser(response.text).css("table.search-table"):
+        if not LexborHTMLParser(response.text).css("table.search-table"):
             msg = "EXT response contained no result rows"
             raise RuntimeError(msg)
         return response.text, final_origin
@@ -261,25 +297,34 @@ class ExtSite(BaseSite):
         session: Any,  # noqa: ANN401
         origin: str,
         query: str,
+        *,
+        deadline: float | None = None,
     ) -> tuple[str, str] | None:
         if self.bypass is None:
             return None
+        self._timeout_within(deadline)
         solved = self.bypass.solve(f"{origin}/browse/?{urlencode({'q': query})}")
-        result = self._request_search(session, origin, query)
+        result = self._request_search(session, origin, query, deadline=deadline)
         if result is not None:
             return result
-        if isinstance(solved, str) and HTMLParser(solved).css("table.search-table"):
+        if isinstance(solved, str) and LexborHTMLParser(solved).css(
+            "table.search-table"
+        ):
             return solved, origin
         return None
 
-    def _fetch_search_page(self, query: str) -> tuple[str, Any, str]:
+    def _fetch_search_page(
+        self, query: str, *, deadline: float | None = None
+    ) -> tuple[str, Any, str]:
         last_error: Exception | None = None
         challenge_origins: list[str] = []
         plain = self._build_plain_session()
         try:
             for origin in self._get_mirror_pref().ordered():
                 try:
-                    result = self._request_search(plain, origin, query)
+                    result = self._request_search(
+                        plain, origin, query, deadline=deadline
+                    )
                 except Exception as exc:
                     last_error = exc
                     log.debug("EXT mirror %s failed: %s", origin, exc)
@@ -300,9 +345,13 @@ class ExtSite(BaseSite):
             for origin in challenge_origins:
                 session = self._build_cf_session()
                 try:
-                    result = self._request_search(session, origin, query)
+                    result = self._request_search(
+                        session, origin, query, deadline=deadline
+                    )
                     if result is None:
-                        result = self._solve_and_retry(session, origin, query)
+                        result = self._solve_and_retry(
+                            session, origin, query, deadline=deadline
+                        )
                 except Exception as exc:
                     last_error = exc
                     log.debug("EXT Cloudflare mirror %s failed: %s", origin, exc)
@@ -320,8 +369,13 @@ class ExtSite(BaseSite):
 
         if last_error is not None:
             raise last_error
-        msg = "EXT has no configured mirrors"
-        raise RuntimeError(msg)
+        # The mirror list is never empty, so no error means every mirror
+        # challenged and the bypass was not available to solve it.
+        msg = (
+            f"EXT is behind Cloudflare on every mirror ({', '.join(challenge_origins)}) "
+            "and the Cloudflare bypass is disabled. Enable it in System Settings."
+        )
+        raise ExtCloudflareBlockedError(msg)
 
     def _fetch_magnet(
         self,
@@ -330,6 +384,8 @@ class ExtSite(BaseSite):
         torrent_id: int,
         csrf: str,
         page_token: str,
+        *,
+        deadline: float | None = None,
     ) -> str | None:
         timestamp = int(time.time())
         signature = hashlib.sha256(
@@ -350,7 +406,7 @@ class ExtSite(BaseSite):
                 "X-CSRF-Token": csrf,
                 "X-Requested-With": "XMLHttpRequest",
             },
-            timeout=self.timeout,
+            timeout=self._timeout_within(deadline),
         )
         response.raise_for_status()
         payload = response.json()
@@ -363,7 +419,19 @@ class ExtSite(BaseSite):
             else None
         )
 
-    def _parse_row(self, row: Node, *, now: datetime | None = None) -> _ExtRow | None:
+    def _timeout_within(self, deadline: float | None) -> float:
+        """Per-request timeout, clamped to what is left of the search budget."""
+        if deadline is None:
+            return float(self.timeout)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            msg = "EXT search budget exhausted"
+            raise RuntimeError(msg)
+        return min(float(self.timeout), remaining)
+
+    def _parse_row(
+        self, row: LexborNode, *, now: datetime | None = None
+    ) -> _ExtRow | None:
         title_link = row.css_first("a.torrent-title-link")
         magnet_link = row.css_first("a.search-magnet-btn[data-id]")
         if title_link is None or magnet_link is None:
@@ -376,30 +444,21 @@ class ExtSite(BaseSite):
         if not title or torrent_id <= 0:
             return None
 
-        cells: dict[str, Node] = {}
+        cells: dict[str, LexborNode] = {}
         for wrapper in row.css("div.add-block-wrapper"):
             label = wrapper.css_first("span.add-block")
             spans = wrapper.css("span")
             if label is not None and len(spans) > 1:
                 cells[label.text(strip=True).lower()] = spans[-1]
 
-        seeders_text = cells["seeds"].text(strip=True) if "seeds" in cells else "0"
-        try:
-            seeders = int(seeders_text.replace(",", "") or 0)
-        except ValueError:
-            seeders = 0
+        seeders = (
+            parse_seeders(cells["seeds"].text(strip=True)) if "seeds" in cells else None
+        )
         size_text = cells["size"].text(strip=True) if "size" in cells else ""
         return {
             "torrent_id": torrent_id,
             "title": title,
             "seeders": seeders,
-            "size": self._parse_size(size_text),
+            "size": parse_size_to_bytes(size_text),
             "age": parse_ext_age_days(cells.get("age"), now=now),
         }
-
-    def _parse_size(self, value: str) -> int:
-        match = self._SIZE_RE.search(value)
-        if not match:
-            return 0
-        multipliers = {"KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
-        return int(float(match.group(1)) * multipliers[match.group(2).upper()])

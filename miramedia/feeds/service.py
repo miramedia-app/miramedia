@@ -75,6 +75,8 @@ class FeedObserveService:
                     enabled=True,
                 )
             await self.repository.disable_sources_not_in("jackett", set(keys))
+        else:
+            await self.repository.disable_sources_not_in("jackett", set())
 
         if cfg.prowlarr.enabled:
             indexers = prowlarr_feed_indexer_ids()
@@ -87,6 +89,8 @@ class FeedObserveService:
                     enabled=True,
                 )
             await self.repository.disable_sources_not_in("prowlarr", keys)
+        else:
+            await self.repository.disable_sources_not_in("prowlarr", set())
 
         if cfg.native.enabled:
             sites = await list_native_torznab_sites(self.db)
@@ -99,6 +103,8 @@ class FeedObserveService:
                     enabled=True,
                 )
             await self.repository.disable_sources_not_in("torznab", keys)
+        else:
+            await self.repository.disable_sources_not_in("torznab", set())
 
     async def poll_once(self) -> None:
         if not MiraMediaConfig().misc.release_feeds_enabled:
@@ -114,9 +120,34 @@ class FeedObserveService:
         await self.db.commit()
         try:
             await self._poll_source(claim)
-        except Exception:
-            await self.repository.release_lease(claim.id, lease_owner=claim.lease_owner)
-            await self.db.commit()
+        except Exception as exc:
+            try:
+                await self.db.rollback()
+            except Exception:
+                log.exception(
+                    "feed_poll_recovery_rollback_failed",
+                    extra={
+                        "source": f"{claim.backend}:{claim.indexer_key}",
+                    },
+                )
+            else:
+                try:
+                    await self.repository.record_poll_hold(
+                        claim.id,
+                        lease_owner=claim.lease_owner,
+                        reason=str(exc)[:500],
+                    )
+                    await self.db.commit()
+                except Exception:
+                    try:
+                        await self.db.rollback()
+                    except Exception:
+                        log.exception(
+                            "feed_poll_recovery_rollback_failed",
+                            extra={
+                                "source": f"{claim.backend}:{claim.indexer_key}",
+                            },
+                        )
             raise
 
     async def _poll_source(self, claim: FeedSourceClaim) -> None:

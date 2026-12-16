@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from miramedia.core.schemas import ResponseModel
 from miramedia.movies.schemas import MovieId
 from miramedia.shows.schemas import EpisodeId, ShowId
 
@@ -19,7 +20,7 @@ class MediaKind(StrEnum):
     episode = "episode"
 
 
-class PlaybackProgress(BaseModel):
+class PlaybackProgress(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     file_id: UUID
@@ -44,18 +45,20 @@ class PlaybackProgressUpsert(BaseModel):
         return self
 
 
-class WatchState(BaseModel):
+class WatchState(ResponseModel):
     media_kind: Literal["movie", "episode"]
     media_id: UUID
     watched: bool
     source: WatchStateSource | None
     watched_at: datetime | None
+    play_count: int = 0
 
 
 class WatchStateUpdate(BaseModel):
     media_kind: Literal["movie", "episode"]
     media_id: UUID
     watched: bool
+    clear_progress_file_id: UUID | None = None
 
 
 class SeasonWatchStateUpdate(BaseModel):
@@ -71,7 +74,7 @@ class ShowWatchStateUpdate(BaseModel):
     include_specials: bool = False
 
 
-class ContinueWatchingItem(BaseModel):
+class ContinueWatchingItem(ResponseModel):
     file_id: UUID
     media_kind: MediaKind
     media_id: UUID
@@ -86,7 +89,7 @@ class ContinueWatchingItem(BaseModel):
     episode_number: int | None = None
 
 
-class UpNextItem(BaseModel):
+class UpNextItem(ResponseModel):
     file_id: UUID
     media_kind: Literal["episode"] = "episode"
     media_id: UUID

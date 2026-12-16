@@ -59,7 +59,7 @@ async def get_request_service(
 ) -> AsyncGenerator[RequestService]:
     """Yield-style dep so the Seerr ``AsyncClient`` is closed at request end.
 
-    Previously this returned the service and leaked the ``httpx.Client``
+    Previously this returned the service and leaked the ``httpx2.Client``
     once per request. Async migration of ``SeerrClient`` made the leak
     visible (``aclose`` must be awaited), so we now own teardown via
     FastAPI's generator-dependency lifecycle.

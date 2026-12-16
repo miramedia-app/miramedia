@@ -25,8 +25,20 @@ class AbstractRequestProvider(ABC):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        *,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[MediaRequest]:
-        """List requests with optional filters."""
+        """List one page of requests. ``limit`` and ``offset`` are keyword-only."""
+
+    @abstractmethod
+    async def count_requests(
+        self,
+        status: RequestStatus | None = None,
+        media_type: MediaType | None = None,
+        requested_by_id: UUID | None = None,
+    ) -> int:
+        """Count requests for the list filters, before pagination."""
 
     @abstractmethod
     async def get_request(self, request_id: MediaRequestId) -> MediaRequest:

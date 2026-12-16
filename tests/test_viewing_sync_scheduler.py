@@ -1,10 +1,11 @@
 """Scheduler registration for Jellyfin viewing-state dry-run."""
 
-import miramedia.scheduler as scheduler
+import miramedia.scheduler  # noqa: F401 -- registers the tasks
+from miramedia.task_runtime import TASKS
 
 
 def test_jellyfin_viewing_state_dry_run_task_registered() -> None:
-    tasks = scheduler.background_broker.get_all_tasks()
+    tasks = {name for name, spec in TASKS.items() if spec.lane == "background"}
     assert "miramedia.scheduler:jellyfin_viewing_state_dry_run_task" in tasks
 
 

@@ -157,23 +157,115 @@ def test_lifespan_shutdown_stops_event_bridge_when_persistence_raises() -> None:
         bridge_stops += 1
 
     async def run() -> None:
+        import miramedia.events.bus as event_bus_module
         from miramedia.events.bus import EventBus
         from miramedia.main import app, lifespan
 
         bus = EventBus()
-        with (
-            patch("miramedia.events.bus.get_event_bus", return_value=bus),
-            patch.object(bus, "start_postgres_bridge", side_effect=_start_bridge),
-            patch.object(bus, "stop_postgres_bridge", side_effect=_stop_bridge),
-            patch.dict("os.environ", {"MIRAMEDIA_SCHEDULER_DISABLED": "true"}),
-        ):
-            async with _patched_persistence(fail_after_subscriber=True):
-                gen = lifespan(app)
-                with pytest.raises(RuntimeError, match="admin bootstrap failed"):
-                    await gen.__aenter__()
-                await gen.__aexit__(None, None, None)
+        previous_bus = event_bus_module._bus
+        event_bus_module._bus = bus
 
-        assert bridge_started is True
-        assert bridge_stops == 1
+        async def _start_bridge_via_startup() -> bool:
+            await bus.start_postgres_bridge("postgresql://test")
+            return True
+
+        try:
+            with (
+                patch(
+                    "miramedia.startup.start_postgres_event_bridge",
+                    _start_bridge_via_startup,
+                ),
+                patch("miramedia.events.bus.get_event_bus", return_value=bus),
+                patch.object(bus, "start_postgres_bridge", side_effect=_start_bridge),
+                patch.object(bus, "stop_postgres_bridge", side_effect=_stop_bridge),
+                patch.dict(
+                    "os.environ",
+                    {
+                        "MIRAMEDIA_SCHEDULER_DISABLED": "true",
+                        "MIRAMEDIA_EVENT_BRIDGE_DISABLED": "false",
+                    },
+                    clear=False,
+                ),
+            ):
+                async with _patched_persistence(fail_after_subscriber=True):
+                    gen = lifespan(app)
+                    with pytest.raises(RuntimeError, match="admin bootstrap failed"):
+                        await gen.__aenter__()
+                    await gen.__aexit__(None, None, None)
+
+            assert bridge_started is True
+            assert bridge_stops == 1
+        finally:
+            event_bus_module._bus = previous_bus
 
     asyncio.run(run())
+
+
+def test_each_lifespan_owns_and_closes_one_delivery_health_mailbox() -> None:
+    import miramedia.notifications.delivery_health as delivery_health
+    from miramedia.notifications.provider_snapshot import capture_provider_build
+
+    opened: list[object] = []
+    real_open = delivery_health.open_delivery_health_mailbox
+
+    async def recording_open() -> None:
+        await real_open()
+        opened.append(delivery_health._mailbox)
+
+    async def run() -> None:
+        from miramedia.main import app, lifespan
+
+        with (
+            patch.object(
+                delivery_health, "open_delivery_health_mailbox", recording_open
+            ),
+            patch.dict("os.environ", {"MIRAMEDIA_SCHEDULER_DISABLED": "true"}),
+        ):
+            for _ in range(2):
+                async with _patched_persistence(fail_after_subscriber=True):
+                    gen = lifespan(app)
+                    with pytest.raises(RuntimeError, match="admin bootstrap failed"):
+                        await gen.__aenter__()
+                    assert capture_provider_build().attempt_revision == 0
+                    await gen.__aexit__(None, None, None)
+                assert delivery_health._mailbox is None
+
+    asyncio.run(run())
+    assert len(opened) == 2
+    assert opened[0] is not opened[1]
+    assert all(mailbox._closed for mailbox in opened)  # type: ignore[attr-defined]
+
+
+def test_lifespan_initial_publication_failure_still_closes_mailbox() -> None:
+    import miramedia.notifications.delivery_health as delivery_health
+    import miramedia.notifications.provider_snapshot as provider_snapshot
+
+    persistence_started = False
+
+    def failing_publish(_revision: int) -> None:
+        msg = "initial publication failed"
+        raise RuntimeError(msg)
+
+    async def _persistence() -> bool:
+        nonlocal persistence_started
+        persistence_started = True
+        return False
+
+    async def run() -> None:
+        from miramedia.main import app, lifespan
+
+        with (
+            patch.object(
+                provider_snapshot, "publish_provider_build_snapshot", failing_publish
+            ),
+            patch("miramedia.startup.start_persistence", _persistence),
+            patch.dict("os.environ", {"MIRAMEDIA_SCHEDULER_DISABLED": "true"}),
+        ):
+            gen = lifespan(app)
+            with pytest.raises(RuntimeError, match="initial publication failed"):
+                await gen.__aenter__()
+            await gen.__aexit__(None, None, None)
+
+    asyncio.run(run())
+    assert persistence_started is False
+    assert delivery_health._mailbox is None

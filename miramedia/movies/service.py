@@ -8,6 +8,7 @@ from typing import cast, overload
 from uuid import UUID
 
 from miramedia.config import LibraryItem, MiraMediaConfig
+from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import invalidate_disk_scan_cache, scan_rows_for_files
 from miramedia.exceptions import (
     NotFoundError,
@@ -29,6 +30,7 @@ from miramedia.indexers.schemas import (
     IndexerQueryResult,
     IndexerQueryResultId,
 )
+from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
 from miramedia.indexers.utils import evaluate_indexer_query_results
 from miramedia.media_paths import (
@@ -358,13 +360,20 @@ class MovieService(MediaService[Movie, MovieId]):
         torrent_ids = [t.id for t in movie_torrents]
 
         if delete_files_on_disk:
-            movie_dir = self.get_movie_root_path(movie=movie)
-            if movie_dir.exists() and movie_dir.is_dir():
-                try:
-                    await asyncio.to_thread(shutil.rmtree, movie_dir)
-                    log.info("Deleted movie directory: %s", movie_dir)
-                except OSError:
-                    log.exception("Deleting movie directory: %s", movie_dir)
+            from miramedia.database import release_session_before_external_io
+
+            await release_session_before_external_io(self.movie_repository.db)
+
+            def _delete_movie_directory() -> None:
+                movie_dir = self.get_movie_root_path(movie=movie)
+                if movie_dir.exists() and movie_dir.is_dir():
+                    try:
+                        shutil.rmtree(movie_dir)
+                        log.info("Deleted movie directory: %s", movie_dir)
+                    except OSError:
+                        log.exception("Deleting movie directory: %s", movie_dir)
+
+            await asyncio.to_thread(_delete_movie_directory)
 
         # Delete the movie (cascades movie_file rows). Then reap every torrent
         # that is now orphaned. ``cleanup_torrent_if_orphaned`` is idempotent
@@ -381,6 +390,8 @@ class MovieService(MediaService[Movie, MovieId]):
         file_id: UUID,
         delete_from_disk: bool = True,
         block_source: bool = False,
+        *,
+        strict_disk_delete: bool = False,
     ) -> None:
         """Delete a specific movie file record (by id) and optionally its file.
 
@@ -398,6 +409,9 @@ class MovieService(MediaService[Movie, MovieId]):
                 row.source_info_hash, reason="user_blocked"
             )
         if delete_from_disk:
+            from miramedia.database import release_session_before_external_io
+
+            await release_session_before_external_io(self.movie_repository.db)
             movie_root = self.get_movie_root_path(movie=movie)
             stems = movie_file_stem_candidates(
                 movie, row.quality, NameParts.from_row(row)
@@ -406,7 +420,12 @@ class MovieService(MediaService[Movie, MovieId]):
             # iterdir + unlink are blocking syscalls; running them inline in
             # an ``async def`` freezes the event loop and stalls every other
             # request until the delete finishes.
-            await asyncio.to_thread(delete_files_matching_stems, movie_root, stems)
+            if strict_disk_delete:
+                await asyncio.to_thread(
+                    delete_files_matching_stems, movie_root, stems, strict=True
+                )
+            else:
+                await asyncio.to_thread(delete_files_matching_stems, movie_root, stems)
         await self.movie_repository.delete_movie_file(file_id)
         if torrent_id is not None:
             await self.torrent_service.cleanup_torrent_if_orphaned(torrent_id)
@@ -538,15 +557,25 @@ class MovieService(MediaService[Movie, MovieId]):
         return True
 
     async def get_all_available_torrents_for_movie(
-        self, movie: Movie, search_query_override: str | None = None
+        self,
+        movie: Movie,
+        search_query_override: str | None = None,
+        *,
+        observer: ScoringDecisionObserver | None = None,
     ) -> list[IndexerQueryResult]:
         """
         Get all available torrents for a given movie.
 
         :param movie: The movie object.
         :param search_query_override: Optional override for the search query.
+        :param observer: Evaluator trace. It is forwarded only for the plain
+            movie search. A custom query with an observer is rejected first.
         :return: A list of indexer query results.
         """
+        if observer is not None and search_query_override is not None:
+            msg = "An observer cannot explain a custom movie query"
+            raise ValueError(msg)
+
         from miramedia.database import release_session_before_external_io
 
         # Release the session BEFORE the slow indexer fan-out so the
@@ -579,6 +608,7 @@ class MovieService(MediaService[Movie, MovieId]):
             media=movie,
             quality_allowed=quality_allowed,
             codec_allowed=codec_allowed,
+            observer=observer,
         )
 
     async def get_all_movies(self) -> list[Movie]:
@@ -790,6 +820,14 @@ class MovieService(MediaService[Movie, MovieId]):
         """
         return await self.movie_repository.get_movie_by_id(movie_id=movie_id)
 
+    async def set_movie_skipped(self, movie_id: MovieId, skipped: bool) -> None:
+        await self.movie_repository.update_movie_skipped(
+            movie_id=movie_id, skipped=skipped
+        )
+
+    async def get_movie_file_by_id(self, file_id: UUID) -> MovieFile | None:
+        return await self.movie_repository.get_movie_file_by_id(file_id)
+
     async def is_movie_downloaded(self, movie: Movie) -> bool:
         """
         Check if a movie has at least one file present on disk.
@@ -935,7 +973,7 @@ class MovieService(MediaService[Movie, MovieId]):
         target_library: str,
         *,
         delete_source: bool = True,
-    ) -> dict:
+    ) -> LibraryMoveResult:
         """Re-home a movie's directory under a different configured library.
 
         Mirrors ``ShowService.move_show_library``.

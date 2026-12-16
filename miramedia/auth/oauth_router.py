@@ -1,33 +1,22 @@
 """Custom OAuth router with request-scoped generation settings."""
 
 # Mirrors fastapi-users oauth router patterns; keep lint parity with upstream.
-# ruff: noqa: FAST002, B008, S107
+# ruff: noqa: FAST002, B008, S105, S107
 
 from __future__ import annotations
 
 import inspect
+import logging
 import secrets
-from typing import Literal, cast
+from collections.abc import Callable
+from typing import Any, Literal
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
-from fastapi_users import models
-from fastapi_users.authentication import AuthenticationBackend, Strategy
-from fastapi_users.exceptions import UserAlreadyExists
-from fastapi_users.jwt import SecretType, decode_jwt
-from fastapi_users.manager import BaseUserManager, UserManagerDependency
-from fastapi_users.router.common import ErrorCode, ErrorModel
-from fastapi_users.router.oauth import (
-    CSRF_TOKEN_COOKIE_NAME,
-    CSRF_TOKEN_KEY,
-    STATE_TOKEN_AUDIENCE,
-    OAuth2AuthorizeResponse,
-    generate_csrf_token,
-    generate_state_token,
-)
-from httpx_oauth.oauth2 import GetAccessTokenError, OAuth2Token
 
+from miramedia.auth.errors import ErrorCode, ErrorModel
+from miramedia.auth.exceptions import UserAlreadyExistsError
 from miramedia.auth.oauth_provider import (
     OAuthProviderConflictError,
     OAuthProviderReconciliationError,
@@ -41,28 +30,60 @@ from miramedia.auth.oauth_state import (
     encrypt_oauth_authorize_snapshot,
     snapshot_from_generation,
 )
+from miramedia.auth.oidc_client import (
+    GetAccessTokenError,
+    GetProfileError,
+    IDTokenError,
+    generate_nonce,
+    generate_pkce_pair,
+)
+from miramedia.auth.oidc_roles import sync_superuser_from_groups
 from miramedia.auth.runtime import (
     OAUTH_ROUTE_NAME,
+    OIDCIdentityError,
     bind_oauth_runtime_generation,
     current_oauth_runtime_generation,
     dynamic_oauth_client,
-    get_oauth_id_email_verified,
+    get_live_auth_config,
+    get_oauth_identity,
 )
+from miramedia.auth.tokens import OAUTH_STATE_TOKEN_AUDIENCE, decode_jwt, encode_jwt
+from miramedia.auth.transports import AuthenticationBackend
+from miramedia.auth.users import UserManager
+from miramedia.core.schemas import ResponseModel
+
+log = logging.getLogger(__name__)
+
+# Names kept from fastapi-users: a login started before an upgrade still completes.
+CSRF_TOKEN_KEY = "csrftoken"
+CSRF_TOKEN_COOKIE_NAME = "fastapiusersoauthcsrf"
+_STATE_TOKEN_LIFETIME_SECONDS = 3600
 
 
-async def _resolve_backend_strategy(
-    backend: AuthenticationBackend[models.UP, models.ID],
-) -> Strategy[models.UP, models.ID]:
+class OAuth2AuthorizeResponse(ResponseModel):
+    authorization_url: str
+
+
+def generate_csrf_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def generate_state_token(data: dict[str, str], secret: str) -> str:
+    claims = {**data, "aud": OAUTH_STATE_TOKEN_AUDIENCE}
+    return encode_jwt(claims, secret, _STATE_TOKEN_LIFETIME_SECONDS)
+
+
+async def _resolve_backend_strategy(backend: AuthenticationBackend) -> Any:  # noqa: ANN401 -- strategy objects share no base class
     result = backend.get_strategy()
     if inspect.isawaitable(result):
-        return cast(Strategy[models.UP, models.ID], await result)
-    return cast(Strategy[models.UP, models.ID], result)
+        return await result
+    return result
 
 
 def get_dynamic_oauth_router(
-    backend: AuthenticationBackend[models.UOAP, models.ID],
-    get_user_manager: UserManagerDependency[models.UOAP, models.ID],
-    state_secret: SecretType,
+    backend: AuthenticationBackend,
+    get_user_manager: Callable[..., Any],
+    state_secret: str,
     redirect_url: str | None = None,
     associate_by_email: bool = False,
     is_verified_by_default: bool = False,
@@ -100,9 +121,13 @@ def get_dynamic_oauth_router(
             authorize_redirect_url = str(request.url_for(callback_route_name))
 
         csrf_token = generate_csrf_token()
+        code_verifier, code_challenge = generate_pkce_pair()
+        nonce = generate_nonce()
         try:
             snapshot_token = encrypt_oauth_authorize_snapshot(
-                snapshot_from_generation(generation),
+                snapshot_from_generation(
+                    generation, code_verifier=code_verifier, nonce=nonce
+                ),
                 state_secret,
             )
         except OAuthAuthorizeSnapshotError as exc:
@@ -117,6 +142,9 @@ def get_dynamic_oauth_router(
             authorize_redirect_url,
             state,
             scopes,
+            code_challenge=code_challenge,
+            code_challenge_method="S256",
+            extras_params={"nonce": nonce},
         )
 
         response.set_cookie(
@@ -171,9 +199,7 @@ def get_dynamic_oauth_router(
         code: str | None = None,
         state: str | None = None,
         error: str | None = None,
-        user_manager: BaseUserManager[models.UOAP, models.ID] = Depends(
-            get_user_manager
-        ),
+        user_manager: UserManager = Depends(get_user_manager),
     ) -> Response:
         async def _run_callback() -> Response:
             if code is None or error is not None:
@@ -190,7 +216,9 @@ def get_dynamic_oauth_router(
                 )
 
             try:
-                state_data = decode_jwt(state, state_secret, [STATE_TOKEN_AUDIENCE])
+                state_data = decode_jwt(
+                    state, state_secret, [OAUTH_STATE_TOKEN_AUDIENCE]
+                )
             except jwt.DecodeError:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -248,9 +276,10 @@ def get_dynamic_oauth_router(
                     )
 
                 try:
-                    token: OAuth2Token = await generation.client.get_access_token(
+                    token = await generation.client.get_access_token(
                         code,
                         callback_redirect_url,
+                        authorize_snapshot.code_verifier,
                     )
                 except GetAccessTokenError as exc:
                     raise HTTPException(
@@ -258,15 +287,31 @@ def get_dynamic_oauth_router(
                         detail=ErrorCode.OAUTH_INVALID_STATE,
                     ) from exc
 
-                (
-                    account_id,
-                    account_email,
-                    email_verified,
-                ) = await get_oauth_id_email_verified(
-                    generation.client,
-                    token["access_token"],
-                )
+                # Identity comes only from a validated ID token for this login
+                # attempt (signature, issuer, audience, expiry, nonce).
+                id_token = token.get("id_token")
+                try:
+                    if not isinstance(id_token, str):
+                        msg = "token response has no id_token"
+                        raise IDTokenError(msg)  # noqa: TRY301
+                    id_token_claims = await generation.client.validate_id_token(
+                        id_token, nonce=authorize_snapshot.nonce
+                    )
+                    identity = await get_oauth_identity(
+                        generation.client,
+                        token["access_token"],
+                        id_token_claims,
+                    )
+                except (IDTokenError, GetProfileError, OIDCIdentityError) as exc:
+                    log.warning("OIDC login rejected: %s", exc)
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=ErrorCode.OAUTH_INVALID_STATE,
+                    ) from exc
 
+                account_id = identity.subject
+                account_email = identity.email
+                email_verified = identity.email_verified
                 if account_email is None:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
@@ -303,11 +348,10 @@ def get_dynamic_oauth_router(
                         account_email,
                         token.get("expires_at"),
                         token.get("refresh_token"),
-                        request,
                         associate_by_email=effective_associate_by_email,
                         is_verified_by_default=effective_is_verified_by_default,
                     )
-                except UserAlreadyExists:
+                except UserAlreadyExistsError:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=ErrorCode.OAUTH_USER_ALREADY_EXISTS,
@@ -319,9 +363,16 @@ def get_dynamic_oauth_router(
                         detail=ErrorCode.LOGIN_BAD_CREDENTIALS,
                     )
 
+                user = await sync_superuser_from_groups(
+                    user_manager,
+                    user,
+                    identity.claims,
+                    get_live_auth_config().openid_connect,
+                )
+
                 strategy = await _resolve_backend_strategy(backend)
                 login_response = await backend.login(strategy, user)
-                await user_manager.on_after_login(user, request, login_response)
+                await user_manager.on_after_login(user)
                 return login_response
 
         try:

@@ -467,7 +467,7 @@ def test_invalid_scan_target_returns_400_without_claim_or_dispatch() -> None:
 
     task_mock = AsyncMock()
     with patch("miramedia.imports.tasks.resolve_import_task") as task_module:
-        task_module.kiq = task_mock
+        task_module.enqueue = task_mock
         try:
             client = TestClient(app, raise_server_exceptions=False)
             response = client.post(

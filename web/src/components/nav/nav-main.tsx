@@ -39,7 +39,7 @@ export function NavMain({ items }: { items: NavItem[] }) {
                   <CollapsibleTrigger render={<SidebarMenuButton tooltip={item.title} />}>
                     <Icon />
                     <span>{item.title}</span>
-                    <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+                    <ChevronRight className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90 motion-reduce:transition-none" />
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub>

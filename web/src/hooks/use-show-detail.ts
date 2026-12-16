@@ -7,13 +7,23 @@ import { toast } from "sonner";
 import { showDetailBundleQueryOptions } from "@/lib/api/media-queries";
 import { qk } from "@/lib/query-keys";
 import { useBulkTorrentActions } from "@/hooks/use-bulk-torrent-actions";
-import apiClient from "@/lib/api/client";
-import { bulkMutate, isAlreadyGone } from "@/lib/bulk-mutate";
+import { ApiError } from "@/lib/api/fetch";
+import { setEpisodeSkipped, deleteEpisodeFile } from "@/lib/api/gen/endpoints/episodes/episodes";
+import {
+  batchGetEpisodeFiles,
+  deleteSeason,
+  setSeasonSkipped,
+} from "@/lib/api/gen/endpoints/seasons/seasons";
+import { getAShowsTorrents } from "@/lib/api/gen/endpoints/shows/shows";
+import { deleteEpisodeSubtitleFile } from "@/lib/api/gen/endpoints/subtitles/subtitles";
+import { deleteTorrent } from "@/lib/api/gen/endpoints/torrents/torrents";
+import { bulkMutate } from "@/lib/bulk-mutate";
 import { getTorrentStatusString } from "@/lib/utils";
 import {
   invalidateWatchedCaches,
   setSeasonWatched,
   setShowWatched,
+  setWatchedState,
 } from "@/hooks/use-watched-state";
 import {
   buildTreeRows,
@@ -36,6 +46,21 @@ import type {
 export type ShowDetail = NonNullable<
   Awaited<ReturnType<ReturnType<typeof showDetailBundleQueryOptions>["queryFn"]>>
 >["show"];
+
+/**
+ * Run a request and report whether it succeeded. An HTTP failure is `false`
+ * (a 404 counts as success when `okOn404`: the row is already gone). A
+ * transport failure still throws.
+ */
+async function succeeded(op: () => Promise<unknown>, okOn404 = false): Promise<boolean> {
+  try {
+    await op();
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError) return okOn404 && err.status === 404;
+    throw err;
+  }
+}
 
 /**
  * Owns the show-detail data layer, expansion, selection, and every mutation
@@ -66,14 +91,7 @@ export function useShowDetail(showId: string | null | undefined) {
   const bundleTorrents = bundleQuery.data?.torrents;
   const torrentsQuery = useQuery({
     queryKey: ["show", showId, "torrents", "live"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/shows/{show_id}/torrents", {
-        signal,
-        params: { path: { show_id: showId! } },
-      });
-      if (error) throw error;
-      return (data ?? []) as RichTorrent[];
-    },
+    queryFn: ({ signal }): Promise<RichTorrent[]> => getAShowsTorrents(showId!, { signal }),
     enabled: !!showId && bundleTorrents !== undefined,
     initialData: bundleTorrents,
     // The bundle just delivered this exact list, so treat it as fresh for a
@@ -127,14 +145,8 @@ export function useShowDetail(showId: string | null | undefined) {
   );
   const seasonFilesBatchQuery = useQuery({
     queryKey: ["season-files-batch", showId, expandedSeasonIds],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.POST("/api/v1/seasons/files/batch", {
-        signal,
-        body: { season_ids: expandedSeasonIds, show_id: showId! },
-      });
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) =>
+      batchGetEpisodeFiles({ season_ids: expandedSeasonIds, show_id: showId! }, { signal }),
     enabled: !!showId && expandedSeasonIds.length > 0,
     staleTime: 60 * 1000,
   });
@@ -400,11 +412,9 @@ export function useShowDetail(showId: string | null | undefined) {
       if (!allSelectedEpisodes.length) return;
       setOtherBulkWorking(true);
       try {
-        const { ok, failed } = await bulkMutate(allSelectedEpisodes, (id) =>
-          apiClient.POST("/api/v1/episodes/{episode_id}/skip", {
-            params: { path: { episode_id: id }, query: { skipped } },
-          }),
-        );
+        const { ok, failed } = await bulkMutate(allSelectedEpisodes, async (id) => {
+          await setEpisodeSkipped(id, { skipped });
+        });
         if (ok > 0) {
           toast.success(
             skipped
@@ -456,11 +466,9 @@ export function useShowDetail(showId: string | null | undefined) {
           return;
         }
 
-        const { ok, failed } = await bulkMutate(allSelectedEpisodes, (id) =>
-          apiClient.PUT("/api/v1/playback/watched", {
-            body: { media_kind: "episode", media_id: id, watched },
-          }),
-        );
+        const { ok, failed } = await bulkMutate(allSelectedEpisodes, async (id) => {
+          await setWatchedState({ media_kind: "episode", media_id: id, watched });
+        });
         if (ok > 0) {
           toast.success(
             watched
@@ -485,28 +493,21 @@ export function useShowDetail(showId: string | null | undefined) {
     if (!selectedFiles.size) return;
     setOtherBulkWorking(true);
     try {
-      const { ok, failed, failedItems } = await bulkMutate([...selectedFiles], (key) => {
+      const { ok, failed, failedItems } = await bulkMutate([...selectedFiles], async (key) => {
         if (key.startsWith("file:")) {
           const fileId = key.slice(5);
-          return apiClient
-            .DELETE("/api/v1/episodes/files/{file_id}", {
-              params: {
-                path: { file_id: fileId },
-                query: { delete_from_disk: true },
-              },
-            })
-            .then((result) => (isAlreadyGone(result.response) ? {} : result));
+          await succeeded(() => deleteEpisodeFile(fileId, { delete_from_disk: true }), true).then(
+            (done) => {
+              if (!done) throw new Error("Failed to delete file");
+            },
+          );
+          return;
         }
         // subtitle key: `<episodeId>:sub:<fileName>`
         const colonIdx = key.indexOf(":");
         const episodeId = key.slice(0, colonIdx);
         const fileName = key.slice(colonIdx + 1).replace(/^sub:/, "");
-        return apiClient.DELETE("/api/v1/subtitles/episodes/{episode_id}/files", {
-          params: {
-            path: { episode_id: episodeId },
-            query: { file_name: fileName },
-          },
-        });
+        await deleteEpisodeSubtitleFile(episodeId, { file_name: fileName });
       });
       if (failed === 0) {
         toast.success(`${ok} file${ok !== 1 ? "s" : ""} deleted`);
@@ -545,13 +546,11 @@ export function useShowDetail(showId: string | null | undefined) {
     try {
       const t = deleteTarget;
       if (t.type === "file") {
-        const { response } = await apiClient.DELETE("/api/v1/episodes/files/{file_id}", {
-          params: {
-            path: { file_id: t.fileId },
-            query: { delete_from_disk: true, block_source: blockSource },
-          },
-        });
-        if (!isAlreadyGone(response)) {
+        const deleted = await succeeded(
+          () => deleteEpisodeFile(t.fileId, { delete_from_disk: true, block_source: blockSource }),
+          true,
+        );
+        if (!deleted) {
           toast.error("Failed to delete file");
           return;
         }
@@ -564,16 +563,10 @@ export function useShowDetail(showId: string | null | undefined) {
         dropEpisodeFile(t.fileId);
         void Promise.all([invalidateSeasonFiles(), invalidateAll()]);
       } else if (t.type === "subtitle") {
-        const { response } = await apiClient.DELETE(
-          "/api/v1/subtitles/episodes/{episode_id}/files",
-          {
-            params: {
-              path: { episode_id: t.episodeId },
-              query: { file_name: t.fileName },
-            },
-          },
+        const deleted = await succeeded(() =>
+          deleteEpisodeSubtitleFile(t.episodeId, { file_name: t.fileName }),
         );
-        if (!response.ok) {
+        if (!deleted) {
           toast.error("Failed to delete subtitle");
           return;
         }
@@ -588,24 +581,19 @@ export function useShowDetail(showId: string | null | undefined) {
         // Bail before deleting files if the skip did not land — otherwise the
         // files are gone while the episode is still wanted, so it is simply
         // re-downloaded.
-        const { error: skipError } = await apiClient.POST("/api/v1/episodes/{episode_id}/skip", {
-          params: { path: { episode_id: t.episodeId }, query: { skipped: true } },
-        });
-        if (skipError) {
+        const skipped = await succeeded(() => setEpisodeSkipped(t.episodeId, { skipped: true }));
+        if (!skipped) {
           toast.error("Failed to skip episode");
           return;
         }
         const files = getEpisodeFiles(t.seasonId, t.episodeId);
-        const { failed } = await bulkMutate(files, (f) =>
-          apiClient
-            .DELETE("/api/v1/episodes/files/{file_id}", {
-              params: {
-                path: { file_id: f.id! },
-                query: { delete_from_disk: true },
-              },
-            })
-            .then((result) => (isAlreadyGone(result.response) ? {} : result)),
-        );
+        const { failed } = await bulkMutate(files, async (f) => {
+          const deleted = await succeeded(
+            () => deleteEpisodeFile(f.id!, { delete_from_disk: true }),
+            true,
+          );
+          if (!deleted) throw new Error("Failed to delete file");
+        });
         if (failed > 0) {
           toast.error(`${failed} episode file${failed === 1 ? "" : "s"} could not be deleted`);
         } else {
@@ -613,20 +601,16 @@ export function useShowDetail(showId: string | null | undefined) {
         }
         await Promise.all([invalidateSeasonFiles(t.seasonId), invalidateAll()]);
       } else if (t.type === "season") {
-        const { response } = await apiClient.DELETE("/api/v1/seasons/{season_id}", {
-          params: { path: { season_id: t.seasonId }, query: { delete_from_disk: true } },
-        });
-        if (!response.ok) {
+        const deleted = await succeeded(() => deleteSeason(t.seasonId, { delete_from_disk: true }));
+        if (!deleted) {
           toast.error("Failed to delete season");
           return;
         }
         toast.success("Season files deleted and all episodes marked as skipped");
         await Promise.all([invalidateSeasonFiles(t.seasonId), invalidateAll()]);
       } else if (t.type === "torrent") {
-        const { error } = await apiClient.DELETE("/api/v1/torrents/{torrent_id}", {
-          params: { path: { torrent_id: t.torrentId } },
-        });
-        if (error) {
+        const deleted = await succeeded(() => deleteTorrent(t.torrentId));
+        if (!deleted) {
           toast.error("Failed to delete torrent");
           return;
         }
@@ -657,10 +641,10 @@ export function useShowDetail(showId: string | null | undefined) {
 
   const toggleEpisodeSkipped = React.useCallback(
     async (episodeId: string, currentlySkipped: boolean) => {
-      const { response } = await apiClient.POST("/api/v1/episodes/{episode_id}/skip", {
-        params: { path: { episode_id: episodeId }, query: { skipped: !currentlySkipped } },
-      });
-      if (!response.ok) toast.error("Failed to toggle episode skip status.");
+      const done = await succeeded(() =>
+        setEpisodeSkipped(episodeId, { skipped: !currentlySkipped }),
+      );
+      if (!done) toast.error("Failed to toggle episode skip status.");
       else {
         toast.success(
           currentlySkipped ? "Episode marked as wanted." : "Episode marked as skipped.",
@@ -673,10 +657,10 @@ export function useShowDetail(showId: string | null | undefined) {
 
   const toggleSeasonSkipped = React.useCallback(
     async (seasonId: string, currentlySkipped: boolean) => {
-      const { response } = await apiClient.POST("/api/v1/seasons/{season_id}/skip", {
-        params: { path: { season_id: seasonId }, query: { skipped: !currentlySkipped } },
-      });
-      if (!response.ok) toast.error("Failed to toggle season skip status.");
+      const done = await succeeded(() =>
+        setSeasonSkipped(seasonId, { skipped: !currentlySkipped }),
+      );
+      if (!done) toast.error("Failed to toggle season skip status.");
       else {
         toast.success(currentlySkipped ? "Season marked as wanted." : "Season marked as skipped.");
         await invalidateAll();

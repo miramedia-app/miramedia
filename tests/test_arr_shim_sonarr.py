@@ -326,6 +326,7 @@ def test_show_root_path_accepts_orm_rows() -> None:
     show.library = "Default"
     show.wanted_episode_count = 1
     show.downloaded_episode_count = 1
+    show.prune_exempt = False
     show.list_progress_status = "none"
     show.continuous_download = False
     show.downloaded = True

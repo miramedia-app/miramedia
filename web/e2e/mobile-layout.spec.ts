@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createEncodeMockState, encodeApiRoutes } from "./encode-fixtures";
 import { installApiMock } from "./fixtures";
 import { createSettingsMockState, settingsApiRoutes } from "./settings-fixtures";
 import { SHOW_ID, createWatchlistMockState, watchlistApiRoutes } from "./watchlist-fixtures";
@@ -17,11 +18,18 @@ const ROUTES = [
   "/dashboard/requests/",
   "/dashboard/system/logs/",
   "/dashboard/system/settings/",
-  "/dashboard/system/diagnostics/",
+  "/dashboard/system/settings/?tab=libraries",
+  "/dashboard/system/settings/?tab=encodes",
+  "/dashboard/system/status/?tab=encode",
+  "/dashboard/system/status/",
+  "/dashboard/encodes/",
   `/dashboard/shows/${SHOW_ID}/`,
 ];
 
 const listRoutes = {
+  "GET /api/v1/prune/preview": () => ({ body: { eligible_count: 0, selected: [], volumes: [] } }),
+  "GET /api/v1/prune/runs": () => ({ body: [] }),
+  ...encodeApiRoutes(createEncodeMockState()),
   "GET /api/v1/shows": () => ({ body: [] }),
   "GET /api/v1/movies": () => ({ body: [] }),
   "GET /api/v1/torrents": () => ({ body: [] }),
@@ -72,7 +80,7 @@ const listRoutes = {
   }),
 };
 
-test("mobile layout: More sheet shows Diagnostics for superusers", async ({ page }) => {
+test("mobile layout: More sheet shows Status for superusers", async ({ page }) => {
   const state = createWatchlistMockState();
   state.session.loggedOut = false;
   await installApiMock(page, { ...watchlistApiRoutes(state), ...listRoutes });
@@ -80,9 +88,63 @@ test("mobile layout: More sheet shows Diagnostics for superusers", async ({ page
   await page.goto("/dashboard/");
   await expect(page).not.toHaveURL(/\/login\/?$/);
   await page.getByRole("button", { name: "More", exact: true }).click();
-  const diagnostics = page.getByRole("link", { name: "Diagnostics" });
-  await diagnostics.scrollIntoViewIfNeeded();
-  await expect(diagnostics).toBeVisible();
+  const status = page.getByRole("link", { name: "Status", exact: true });
+  await status.scrollIntoViewIfNeeded();
+  await expect(status).toBeVisible();
+});
+
+test("mobile layout: bottom sheet opens in the viewport and closes", async ({ page }) => {
+  const state = createWatchlistMockState();
+  state.session.loggedOut = false;
+  await installApiMock(page, { ...watchlistApiRoutes(state), ...listRoutes });
+  await page.goto("/dashboard/system/logs/");
+  await expect(page).not.toHaveURL(/\/login\/?$/);
+
+  const sheet = page.getByRole("dialog", { name: "Filter logs" });
+  const open = async () => {
+    await page.getByRole("button", { name: /Filters/ }).click();
+    await expect(sheet).toBeVisible();
+  };
+
+  await open();
+  const viewport = page.viewportSize()!;
+  // A bottom sheet: after its slide-in it sits on the bottom edge, inside the
+  // viewport width.
+  await expect
+    .poll(async () => {
+      const box = await sheet.boundingBox();
+      return box ? Math.round(box.y + box.height) : null;
+    })
+    .toBe(viewport.height);
+  const box = (await sheet.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
+
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+
+  await open();
+  // Tap the backdrop above the sheet.
+  await page.mouse.click(viewport.width / 2, 10);
+  await expect(sheet).toBeHidden();
+});
+
+test("mobile layout: dialog sheets span the full width", async ({ page }) => {
+  const state = createWatchlistMockState();
+  state.session.loggedOut = false;
+  await installApiMock(page, { ...watchlistApiRoutes(state), ...listRoutes });
+  await page.goto("/dashboard/torrents/");
+  // Add Torrent is a ResponsiveDialog whose desktop classes include w-fit.
+  await page.getByTestId("add-torrent-trigger").click();
+  const sheet = page.getByRole("dialog", { name: "Add Torrent" });
+  await expect(sheet).toBeVisible();
+  const viewport = page.viewportSize()!;
+  await expect
+    .poll(async () => {
+      const box = await sheet.boundingBox();
+      return box ? [Math.round(box.x), Math.round(box.width)] : null;
+    })
+    .toEqual([0, viewport.width]);
 });
 
 for (const route of ROUTES) {
@@ -96,7 +158,7 @@ for (const route of ROUTES) {
     // only answers GET /settings with a partial body and leaves schema as 501,
     // which renders the error empty state and misses the overflow.
     const routes = { ...watchlistApiRoutes(state), ...listRoutes };
-    if (route === "/dashboard/system/settings/") {
+    if (route.startsWith("/dashboard/system/settings/")) {
       Object.assign(routes, settingsApiRoutes(createSettingsMockState()));
     }
     await installApiMock(page, routes);
@@ -106,7 +168,7 @@ for (const route of ROUTES) {
     await expect(page.locator("[data-slot=sidebar-inset]").first()).toBeVisible();
     // Let data queries settle so late-rendering content is measured too.
     await page.waitForLoadState("networkidle");
-    if (route === "/dashboard/system/settings/") {
+    if (route.startsWith("/dashboard/system/settings/")) {
       await expect(page.getByRole("tab", { name: "General" })).toBeVisible();
       await expect(page.getByRole("tab", { name: "Authentication" })).toBeVisible();
     }

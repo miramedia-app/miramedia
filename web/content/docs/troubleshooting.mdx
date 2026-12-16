@@ -10,10 +10,11 @@ import { Callout } from "fumadocs-ui/components/callout";
 Start with the logs. **System → Logs** in the dashboard shows filterable
 backend logs without shell access; `docker compose logs -f api`
 shows the console stream. Set `MIRAMEDIA_LOG_LEVEL=DEBUG` for detail. See
-[Logging](configuration/logging). For a read-only snapshot of storage, the
-database, and scheduled tasks, open **System → Diagnostics** — see
-[Admin Tasks](/docs/user-guide/admin-tasks#system--diagnostics). That page
-diagnoses; it does not repair, fix, backup, or restore.
+[Logging](configuration/logging). **System → Status** shows storage, the
+database, scheduled tasks, notification delivery, and encodes. Those tabs do
+not repair, fix, backup, or restore. **Blocked Releases** and **Ignored
+Imports** can unblock a hash or stop ignoring a folder. See
+[Admin Tasks](/docs/user-guide/admin-tasks#system--status).
 
 </Callout>
 
@@ -111,6 +112,13 @@ one. Both the rule and the screen skip tokens with legitimate uses
 [Search & Scoring](features/search-and-scoring) and
 [Scoring](configuration/scoring).
 
+## A finished download disappeared
+
+The decoy/malware checks remove payloads with no real video and block the
+release. Open **System → Status → Blocked Releases** to see the reason
+and date. Choose **Unblock** and confirm to make the release eligible again.
+This action does not start a search, download, or library scan.
+
 ## Season 0 specials never download
 
 Expected: `misc.download_specials` is `false` by default, so specials show as
@@ -143,6 +151,13 @@ docker compose pull && docker compose up -d
 ```
 
 See [Updates](configuration/updates).
+
+## Scheduled jobs disappeared after upgrading to 1.2.0
+
+1.2.0 drops the old taskiq queue tables. Jobs that were still waiting there
+are discarded. Scheduled tasks run again on their next tick. Repeat a user
+action that did not finish, such as a manual download. See
+[Upgrading to 1.2.0](/docs/configuration/updates#upgrading-to-120).
 
 ## Docker image pull errors (401/403)
 

@@ -701,6 +701,109 @@ def test_delete_files_matching_stems_removes_matching_files(tmp_path: Path) -> N
     assert (tmp_path / "other.mkv").exists()
 
 
+def test_delete_files_matching_stems_strict_propagates_unlink_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from miramedia.imports.files import delete_files_matching_stems
+
+    (tmp_path / "Show.S01E01.1080p.mkv").write_bytes(b"video")
+    monkeypatch.setattr(
+        Path,
+        "unlink",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+
+    with pytest.raises(PermissionError, match="denied"):
+        delete_files_matching_stems(tmp_path, ["Show.S01E01.1080p"], strict=True)
+
+
+def test_delete_files_matching_stems_default_tolerates_unlink_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from miramedia.imports.files import delete_files_matching_stems
+
+    (tmp_path / "Show.S01E01.1080p.mkv").write_bytes(b"video")
+    monkeypatch.setattr(
+        Path,
+        "unlink",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+
+    delete_files_matching_stems(tmp_path, ["Show.S01E01.1080p"])
+
+
+def test_delete_files_matching_stems_strict_propagates_enumeration_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from miramedia.imports.files import delete_files_matching_stems
+
+    media = tmp_path / "Show.S01E01.1080p.mkv"
+    media.write_bytes(b"video")
+    real_iterdir = Path.iterdir
+
+    def _iterdir(self: Path):
+        if self == tmp_path:
+            raise PermissionError("denied")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", _iterdir)
+
+    with pytest.raises(PermissionError, match="denied"):
+        delete_files_matching_stems(tmp_path, ["Show.S01E01.1080p"], strict=True)
+
+    assert media.exists()
+
+
+def test_delete_files_matching_stems_strict_propagates_file_inspection_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from miramedia.imports.files import delete_files_matching_stems
+
+    media = tmp_path / "Show.S01E01.1080p.mkv"
+    media.write_bytes(b"video")
+    real_is_file = Path.is_file
+
+    def _is_file(self: Path):
+        if self == media:
+            raise PermissionError("denied")
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _is_file)
+
+    with pytest.raises(PermissionError, match="denied"):
+        delete_files_matching_stems(tmp_path, ["Show.S01E01.1080p"], strict=True)
+
+    assert media.exists()
+
+
+def test_delete_files_matching_stems_default_tolerates_enumeration_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from miramedia.imports.files import delete_files_matching_stems
+
+    media = tmp_path / "Show.S01E01.1080p.mkv"
+    media.write_bytes(b"video")
+    real_iterdir = Path.iterdir
+
+    def _iterdir(self: Path):
+        if self == tmp_path:
+            raise PermissionError("denied")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", _iterdir)
+
+    delete_files_matching_stems(tmp_path, ["Show.S01E01.1080p"])
+
+    assert media.exists()
+
+
+def test_files_matching_stem_strict_missing_directory_is_empty(tmp_path: Path) -> None:
+    from miramedia.imports.files import files_matching_stem
+
+    missing = tmp_path / "gone"
+    assert files_matching_stem(missing, "Show.S01E01.1080p", strict=True) == []
+
+
 # ---------------------------------------------------------------------------
 # link_video_into_slot
 # ---------------------------------------------------------------------------

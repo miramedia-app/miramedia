@@ -1,4 +1,4 @@
-FROM node:24-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf AS frontend-build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS frontend-build
 WORKDIR /frontend
 
 RUN corepack enable
@@ -7,13 +7,12 @@ RUN pnpm install --frozen-lockfile
 
 COPY web/ ./
 
-ARG VERSION
 ARG BASE_PATH=""
 # The `build` script generates the Fumadocs collections (.source) and Next's type
 # declarations itself, deterministically, before compiling — so no pre-build
 # generation step here: adding one would just run Fumadocs twice. Both artifacts
 # are gitignored and .dockerignore'd, so they are always produced in-image.
-RUN env PUBLIC_VERSION=${VERSION} PUBLIC_API_URL=${BASE_PATH} BASE_PATH=${BASE_PATH} pnpm build
+RUN env PUBLIC_API_URL=${BASE_PATH} BASE_PATH=${BASE_PATH} pnpm build
 RUN node - <<'NODE'
 const { brotliCompressSync, gzipSync, constants } = require('node:zlib');
 const { readdirSync, readFileSync, writeFileSync, statSync } = require('node:fs');
@@ -39,7 +38,7 @@ function walk(dir) {
 walk(root);
 NODE
 
-FROM ghcr.io/astral-sh/uv:python3.13-trixie-slim@sha256:6e00f3cc376554e74b6d39ce21aafd0b5b86e02eaaf4d0ff0fec1cc1032d2d25 AS base
+FROM ghcr.io/astral-sh/uv:python3.13-trixie-slim@sha256:a6ced85b17bc59dd6655cccf3f5eaff122a447d3b5f8386cc16250e0721421ce AS base
 
 # BuildKit cache mounts keep apt's download cache + package list across rebuilds
 # without bloating the image layer. ``rm -f /etc/apt/apt.conf.d/docker-clean``
@@ -93,7 +92,6 @@ USER root
 
 # uv run must use the baked venv (no dev-group re-sync / network at boot)
 ENV UV_NO_SYNC=1 \
-    PUBLIC_VERSION=${VERSION} \
     MIRAMEDIA_CONFIG_DIR="/app/config" \
     BASE_PATH=${BASE_PATH} \
     FRONTEND_FILES_DIR="/app/web/build"
@@ -103,6 +101,8 @@ COPY --chown=miramedia:miramedia config.example.toml /app/config.example.toml
 COPY --chown=miramedia:miramedia miramedia ./miramedia
 COPY --chown=miramedia:miramedia alembic ./alembic
 COPY --chown=miramedia:miramedia alembic.ini .
+# Fail the build if the app cannot read its version from /app/pyproject.toml.
+RUN python -c "from miramedia.version import APP_VERSION; print('MiraMedia', APP_VERSION)"
 
 # Next.js static export — baked into the app image so FastAPI's
 # CachedStaticFiles mount in main.py can serve it directly. Used by all

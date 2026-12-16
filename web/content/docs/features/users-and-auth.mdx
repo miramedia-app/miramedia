@@ -32,7 +32,16 @@ account settings — use these for scripting against the
 
 ## OpenID Connect
 
-When OIDC is enabled, a provider button appears on the login page. Accounts
-are linked by email and treated as verified. The callback URI must be
-registered exactly with your provider — see
-[Authentication](/docs/configuration/authentication#redirect-uri).
+When OIDC is enabled, a provider button appears on the login page. A provider
+account that is already linked still signs that user in. A new provider
+identity can create an account when the email is not already registered.
+An email match does not join the provider identity to an existing account. A
+new account is verified only when the provider reports that the email is
+verified.
+
+If you change your email, it stays unverified until an administrator marks it
+verified under **System → Users**. There is no verification email and no page
+to connect a provider account to an existing login. If sign-in says the
+account already exists, use your existing login method and contact an
+administrator. The callback URI must be registered exactly with your provider
+— see [Authentication](/docs/configuration/authentication#redirect-uri).

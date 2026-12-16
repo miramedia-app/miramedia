@@ -267,6 +267,31 @@ def test_superuser_scheduler_lists_catalog_tasks(
     assert "miramedia.scheduler:detect_finished_downloads_task" in names
     assert all("cron" in task for task in body["tasks"])
     assert body["schedules_loaded"] is False
+    health = body["worker_health"]
+    assert health["status"] == "unknown"
+    assert health["workers"] is None
+    assert health["stale_after_seconds"] == 45
+    assert "owner_token" not in body
+
+
+def test_anonymous_scheduler_unauthorized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with diagnostics_client(
+        anonymous=True, tmp_path=tmp_path, monkeypatch=monkeypatch
+    ) as (client, _s, _m):
+        r = client.get(f"{PREFIX}/scheduler")
+    assert r.status_code == 401
+
+
+def test_non_superuser_scheduler_forbidden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with diagnostics_client(
+        superuser=False, tmp_path=tmp_path, monkeypatch=monkeypatch
+    ) as (client, _s, _m):
+        r = client.get(f"{PREFIX}/scheduler")
+    assert r.status_code == 403
 
 
 def test_diagnostics_router_has_no_mutations() -> None:

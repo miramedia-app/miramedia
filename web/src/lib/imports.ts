@@ -1,12 +1,20 @@
-import type { components } from "@/lib/api/api";
+import type {
+  IntegrityImportItem,
+  IntegrityMismatch as IntegrityMismatchModel,
+  MediaImportItem,
+  ScanCandidate as ScanCandidateModel,
+  ScanImportItem,
+  ScanProviderCandidate as ScanProviderCandidateModel,
+  TorrentImportItem,
+} from "@/lib/api/gen/models";
 
-export type TorrentImport = components["schemas"]["TorrentImportItem"];
-export type ScanImport = components["schemas"]["ScanImportItem"];
-export type MediaImport = components["schemas"]["MediaImportItem"];
-export type IntegrityImport = components["schemas"]["IntegrityImportItem"];
-export type IntegrityMismatch = components["schemas"]["IntegrityMismatch"];
-export type ScanCandidate = components["schemas"]["ScanCandidate"];
-export type ScanProviderCandidate = components["schemas"]["ScanProviderCandidate"];
+export type TorrentImport = TorrentImportItem;
+export type ScanImport = ScanImportItem;
+export type MediaImport = MediaImportItem;
+export type IntegrityImport = IntegrityImportItem;
+export type IntegrityMismatch = IntegrityMismatchModel;
+export type ScanCandidate = ScanCandidateModel;
+export type ScanProviderCandidate = ScanProviderCandidateModel;
 
 export type ImportItem = TorrentImport | ScanImport | MediaImport | IntegrityImport;
 

@@ -15,7 +15,7 @@ class PushoverNotificationServiceProvider(AbstractNotificationServiceProvider):
     def send_notification(self, message: MessageNotification) -> bool:
         response = requests.post(
             url="https://api.pushover.net/1/messages.json",
-            params={
+            data={
                 "token": self.config.api_key,
                 "user": self.config.user,
                 "message": message.message,

@@ -133,9 +133,9 @@ class UpcomingService:
 
         episodes_truncated = len(episode_rows) == limit
         movies_truncated = len(movie_rows) == limit
-        truncated = episodes_truncated or movies_truncated
+        source_truncated = episodes_truncated or movies_truncated
         items = merge_upcoming(items, limit=max(len(items), 1))
-        if truncated:
+        if source_truncated:
             cutoffs: list[date] = []
             if episodes_truncated:
                 cutoffs.append(episode_rows[-1][2])  # air_date
@@ -150,6 +150,7 @@ class UpcomingService:
                 # day): strict clamping would return nothing useful — keep the
                 # truncated prefix instead.
                 items = [item for item in items if item.date <= cutoff]
+        truncated = source_truncated or len(items) > limit
         return items[:limit], truncated
 
     async def get_upcoming(

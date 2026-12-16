@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
+from urllib.parse import parse_qsl, urlparse
 
 import pytest
+import requests
 
 from miramedia.notifications.manager import NotificationManager
 from miramedia.notifications.schemas import MessageNotification
@@ -215,14 +218,29 @@ def test_pushover_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         MessageNotification(title="Push Title", message="Push body"),
     )
     assert ok is True
-    assert captured["url"] == "https://api.pushover.net/1/messages.json"
-    assert captured["params"] == {
+    assert captured["timeout"] == 60
+    assert "params" not in captured
+
+    prepared = requests.Request(
+        method="POST",
+        url=captured["url"],
+        data=captured["data"],
+    ).prepare()
+    assert prepared.url == "https://api.pushover.net/1/messages.json"
+    assert urlparse(prepared.url).query == ""
+    assert prepared.body is not None
+    body_text = (
+        prepared.body.decode("utf-8")
+        if isinstance(prepared.body, bytes)
+        else prepared.body
+    )
+    form_fields = dict(parse_qsl(body_text))
+    assert form_fields == {
         "token": "test-token",
         "user": "test-user",
         "message": "Push body",
         "title": "MiraMedia - Push Title",
     }
-    assert captured["timeout"] == 60
 
     monkeypatch.setattr(
         "miramedia.notifications.service_providers.pushover.requests.post",
@@ -234,3 +252,67 @@ def test_pushover_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         is False
     )
+
+
+_MARKER_APP = "SYNTH_PUSHOVER_APP_TOKEN_645"
+_MARKER_USER = "SYNTH_PUSHOVER_USER_KEY_645"
+_MARKER_TOPIC = "https://ntfy.example.test/SYNTH_TOPIC_645"
+_MARKER_MSG = "SYNTH_NOTIFICATION_BODY_645"
+_MARKER_CHAIN = "SYNTH_CHAIN_CAUSE_645"
+
+
+class _RequestsTransportFailingProvider(AbstractNotificationServiceProvider):
+    def send_notification(self, message: MessageNotification) -> bool:
+        cause = OSError(_MARKER_CHAIN)
+        exc = requests.exceptions.ConnectionError(
+            "HTTPSConnectionPool(host='api.pushover.net'): transport failed "
+            f"token={_MARKER_APP} user={_MARKER_USER} topic={_MARKER_TOPIC} "
+            f"body={message.message}",
+        )
+        exc.__cause__ = cause
+        raise exc
+
+
+def test_delivery_exception_logs_without_sensitive_formatted_output(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    failing = _RequestsTransportFailingProvider()
+    second = _RecordingProvider(name="second")
+    manager = _manager_with_providers([failing, second])
+    formatter = logging.Formatter(
+        "%(levelname)s:%(name)s:%(message)s",
+    )
+    markers = (
+        _MARKER_APP,
+        _MARKER_USER,
+        _MARKER_TOPIC,
+        _MARKER_MSG,
+        _MARKER_CHAIN,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="miramedia.notifications.manager"):
+        manager.send_notification("Title", _MARKER_MSG)
+
+    assert len(second.calls) == 1
+    assert second.calls[0].message == _MARKER_MSG
+
+    manager_records = [
+        record
+        for record in caplog.records
+        if record.name == "miramedia.notifications.manager"
+    ]
+    assert manager_records
+    combined = "\n".join(formatter.format(record) for record in manager_records)
+    for marker in markers:
+        assert marker not in combined
+
+    assert "_RequestsTransportFailingProvider" in combined
+    assert "ConnectionError" in combined
+    error_records = [
+        record
+        for record in manager_records
+        if "_RequestsTransportFailingProvider" in record.getMessage()
+    ]
+    assert error_records
+    for record in error_records:
+        assert record.exc_info is None

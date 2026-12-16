@@ -159,7 +159,7 @@ def test_show_with_downloaded_episode_marks_downloaded(monkeypatch) -> None:
 
     _run(scheduler.fulfill_approved_requests_task())
 
-    auto_download.assert_awaited_once_with(show.id)
+    auto_download.assert_awaited_once_with(show.id, season_number=None)
     assert request_service.mark_downloading_ids == [request.id]
     assert request_service.mark_downloaded_ids == [request.id]
 

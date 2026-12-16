@@ -12,7 +12,9 @@ repository and the seeder call into it; they own persistence.
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import urlparse
 
+from miramedia.indexers.mirrors import _canonical_https_origin
 from miramedia.indexers.schemas import MirrorEntry
 
 MirrorSource = Literal["seeded", "user"]
@@ -21,6 +23,35 @@ MirrorSource = Literal["seeded", "user"]
 class MirrorRuleError(ValueError):
     """A mirror update violated a rule (deleting a seeded mirror, or leaving the
     active URL absent/disabled). Surfaced to the API as a 400."""
+
+
+def _validate_new_mirror_url(url: str) -> None:
+    """Reject a user-added mirror that is not a bare https origin."""
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+        _port = parsed.port  # Access validates that the port is numeric and in range.
+    except ValueError as exc:
+        msg = "Mirror URL has an invalid host or port"
+        raise MirrorRuleError(msg) from exc
+    if parsed.scheme != "https" or not hostname:
+        msg = f"Mirror URL must be an https:// address: {url!r}"
+        raise MirrorRuleError(msg)
+    if parsed.username is not None or parsed.password is not None:
+        msg = "Mirror URL must not contain credentials"
+        raise MirrorRuleError(msg)
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        msg = f"Mirror URL must be a site origin with no path or query: {url!r}"
+        raise MirrorRuleError(msg)
+
+
+def normalize_mirror_url(url: str) -> str:
+    """Normalize mirror origins while leaving legacy path URLs intact."""
+    trimmed = url.strip()
+    canonical = _canonical_https_origin(trimmed)
+    if canonical is not None:
+        return canonical
+    return trimmed
 
 
 def derive_available_urls(mirrors: list[MirrorEntry]) -> list[str]:
@@ -103,6 +134,8 @@ def apply_user_update(
     existing: list[MirrorEntry],
     incoming: list[MirrorEntry],
     active_url: str,
+    *,
+    validate_new_urls: bool = False,
 ) -> list[MirrorEntry]:
     """Reconcile a user-supplied mirror list against what is stored.
 
@@ -115,30 +148,39 @@ def apply_user_update(
       ``ValueError``. User mirrors may be dropped freely.
     - The active ``url`` must remain present and enabled.
 
-    Returns the reconciled list (incoming order, de-duplicated by URL).
+    Returns the reconciled list (incoming order, de-duplicated by normalized URL;
+    new URLs are stored normalized).
     """
-    existing_by_url = {m.url: m for m in existing}
+    existing_by_key = {normalize_mirror_url(m.url): m for m in existing}
 
     result: list[MirrorEntry] = []
     seen: set[str] = set()
     for mirror in incoming:
-        if mirror.url in seen:
+        key = normalize_mirror_url(mirror.url)
+        if key in seen:
             continue
-        seen.add(mirror.url)
-        stored = existing_by_url.get(mirror.url)
-        source = stored.source if stored is not None else "user"
-        result.append(
-            MirrorEntry(url=mirror.url, enabled=mirror.enabled, source=source)
+        seen.add(key)
+        stored = existing_by_key.get(key)
+        if validate_new_urls and stored is None:
+            _validate_new_mirror_url(mirror.url)
+        url, source = (
+            (stored.url, stored.source) if stored is not None else (key, "user")
         )
+        result.append(MirrorEntry(url=url, enabled=mirror.enabled, source=source))
 
     dropped_seeded = [
-        m.url for m in existing if m.source == "seeded" and m.url not in seen
+        m.url
+        for m in existing
+        if m.source == "seeded" and normalize_mirror_url(m.url) not in seen
     ]
     if dropped_seeded:
         msg = f"Cannot delete seeded mirror(s): {', '.join(dropped_seeded)}"
         raise MirrorRuleError(msg)
 
-    active_entry = next((m for m in result if m.url == active_url), None)
+    active_key = normalize_mirror_url(active_url)
+    active_entry = next(
+        (m for m in result if normalize_mirror_url(m.url) == active_key), None
+    )
     if active_entry is None or not active_entry.enabled:
         msg = "The active mirror URL must remain present and enabled"
         raise MirrorRuleError(msg)

@@ -9,9 +9,9 @@ import { MediaStatusBadge } from "@/components/media-status-badge";
 import { MediaActionsMenu } from "@/components/media-actions-menu";
 import { AddToWatchlist } from "@/components/watchlists/add-to-watchlist";
 import { cn, formatCastLine } from "@/lib/utils";
-import type { components } from "@/lib/api/api";
+import type { PublicMovie, PublicShow } from "@/lib/api/gen/models";
 
-type Media = components["schemas"]["PublicMovie"] | components["schemas"]["PublicShow"];
+type Media = PublicMovie | PublicShow;
 
 export interface MediaDetailHeroProps {
   media: Media;

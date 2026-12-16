@@ -21,6 +21,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Node major is pinned across Dockerfile, CI and dev compose; bump all together.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /web

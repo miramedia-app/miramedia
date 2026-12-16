@@ -1,20 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 
 const mocks = vi.hoisted(() => ({
-  delete: vi.fn(),
-  get: vi.fn(),
-  put: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
-}));
-
-vi.mock("@/lib/api/client", () => ({
-  default: {
-    DELETE: mocks.delete,
-    GET: mocks.get,
-    PUT: mocks.put,
-  },
 }));
 
 vi.mock("sonner", () => ({
@@ -37,9 +26,9 @@ import {
   showUnwatchedNeedsConfirmation,
   watchedQueryKey,
 } from "@/hooks/use-watched-state";
-import type { components } from "@/lib/api/api";
-
-type WatchState = components["schemas"]["WatchState"];
+import { ApiError } from "@/lib/api/fetch";
+import type { WatchState } from "@/lib/api/gen/models";
+import { stubApiFetch } from "@/test-utils/api-fetch";
 
 function baseState(overrides: Partial<WatchState> = {}): WatchState {
   return {
@@ -48,6 +37,7 @@ function baseState(overrides: Partial<WatchState> = {}): WatchState {
     watched: false,
     source: null,
     watched_at: null,
+    play_count: 0,
     ...overrides,
   };
 }
@@ -63,6 +53,16 @@ describe("watchedQueryKey", () => {
 });
 
 describe("applyOptimisticWatched", () => {
+  it("keeps play history when unwatching and establishes a first play when watching", () => {
+    const variables = { media_kind: "movie" as const, media_id: "movie-1" };
+    expect(applyOptimisticWatched(baseState({ play_count: 3 }), false, variables).play_count).toBe(
+      3,
+    );
+    expect(applyOptimisticWatched(baseState(), true, variables).play_count).toBe(1);
+    expect(applyOptimisticWatched(baseState({ play_count: 3 }), true, variables).play_count).toBe(
+      3,
+    );
+  });
   it("toggles watched while preserving identifiers", () => {
     const next = applyOptimisticWatched(baseState(), true, {
       media_kind: "movie",
@@ -159,50 +159,69 @@ describe("invalidateWatchedItem", () => {
   });
 });
 
-describe("setWatchedState", () => {
-  beforeEach(() => {
-    mocks.put.mockReset();
+describe("playback watched API calls", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("PUTs watch state updates", async () => {
     const state = baseState({ watched: true });
-    mocks.put.mockResolvedValueOnce({ data: state, error: undefined });
+    const api = stubApiFetch({ "PUT /api/v1/playback/watched": () => ({ body: state }) });
 
     await expect(
       setWatchedState({ media_kind: "movie", media_id: "movie-1", watched: true }),
     ).resolves.toEqual(state);
-    expect(mocks.put).toHaveBeenCalledWith("/api/v1/playback/watched", {
-      body: { media_kind: "movie", media_id: "movie-1", watched: true },
+    expect(api.calls[0]?.body).toEqual({ media_kind: "movie", media_id: "movie-1", watched: true });
+  });
+
+  it("throws ApiError when the API returns an error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubApiFetch({
+      "PUT /api/v1/playback/watched": () => ({ status: 404, body: { detail: "Movie not found" } }),
     });
+    const error = await setWatchedState({
+      media_kind: "movie",
+      media_id: "movie-1",
+      watched: false,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 404, detail: "Movie not found" });
   });
 
-  it("throws when the API returns an error", async () => {
-    mocks.put.mockResolvedValueOnce({ data: undefined, error: { message: "nope" } });
-    await expect(
-      setWatchedState({ media_kind: "movie", media_id: "movie-1", watched: false }),
-    ).rejects.toEqual({ message: "nope" });
-  });
-});
-
-describe("batch watched APIs", () => {
-  beforeEach(() => {
-    mocks.put.mockReset();
-  });
-
-  it("marks a season watched", async () => {
-    mocks.put.mockResolvedValueOnce({ error: undefined });
+  it("marks a season watched without specials", async () => {
+    const api = stubApiFetch({ "PUT /api/v1/playback/watched/season": () => ({ status: 204 }) });
     await setSeasonWatched({ show_id: "show-1", season_number: 2, watched: true });
-    expect(mocks.put).toHaveBeenCalledWith("/api/v1/playback/watched/season", {
-      body: { show_id: "show-1", season_number: 2, watched: true, include_specials: false },
+    expect(api.calls[0]?.body).toEqual({
+      show_id: "show-1",
+      season_number: 2,
+      watched: true,
+      include_specials: false,
     });
   });
 
-  it("marks a show unwatched", async () => {
-    mocks.put.mockResolvedValueOnce({ error: undefined });
+  it("marks a show unwatched without specials", async () => {
+    const api = stubApiFetch({ "PUT /api/v1/playback/watched/show": () => ({ status: 204 }) });
     await setShowWatched({ show_id: "show-1", watched: false });
-    expect(mocks.put).toHaveBeenCalledWith("/api/v1/playback/watched/show", {
-      body: { show_id: "show-1", watched: false, include_specials: false },
+    expect(api.calls[0]?.body).toEqual({
+      show_id: "show-1",
+      watched: false,
+      include_specials: false,
     });
+  });
+
+  it("DELETEs viewing state", async () => {
+    const api = stubApiFetch({ "DELETE /api/v1/playback/viewing-state": () => ({ status: 204 }) });
+    await expect(clearViewingActivity()).resolves.toBeUndefined();
+    expect(api.callsTo("DELETE /api/v1/playback/viewing-state")).toHaveLength(1);
+  });
+
+  it("rejects a failed season update so the mutation shows its error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubApiFetch({ "PUT /api/v1/playback/watched/season": () => ({ status: 500 }) });
+    await expect(
+      setSeasonWatched({ show_id: "show-1", season_number: 2, watched: true }),
+    ).rejects.toBeInstanceOf(ApiError);
   });
 });
 
@@ -211,17 +230,5 @@ describe("showUnwatchedNeedsConfirmation", () => {
     expect(showUnwatchedNeedsConfirmation(true, 5)).toBe(false);
     expect(showUnwatchedNeedsConfirmation(false, 1)).toBe(false);
     expect(showUnwatchedNeedsConfirmation(false, 2)).toBe(true);
-  });
-});
-
-describe("clearViewingActivity", () => {
-  beforeEach(() => {
-    mocks.delete.mockReset();
-  });
-
-  it("DELETEs viewing state", async () => {
-    mocks.delete.mockResolvedValueOnce({ error: undefined });
-    await clearViewingActivity();
-    expect(mocks.delete).toHaveBeenCalledWith("/api/v1/playback/viewing-state");
   });
 });
