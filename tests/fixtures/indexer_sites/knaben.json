@@ -1,0 +1,117 @@
+{
+  "hits": [
+    {
+      "bytes": 3962107330,
+      "cachedOrigin": "The Pirate Bay (proxy)",
+      "category": "TV / HD",
+      "categoryId": [
+        2000000,
+        2001000
+      ],
+      "date": "2025-01-16T23:00:00+00:00",
+      "description": "Uploader: jajaja<br>Severance S02E01 1080p WEB H264-SuccessfulCrab",
+      "details": "https://knaben.xyz/thepiratebay/description.php?id=77879319",
+      "grabs": 2813,
+      "hash": "A762217EA6A1D6E64FA297259DC14AB53F75D6C7",
+      "id": "120e1bcd546bd6143024e21f381c8551f59cef4f",
+      "lastSeen": "2026-11-08T16:36:58+00:00",
+      "link": null,
+      "livePeers": 13,
+      "liveSeeders": 200,
+      "magnetUrl": "magnet:?xt=urn:btih:A762217EA6A1D6E64FA297259DC14AB53F75D6C7&dn=Severance+S02E01+1080p+WEB+H264-SuccessfulCrab",
+      "peers": 12,
+      "score": null,
+      "seeders": 206,
+      "title": "Severance S02E01 1080p WEB H264-SuccessfulCrab",
+      "tracker": "The Pirate Bay",
+      "trackerId": "thepiratebay",
+      "virusDetection": 0.1730902369474017
+    },
+    {
+      "bytes": 649812577,
+      "cachedOrigin": "The Pirate Bay",
+      "category": "TV / HD",
+      "categoryId": [
+        2001000,
+        2000000
+      ],
+      "date": "2025-01-17T04:26:29+00:00",
+      "description": "Uploader: Saturn5<br>Severance.S02E01.1080p.x265-ELiTE",
+      "details": "https://knaben.xyz/thepiratebay/description.php?id=77880105",
+      "grabs": 4806,
+      "hash": "9133181BFD65D418BD0AEFCFFBCC7D507C0E02A7",
+      "id": "1f8557f37f9370e3ce31edf93dbd5bb48cbc7352",
+      "lastSeen": "2026-11-08T17:20:41+00:00",
+      "link": null,
+      "livePeers": 29,
+      "liveSeeders": 133,
+      "magnetUrl": "magnet:?xt=urn:btih:9133181BFD65D418BD0AEFCFFBCC7D507C0E02A7&dn=Severance.S02E01.1080p.x265-ELiTE",
+      "peers": 21,
+      "score": null,
+      "seeders": 101,
+      "title": "Severance.S02E01.1080p.x265-ELiTE",
+      "tracker": "The Pirate Bay",
+      "trackerId": "thepiratebay",
+      "virusDetection": 0.017317375735478792
+    },
+    {
+      "bytes": 478367682,
+      "cachedOrigin": "The Pirate Bay",
+      "category": "TV / HD",
+      "categoryId": [
+        2001000,
+        2000000
+      ],
+      "date": "2025-01-17T04:20:01+00:00",
+      "description": "Uploader: jajaja<br>Severance S02E01 1080p HEVC x265-MeGusta",
+      "details": "https://knaben.xyz/thepiratebay/description.php?id=77880001",
+      "grabs": 771,
+      "hash": "A7E0FD95CA0824783F3DFD05F095CF033DB3EDA4",
+      "id": "85baac640bb42167fb1b03f3bf907269d0aa0ff6",
+      "lastSeen": "2026-11-08T11:31:39+00:00",
+      "link": null,
+      "livePeers": 9,
+      "liveSeeders": 83,
+      "magnetUrl": "magnet:?xt=urn:btih:A7E0FD95CA0824783F3DFD05F095CF033DB3EDA4&dn=Severance+S02E01+1080p+HEVC+x265-MeGusta",
+      "peers": 37,
+      "score": null,
+      "seeders": 100,
+      "title": "Severance S02E01 1080p HEVC x265-MeGusta",
+      "tracker": "The Pirate Bay",
+      "trackerId": "thepiratebay",
+      "virusDetection": 0.022133421767426945
+    },
+    {
+      "bytes": 3963489709,
+      "cachedOrigin": "The Pirate Bay",
+      "category": "TV / HD",
+      "categoryId": [
+        2001000,
+        2000000
+      ],
+      "date": "2025-01-17T02:55:02+00:00",
+      "description": "Uploader: jajaja<br>Severance S02E01 Hello Ms Cobel 1080p ATVP WEB-DL DDP5 1 Atmos H 264-FLUX",
+      "details": "https://knaben.xyz/thepiratebay/description.php?id=77879431",
+      "grabs": 158,
+      "hash": "6C6139E38B356F7C91CCB3E9142A4ABFD3A1E271",
+      "id": "4297272f14eae4e067749f1a47c60050e35efde0",
+      "lastSeen": "2026-11-08T16:13:22+00:00",
+      "link": null,
+      "livePeers": 3,
+      "liveSeeders": 76,
+      "magnetUrl": "magnet:?xt=urn:btih:6C6139E38B356F7C91CCB3E9142A4ABFD3A1E271&dn=Severance+S02E01+Hello+Ms+Cobel+1080p+ATVP+WEB-DL+DDP5+1+Atmos+H+264-FLUX",
+      "peers": 4,
+      "score": null,
+      "seeders": 75,
+      "title": "Severance S02E01 Hello Ms Cobel 1080p ATVP WEB-DL DDP5 1 Atmos H 264-FLUX",
+      "tracker": "The Pirate Bay",
+      "trackerId": "thepiratebay",
+      "virusDetection": 0.17265634156987064
+    }
+  ],
+  "max_score": null,
+  "total": {
+    "relation": "eq",
+    "value": 23
+  }
+}

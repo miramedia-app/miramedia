@@ -3,7 +3,11 @@
 import * as React from "react";
 import { toast } from "sonner";
 
-import apiClient from "@/lib/api/client";
+import { ignoreItem as postIgnoreItem, resolveItem } from "@/lib/api/gen/endpoints/imports/imports";
+import {
+  dismissIntegrityMismatch,
+  rebaselineIntegrityFile,
+} from "@/lib/api/gen/endpoints/torrents/torrents";
 import { bulkMutate } from "@/lib/bulk-mutate";
 import { isIntegrity, isMedia, isTorrent } from "@/lib/imports";
 import type {
@@ -28,10 +32,7 @@ export async function resolveTorrentRetry(
 ) {
   setBusyId(item.id);
   try {
-    const { error } = await apiClient.POST("/api/v1/imports/resolve", {
-      body: { kind: "torrent", id: item.id, action: "retry" },
-    });
-    if (error) throw new Error("retry failed");
+    await resolveItem({ kind: "torrent", id: item.id, action: "retry" });
     toast.success(`Queued retry for "${item.entry.torrent_title}"`, {
       description: "Re-import will run in the background.",
     });
@@ -61,15 +62,12 @@ export async function pickScanCandidate(
   setBusyId(item.id);
   markQueued([item.id]);
   try {
-    const { error } = await apiClient.POST("/api/v1/imports/resolve", {
-      body: {
-        kind: "scan",
-        id: item.id,
-        media_type: candidate.media_type,
-        media_id: candidate.media_id,
-      },
+    await resolveItem({
+      kind: "scan",
+      id: item.id,
+      media_type: candidate.media_type,
+      media_id: candidate.media_id,
     });
-    if (error) throw new Error("import failed");
     toast.success(`Queued "${item.result.detected_name}" → ${candidate.media_name}`, {
       description: "Import will run in the background.",
     });
@@ -100,16 +98,13 @@ export async function pickProviderCandidate(
   setBusyId(item.id);
   markQueued([item.id]);
   try {
-    const { error } = await apiClient.POST("/api/v1/imports/resolve", {
-      body: {
-        kind: "scan",
-        id: item.id,
-        media_type: candidate.media_type,
-        external_id: candidate.external_id,
-        metadata_provider: candidate.metadata_provider,
-      },
+    await resolveItem({
+      kind: "scan",
+      id: item.id,
+      media_type: candidate.media_type,
+      external_id: candidate.external_id,
+      metadata_provider: candidate.metadata_provider,
     });
-    if (error) throw new Error("import failed");
     toast.success(`Queued "${item.result.detected_name}" → ${candidate.name}`, {
       description: "Library entry will be created and the import will run in the background.",
     });
@@ -144,16 +139,8 @@ export async function resolveIntegrity(
   if (!confirm(msg)) return;
   setBusyId(item.id);
   try {
-    const params = { path: { media_type: m.media_type, file_id: m.file_id } };
-    const { error } =
-      action === "rebaseline"
-        ? await apiClient.POST("/api/v1/torrents/integrity/{media_type}/{file_id}/rebaseline", {
-            params,
-          })
-        : await apiClient.POST("/api/v1/torrents/integrity/{media_type}/{file_id}/dismiss", {
-            params,
-          });
-    if (error) throw new Error("action failed");
+    if (action === "rebaseline") await rebaselineIntegrityFile(m.media_type, m.file_id);
+    else await dismissIntegrityMismatch(m.media_type, m.file_id);
     toast.success(
       action === "rebaseline"
         ? `Accepted current file for "${m.media_title}".`
@@ -186,10 +173,7 @@ export async function ignoreItem(
   if (!confirm(msg)) return;
   setBusyId(item.id);
   try {
-    const { error } = await apiClient.POST("/api/v1/imports/ignore", {
-      body: { kind: item.kind, id: item.id, delete_files: isTor },
-    });
-    if (error) throw new Error("ignore failed");
+    await postIgnoreItem({ kind: item.kind, id: item.id, delete_files: isTor });
     toast.success(isTor ? "Torrent removed." : "Path ignored.");
     refreshAll();
   } catch {
@@ -209,11 +193,9 @@ export async function bulkRetry(
     return;
   }
   if (!confirm(`Retry ${torrents.length} torrent(s)?`)) return;
-  const { ok, failed } = await bulkMutate(torrents, (t) =>
-    apiClient.POST("/api/v1/imports/resolve", {
-      body: { kind: "torrent", id: t.id, action: "retry" },
-    }),
-  );
+  const { ok, failed } = await bulkMutate(torrents, async (t) => {
+    await resolveItem({ kind: "torrent", id: t.id, action: "retry" });
+  });
   if (failed === 0) {
     toast.success(`Queued retry for ${ok}/${torrents.length}`, {
       description: "Re-imports will run in the background.",
@@ -270,25 +252,24 @@ export async function bulkImport(
     return next;
   });
 
-  const { failedItems } = await bulkMutate(targets, ({ it, choice }) =>
-    apiClient.POST("/api/v1/imports/resolve", {
-      body:
-        choice.kind === "candidate"
-          ? {
-              kind: "scan",
-              id: it.id,
-              media_type: choice.data.media_type,
-              media_id: choice.data.media_id,
-            }
-          : {
-              kind: "scan",
-              id: it.id,
-              media_type: choice.data.media_type,
-              external_id: choice.data.external_id,
-              metadata_provider: choice.data.metadata_provider,
-            },
-    }),
-  );
+  const { failedItems } = await bulkMutate(targets, async ({ it, choice }) => {
+    await resolveItem(
+      choice.kind === "candidate"
+        ? {
+            kind: "scan",
+            id: it.id,
+            media_type: choice.data.media_type,
+            media_id: choice.data.media_id,
+          }
+        : {
+            kind: "scan",
+            id: it.id,
+            media_type: choice.data.media_type,
+            external_id: choice.data.external_id,
+            metadata_provider: choice.data.metadata_provider,
+          },
+    );
+  });
 
   const failedIds = failedItems.map((t) => t.it.id);
   if (failedIds.length > 0) unmarkQueued(failedIds);

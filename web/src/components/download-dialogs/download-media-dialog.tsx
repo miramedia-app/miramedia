@@ -25,19 +25,23 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
-import apiClient from "@/lib/api/client";
+import { ApiError } from "@/lib/api/fetch";
+import { downloadTorrentUnified } from "@/lib/api/gen/endpoints/torrents/torrents";
 import { apiErrorDetail } from "@/lib/api/error-detail";
 import { createManagedEventSource, type ManagedEventSource } from "@/lib/managed-event-source";
 import { createRunGenerationGuard } from "@/lib/run-generation";
 import { getTorrentQualityString } from "@/lib/utils";
-import type { components } from "@/lib/api/api";
+import type {
+  IndexerQueryResult,
+  Movie,
+  PublicMovie,
+  PublicShow,
+  SearchStreamChunk,
+  Show,
+} from "@/lib/api/gen/models";
 
-type Media =
-  | components["schemas"]["Show"]
-  | components["schemas"]["Movie"]
-  | components["schemas"]["PublicShow"]
-  | components["schemas"]["PublicMovie"];
-type SearchHit = components["schemas"]["IndexerQueryResult"];
+type Media = Show | Movie | PublicShow | PublicMovie;
+type SearchHit = IndexerQueryResult;
 
 const EPISODE_RELEASE_PATTERNS = [
   /s\d{1,2}e\d{1,2}/i,
@@ -185,7 +189,7 @@ export function DownloadMediaDialog({
 
   function streamSearch(
     queryParams: Record<string, string | number | undefined>,
-    onChunk: (chunk: components["schemas"]["SearchStreamChunk"]) => void,
+    onChunk: (chunk: SearchStreamChunk) => void,
   ): Promise<void> {
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "";
     const url = new URL(`${apiBase}/api/v1/torrents/search/stream`, window.location.origin);
@@ -211,7 +215,7 @@ export function DownloadMediaDialog({
         events: {
           results: (ev) => {
             try {
-              onChunk(JSON.parse(ev.data) as components["schemas"]["SearchStreamChunk"]);
+              onChunk(JSON.parse(ev.data) as SearchStreamChunk);
             } catch (err) {
               console.error("SSE parse error", err);
             }
@@ -287,10 +291,7 @@ export function DownloadMediaDialog({
     setResults([]);
 
     const allResults: SearchHit[] = [];
-    const pushChunk = (
-      chunk: components["schemas"]["SearchStreamChunk"],
-      extra?: (t: SearchHit) => boolean,
-    ) => {
+    const pushChunk = (chunk: SearchStreamChunk, extra?: (t: SearchHit) => boolean) => {
       if (!searchRunRef.current.owns(generation)) return;
       allResults.push(...chunk.results);
       setResults(dedupAndFilter([...allResults], extra));
@@ -381,7 +382,7 @@ export function DownloadMediaDialog({
     // Free the SSE connection slot before issuing the POST. Chrome's
     // per-origin HTTP/1.1 connection cap (~6) can starve the POST while a
     // long-running search stream still holds a slot, surfacing as
-    // ``TypeError: Failed to fetch`` in apiClient.onError.
+    // ``TypeError: Failed to fetch`` from the API client.
     //
     // Abandon the run first: closing the streams settles the search promise, and
     // that continuation must not emit a partial-result toast or touch the
@@ -391,30 +392,30 @@ export function DownloadMediaDialog({
     streamControllersRef.current = [];
     setIsLoading(false);
     setError(null);
-    const { response, error: apiError } = await apiClient.POST("/api/v1/torrents/download", {
-      body: {
+    try {
+      await downloadTorrentUnified({
         indexer_result_id: resultId,
         media_type: mediaType,
         media_id: media.id!,
         variant,
         quality_override: null,
         library: null,
-      },
-    });
-    if (response.status === 409) {
-      const msg = apiErrorDetail(
-        apiError,
-        "A file already exists at that quality + variant. Pick a different variant tag to keep both, or delete the existing file first.",
-      );
-      setError(msg);
-      toast.info(msg);
-    } else if (!response.ok) {
-      const msg = `Failed to download torrent: ${response.statusText}`;
-      setError(msg);
-      toast.error(msg);
-    } else {
+      });
       toast.success("Torrent download started successfully!");
       onOpenChange(false);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const msg = apiErrorDetail(
+          err,
+          "A file already exists at that quality + variant. Pick a different variant tag to keep both, or delete the existing file first.",
+        );
+        setError(msg);
+        toast.info(msg);
+      } else {
+        const msg = `Failed to download torrent: ${err instanceof ApiError ? err.message : "network error"}`;
+        setError(msg);
+        toast.error(msg);
+      }
     }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["torrents"] }),
@@ -682,8 +683,8 @@ export function SearchTorrentButton({
   size = "sm",
   iconOnly = false,
 }: {
-  show?: components["schemas"]["PublicShow"];
-  movie?: components["schemas"]["PublicMovie"];
+  show?: PublicShow;
+  movie?: PublicMovie;
   seasonNumber?: number;
   episodeNumber?: number;
   label?: string;

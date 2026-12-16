@@ -7,26 +7,23 @@ import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
-from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from taskiq.receiver import Receiver
-from taskiq_fastapi import populate_dependency_context
 
 from miramedia.config import MiraMediaConfig
 from miramedia.database import init_engine
 from miramedia.logging import attach_db_handler
+from miramedia.owned_tasks import settle_owned, wait_owned
 from miramedia.scheduler import (
-    background_broker,
-    build_scheduler_loop,
     import_all_movie_torrents_task,
     import_all_show_torrents_task,
-    interactive_broker,
     update_all_movies_metadata_task,
     update_all_shows_metadata_task,
 )
+from miramedia.task_runtime import run_task_runtime
 
 if TYPE_CHECKING:
     from miramedia.torrents.backends.native import NativeDownloadClient
@@ -42,15 +39,35 @@ _startup_tasks: set[asyncio.Task] = set()
 
 @dataclass
 class SchedulerContext:
-    brokers_started: list = field(default_factory=list)
-    started_sources: list = field(default_factory=list)
-    interactive_finish: asyncio.Event | None = None
-    background_finish: asyncio.Event | None = None
-    interactive_receiver_task: asyncio.Task | None = None
-    background_receiver_task: asyncio.Task | None = None
+    task_runtime_stop: asyncio.Event | None = None
+    task_runtime_task: asyncio.Task | None = None
     startup_kick_task: asyncio.Task | None = None
-    loop_task: asyncio.Task | None = None
+    encode_worker_task: asyncio.Task | None = None
+    encode_worker_stop: asyncio.Event | None = None
+    encode_preview_worker_task: asyncio.Task | None = None
+    encode_preview_worker_stop: asyncio.Event | None = None
     scheduler_leader_conn = None
+    scheduler_leadership: object | None = None
+    leadership_monitor_task: asyncio.Task | None = None
+    supervisor_task: asyncio.Task | None = None
+    _scheduler_stopped: bool = field(default=False, repr=False, compare=False)
+    _scheduler_stopping: bool = field(default=False, repr=False, compare=False)
+    _scheduler_workers_shutdown: bool = field(default=False, repr=False, compare=False)
+    _workers_shutdown_lock: asyncio.Lock = field(
+        default_factory=asyncio.Lock, repr=False, compare=False
+    )
+    _workers_shutdown_task: asyncio.Task | None = field(
+        default=None, repr=False, compare=False
+    )
+    _shutdown_awaiters: set[asyncio.Task] = field(
+        default_factory=set, repr=False, compare=False
+    )
+    _shutdown_participants: set[asyncio.Task] = field(
+        default_factory=set, repr=False, compare=False
+    )
+    _shutdown_callers_idle: asyncio.Event | None = field(
+        default=None, repr=False, compare=False
+    )
     _shutdown_lock: asyncio.Lock = field(
         default_factory=asyncio.Lock, repr=False, compare=False
     )
@@ -59,6 +76,15 @@ class SchedulerContext:
     _shutdown_finished: asyncio.Event | None = field(
         default=None, repr=False, compare=False
     )
+    health_candidate_token: UUID | None = None
+    health_token: UUID | None = None
+    health_epoch: int | None = None
+    health_heartbeats_enabled: bool = False
+    health_publisher_task: asyncio.Task | None = None
+    health_failed_role: str | None = None
+    health_failed_error_class: str | None = None
+    health_stop_reason: str | None = None
+    health_started_roles: set[str] = field(default_factory=set)
 
 
 def configure_threadpool() -> None:
@@ -74,31 +100,125 @@ def configure_threadpool() -> None:
     log.info("anyio threadpool size set to %d", threadpool_size)
 
 
+async def start_postgres_event_bridge() -> bool:
+    """Start the cross-worker NOTIFY bridge unless disabled or unavailable."""
+    if os.getenv("MIRAMEDIA_EVENT_BRIDGE_DISABLED", "false").lower() == "true":
+        return False
+    try:
+        from miramedia.database import render_db_url
+        from miramedia.events.bus import get_event_bus
+
+        await get_event_bus().start_postgres_bridge(
+            render_db_url(
+                config.database.user,
+                config.database.password,
+                config.database.host,
+                config.database.port,
+                config.database.dbname,
+                driver="psycopg_plain",
+            )
+        )
+    except Exception:
+        log.exception("Failed to start Postgres event bridge; continuing local-only")
+        return False
+    else:
+        return True
+
+
+async def activate_committed_settings_runtime(
+    overrides: dict,
+    revision: int,
+    *,
+    apply_overrides: bool = True,
+) -> asyncio.Task[None]:
+    """Apply a committed snapshot, init auth, and start the revision subscriber."""
+    from miramedia.settings.reload import (
+        set_local_committed_revision,
+        start_settings_revision_subscriber,
+    )
+    from miramedia.settings.service import apply_live_config_from_overrides
+
+    if apply_overrides and overrides:
+        apply_live_config_from_overrides(overrides)
+        log.info(
+            "Applied %d config override section(s) from database",
+            len(overrides),
+        )
+
+    from miramedia.auth.runtime import initialize_auth_runtime
+
+    await initialize_auth_runtime()
+    from miramedia.notifications.provider_snapshot import (
+        publish_provider_build_snapshot,
+    )
+
+    publish_provider_build_snapshot(revision)
+    set_local_committed_revision(revision)
+    subscriber_task = await start_settings_revision_subscriber()
+    _startup_tasks.add(subscriber_task)
+    subscriber_task.add_done_callback(_startup_tasks.discard)
+    return subscriber_task
+
+
+async def start_committed_settings_runtime() -> asyncio.Task[None]:
+    """Load DB overrides and activate committed settings for this process."""
+    from miramedia.database import SessionLocalBackground
+    from miramedia.settings.repository import SettingsRepository
+
+    assert SessionLocalBackground is not None  # noqa: S101 — invariant guard
+    async with SessionLocalBackground() as db:
+        overrides, revision = await SettingsRepository(db).get_overrides_with_revision()
+    return await activate_committed_settings_runtime(overrides, revision)
+
+
+async def start_notification_delivery_health() -> None:
+    """Open this lifespan's delivery-health mailbox and publish revision 0 providers.
+
+    Runs before persistence and settings apply. A later committed revision
+    publishes a new provider tuple.
+    """
+    from miramedia.notifications.delivery_health import open_delivery_health_mailbox
+    from miramedia.notifications.provider_snapshot import (
+        publish_provider_build_snapshot,
+    )
+
+    await open_delivery_health_mailbox()
+    publish_provider_build_snapshot(0)
+
+
+async def shutdown_scheduler_settings_runtime(
+    *,
+    event_bridge_started: bool,
+) -> None:
+    """Close delivery health, then stop settings subscriber and Postgres bridge.
+
+    Dedicated scheduler only. A caller cancellation saved while the health drain
+    settles is re-raised after the subscriber and bridge stop.
+    """
+    from miramedia.notifications.delivery_health import close_delivery_health_mailbox
+    from miramedia.settings.reload import stop_settings_revision_subscriber
+
+    caller_cancelled = await close_delivery_health_mailbox()
+    await stop_settings_revision_subscriber()
+    if event_bridge_started:
+        from miramedia.events.bus import get_event_bus
+
+        await get_event_bus().stop_postgres_bridge()
+    if caller_cancelled is not None:
+        raise caller_cancelled
+
+
 async def start_persistence() -> bool:
     init_engine(config.database)
     attach_db_handler()
 
-    event_bridge_started = False
-    if os.getenv("MIRAMEDIA_EVENT_BRIDGE_DISABLED", "false").lower() != "true":
-        try:
-            from miramedia.database import render_db_url
-            from miramedia.events.bus import get_event_bus
+    # Every process enqueues background tasks, so the task tables must exist
+    # before the first request, also when the scheduler runs in another container.
+    from miramedia.task_runtime import ensure_task_schema
 
-            await get_event_bus().start_postgres_bridge(
-                render_db_url(
-                    config.database.user,
-                    config.database.password,
-                    config.database.host,
-                    config.database.port,
-                    config.database.dbname,
-                    driver="psycopg_plain",
-                )
-            )
-            event_bridge_started = True
-        except Exception:
-            log.exception(
-                "Failed to start Postgres event bridge; continuing local-only"
-            )
+    await asyncio.to_thread(ensure_task_schema)
+
+    event_bridge_started = await start_postgres_event_bridge()
 
     # Pre-warm the request pool so the first concurrent burst of requests
     # doesn't pay TLS+startup latency on cold connections. We open a small
@@ -124,12 +244,7 @@ async def start_persistence() -> bool:
     # is irrelevant.
     from miramedia.indexers.seed import seed_preloaded_sites
     from miramedia.movies.cleanup import cleanup_stale_movie_preferences
-    from miramedia.settings.reload import (
-        set_local_committed_revision,
-        start_settings_revision_subscriber,
-    )
     from miramedia.settings.repository import SettingsRepository
-    from miramedia.settings.service import apply_live_config_from_overrides
     from miramedia.shows.cleanup import cleanup_stale_show_preferences
     from miramedia.torrents.repository import TorrentRepository
 
@@ -141,6 +256,8 @@ async def start_persistence() -> bool:
         await TorrentRepository(db).delete_orphaned_torrents()
         overrides, revision = await SettingsRepository(db).get_overrides_with_revision()
         if overrides:
+            from miramedia.settings.service import apply_live_config_from_overrides
+
             apply_live_config_from_overrides(overrides)
             log.info(
                 "Applied %d config override section(s) from database",
@@ -150,13 +267,9 @@ async def start_persistence() -> bool:
         await cleanup_stale_movie_preferences(db, config)
         await db.commit()
 
-    from miramedia.auth.runtime import initialize_auth_runtime
-
-    await initialize_auth_runtime()
-    set_local_committed_revision(revision)
-    subscriber_task = await start_settings_revision_subscriber()
-    _startup_tasks.add(subscriber_task)
-    subscriber_task.add_done_callback(_startup_tasks.discard)
+    await activate_committed_settings_runtime(
+        overrides, revision, apply_overrides=False
+    )
 
     # config.misc.development is now final (config.toml + any DB override).
     # Force DEBUG end-to-end so the toggle actually surfaces debug logs —
@@ -251,8 +364,8 @@ def schedule_import_queue_warmup() -> None:
 def is_scheduler_disabled() -> bool:
     # With uvicorn --workers N this lifespan runs once per child process.
     # Set MIRAMEDIA_SCHEDULER_DISABLED=true on API workers when a dedicated
-    # scheduler container owns the broker; otherwise every worker spawns
-    # its own Receiver + cron loop and scheduled tasks fire N times. The
+    # scheduler container owns the task runtime; otherwise every worker
+    # competes for the scheduler lock and only one runs tasks. The
     # line below appears once per worker so duplicate-spawn regressions
     # surface in logs.
     scheduler_disabled = (
@@ -309,89 +422,378 @@ def warm_cloudflare_bypass() -> None:
 
 
 async def acquire_scheduler_leadership() -> tuple[object | None, bool]:
-    from miramedia.database import get_engine
+    from miramedia.scheduler_leadership import acquire_scheduler_leadership as _acquire
 
-    scheduler_leader_conn = await get_engine().connect()
-    try:
-        is_scheduler_leader = bool(
-            await scheduler_leader_conn.scalar(
-                text("SELECT pg_try_advisory_lock(4871260042)")
-            )
+    leadership = await _acquire()
+    return leadership.connection, leadership.is_leader
+
+
+def start_scheduler_leadership_monitor(
+    ctx: SchedulerContext,
+    *,
+    on_lost: Callable[[], Awaitable[None]] | None = None,
+) -> None:
+    from miramedia.scheduler_leadership import (
+        SchedulerLeadership,
+        run_leadership_monitor,
+    )
+
+    leadership = ctx.scheduler_leadership
+    if not isinstance(leadership, SchedulerLeadership) or not leadership.is_leader:
+        return
+
+    async def _default_on_lost() -> None:
+        await handle_scheduler_leadership_lost(ctx, embedded=True)
+
+    callback = on_lost or _default_on_lost
+
+    async def _monitor() -> None:
+        try:
+            await run_leadership_monitor(leadership, callback)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Scheduler leadership monitor failed")
+
+    ctx.leadership_monitor_task = asyncio.create_task(_monitor())
+
+
+async def handle_scheduler_leadership_lost(
+    ctx: SchedulerContext,
+    *,
+    embedded: bool,
+) -> None:
+    if ctx._scheduler_stopped:
+        return
+    ctx.health_stop_reason = "leadership_lost"
+    ctx._scheduler_stopped = True
+    if embedded:
+        log.error(
+            "Scheduler advisory lock lost or invalidated; "
+            "scheduler work stopped in this worker (API remains available)"
         )
-    except BaseException:
-        await scheduler_leader_conn.close()
-        raise
-    return scheduler_leader_conn, is_scheduler_leader
+    await shutdown_scheduler_workers(ctx)
 
 
-async def start_scheduler_workers(app: FastAPI, ctx: SchedulerContext) -> None:
+def _long_lived_scheduler_workers(
+    ctx: SchedulerContext,
+) -> tuple[tuple[str, asyncio.Task], ...]:
+    """Return the three supervised workers that are already started."""
+    slots: list[tuple[str, asyncio.Task]] = []
+    mapping = (
+        ("task runtime", ctx.task_runtime_task),
+        ("encode worker", ctx.encode_worker_task),
+        ("preview worker", ctx.encode_preview_worker_task),
+    )
+    for name, task in mapping:
+        if task is not None:
+            slots.append((name, task))
+    return tuple(slots)
+
+
+def _safe_worker_error(task: asyncio.Task) -> str:
+    """Return a short error class. Do not include the exception text."""
+    if task.cancelled():
+        return "cancelled"
+    exc = task.exception()
+    if exc is None:
+        return "returned"
+    return type(exc).__name__
+
+
+def _unexpected_scheduler_worker_failure(
+    ctx: SchedulerContext,
+    done: set[asyncio.Task] | None = None,
+) -> tuple[str, str] | None:
+    """Return one unexpected long-lived worker exit, or None when stopping."""
+    if ctx._scheduler_stopping or ctx._scheduler_stopped:
+        return None
+    for name, task in _long_lived_scheduler_workers(ctx):
+        if done is not None and task not in done:
+            continue
+        if not task.done():
+            continue
+        return name, _safe_worker_error(task)
+    return None
+
+
+def _record_scheduler_worker_failure(
+    ctx: SchedulerContext,
+    done: set[asyncio.Task] | None,
+    *,
+    embedded: bool,
+) -> bool:
+    """Log one safe worker failure. Return True when a failure was recorded."""
+    failure = _unexpected_scheduler_worker_failure(ctx, done)
+    if failure is None:
+        return False
+    name, error = failure
+    from miramedia.scheduler_worker_health import role_from_log_name
+
+    role = role_from_log_name(name)
+    if role is not None:
+        ctx.health_failed_role = role
+        ctx.health_failed_error_class = error
+        ctx.health_stop_reason = "fail_stop"
+    if embedded:
+        log.error(
+            "Scheduler worker %s stopped unexpectedly (%s); "
+            "API remains available but scheduled work stopped",
+            name,
+            error,
+        )
+    else:
+        log.error(
+            "Scheduler worker %s stopped unexpectedly (%s)",
+            name,
+            error,
+        )
+    return True
+
+
+def _track_shutdown_caller(ctx: SchedulerContext, task: asyncio.Task | None) -> None:
+    """Remember a caller that already waits for cleanup.
+
+    The shared cleanup task cannot use ``asyncio.current_task()`` for this.
+    That value is the cleanup task itself.
+    """
+    if task is None:
+        return
+    ctx._shutdown_awaiters.add(task)
+    ctx._shutdown_participants.add(task)
+
+
+async def _await_shielded(task: asyncio.Task) -> asyncio.CancelledError | None:
+    """Wait for the shared cleanup task. Return this caller's first cancellation."""
+    cancelled = await settle_owned(task)
+    if not task.cancelled():
+        exc = task.exception()
+        if exc is not None:
+            log.error("Scheduler worker shutdown failed (%s)", type(exc).__name__)
+    return cancelled
+
+
+async def _await_shielded_event(event: asyncio.Event) -> asyncio.CancelledError | None:
+    """Wait until event is set. Return this caller's first cancellation."""
+    if event.is_set():
+        return None
+    return await settle_owned(asyncio.create_task(event.wait()))
+
+
+async def _join_non_participant_supervisors(
+    ctx: SchedulerContext,
+    current: asyncio.Task | None,
+) -> None:
+    """Join supervisor tasks that are not already waiting for this cleanup."""
+    failures: list[BaseException] = []
+    for task in (ctx.supervisor_task, ctx.leadership_monitor_task):
+        if task is None or task is current or task in ctx._shutdown_participants:
+            continue
+        await _best_effort(
+            "scheduler supervisor shutdown",
+            failures,
+            _await_cancelled(task),
+        )
+
+
+async def _supervise_scheduler_workers(ctx: SchedulerContext) -> None:
+    """Fail-stop embedded scheduler work when one long-lived worker exits."""
+    watched = [task for _name, task in _long_lived_scheduler_workers(ctx)]
+    if not watched:
+        return
+    try:
+        done, _pending = await asyncio.wait(
+            watched,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+    except asyncio.CancelledError:
+        return
+    if _record_scheduler_worker_failure(ctx, done, embedded=True):
+        from miramedia.scheduler_leadership import LEADERSHIP_CHECK_TIMEOUT_SECONDS
+        from miramedia.scheduler_worker_health import publish_failed_role
+
+        try:
+            await asyncio.wait_for(
+                publish_failed_role(ctx),
+                timeout=LEADERSHIP_CHECK_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            log.warning("Scheduler worker health write failed (TimeoutError)")
+        except Exception as exc:
+            log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
+        await shutdown_scheduler_workers(ctx)
+
+
+async def shutdown_scheduler_workers(ctx: SchedulerContext) -> None:
+    """Stop the task runtime and encode workers without API teardown."""
+    current = asyncio.current_task()
+    async with ctx._workers_shutdown_lock:
+        active = ctx._workers_shutdown_task
+        if active is not None and not active.done():
+            _track_shutdown_caller(ctx, current)
+            task = active
+            idle = ctx._shutdown_callers_idle
+        elif ctx._scheduler_workers_shutdown:
+            return
+        else:
+            # Mark stopping before worker signals so a normal exit is not a failure.
+            ctx._scheduler_stopping = True
+            idle = asyncio.Event()
+            ctx._shutdown_callers_idle = idle
+            _track_shutdown_caller(ctx, current)
+            task = asyncio.create_task(
+                _shutdown_scheduler_workers_impl(ctx),
+                name="scheduler-workers-shutdown",
+            )
+            ctx._workers_shutdown_task = task
+        if idle is None:
+            idle = asyncio.Event()
+            ctx._shutdown_callers_idle = idle
+
+    cancelled = await _await_shielded(task)
+    try:
+        await _join_non_participant_supervisors(ctx, current)
+    finally:
+        async with ctx._workers_shutdown_lock:
+            if current is not None:
+                ctx._shutdown_awaiters.discard(current)
+            others = bool(ctx._shutdown_awaiters)
+        if others:
+            idle_cancelled = await _await_shielded_event(idle)
+            cancelled = cancelled or idle_cancelled
+        else:
+            idle.set()
+    if cancelled is not None:
+        raise cancelled
+
+
+async def _shutdown_scheduler_workers_impl(ctx: SchedulerContext) -> None:
+    """Run one scheduler-worker cleanup. Callers share this task."""
+    failures: list[BaseException] = []
+    ctx._scheduler_stopping = True
+    ctx.health_heartbeats_enabled = False
+    publisher_early = ctx.health_publisher_task
+    if publisher_early is not None and not publisher_early.done():
+        publisher_early.cancel()
+    try:
+        async with ctx._workers_shutdown_lock:
+            participants = set(ctx._shutdown_participants)
+            current = asyncio.current_task()
+            if current is not None:
+                participants.add(current)
+            monitor = ctx.leadership_monitor_task
+            if (
+                monitor is not None
+                and not monitor.done()
+                and monitor not in participants
+            ):
+                monitor.cancel()
+            if ctx.startup_kick_task is not None and not ctx.startup_kick_task.done():
+                ctx.startup_kick_task.cancel()
+
+        if ctx.task_runtime_stop is not None:
+            ctx.task_runtime_stop.set()
+        if ctx.encode_worker_stop is not None:
+            ctx.encode_worker_stop.set()
+        if ctx.encode_preview_worker_stop is not None:
+            ctx.encode_preview_worker_stop.set()
+
+        if ctx.startup_kick_task is not None:
+            await _await_named_worker("startup kick", ctx.startup_kick_task)
+        if ctx.task_runtime_task is not None:
+            await _await_named_worker("task runtime", ctx.task_runtime_task)
+        if ctx.encode_worker_task is not None:
+            await _await_named_worker("encode worker", ctx.encode_worker_task)
+        if ctx.encode_preview_worker_task is not None:
+            await _await_named_worker(
+                "preview worker",
+                ctx.encode_preview_worker_task,
+            )
+
+        publisher = ctx.health_publisher_task
+        if publisher is not None:
+            await _await_named_worker("health publisher", publisher)
+
+        from miramedia.scheduler_leadership import LEADERSHIP_CHECK_TIMEOUT_SECONDS
+        from miramedia.scheduler_worker_health import publish_terminal_health
+
+        try:
+            await asyncio.wait_for(
+                publish_terminal_health(ctx),
+                timeout=LEADERSHIP_CHECK_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            log.warning("Scheduler worker health write failed (TimeoutError)")
+        except Exception as exc:
+            log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
+
+        from miramedia.scheduler_leadership import (
+            SchedulerLeadership,
+            release_scheduler_leadership,
+        )
+
+        # Session advisory locks last until unlock or disconnect. Unlock only
+        # after encode cleanup. https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS
+        leadership = ctx.scheduler_leadership
+        if isinstance(leadership, SchedulerLeadership):
+            await _best_effort(
+                "scheduler advisory lock release",
+                failures,
+                release_scheduler_leadership(leadership),
+            )
+            ctx.scheduler_leadership = None
+            ctx.scheduler_leader_conn = None
+        elif ctx.scheduler_leader_conn is not None:
+
+            async def _legacy_release() -> None:
+                await ctx.scheduler_leader_conn.execute(
+                    text("SELECT pg_advisory_unlock(4871260042)")
+                )
+                await ctx.scheduler_leader_conn.close()
+
+            await _best_effort(
+                "scheduler advisory lock release",
+                failures,
+                _legacy_release(),
+            )
+            ctx.scheduler_leader_conn = None
+    finally:
+        ctx._scheduler_workers_shutdown = True
+
+
+def start_task_runtime(ctx: SchedulerContext) -> asyncio.Task:
+    """Start the DBOS task runtime as a supervised worker; return its task."""
+    ctx.task_runtime_stop = asyncio.Event()
+    task = asyncio.create_task(
+        run_task_runtime(ctx.task_runtime_stop),
+        name="task-runtime",
+    )
+    ctx.task_runtime_task = task
+    return task
+
+
+async def start_scheduler_workers(ctx: SchedulerContext) -> None:
     log.info("Acquired scheduler advisory lock")
 
-    # Two-lane priority isolation: separate brokers (different NOTIFY
-    # channels + ``taskiq_messages_*`` tables) so a long background
-    # sweep can't starve user-triggered actions. See scheduler.py for
-    # the rationale on why two brokers (not two receivers on one
-    # broker) — short version: PostgresqlBroker.listen() atomically
-    # claims rows via DELETE RETURNING, so receivers on the same
-    # broker would race + steal each other's messages.
-    for b in (interactive_broker, background_broker):
-        if not b.is_worker_process:
-            await b.startup()
-            ctx.brokers_started.append(b)
-        populate_dependency_context(b, app)
-    scheduler_loop = build_scheduler_loop()
-    for source in scheduler_loop.scheduler.sources:
-        await source.startup()
-        ctx.started_sources.append(source)
+    # One DBOS runtime runs both lanes (interactive, background) and the cron
+    # schedules; see miramedia.task_runtime.
+    start_task_runtime(ctx)
 
-    # Lane budgets. Resolution order:
-    #   1. explicit lane env vars take precedence
-    #   2. legacy MIRAMEDIA_RECEIVER_MAX_TASKS becomes the SUM cap
-    #      and is auto-split 80/20 interactive/background
-    #   3. fallback defaults (8 interactive + 2 background)
-    interactive_env = os.getenv("MIRAMEDIA_INTERACTIVE_TASK_LIMIT")
-    background_env = os.getenv("MIRAMEDIA_BACKGROUND_TASK_LIMIT")
-    legacy_total = os.getenv("MIRAMEDIA_RECEIVER_MAX_TASKS")
-    if interactive_env is not None or background_env is not None:
-        interactive_max = max(1, int(interactive_env or "8"))
-        background_max = max(1, int(background_env or "2"))
-    elif legacy_total is not None:
-        total = max(2, int(legacy_total))
-        interactive_max = max(1, round(total * 0.8))
-        background_max = max(1, total - interactive_max)
-    else:
-        interactive_max = 8
-        background_max = 2
+    from miramedia.encode.preview_worker import run_encode_preview_loop
+    from miramedia.encode.worker import run_encode_worker_loop
 
-    interactive_receiver = Receiver(
-        interactive_broker,
-        run_startup=False,
-        max_async_tasks=interactive_max,
+    ctx.encode_worker_stop = asyncio.Event()
+    ctx.encode_worker_task = asyncio.create_task(
+        run_encode_worker_loop(ctx.encode_worker_stop)
     )
-    background_receiver = Receiver(
-        background_broker,
-        run_startup=False,
-        max_async_tasks=background_max,
+    ctx.encode_preview_worker_stop = asyncio.Event()
+    ctx.encode_preview_worker_task = asyncio.create_task(
+        run_encode_preview_loop(ctx.encode_preview_worker_stop)
     )
-    log.info(
-        "TaskIQ lanes: interactive=%d background=%d (total=%d)",
-        interactive_max,
-        background_max,
-        interactive_max + background_max,
-    )
-    ctx.interactive_finish = asyncio.Event()
-    ctx.background_finish = asyncio.Event()
-    ctx.interactive_receiver_task = asyncio.create_task(
-        interactive_receiver.listen(ctx.interactive_finish)
-    )
-    ctx.background_receiver_task = asyncio.create_task(
-        background_receiver.listen(ctx.background_finish)
-    )
-    ctx.loop_task = asyncio.create_task(scheduler_loop.run(skip_first_run=True))
 
     # Defer the bulk-startup workload (imports, metadata refresh,
     # chained auto-download) by 30s so the app is up + responsive
-    # before the receiver fans out heavy work. Without this delay all
+    # before the task runtime fans out heavy work. Without this delay all
     # four tasks kick off the moment uvicorn binds, and the first
     # human page-load competes with libtorrent resume init + chromium
     # warmup + metadata HTTP storms.
@@ -423,17 +825,28 @@ async def start_scheduler_workers(app: FastAPI, ctx: SchedulerContext) -> None:
                 log.exception("await_ready failed; kicking startup tasks anyway")
             # Stagger startup tasks so they don't pile onto the same
             # minute-cron tick and compete for CF bypass + DB pool.
-            await import_all_movie_torrents_task.kiq()
+            await import_all_movie_torrents_task.enqueue()
             await asyncio.sleep(8)
-            await import_all_show_torrents_task.kiq()
+            await import_all_show_torrents_task.enqueue()
             await asyncio.sleep(8)
-            await update_all_movies_metadata_task.kiq()
+            await update_all_movies_metadata_task.enqueue()
             await asyncio.sleep(8)
-            await update_all_shows_metadata_task.kiq()
+            await update_all_shows_metadata_task.enqueue()
         except Exception:
             log.exception("Failed to submit initial background tasks during startup.")
 
     ctx.startup_kick_task = asyncio.create_task(_kick_startup_tasks())
+    ctx.supervisor_task = asyncio.create_task(
+        _supervise_scheduler_workers(ctx),
+        name="scheduler-worker-supervisor",
+    )
+
+    from miramedia.scheduler_leadership import SchedulerLeadership
+    from miramedia.scheduler_worker_health import finish_scheduler_health_startup
+
+    leadership = ctx.scheduler_leadership
+    if isinstance(leadership, SchedulerLeadership):
+        await finish_scheduler_health_startup(leadership, ctx)
 
 
 async def _best_effort(
@@ -464,74 +877,114 @@ def _best_effort_sync(
         failures.append(exc)
 
 
+# Uvicorn applies no deadline to lifespan shutdown, so each cleanup step has
+# its own. The longest internal wait in a step is the 5 s HLS terminate grace.
+SHUTDOWN_STEP_TIMEOUT_SECONDS = 10.0
+
+_abandoned_shutdown_steps: set[asyncio.Future[Any]] = set()
+
+
+def _forget_abandoned_step(task: asyncio.Future[Any]) -> None:
+    _abandoned_shutdown_steps.discard(task)
+    if not task.cancelled():
+        task.exception()
+
+
+async def bounded_shutdown_step[T](
+    label: str,
+    step: Awaitable[T],
+    failures: list[BaseException] | None = None,
+) -> T | None:
+    """Run one shutdown step with its own deadline; log and record its failure.
+
+    On timeout the step is cancelled but not awaited: some steps wait through
+    cancellation on purpose, and shutdown must go on to the next step.
+    """
+    task = asyncio.ensure_future(step)
+    try:
+        done, _pending = await asyncio.wait(
+            {task}, timeout=SHUTDOWN_STEP_TIMEOUT_SECONDS
+        )
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
+    if not done:
+        log.error(
+            "%s did not finish within %.0f s; cancelled it",
+            label,
+            SHUTDOWN_STEP_TIMEOUT_SECONDS,
+        )
+        task.cancel()
+        _abandoned_shutdown_steps.add(task)
+        task.add_done_callback(_forget_abandoned_step)
+        if failures is not None:
+            failures.append(TimeoutError(label))
+        return None
+    try:
+        return task.result()
+    except Exception as exc:
+        log.exception("%s failed", label)
+        if failures is not None:
+            failures.append(exc)
+        return None
+
+
 async def _shutdown_startup_impl(
     ctx: SchedulerContext,
     native_client: NativeDownloadClient | None,
 ) -> bool:
-    """Run one shutdown pass; return True when any step failed."""
+    """Run one shutdown pass; return True when any step failed.
+
+    A caller cancellation saved while the delivery-health drain or the HLS
+    shutdown settles is re-raised only after every later cleanup step has run.
+    """
     failures: list[BaseException] = []
 
-    if ctx.startup_kick_task is not None and not ctx.startup_kick_task.done():
-        ctx.startup_kick_task.cancel()
-        await _best_effort(
-            "startup kick task shutdown",
-            failures,
-            _await_cancelled(ctx.startup_kick_task),
+    from miramedia.notifications.delivery_health import close_delivery_health_mailbox
+
+    health_close_cancelled = await bounded_shutdown_step(
+        "delivery health close", close_delivery_health_mailbox(), failures
+    )
+
+    if not ctx._scheduler_stopped:
+        ctx._scheduler_stopped = True
+    await bounded_shutdown_step(
+        "scheduler worker shutdown", shutdown_scheduler_workers(ctx), failures
+    )
+
+    from miramedia.streams.transcode import shutdown_hls_transcode
+
+    hls_cancelled: asyncio.CancelledError | None = None
+    try:
+        await bounded_shutdown_step(
+            "HLS transcode shutdown", shutdown_hls_transcode(), failures
         )
-    if ctx.loop_task is not None and not ctx.loop_task.done():
-        ctx.loop_task.cancel()
-        await _best_effort(
-            "scheduler loop shutdown",
-            failures,
-            _await_cancelled(ctx.loop_task),
-        )
+    except asyncio.CancelledError as exc:
+        hls_cancelled = exc
 
     from miramedia.settings.reload import stop_settings_revision_subscriber
 
-    await _best_effort(
+    await bounded_shutdown_step(
         "settings revision subscriber shutdown",
-        failures,
         stop_settings_revision_subscriber(),
+        failures,
     )
 
     outstanding = [t for t in list(_startup_tasks) if not t.done()]
     for task in outstanding:
         task.cancel()
     if outstanding:
-        await _best_effort(
+        await bounded_shutdown_step(
             "startup task cancellation",
-            failures,
             asyncio.gather(*outstanding, return_exceptions=True),
-        )
-
-    pending_receivers: list[asyncio.Task] = []
-    if ctx.interactive_finish is not None and ctx.interactive_receiver_task is not None:
-        ctx.interactive_finish.set()
-        pending_receivers.append(ctx.interactive_receiver_task)
-    if ctx.background_finish is not None and ctx.background_receiver_task is not None:
-        ctx.background_finish.set()
-        pending_receivers.append(ctx.background_receiver_task)
-    if pending_receivers:
-        await _best_effort(
-            "taskiq receiver shutdown",
             failures,
-            asyncio.gather(*pending_receivers, return_exceptions=True),
         )
-
-    for source in ctx.started_sources:
-        await _best_effort(
-            "scheduler source shutdown",
-            failures,
-            source.shutdown(),
-        )
-    for broker in ctx.brokers_started:
-        await _best_effort("taskiq broker shutdown", failures, broker.shutdown())
 
     if native_client is not None:
-        await _best_effort(
+        await bounded_shutdown_step(
             "native torrent client shutdown",
-            failures,
             asyncio.to_thread(native_client.shutdown),
+            failures,
         )
 
     try:
@@ -555,9 +1008,9 @@ async def _shutdown_startup_impl(
     try:
         from miramedia.indexers.sites.base import close_http_client
 
-        _best_effort_sync("httpx client close", failures, close_http_client)
+        _best_effort_sync("httpx2 client close", failures, close_http_client)
     except Exception as exc:
-        log.exception("httpx client close failed (non-fatal)")
+        log.exception("httpx2 client close failed (non-fatal)")
         failures.append(exc)
     try:
         from miramedia.metadata.backends.native import close_ipv4_session
@@ -567,32 +1020,25 @@ async def _shutdown_startup_impl(
         log.exception("ipv4 session close failed (non-fatal)")
         failures.append(exc)
 
-    if ctx.scheduler_leader_conn is not None:
+    from miramedia.task_runtime import close_task_client
 
-        async def _release_scheduler_lock() -> None:
-            await ctx.scheduler_leader_conn.execute(
-                text("SELECT pg_advisory_unlock(4871260042)")
-            )
-            await ctx.scheduler_leader_conn.close()
-
-        await _best_effort(
-            "scheduler advisory lock release",
-            failures,
-            _release_scheduler_lock(),
-        )
+    _best_effort_sync("task client close", failures, close_task_client)
 
     try:
         from miramedia.events.bus import get_event_bus
 
-        await _best_effort(
+        await bounded_shutdown_step(
             "postgres event bridge shutdown",
-            failures,
             get_event_bus().stop_postgres_bridge(),
+            failures,
         )
     except Exception as exc:
         log.exception("Postgres event bridge shutdown failed")
         failures.append(exc)
 
+    deferred_cancel = health_close_cancelled or hls_cancelled
+    if deferred_cancel is not None:
+        raise deferred_cancel
     return bool(failures)
 
 
@@ -601,6 +1047,19 @@ async def _await_cancelled(task: asyncio.Task) -> None:
         await task
     except asyncio.CancelledError:
         pass
+
+
+async def _await_named_worker(name: str, task: asyncio.Task) -> None:
+    """Retrieve a worker result. Log only the worker name and exception class."""
+    error_class: str | None = None
+    try:
+        await task
+    except asyncio.CancelledError:
+        return
+    except Exception as exc:
+        error_class = type(exc).__name__
+    if error_class is not None:
+        log.error("%s stopped (%s)", name, error_class)
 
 
 async def shutdown_startup(
@@ -624,9 +1083,15 @@ async def shutdown_startup(
         return
 
     shutdown_succeeded = False
+
+    async def _run_pass() -> None:
+        nonlocal shutdown_succeeded
+        shutdown_succeeded = not await _shutdown_startup_impl(ctx, native_client)
+
     try:
-        failed = await _shutdown_startup_impl(ctx, native_client)
-        shutdown_succeeded = not failed
+        # An owned task runs every cleanup step even when this caller is
+        # cancelled, then the caller's first cancellation is raised.
+        await wait_owned(asyncio.create_task(_run_pass()))
     finally:
         finished = ctx._shutdown_finished
         async with ctx._shutdown_lock:

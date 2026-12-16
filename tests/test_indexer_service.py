@@ -23,11 +23,16 @@ def fake_clock(monkeypatch):
     return state
 
 
-def _result(download_url: str, *, title: str = "release") -> IndexerQueryResult:
+def _result(
+    download_url: str,
+    *,
+    title: str = "release",
+    seeders: int | None = 10,
+) -> IndexerQueryResult:
     return IndexerQueryResult(
         title=title,
         download_url=download_url,
-        seeders=10,
+        seeders=seeders,
         flags=[],
         size=1_000_000,
         usenet=False,
@@ -114,6 +119,25 @@ def test_dedupe_results_preserves_unique_input() -> None:
 
 def test_dedupe_results_empty_list() -> None:
     assert _dedupe_results([]) == []
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        (
+            _result("magnet:?xt=urn:btih:aaa", seeders=None),
+            _result("magnet:?xt=urn:btih:aaa", seeders=42),
+        ),
+        (
+            _result("magnet:?xt=urn:btih:aaa", seeders=42),
+            _result("magnet:?xt=urn:btih:aaa", seeders=None),
+        ),
+    ],
+)
+def test_dedupe_results_merges_duplicate_seeders(order: tuple) -> None:
+    first, second = order
+    (merged,) = _dedupe_results([first, second])
+    assert merged.seeders == 42
 
 
 def test_query_variants_colon_subtitle() -> None:

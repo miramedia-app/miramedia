@@ -10,13 +10,20 @@ if TYPE_CHECKING:
 
 
 def get_preloaded_sites() -> dict[str, type[BaseSite]]:
-    from miramedia.indexers.sites.bittorrented import BitTorrentedSite
     from miramedia.indexers.sites.ext import ExtSite
     from miramedia.indexers.sites.eztv import EztvSite
+    from miramedia.indexers.sites.knaben import KnabenSite
     from miramedia.indexers.sites.limetorrents import LimeTorrentsSite
+    from miramedia.indexers.sites.nekobt import NekoBtSite
     from miramedia.indexers.sites.nyaa import NyaaSite
+    from miramedia.indexers.sites.showrss import ShowRssSite
+    from miramedia.indexers.sites.subsplease import SubsPleaseSite
     from miramedia.indexers.sites.thepiratebay import ThePirateBaySite
+    from miramedia.indexers.sites.tokyotosho import TokyoToshoSite
+    from miramedia.indexers.sites.torrentdownload import TorrentDownloadSite
     from miramedia.indexers.sites.torrentdownloads import TorrentDownloadsSite
+    from miramedia.indexers.sites.torrentscsv import TorrentsCsvSite
+    from miramedia.indexers.sites.uindex import UindexSite
     from miramedia.indexers.sites.x1337 import X1337Site
     from miramedia.indexers.sites.yts import YtsSite
 
@@ -26,8 +33,15 @@ def get_preloaded_sites() -> dict[str, type[BaseSite]]:
         "ext": ExtSite,
         "thepiratebay": ThePirateBaySite,
         "1337x": X1337Site,
-        "bittorrented": BitTorrentedSite,
         "limetorrents": LimeTorrentsSite,
         "nyaa": NyaaSite,
         "torrentdownloads": TorrentDownloadsSite,
+        "knaben": KnabenSite,
+        "torrentscsv": TorrentsCsvSite,
+        "uindex": UindexSite,
+        "torrentdownload": TorrentDownloadSite,
+        "showrss": ShowRssSite,
+        "tokyotosho": TokyoToshoSite,
+        "nekobt": NekoBtSite,
+        "subsplease": SubsPleaseSite,
     }

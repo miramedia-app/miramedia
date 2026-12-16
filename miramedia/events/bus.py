@@ -23,6 +23,58 @@ from uuid import uuid4
 
 log = logging.getLogger(__name__)
 
+# Helper tasks for one LISTEN connection. Tests use the prefix to prove
+# that stop and cancellation do not leave them behind.
+_OUTBOUND_WAIT_TASK_NAME = "miramedia-event-bridge-outbound"
+_TERMINATION_WAIT_TASK_NAME = "miramedia-event-bridge-termination"
+
+
+class _TerminationSignal:
+    """Wake the bridge when one asyncpg connection closes.
+
+    Each connection gets its own signal. A late callback from the old
+    connection cannot set the replacement connection's signal.
+    """
+
+    def __init__(self) -> None:
+        self.event = asyncio.Event()
+        self.active = True
+
+    def __call__(self, _connection: object) -> None:
+        if self.active:
+            self.event.set()
+
+    def deactivate(self) -> None:
+        self.active = False
+
+
+def _task_is_cancelling() -> bool:
+    current = asyncio.current_task()
+    return current is not None and current.cancelling() > 0
+
+
+def _event_if_done(task: asyncio.Task[Event]) -> Event | None:
+    if not task.done() or task.cancelled():
+        return None
+    return task.result()
+
+
+def _requeue_taken_event(queue: asyncio.Queue[Event], event: Event) -> None:
+    try:
+        queue.put_nowait(event)
+    except asyncio.QueueFull:
+        log.debug(
+            "Postgres event bridge queue full — dropping %s during cancel",
+            event.type,
+        )
+
+
+async def _cancel_bridge_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if not task.done():
+            task.cancel()
+    await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
+
 
 @dataclass
 class Event:
@@ -224,19 +276,65 @@ class EventBus:
             default=str,
         )
 
+    async def _wait_for_outbound_or_termination(
+        self, terminated: asyncio.Event
+    ) -> Event | None:
+        """Return the next outbound event, or None when the connection dies.
+
+        Read the queue task after the helper tasks finish. A get that
+        completes during cleanup is still one pending event. The caller
+        sends it on the next connection. Cancellation puts that event back
+        on the same queue. A finished queue task is not cancelled.
+        """
+        outbound = self._outbound
+        if outbound is None:
+            await terminated.wait()
+            return None
+
+        get_task = asyncio.create_task(
+            outbound.get(),
+            name=_OUTBOUND_WAIT_TASK_NAME,
+        )
+        term_task = asyncio.create_task(
+            terminated.wait(),
+            name=_TERMINATION_WAIT_TASK_NAME,
+        )
+        dequeued: Event | None = None
+        try:
+            await asyncio.wait(
+                {get_task, term_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            # The queue get can finish during this await, after an earlier
+            # snapshot. Read the result only once the helper tasks are done.
+            try:
+                await _cancel_bridge_tasks(get_task, term_task)
+            finally:
+                dequeued = _event_if_done(get_task)
+                if dequeued is not None and _task_is_cancelling():
+                    _requeue_taken_event(outbound, dequeued)
+                    dequeued = None
+        if _task_is_cancelling():
+            raise asyncio.CancelledError
+        return dequeued
+
     async def _run_postgres_bridge(self, dsn: str, channel: str) -> None:
         import asyncpg
 
-        # Retained across reconnects so a failed pg_notify can be retried.
-        # At-least-once within this process only — listeners must tolerate
-        # duplicate invalidation if we succeed at NOTIFY then crash before
-        # clearing pending_event.
+        # Retained across reconnects so a failed pg_notify or a dead
+        # connection can be retried. At-least-once within this process only —
+        # listeners must tolerate duplicate invalidation if we succeed at
+        # NOTIFY then crash before clearing pending_event. One event only.
         pending_event: Event | None = None
 
         while True:
             conn = None
+            signal: _TerminationSignal | None = None
+            on_notify = None
             try:
                 conn = await asyncpg.connect(dsn)
+                signal = _TerminationSignal()
 
                 def _on_notify(
                     _conn: object, _pid: object, _channel: object, payload: str
@@ -256,11 +354,17 @@ class EventBus:
                     if snapshot:
                         self._deliver(snapshot, event)
 
-                await conn.add_listener(channel, _on_notify)
+                on_notify = _on_notify
+                conn.add_termination_listener(signal)
+                await conn.add_listener(channel, on_notify)
                 log.info("Postgres event bridge listening on %s", channel)
                 while True:
                     if pending_event is None:
-                        pending_event = await self._outbound.get()  # type: ignore[union-attr]
+                        pending_event = await self._wait_for_outbound_or_termination(
+                            signal.event
+                        )
+                    if signal.event.is_set() or pending_event is None:
+                        break
                     payload = self._encode_notify_payload(pending_event)
                     await conn.execute("SELECT pg_notify($1, $2)", channel, payload)
                     pending_event = None
@@ -270,11 +374,24 @@ class EventBus:
                 log.exception("Postgres event bridge failed; retrying")
                 await asyncio.sleep(5)
             finally:
-                if conn is not None:
-                    try:
-                        await conn.close()
-                    except Exception:  # noqa: S110 — best-effort cleanup, non-fatal
-                        pass
+                try:
+                    if conn is not None and signal is not None:
+                        signal.deactivate()
+                        try:
+                            conn.remove_termination_listener(signal)
+                        except Exception:  # noqa: S110 — best-effort cleanup, non-fatal
+                            pass
+                    if conn is not None and on_notify is not None:
+                        try:
+                            await conn.remove_listener(channel, on_notify)
+                        except Exception:  # noqa: S110 — best-effort cleanup, non-fatal
+                            pass
+                finally:
+                    if conn is not None:
+                        try:
+                            await conn.close()
+                        except Exception:  # noqa: S110 — best-effort cleanup, non-fatal
+                            pass
 
 
 _bus: EventBus | None = None

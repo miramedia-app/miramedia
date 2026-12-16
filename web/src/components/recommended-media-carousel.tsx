@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { components } from "@/lib/api/api";
+import type { MetaDataProviderSearchResult } from "@/lib/api/gen/models";
 import { AddMediaCard } from "./add-media-card";
 import { MEDIA_ROW_COLUMNS_CLASS, MediaGridSkeleton } from "./media-grid-skeleton";
 
-type SearchResult = components["schemas"]["MetaDataProviderSearchResult"];
+type SearchResult = MetaDataProviderSearchResult;
 
 export function RecommendedMediaCarousel({
   media,

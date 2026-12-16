@@ -1,0 +1,90 @@
+---
+title: Library encodes
+description: "Configure the off-by-default native ffmpeg library encode profile."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Encodes convert imported library files to a shared profile. The native
+ffmpeg backend is **off by default**. Enable it only when you want MiraMedia
+to replace library files. Encodes do not process unfinished torrent
+downloads.
+
+## Profile and schedule
+
+The shared `[encode]` section sets the target video codec (`h264` or `h265`),
+audio (`aac` or `copy`), container (`mp4`, `mkv`, or `keep`), and maximum
+height (`0` means no height limit). It also sets concurrency, an optional
+local-time window, and how often MiraMedia scans imported files. You can
+choose to replace a file only when the output is smaller.
+
+The native-only `[encode.native]` section sets `enabled`, CRF, and ffmpeg
+preset. The defaults are native disabled, CRF `20`, and preset `medium`.
+CRF ranges from 0 to 51; lower values usually create larger, higher-quality
+files. The supported presets range from `ultrafast` to `veryslow`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `target_video_codec` | `"h264"` | Target `h264` or `h265`. |
+| `target_audio_codec` | `"aac"` | Encode audio as AAC, or use `"copy"` to keep its current codec. |
+| `target_container` | `"mp4"` | Target `mp4`, `mkv`, or `keep` the current container. |
+| `max_height` | `0` | Maximum output height; `0` does not limit height. |
+| `reencode_hdr` | `false` | Allow encoding HDR files. When false, HDR files are skipped. |
+| `max_concurrent` | `1` | Maximum concurrent native encodes (1–8). |
+| `window_start` / `window_end` | `""` | Optional local-time start and end (`HH:MM`). Leave both empty for any time. |
+| `scan_interval_hours` | `24` | Interval for scans that add mismatched files to the queue. |
+| `replace_only_if_smaller` | `false` | Keep the original if the encoded output is not smaller. |
+| `native.enabled` | `false` | Enable the built-in local ffmpeg encoder. |
+| `native.crf` | `20` | Native ffmpeg quality value (0–51). |
+| `native.preset` | `"medium"` | Native ffmpeg speed/size preset. |
+
+```toml title="config.toml"
+[encode]
+target_video_codec = "h264"
+target_audio_codec = "aac"
+target_container = "mp4"
+max_height = 0
+reencode_hdr = false
+max_concurrent = 1
+window_start = ""
+window_end = ""
+scan_interval_hours = 24
+replace_only_if_smaller = false
+
+[encode.native]
+enabled = false
+crf = 20
+preset = "medium"
+```
+
+## File safety and track limits
+
+MiraMedia verifies the encoded file before it replaces the library file. If
+ffmpeg fails or the output does not pass verification, the original stays in
+place. When the replacement succeeds, the library path points to a new file.
+
+Imports can use hardlinks to keep the torrent copy and library copy on the
+same disk without duplicating data. Encoding replaces the **library name**
+with a new file. The hardlinked torrent copy keeps its original bytes and can
+continue seeding; MiraMedia does not write encoded bytes through the shared
+hardlink.
+
+HDR files are skipped when `reencode_hdr = false` (the default). This setting
+does not add HDR tone mapping. When enabled, native encoding can re-encode
+HDR, but it does not tone-map HDR to SDR.
+
+Embedded subtitle streams are not copied into the encoded output. Existing
+subtitle sidecar files stay with the library item. If a subtitle exists
+only inside the video file, it is not preserved by this encode flow.
+
+Native encoding needs `ffmpeg` on the MiraMedia host or container PATH. The
+Docker image includes ffmpeg.
+
+<Callout type="warn">
+
+An accepted encode replaces the original at the library path after
+verification. Keep a separate backup if you need the original library
+video. The torrent hardlink, when present, is a separate name and keeps the
+old data.
+
+</Callout>

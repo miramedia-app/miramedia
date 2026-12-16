@@ -1,19 +1,25 @@
-"""Tests for the default admin bootstrap password behaviour.
+"""The bootstrap admin's default password must be accepted by the password rule."""
 
-The bootstrap admin user is created with the fixed default password "admin"
-for first-login convenience; the startup log instructs operators to change it
-after the first login.
-"""
+import asyncio
 
-import inspect
+from miramedia.auth.schemas import UserCreate
+from miramedia.auth.users import DEFAULT_ADMIN_PASSWORD, UserManager
+from tests.fakes.auth import MemoryUserDatabase
 
 
-def test_bootstrap_uses_fixed_admin_password():
-    """create_default_admin_user must seed the documented default password "admin"."""
-    from miramedia.auth.users import create_default_admin_user
-
-    source = inspect.getsource(create_default_admin_user)
-    assert 'default_password = "admin"' in source, (
-        'Expected the fixed default bootstrap password "admin" in '
-        "create_default_admin_user source."
+def test_default_admin_password_passes_the_password_rule() -> None:
+    # Regression: the old default "admin" failed the 8-character rule, so
+    # create_default_admin_user silently created no admin on fresh installs.
+    manager = UserManager(MemoryUserDatabase())
+    user = asyncio.run(
+        manager.create(
+            UserCreate(
+                email="admin@example.com",
+                password=DEFAULT_ADMIN_PASSWORD,
+                is_superuser=True,
+                is_verified=True,
+            )
+        )
     )
+    assert user.is_superuser
+    assert DEFAULT_ADMIN_PASSWORD == "miramedia"

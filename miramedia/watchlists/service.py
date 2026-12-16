@@ -82,15 +82,11 @@ class WatchlistService:
         description = self._normalize_description(data.description)
         await self._ensure_unique_name(user_id=user_id, name=name)
         max_lists = MiraMediaConfig().watchlists.max_lists_per_user
-        if max_lists > 0:
-            current = await self.repository.count_lists(user_id=user_id)
-            if current >= max_lists:
-                msg = f"Maximum of {max_lists} lists per user reached"
-                raise UnprocessableEntityError(msg)
         row = await self.repository.create(
             user_id=user_id,
             name=name,
             description=description,
+            max_lists=max_lists,
         )
         detail = await self.repository.get_detail(
             user_id=user_id,
@@ -128,7 +124,7 @@ class WatchlistService:
                 name=name,
                 exclude_watchlist_id=watchlist_id,
             )
-        if data.description is not None:
+        if "description" in data.model_fields_set:
             description = self._normalize_description(data.description)
         row = await self.repository.update(
             user_id=user_id,

@@ -164,6 +164,108 @@ def _episode_row(
     )
 
 
+def _movie_row(movie_id: object, *, release_date: date, name: str = "Film") -> tuple:
+    return (movie_id, name, release_date, False)
+
+
+def test_fetch_upcoming_items_truncated_when_combined_total_exceeds_limit() -> None:
+    limit = 100
+    episode_rows = [
+        _episode_row(
+            uuid4(),
+            air_date=date(2026, 8, 1) + timedelta(days=i % 28),
+            title=f"E{i}",
+            episode_number=i,
+        )
+        for i in range(60)
+    ]
+    movie_rows = [
+        _movie_row(
+            uuid4(),
+            release_date=date(2026, 8, 1) + timedelta(days=i % 28),
+            name=f"Film {i}",
+        )
+        for i in range(60)
+    ]
+    episode_result = MagicMock()
+    episode_result.all.return_value = episode_rows
+    movie_result = MagicMock()
+    movie_result.all.return_value = movie_rows
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[episode_result, movie_result])
+    window = UpcomingWindow(
+        start=date(2026, 8, 1), end=date(2026, 9, 1), today=date(2026, 8, 7)
+    )
+
+    items, truncated = run_async(_fetch_upcoming_items(db, window, limit=limit))
+
+    assert len(items) == limit
+    assert truncated is True
+
+
+def test_fetch_upcoming_items_truncated_when_small_combined_total_exceeds_limit() -> (
+    None
+):
+    limit = 3
+    episode_rows = [
+        _episode_row(uuid4(), air_date=date(2026, 8, 10), title="E1", episode_number=1),
+        _episode_row(uuid4(), air_date=date(2026, 8, 11), title="E2", episode_number=2),
+    ]
+    movie_rows = [
+        _movie_row(uuid4(), release_date=date(2026, 8, 9), name="M1"),
+        _movie_row(uuid4(), release_date=date(2026, 8, 12), name="M2"),
+    ]
+    episode_result = MagicMock()
+    episode_result.all.return_value = episode_rows
+    movie_result = MagicMock()
+    movie_result.all.return_value = movie_rows
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[episode_result, movie_result])
+    window = UpcomingWindow(
+        start=date(2026, 8, 1), end=date(2026, 9, 1), today=date(2026, 8, 7)
+    )
+
+    items, truncated = run_async(_fetch_upcoming_items(db, window, limit=limit))
+
+    assert len(items) == limit
+    assert truncated is True
+
+
+def test_fetch_upcoming_items_not_truncated_when_combined_total_at_limit() -> None:
+    limit = 100
+    episode_rows = [
+        _episode_row(
+            uuid4(),
+            air_date=date(2026, 8, 1) + timedelta(days=i % 28),
+            title=f"E{i}",
+            episode_number=i,
+        )
+        for i in range(50)
+    ]
+    movie_rows = [
+        _movie_row(
+            uuid4(),
+            release_date=date(2026, 8, 1) + timedelta(days=i % 28),
+            name=f"Film {i}",
+        )
+        for i in range(50)
+    ]
+    episode_result = MagicMock()
+    episode_result.all.return_value = episode_rows
+    movie_result = MagicMock()
+    movie_result.all.return_value = movie_rows
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[episode_result, movie_result])
+    window = UpcomingWindow(
+        start=date(2026, 8, 1), end=date(2026, 9, 1), today=date(2026, 8, 7)
+    )
+
+    items, truncated = run_async(_fetch_upcoming_items(db, window, limit=limit))
+
+    assert len(items) == limit
+    assert truncated is False
+
+
 def test_fetch_upcoming_items_not_truncated_when_both_sources_under_cap() -> None:
     episode_result = MagicMock()
     episode_result.all.return_value = [
@@ -344,9 +446,9 @@ def test_explicit_window_honors_both_bounds() -> None:
 
 def test_explicit_window_fills_missing_side_with_default_offset() -> None:
     today = local_today()
-    start_only = explicit_window(date(2026, 1, 1), None)
+    start_only = explicit_window(today - timedelta(days=1), None)
     assert start_only.end == today + timedelta(days=DEFAULT_FUTURE_DAYS)
-    end_only = explicit_window(None, date(2026, 12, 31))
+    end_only = explicit_window(None, today + timedelta(days=1))
     assert end_only.start == today - timedelta(days=DEFAULT_PAST_DAYS)
 
 

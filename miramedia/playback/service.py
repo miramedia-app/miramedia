@@ -124,8 +124,7 @@ class PlaybackService:
         ):
             return existing
 
-        became_completed = completed and (existing is None or not existing.completed)
-        progress = await self.repository.upsert_progress(
+        written = await self.repository.upsert_progress(
             user_id=user_id,
             file_id=data.file_id,
             media_kind=data.media_kind,
@@ -133,7 +132,7 @@ class PlaybackService:
             duration_ms=data.duration_ms,
             completed=completed,
         )
-        if became_completed:
+        if written.became_completed:
             media_id = await self.repository.get_logical_media_id(
                 file_id=data.file_id,
                 media_kind=data.media_kind,
@@ -144,7 +143,7 @@ class PlaybackService:
                 media_kind="movie" if data.media_kind == MediaKind.movie else "episode",
                 media_id=media_id,
             )
-        return progress
+        return written.progress
 
     async def delete_progress(self, *, user_id: UUID, file_id: UUID) -> None:
         await self.repository.delete_progress(user_id=user_id, file_id=file_id)
@@ -211,20 +210,51 @@ class PlaybackService:
     ) -> WatchState:
         media_kind = MediaKind(data.media_kind)
         await self._resolve_logical_media(media_kind, data.media_id)
-        state = await self.repository.set_watched(
+        if data.clear_progress_file_id is None:
+            state = await self.repository.set_watched(
+                user_id=user_id,
+                media_kind=media_kind,
+                media_id=data.media_id,
+                watched=data.watched,
+            )
+            if data.watched:
+                await auto_remove_watched_from_lists(
+                    self.repository.db,
+                    user_id=user_id,
+                    media_kind="movie" if media_kind == MediaKind.movie else "episode",
+                    media_id=data.media_id,
+                )
+            return state
+
+        await self._resolve_file(data.clear_progress_file_id, media_kind)
+        logical_id = await self.repository.get_logical_media_id(
+            file_id=data.clear_progress_file_id,
+            media_kind=media_kind,
+        )
+        if logical_id != data.media_id:
+            msg = "Playback progress not found"
+            raise NotFoundError(msg)
+
+        list_kind = "movie" if media_kind == MediaKind.movie else "episode"
+
+        async def _before_commit() -> None:
+            if data.watched:
+                await auto_remove_watched_from_lists(
+                    self.repository.db,
+                    user_id=user_id,
+                    media_kind=list_kind,
+                    media_id=data.media_id,
+                    commit=False,
+                )
+
+        return await self.repository.set_watched_clearing_progress(
             user_id=user_id,
             media_kind=media_kind,
             media_id=data.media_id,
             watched=data.watched,
+            clear_progress_file_id=data.clear_progress_file_id,
+            before_commit=_before_commit,
         )
-        if data.watched:
-            await auto_remove_watched_from_lists(
-                self.repository.db,
-                user_id=user_id,
-                media_kind="movie" if media_kind == MediaKind.movie else "episode",
-                media_id=data.media_id,
-            )
-        return state
 
     async def clear_watched_override(
         self,

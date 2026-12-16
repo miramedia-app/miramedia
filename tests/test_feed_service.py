@@ -18,6 +18,7 @@ from miramedia.feeds.repository import (
     FeedRepository,
     FeedSourceClaim,
     feed_item_identity,
+    poll_retry_backoff_seconds,
 )
 from miramedia.feeds.schemas import FeedDecision, FeedEnvelope
 from miramedia.feeds.service import FeedObserveService
@@ -99,6 +100,27 @@ def _envelope(
     )
 
 
+class _StoredFeedSource:
+    def __init__(
+        self,
+        *,
+        backend: str,
+        indexer_key: str,
+        protocol: str,
+        enabled: bool,
+        source_id: UUID | None = None,
+        watermark_pub_date: datetime | None = None,
+        watermark_guid: str | None = None,
+    ) -> None:
+        self.id = source_id or uuid4()
+        self.backend = backend
+        self.indexer_key = indexer_key
+        self.protocol = protocol
+        self.enabled = enabled
+        self.watermark_pub_date = watermark_pub_date
+        self.watermark_guid = watermark_guid
+
+
 class RecordingFeedRepository:
     """Records repository calls without touching the database."""
 
@@ -107,6 +129,7 @@ class RecordingFeedRepository:
         self.claimed_source: FeedSourceClaim | None = None
         self.existing_identities: set[FeedItemIdentity] = set()
         self.bulk_inserted_identities: set[FeedItemIdentity] | None = None
+        self.sources: dict[tuple[str, str], _StoredFeedSource] = {}
 
     def _record(self, name: str, *args, **kwargs) -> None:
         self.calls.append((name, args, kwargs))
@@ -114,17 +137,72 @@ class RecordingFeedRepository:
     def call_names(self) -> list[str]:
         return [name for name, _, _ in self.calls]
 
+    def enabled_keys(self, backend: str) -> set[str]:
+        return {
+            key
+            for (b, key), stored in self.sources.items()
+            if b == backend and stored.enabled
+        }
+
+    def seed_source(
+        self,
+        *,
+        backend: str,
+        indexer_key: str,
+        protocol: str = "torznab",
+        enabled: bool = True,
+        watermark_pub_date: datetime | None = None,
+        watermark_guid: str | None = None,
+    ) -> _StoredFeedSource:
+        stored = _StoredFeedSource(
+            backend=backend,
+            indexer_key=indexer_key,
+            protocol=protocol,
+            enabled=enabled,
+            watermark_pub_date=watermark_pub_date,
+            watermark_guid=watermark_guid,
+        )
+        self.sources[(backend, indexer_key)] = stored
+        return stored
+
     async def upsert_source(self, **kwargs):
         self._record("upsert_source", kwargs=kwargs)
+        backend = kwargs["backend"]
+        indexer_key = kwargs["indexer_key"]
+        key = (backend, indexer_key)
+        existing = self.sources.get(key)
+        stored = _StoredFeedSource(
+            backend=backend,
+            indexer_key=indexer_key,
+            protocol=kwargs["protocol"],
+            enabled=kwargs.get("enabled", True),
+            source_id=existing.id if existing else None,
+            watermark_pub_date=existing.watermark_pub_date if existing else None,
+            watermark_guid=existing.watermark_guid if existing else None,
+        )
+        self.sources[key] = stored
 
     async def disable_sources_not_in(
         self, backend: str, indexer_keys: set[str]
     ) -> None:
         self._record("disable_sources_not_in", backend, indexer_keys)
+        if not indexer_keys:
+            for (b, _key), stored in self.sources.items():
+                if b == backend:
+                    stored.enabled = False
+        else:
+            for (b, key), stored in self.sources.items():
+                if b == backend and key not in indexer_keys:
+                    stored.enabled = False
 
     async def claim_source(self, lease_owner: str) -> FeedSourceClaim | None:
         self._record("claim_source", lease_owner)
         if self.claimed_source is None:
+            return None
+        stored = self.sources.get(
+            (self.claimed_source.backend, self.claimed_source.indexer_key)
+        )
+        if stored is not None and not stored.enabled:
             return None
         return FeedSourceClaim(
             id=self.claimed_source.id,
@@ -283,6 +361,8 @@ def test_poll_once_syncs_and_returns_when_no_source_claimed():
     assert repo.call_names() == [
         "upsert_source",
         "disable_sources_not_in",
+        "disable_sources_not_in",
+        "disable_sources_not_in",
         "claim_source",
     ]
     poll_source.assert_not_awaited()
@@ -307,6 +387,8 @@ def test_sync_sources_jackett_upserts_and_disables_stale():
     assert repo.call_names() == [
         "upsert_source",
         "upsert_source",
+        "disable_sources_not_in",
+        "disable_sources_not_in",
         "disable_sources_not_in",
     ]
     assert repo.calls[0][2]["kwargs"] == {
@@ -335,14 +417,22 @@ def test_sync_sources_prowlarr_upserts_and_disables_stale():
         _run(svc.sync_sources())
 
     assert repo.call_names() == [
+        "disable_sources_not_in",
         "upsert_source",
         "upsert_source",
         "disable_sources_not_in",
+        "disable_sources_not_in",
     ]
-    assert repo.calls[0][2]["kwargs"]["backend"] == "prowlarr"
-    assert repo.calls[0][2]["kwargs"]["indexer_key"] == "7"
-    assert repo.calls[0][2]["kwargs"]["protocol"] == "newznab"
-    assert repo.calls[2][1] == ("prowlarr", {"7", "9"})
+    upsert_calls = [call for call in repo.calls if call[0] == "upsert_source"]
+    assert upsert_calls[0][2]["kwargs"]["backend"] == "prowlarr"
+    assert upsert_calls[0][2]["kwargs"]["indexer_key"] == "7"
+    assert upsert_calls[0][2]["kwargs"]["protocol"] == "newznab"
+    prowlarr_disable = next(
+        call
+        for call in repo.calls
+        if call[0] == "disable_sources_not_in" and call[1][0] == "prowlarr"
+    )
+    assert prowlarr_disable[1] == ("prowlarr", {"7", "9"})
 
 
 def test_sync_sources_native_torznab_upserts_and_disables_stale():
@@ -369,14 +459,186 @@ def test_sync_sources_native_torznab_upserts_and_disables_stale():
     ):
         _run(svc.sync_sources())
 
-    assert repo.call_names() == ["upsert_source", "disable_sources_not_in"]
-    assert repo.calls[0][2]["kwargs"] == {
+    assert repo.call_names() == [
+        "disable_sources_not_in",
+        "disable_sources_not_in",
+        "upsert_source",
+        "disable_sources_not_in",
+    ]
+    upsert_calls = [call for call in repo.calls if call[0] == "upsert_source"]
+    assert upsert_calls[0][2]["kwargs"] == {
         "backend": "torznab",
         "indexer_key": str(site_id),
         "protocol": "torznab",
         "enabled": True,
     }
-    assert repo.calls[1][1] == ("torznab", {str(site_id)})
+    disable_calls = [call for call in repo.calls if call[0] == "disable_sources_not_in"]
+    assert disable_calls[-1][1] == ("torznab", {str(site_id)})
+
+
+def test_sync_sources_disables_jackett_when_backend_disabled():
+    repo = RecordingFeedRepository()
+    repo.seed_source(backend="jackett", indexer_key="alpha", protocol="torznab")
+    repo.seed_source(backend="jackett", indexer_key="beta", protocol="torznab")
+    svc = _service(repo)
+
+    with patch(
+        "miramedia.feeds.service.MiraMediaConfig",
+        return_value=_feed_config(jackett_enabled=False),
+    ):
+        _run(svc.sync_sources())
+
+    assert repo.enabled_keys("jackett") == set()
+    disable_calls = [call for call in repo.calls if call[0] == "disable_sources_not_in"]
+    assert len(disable_calls) == 3
+    assert disable_calls[0][1] == ("jackett", set())
+
+
+def test_sync_sources_disabling_one_backend_leaves_others_enabled():
+    repo = RecordingFeedRepository()
+    repo.seed_source(backend="jackett", indexer_key="j1")
+    repo.seed_source(backend="prowlarr", indexer_key="42", protocol="newznab")
+    native_id = str(uuid4())
+    repo.seed_source(backend="torznab", indexer_key=native_id)
+    svc = _service(repo)
+    site = IndexerSite(
+        id=UUID(native_id),
+        name="Native",
+        site_type="torznab",
+        url="https://example.test/api",
+        api_key="secret",
+    )
+
+    with (
+        patch(
+            "miramedia.feeds.service.MiraMediaConfig",
+            return_value=_feed_config(
+                jackett_enabled=True,
+                prowlarr_enabled=False,
+                native_enabled=True,
+            ),
+        ),
+        patch(
+            "miramedia.feeds.service.jackett_feed_indexer_keys",
+            return_value=["j1"],
+        ),
+        patch(
+            "miramedia.feeds.service.list_native_torznab_sites",
+            AsyncMock(return_value=[site]),
+        ),
+    ):
+        _run(svc.sync_sources())
+
+    assert repo.enabled_keys("jackett") == {"j1"}
+    assert repo.enabled_keys("prowlarr") == set()
+    assert repo.enabled_keys("torznab") == {native_id}
+    disable_backends = [
+        call[1][0] for call in repo.calls if call[0] == "disable_sources_not_in"
+    ]
+    assert "prowlarr" in disable_backends
+
+
+def test_sync_sources_reenable_restores_only_current_indexers():
+    repo = RecordingFeedRepository()
+    watermark = datetime(2024, 3, 15, tzinfo=UTC)
+    repo.seed_source(
+        backend="jackett",
+        indexer_key="stale",
+        watermark_pub_date=watermark,
+        watermark_guid="wm-keep",
+    )
+    repo.seed_source(backend="jackett", indexer_key="live")
+    svc = _service(repo)
+
+    with (
+        patch(
+            "miramedia.feeds.service.MiraMediaConfig",
+            return_value=_feed_config(jackett_enabled=False),
+        ),
+    ):
+        _run(svc.sync_sources())
+    assert repo.enabled_keys("jackett") == set()
+
+    with (
+        patch(
+            "miramedia.feeds.service.MiraMediaConfig",
+            return_value=_feed_config(jackett_enabled=True),
+        ),
+        patch(
+            "miramedia.feeds.service.jackett_feed_indexer_keys",
+            return_value=["live"],
+        ),
+    ):
+        _run(svc.sync_sources())
+
+    assert repo.enabled_keys("jackett") == {"live"}
+    stale = repo.sources[("jackett", "stale")]
+    assert stale.enabled is False
+    assert stale.watermark_pub_date == watermark
+    assert stale.watermark_guid == "wm-keep"
+    live = repo.sources[("jackett", "live")]
+    assert live.enabled is True
+
+
+def test_sync_sources_all_backends_disabled():
+    repo = RecordingFeedRepository()
+    repo.seed_source(backend="jackett", indexer_key="j1")
+    repo.seed_source(backend="prowlarr", indexer_key="9", protocol="newznab")
+    repo.seed_source(backend="torznab", indexer_key="native-1")
+    svc = _service(repo)
+
+    with patch(
+        "miramedia.feeds.service.MiraMediaConfig",
+        return_value=_feed_config(),
+    ):
+        _run(svc.sync_sources())
+
+    assert repo.enabled_keys("jackett") == set()
+    assert repo.enabled_keys("prowlarr") == set()
+    assert repo.enabled_keys("torznab") == set()
+    assert repo.call_names() == [
+        "disable_sources_not_in",
+        "disable_sources_not_in",
+        "disable_sources_not_in",
+    ]
+
+
+def test_sync_sources_never_configured_leaves_empty_store_unchanged():
+    repo = RecordingFeedRepository()
+    svc = _service(repo)
+
+    with patch(
+        "miramedia.feeds.service.MiraMediaConfig",
+        return_value=_feed_config(),
+    ):
+        _run(svc.sync_sources())
+
+    assert repo.sources == {}
+    assert len(repo.calls) == 3
+
+
+def test_poll_once_does_not_claim_disabled_backend_source():
+    repo = RecordingFeedRepository()
+    stored = repo.seed_source(backend="jackett", indexer_key="idx-a", enabled=False)
+    repo.claimed_source = _source(
+        id=stored.id,
+        backend="jackett",
+        indexer_key="idx-a",
+    )
+    svc = _service(repo)
+
+    with (
+        patch(
+            "miramedia.feeds.service.MiraMediaConfig",
+            return_value=_feed_config(jackett_enabled=False),
+        ),
+        patch.object(svc, "_poll_source", AsyncMock()) as poll_source,
+    ):
+        _run(svc.poll_once())
+
+    assert repo.call_names()[-1] == "claim_source"
+    assert repo.call_names().count("disable_sources_not_in") == 3
+    poll_source.assert_not_awaited()
 
 
 def test_poll_once_claims_source_and_polls():
@@ -405,11 +667,12 @@ def test_poll_once_claims_source_and_polls():
     assert polled.lease_owner == "lease-owner-1"
 
 
-def test_poll_once_releases_lease_when_poll_raises():
+def test_poll_once_records_hold_when_poll_raises():
     repo = RecordingFeedRepository()
     source = _source()
     repo.claimed_source = source
     svc = _service(repo)
+    svc.db.rollback = AsyncMock()
 
     async def _boom(_claim: FeedSourceClaim) -> None:
         msg = "poll failed"
@@ -427,9 +690,64 @@ def test_poll_once_releases_lease_when_poll_raises():
         with pytest.raises(RuntimeError, match="poll failed"):
             _run(svc.poll_once())
 
-    assert repo.call_names() == ["claim_source", "release_lease"]
+    assert repo.call_names() == ["claim_source", "record_poll_hold"]
     assert repo.calls[1][2]["lease_owner"] == "lease-owner-1"
+    assert repo.calls[1][2]["reason"] == "poll failed"
+    svc.db.rollback.assert_awaited_once()
     assert svc.db.commit.await_count == 2
+
+
+def test_poll_once_preserves_poll_error_when_recovery_rollbacks_fail():
+    poll_error = RuntimeError("poll failed")
+    recovery_rollback_error = OSError("recovery rollback failed")
+
+    async def _boom(_claim: FeedSourceClaim) -> None:
+        raise poll_error
+
+    repo = RecordingFeedRepository()
+    source = _source()
+    repo.claimed_source = source
+    svc = _service(repo)
+    svc.db.rollback = AsyncMock(side_effect=recovery_rollback_error)
+
+    with (
+        patch(
+            "miramedia.feeds.service.MiraMediaConfig",
+            return_value=_feed_config(),
+        ),
+        patch.object(FeedRepository, "lease_owner_id", return_value="lease-owner-1"),
+        patch.object(svc, "sync_sources", AsyncMock()),
+        patch.object(svc, "_poll_source", _boom),
+    ):
+        with pytest.raises(RuntimeError) as raised:
+            _run(svc.poll_once())
+
+    assert raised.value is poll_error
+    assert repo.call_names() == ["claim_source"]
+    svc.db.rollback.assert_awaited_once()
+
+    repo = RecordingFeedRepository()
+    source = _source()
+    repo.claimed_source = source
+    svc = _service(repo)
+    svc.db.rollback = AsyncMock(side_effect=[None, recovery_rollback_error])
+    svc.db.commit = AsyncMock(side_effect=[None, RuntimeError("hold commit failed")])
+
+    with (
+        patch(
+            "miramedia.feeds.service.MiraMediaConfig",
+            return_value=_feed_config(),
+        ),
+        patch.object(FeedRepository, "lease_owner_id", return_value="lease-owner-1"),
+        patch.object(svc, "sync_sources", AsyncMock()),
+        patch.object(svc, "_poll_source", _boom),
+    ):
+        with pytest.raises(RuntimeError) as raised:
+            _run(svc.poll_once())
+
+    assert raised.value is poll_error
+    assert repo.call_names() == ["claim_source", "record_poll_hold"]
+    assert svc.db.rollback.await_count == 2
 
 
 def test_poll_once_commits_lease_before_poll():
@@ -881,6 +1199,146 @@ def test_poll_source_skips_duplicate_redacted_url_from_db():
     assert bulk_calls[0][2]["observations"] == []
 
 
+_CREDENTIAL_HOST = "credential-tracker.example"
+_SYNTH_CRED_USER = "synthetic_poll_user"
+_SYNTH_CRED_PASS = "synthetic_poll_pass"
+
+
+def _http_download_url(*, user: str, password: str, path: str = "/download") -> str:
+    return f"http://{user}:{password}@{_CREDENTIAL_HOST}{path}"
+
+
+def test_poll_source_credential_observation_stores_safe_url():
+    repo = RecordingFeedRepository()
+    source = _source()
+    original = _http_download_url(user=_SYNTH_CRED_USER, password=_SYNTH_CRED_PASS)
+    envelope = _envelope(
+        guid=None,
+        info_hash=None,
+        download_url=original,
+        title="Credential URL Release 2020 1080p",
+    )
+
+    _poll_with_envelopes(repo, source, [envelope])
+
+    bulk_calls = [call for call in repo.calls if call[0] == "bulk_insert_observations"]
+    observations = bulk_calls[0][2]["observations"]
+    assert len(observations) == 1
+    stored = observations[0].download_url_redacted
+    assert _SYNTH_CRED_USER not in stored
+    assert _SYNTH_CRED_PASS not in stored
+    assert stored == f"http://{_CREDENTIAL_HOST}/download"
+    assert observations[0].envelope.result.download_url == original
+
+
+def test_poll_source_credential_same_path_different_userinfo_one_observation():
+    repo = RecordingFeedRepository()
+    source = _source()
+    first = _envelope(
+        guid=None,
+        info_hash=None,
+        download_url=_http_download_url(user="first_user", password="first_pass"),
+        title="First Credential Release 2020 1080p",
+    )
+    second = _envelope(
+        guid=None,
+        info_hash=None,
+        download_url=_http_download_url(user="second_user", password="second_pass"),
+        title="Second Credential Release 2020 1080p",
+    )
+
+    _poll_with_envelopes(repo, source, [first, second])
+
+    bulk_calls = [call for call in repo.calls if call[0] == "bulk_insert_observations"]
+    observations = bulk_calls[0][2]["observations"]
+    assert len(observations) == 1
+    assert (
+        observations[0].envelope.result.title == "First Credential Release 2020 1080p"
+    )
+
+
+def test_poll_source_credential_skips_duplicate_clean_url_from_db():
+    repo = RecordingFeedRepository()
+    clean = f"http://{_CREDENTIAL_HOST}/download"
+    repo.existing_identities = {FeedItemIdentity("url", clean)}
+    source = _source()
+    envelope = _envelope(
+        guid=None,
+        info_hash=None,
+        download_url=_http_download_url(
+            user=_SYNTH_CRED_USER, password=_SYNTH_CRED_PASS
+        ),
+    )
+
+    _poll_with_envelopes(repo, source, [envelope])
+
+    bulk_calls = [call for call in repo.calls if call[0] == "bulk_insert_observations"]
+    assert bulk_calls[0][2]["observations"] == []
+
+
+def test_poll_source_credential_guid_priority_over_url_userinfo():
+    repo = RecordingFeedRepository()
+    source = _source()
+    envelope = _envelope(
+        guid="guid-with-credential-url",
+        info_hash=None,
+        download_url=_http_download_url(
+            user=_SYNTH_CRED_USER, password=_SYNTH_CRED_PASS
+        ),
+    )
+
+    _poll_with_envelopes(repo, source, [envelope])
+
+    lookup_calls = [
+        call for call in repo.calls if call[0] == "lookup_existing_identities"
+    ]
+    identities = lookup_calls[0][2]["identities"]
+    assert identities == [FeedItemIdentity("guid", "guid-with-credential-url")]
+
+
+def test_poll_source_credential_info_hash_priority_over_url_userinfo():
+    repo = RecordingFeedRepository()
+    source = _source()
+    envelope = _envelope(
+        guid=None,
+        info_hash="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        download_url=_http_download_url(
+            user=_SYNTH_CRED_USER, password=_SYNTH_CRED_PASS
+        ),
+    )
+
+    _poll_with_envelopes(repo, source, [envelope])
+
+    lookup_calls = [
+        call for call in repo.calls if call[0] == "lookup_existing_identities"
+    ]
+    identities = lookup_calls[0][2]["identities"]
+    assert identities == [
+        FeedItemIdentity("info_hash", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
+    ]
+
+
+def test_poll_source_credential_legacy_userinfo_url_does_not_match_clean():
+    legacy = _http_download_url(user="legacy_user", password="legacy_pass")
+    repo = RecordingFeedRepository()
+    repo.existing_identities = {FeedItemIdentity("url", legacy)}
+    source = _source()
+    envelope = _envelope(
+        guid=None,
+        info_hash=None,
+        download_url=legacy,
+    )
+
+    _poll_with_envelopes(repo, source, [envelope])
+
+    bulk_calls = [call for call in repo.calls if call[0] == "bulk_insert_observations"]
+    observations = bulk_calls[0][2]["observations"]
+    assert len(observations) == 1
+    assert (
+        observations[0].download_url_redacted == f"http://{_CREDENTIAL_HOST}/download"
+    )
+
+
 def test_poll_source_mixed_new_and_existing_page_inserts_only_new():
     repo = RecordingFeedRepository()
     repo.existing_identities = {FeedItemIdentity("guid", "old-guid")}
@@ -968,3 +1426,270 @@ def test_poll_source_uses_bounded_repository_calls_for_large_page():
     assert len(lookup_calls) == 1
     assert len(bulk_calls) == 1
     assert len(bulk_calls[0][2]["observations"]) == 500
+
+
+class _ScheduledFeedSource:
+    def __init__(
+        self,
+        *,
+        backend: str,
+        indexer_key: str,
+        protocol: str = "torznab",
+        enabled: bool = True,
+        source_id: UUID | None = None,
+        last_success_at: datetime | None = None,
+        next_poll_at: datetime | None = None,
+        consecutive_failures: int = 0,
+    ) -> None:
+        self.id = source_id or uuid4()
+        self.backend = backend
+        self.indexer_key = indexer_key
+        self.protocol = protocol
+        self.enabled = enabled
+        self.last_success_at = last_success_at
+        self.next_poll_at = next_poll_at
+        self.consecutive_failures = consecutive_failures
+        self.watermark_pub_date = None
+        self.watermark_guid = None
+        self.lease_owner: str | None = None
+        self.lease_until: datetime | None = None
+
+
+class SchedulingFeedRepository:
+    """Stateful in-memory scheduler mirroring claim/hold/success rules."""
+
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+        self.sources: list[_ScheduledFeedSource] = []
+        self.calls: list[tuple[str, tuple, dict]] = []
+
+    def _record(self, name: str, *args, **kwargs) -> None:
+        self.calls.append((name, args, kwargs))
+
+    def advance(self, seconds: int) -> None:
+        self.now = self.now + timedelta(seconds=seconds)
+
+    def add_source(self, **kwargs) -> _ScheduledFeedSource:
+        stored = _ScheduledFeedSource(**kwargs)
+        self.sources.append(stored)
+        return stored
+
+    async def upsert_source(self, **kwargs) -> None:
+        self._record("upsert_source", kwargs=kwargs)
+        key = (kwargs["backend"], kwargs["indexer_key"])
+        for stored in self.sources:
+            if (stored.backend, stored.indexer_key) == key:
+                stored.protocol = kwargs["protocol"]
+                stored.enabled = kwargs.get("enabled", True)
+                return
+        self.add_source(**kwargs)
+
+    async def disable_sources_not_in(
+        self, backend: str, indexer_keys: set[str]
+    ) -> None:
+        self._record("disable_sources_not_in", backend, indexer_keys)
+        if not indexer_keys:
+            for stored in self.sources:
+                if stored.backend == backend:
+                    stored.enabled = False
+        else:
+            for stored in self.sources:
+                if stored.backend == backend and stored.indexer_key not in indexer_keys:
+                    stored.enabled = False
+
+    async def claim_source(self, lease_owner: str) -> FeedSourceClaim | None:
+        self._record("claim_source", lease_owner)
+        eligible = [
+            source
+            for source in self.sources
+            if source.enabled
+            and (source.lease_until is None or source.lease_until < self.now)
+            and (source.next_poll_at is None or source.next_poll_at <= self.now)
+        ]
+        eligible.sort(
+            key=lambda source: (
+                source.next_poll_at is not None,
+                source.next_poll_at or datetime.min.replace(tzinfo=UTC),
+                source.last_success_at is not None,
+                source.last_success_at or datetime.min.replace(tzinfo=UTC),
+                str(source.id),
+            )
+        )
+        if not eligible:
+            return None
+        picked = eligible[0]
+        picked.lease_owner = lease_owner
+        picked.lease_until = self.now + timedelta(seconds=120)
+        return FeedSourceClaim(
+            id=picked.id,
+            backend=picked.backend,
+            indexer_key=picked.indexer_key,
+            protocol=picked.protocol,
+            watermark_pub_date=picked.watermark_pub_date,
+            watermark_guid=picked.watermark_guid,
+            lease_owner=lease_owner,
+        )
+
+    async def record_poll_hold(
+        self,
+        source_id: UUID,
+        *,
+        lease_owner: str,
+        reason: str,
+        increment_failures: bool = True,
+    ) -> bool:
+        self._record(
+            "record_poll_hold",
+            source_id,
+            lease_owner=lease_owner,
+            reason=reason,
+            increment_failures=increment_failures,
+        )
+        stored = next((s for s in self.sources if s.id == source_id), None)
+        if stored is None or stored.lease_owner != lease_owner:
+            return False
+        failure_count = stored.consecutive_failures + (1 if increment_failures else 0)
+        if increment_failures:
+            stored.consecutive_failures += 1
+        delay = poll_retry_backoff_seconds(
+            failure_count if increment_failures else max(stored.consecutive_failures, 1)
+        )
+        stored.next_poll_at = self.now + timedelta(seconds=delay)
+        stored.lease_owner = None
+        stored.lease_until = None
+        return True
+
+    async def record_poll_success(
+        self,
+        source_id: UUID,
+        *,
+        lease_owner: str,
+        watermark_pub_date: datetime | None,
+        watermark_guid: str | None,
+    ) -> bool:
+        self._record(
+            "record_poll_success",
+            source_id,
+            lease_owner=lease_owner,
+            watermark_pub_date=watermark_pub_date,
+            watermark_guid=watermark_guid,
+        )
+        stored = next((s for s in self.sources if s.id == source_id), None)
+        if stored is None or stored.lease_owner != lease_owner:
+            return False
+        stored.consecutive_failures = 0
+        stored.next_poll_at = self.now
+        stored.last_success_at = self.now
+        stored.watermark_pub_date = watermark_pub_date
+        stored.watermark_guid = watermark_guid
+        stored.lease_owner = None
+        stored.lease_until = None
+        return True
+
+    async def release_lease(self, source_id: UUID, *, lease_owner: str) -> bool:
+        self._record("release_lease", source_id, lease_owner=lease_owner)
+        stored = next((s for s in self.sources if s.id == source_id), None)
+        if stored is None or stored.lease_owner != lease_owner:
+            return False
+        stored.lease_owner = None
+        stored.lease_until = None
+        return True
+
+
+def test_scheduling_repository_failed_source_yields_to_healthy_peer():
+    now = datetime(2026, 10, 16, 12, 0, tzinfo=UTC)
+    repo = SchedulingFeedRepository(now)
+    failed = repo.add_source(
+        backend="jackett",
+        indexer_key="a",
+        source_id=UUID("00000000-0000-0000-0000-000000000001"),
+    )
+    repo.add_source(
+        backend="jackett",
+        indexer_key="b",
+        source_id=UUID("00000000-0000-0000-0000-000000000002"),
+    )
+
+    claim_a = _run(repo.claim_source("worker"))
+    assert claim_a is not None
+    assert claim_a.indexer_key == "a"
+    _run(
+        repo.record_poll_hold(
+            failed.id,
+            lease_owner="worker",
+            reason="HTTP 503",
+        )
+    )
+    assert failed.next_poll_at == now + timedelta(seconds=60)
+
+    claim_b = _run(repo.claim_source("worker"))
+    assert claim_b is not None
+    assert claim_b.indexer_key == "b"
+
+    claim_while_backing_off = _run(repo.claim_source("worker"))
+    assert claim_while_backing_off is None
+
+    repo.advance(60)
+    claim_a_again = _run(repo.claim_source("worker"))
+    assert claim_a_again is not None
+    assert claim_a_again.indexer_key == "a"
+
+    _run(
+        repo.record_poll_success(
+            failed.id,
+            lease_owner="worker",
+            watermark_pub_date=None,
+            watermark_guid=None,
+        )
+    )
+    assert failed.consecutive_failures == 0
+    assert failed.next_poll_at == repo.now
+
+
+def test_scheduling_repository_stale_lease_owner_does_not_mutate_source():
+    now = datetime(2026, 10, 16, 12, 0, tzinfo=UTC)
+    repo = SchedulingFeedRepository(now)
+    source = repo.add_source(backend="jackett", indexer_key="a")
+    _run(repo.claim_source("worker-a"))
+    before = source.next_poll_at
+
+    applied = _run(
+        repo.record_poll_hold(
+            source.id,
+            lease_owner="stale-owner",
+            reason="HTTP 503",
+        )
+    )
+    assert applied is False
+    assert source.lease_owner == "worker-a"
+    assert source.next_poll_at == before
+
+
+def test_sync_sources_reenable_does_not_clear_next_poll_at():
+    now = datetime(2026, 10, 16, 12, 0, tzinfo=UTC)
+    repo = SchedulingFeedRepository(now)
+    held_until = now + timedelta(minutes=30)
+    stored = repo.add_source(
+        backend="jackett",
+        indexer_key="live",
+        enabled=False,
+        next_poll_at=held_until,
+        consecutive_failures=2,
+    )
+    svc = _service(repo)  # type: ignore[arg-type]
+
+    with (
+        patch(
+            "miramedia.feeds.service.MiraMediaConfig",
+            return_value=_feed_config(jackett_enabled=True),
+        ),
+        patch(
+            "miramedia.feeds.service.jackett_feed_indexer_keys",
+            return_value=["live"],
+        ),
+    ):
+        _run(svc.sync_sources())
+
+    assert stored.enabled is True
+    assert stored.next_poll_at == held_until
+    assert stored.consecutive_failures == 2

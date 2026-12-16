@@ -71,6 +71,7 @@ async def sync_import_queue_item(
                     "bucket_rank": stmt.excluded.bucket_rank,
                     "sort_at": stmt.excluded.sort_at,
                     "payload": stmt.excluded.payload,
+                    "search_fields": stmt.excluded.search_fields,
                 },
             )
             await db.execute(stmt, rows)

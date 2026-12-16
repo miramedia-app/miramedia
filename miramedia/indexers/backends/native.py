@@ -16,6 +16,7 @@ from miramedia.cloudflare import get_cloudflare_bypass
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.backends.generic import GenericIndexer
 from miramedia.indexers.config import TorznabSiteConfig
+from miramedia.indexers.metrics import inc_site_search
 from miramedia.indexers.schemas import IndexerQueryResult, IndexerSiteRead
 from miramedia.indexers.sites import get_preloaded_sites
 from miramedia.indexers.sites.base import BaseSite
@@ -185,6 +186,9 @@ class NativeIndexer(GenericIndexer):
                     site_name, site_id = futures[future]
                     try:
                         site_results = future.result()
+                        inc_site_search(
+                            site_name, "results" if site_results else "empty"
+                        )
                         if site_results:
                             results.extend(site_results)
                             if site_id is not None:
@@ -197,6 +201,7 @@ class NativeIndexer(GenericIndexer):
                                     "on_site_result callback failed for %s", site_name
                                 )
                     except Exception:
+                        inc_site_search(site_name, "error")
                         log.exception(
                             "Native indexer: search failed for site '%s'",
                             site_name,
@@ -213,6 +218,7 @@ class NativeIndexer(GenericIndexer):
                 # so the SSE stream completes, and drop their results.
                 for f, (site_name, _sid) in futures.items():
                     if not f.done():
+                        inc_site_search(site_name, "timeout")
                         log.warning(
                             "Native indexer: site '%s' exceeded %.0fs fan-out "
                             "budget; dropping",

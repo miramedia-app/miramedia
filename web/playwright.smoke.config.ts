@@ -40,6 +40,10 @@ export default defineConfig({
     url: `${HOST}/api/v1/health`,
     reuseExistingServer: false,
     timeout: 240_000,
+    // The default is SIGKILL, which skips smoke_stack.py's cleanup: the
+    // disposable database and the credentials file would stay behind, and the
+    // next run would refuse to start.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 },
     env: {
       ...process.env,
       PYTHONPATH: REPO_ROOT,

@@ -2,7 +2,7 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from miramedia.auth.users import (
     CurrentUserDep,
@@ -42,23 +42,56 @@ router = APIRouter(
 # --------------------------------
 
 
-@router.get("")
+@router.get(
+    "",
+    responses={
+        200: {
+            "headers": {
+                "X-Total-Count": {
+                    "description": (
+                        "Count of requests that match the owner, status, and "
+                        "media type filters, before pagination."
+                    ),
+                    "schema": {"type": "integer", "minimum": 0},
+                }
+            }
+        }
+    },
+)
 async def list_requests(
     request_service: request_service_dep,
     user: CurrentUserDep,
+    response: Response,
     request_status: Annotated[RequestStatus | None, Query(alias="status")] = None,
     media_type: Annotated[MediaType | None, Query()] = None,
     mine: Annotated[bool, Query()] = False,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[MediaRequest]:
+    """List one page of requests.
+
+    The body stays a JSON array. ``limit`` defaults to 100 (min 1, max 500)
+    and ``offset`` defaults to 0. ``X-Total-Count`` is the filtered total
+    before that page, not the global pending count.
+    """
     if user.is_superuser and not mine:
         requested_by = None
     else:
         requested_by = UUID(str(user.id))
-    return await request_service.list_requests(
+    rows = await request_service.list_requests(
+        status=request_status,
+        media_type=media_type,
+        requested_by_id=requested_by,
+        limit=limit,
+        offset=offset,
+    )
+    total = await request_service.count_requests(
         status=request_status,
         media_type=media_type,
         requested_by_id=requested_by,
     )
+    response.headers["X-Total-Count"] = str(total)
+    return rows
 
 
 @router.get("/count")
@@ -153,7 +186,7 @@ async def approve_request(
     try:
         from miramedia.scheduler import fulfill_approved_requests_task
 
-        await fulfill_approved_requests_task.kiq()
+        await fulfill_approved_requests_task.enqueue()
     except Exception:
         log.warning("Could not trigger immediate request fulfillment task")
     return result

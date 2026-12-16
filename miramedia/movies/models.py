@@ -54,6 +54,7 @@ class Movie(Base):
         default=None, nullable=True
     )
     skipped: Mapped[bool] = mapped_column(default=False, index=True)
+    prune_exempt: Mapped[bool] = mapped_column(default=False, nullable=False)
     vote_average: Mapped[float | None] = mapped_column(default=None)
     content_rating: Mapped[str | None] = mapped_column(default=None)
     runtime: Mapped[int | None] = mapped_column(default=None)

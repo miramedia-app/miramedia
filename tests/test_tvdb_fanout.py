@@ -138,7 +138,7 @@ def test_search_movie_query_avoids_detail_fanout(
     monkeypatch: pytest.MonkeyPatch, movie_count: int
 ) -> None:
     provider = _tvdb_provider()
-    client = _CountingDelayedClient(delay_seconds=0.01)
+    client = _CountingDelayedClient(delay_seconds=0)
     _attach_client(provider, client)
     monkeypatch.setattr(
         provider,
@@ -146,19 +146,18 @@ def test_search_movie_query_avoids_detail_fanout(
         lambda **_k: client.search(f"movies:{movie_count}"),
     )
 
-    elapsed, results = _elapsed_for(lambda: provider.search_movie("inception"))
+    results = provider.search_movie("inception")
 
     assert len(results) == movie_count
+    # The call log is the fan-out guard: one request, no per-movie detail calls.
     assert client.calls == ["search"]
-    # Serial fan-out would sleep once for search plus once per movie detail.
-    assert elapsed < (movie_count + 1) * client.delay_seconds
 
 
 def test_search_movie_trending_avoids_detail_fanout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     provider = _tvdb_provider()
-    client = _CountingDelayedClient(delay_seconds=0.01)
+    client = _CountingDelayedClient(delay_seconds=0)
     _attach_client(provider, client)
     monkeypatch.setattr(
         provider,
@@ -166,12 +165,11 @@ def test_search_movie_trending_avoids_detail_fanout(
         client.get_all_movies,
     )
 
-    elapsed, results = _elapsed_for(lambda: provider.search_movie(None))
+    results = provider.search_movie(None)
 
     assert len(results) == 20
+    # The call log is the fan-out guard: one request, no per-movie detail calls.
     assert client.calls == ["get_all_movies"]
-    # Serial fan-out would sleep once for the list plus once per movie detail.
-    assert elapsed < 21 * client.delay_seconds
 
 
 def test_search_movie_query_preserves_order(

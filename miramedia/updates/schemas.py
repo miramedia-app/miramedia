@@ -3,14 +3,14 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel
+from miramedia.core.schemas import ResponseModel
 
 
 class UpdateChannel(StrEnum):
     stable = "stable"
 
 
-class UpdateInfo(BaseModel):
+class UpdateInfo(ResponseModel):
     enabled: bool
     current_version: str | None
     latest_version: str | None
@@ -22,7 +22,7 @@ class UpdateInfo(BaseModel):
     repo: str
 
 
-class VersionInfo(BaseModel):
+class VersionInfo(ResponseModel):
     version: str | None
     image: str | None
     base_path: str | None

@@ -14,14 +14,13 @@ import { MediaGridControls } from "@/components/media-grid-controls";
 import type { ActiveFilter, FacetDef } from "@/components/data-list";
 import { MediaPagination } from "@/components/media-pagination";
 import { VirtualMediaGrid } from "@/components/virtual-media-grid";
-import apiClient from "@/lib/api/client";
+import { apiFetchResponse } from "@/lib/api/fetch";
+import { getGetAllShowsUrl, getShowFacets } from "@/lib/api/gen/endpoints/shows/shows";
 import { useShowPrefetch } from "@/lib/use-media-prefetch";
-import type { components, paths } from "@/lib/api/api";
+import type { GetAllShowsParams, PublicShow } from "@/lib/api/gen/models";
 
-type Show = components["schemas"]["PublicShow"] & {
-  vote_average?: number | null;
-};
-type ShowsQuery = NonNullable<paths["/api/v1/shows"]["get"]["parameters"]["query"]>;
+type Show = PublicShow;
+type ShowsQuery = GetAllShowsParams;
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100, 200];
 
@@ -115,11 +114,7 @@ export default function ShowsPage() {
 
   const facetsQuery = useQuery({
     queryKey: ["shows", "facets"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/shows/facets", { signal });
-      if (error) throw error;
-      return data ?? { libraries: [], genres: [], decades: [] };
-    },
+    queryFn: ({ signal }) => getShowFacets({ signal }),
     staleTime: 5 * 60 * 1000,
     retry: 0,
   });
@@ -134,17 +129,12 @@ export default function ShowsPage() {
         offset: (currentPage - 1) * pageSize,
         ...(filterParams as Partial<ShowsQuery>),
       };
-      const listRes = await apiClient.GET("/api/v1/shows", {
+      const { data, headers } = await apiFetchResponse<Show[]>(getGetAllShowsUrl(baseQuery), {
+        method: "GET",
         signal,
-        params: { query: baseQuery },
       });
-      if (listRes.error) throw listRes.error;
-      const fallbackTotal = listRes.data?.length ?? 0;
-      const total = Number(listRes.response?.headers?.get("x-total-count") ?? fallbackTotal);
-      return {
-        items: (listRes.data ?? []) as Show[],
-        total,
-      };
+      const total = Number(headers.get("x-total-count") ?? data.length);
+      return { items: data, total };
     },
     placeholderData: (prev) => prev,
     retry: 0,

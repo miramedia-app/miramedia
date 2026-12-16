@@ -32,8 +32,8 @@ signal to check **System → Logs**.
 - Filenames are parsed with `guessit` (plus anime-aware fallbacks): season /
   episode (`S01E01`, `1x01`, absolute numbering), movie video selection,
   subtitle language + forced/SDH flags.
-- Optional mediainfo analysis reads the true height/codec/HDR; otherwise the
-  filename is used.
+- Optional ffprobe analysis reads the true height, codec, and HDR. When
+  ffprobe is missing or fails, the filename is used.
 - Files are **hard-linked** into the library folder. Same-filesystem links
   are instant and idempotent (re-running is safe). Cross-filesystem falls
   back to a copy with a free-space check.

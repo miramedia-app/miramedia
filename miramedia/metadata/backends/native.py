@@ -15,10 +15,14 @@ from urllib3.util.retry import Retry
 import miramedia.metadata.utils
 from miramedia.config import MiraMediaConfig
 from miramedia.exceptions import MetadataProviderUnavailableError
+from miramedia.indexers.query_text import clean_alternative_titles
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
-from miramedia.metadata.cache import cached
+from miramedia.metadata.cache import cached, metadata_cache_namespace
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
-from miramedia.metadata.utils import is_provider_unreachable
+from miramedia.metadata.utils import (
+    ALTERNATIVE_TITLE_COUNTRIES,
+    is_provider_unreachable,
+)
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Episode, EpisodeNumber, Season, SeasonNumber, Show
 
@@ -158,6 +162,14 @@ def _parse_cinemeta_cast(cast_value: object) -> list[str]:
     return []
 
 
+def _parse_cinemeta_rating(rating: object) -> float | None:
+    """Parse a Cinemeta ``imdbRating`` ("7.5", "", missing) into a float."""
+    try:
+        return float(rating) if rating not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _parse_cinemeta_year(year_val: object) -> int | None:
     """Parse Cinemeta year which may be int, string like '2020' or '2020–'."""  # noqa: RUF002 — en dash is the literal Cinemeta range separator
     if isinstance(year_val, int):
@@ -168,6 +180,27 @@ def _parse_cinemeta_year(year_val: object) -> int | None:
         except ValueError:
             return None
     return None
+
+
+def _tvmaze_alternative_titles(akas: object, show_data: dict) -> list[str]:
+    """Titles from a TVMaze ``akas`` list for usable countries.
+
+    An entry with no country is a general alias (``The Office US``); the rest
+    are per-country titles, mostly translations.
+    """
+    channel = show_data.get("network") or show_data.get("webChannel") or {}
+    countries = {
+        *ALTERNATIVE_TITLE_COUNTRIES,
+        (channel.get("country") or {}).get("code"),
+    }
+    titles: list[str] = []
+    for aka in akas if isinstance(akas, list) else []:
+        if not isinstance(aka, dict) or not isinstance(aka.get("name"), str):
+            continue
+        country = aka.get("country")
+        if country is None or country.get("code") in countries:
+            titles.append(html.unescape(aka["name"]))
+    return titles
 
 
 def _rating_sort_key(m: dict) -> float:
@@ -230,11 +263,12 @@ class NativeMetadataProvider(AbstractMetadataProvider):
     name = "native"
 
     def __init__(self) -> None:
+        snapshot = MiraMediaConfig().metadata.model_copy(deep=True)
+        self._metadata_cache_namespace = metadata_cache_namespace(snapshot)
         self._tvmaze_limiter = RateLimiter(max_requests=20, period=10.0)
-        config = MiraMediaConfig().metadata
-        self._desired_languages = config.desired_languages
-        self._tvmaze_enabled = config.native.tvmaze.enabled
-        self._cinemeta_enabled = config.native.cinemeta.enabled
+        self._desired_languages = snapshot.desired_languages
+        self._tvmaze_enabled = snapshot.native.tvmaze.enabled
+        self._cinemeta_enabled = snapshot.native.cinemeta.enabled
 
     # ------------------------------------------------------------------
     # Internal HTTP helpers
@@ -492,6 +526,21 @@ class NativeMetadataProvider(AbstractMetadataProvider):
             raise ValueError(msg)
         return self._build_show_from_tvmaze(tvmaze_data["id"], show_id, language)
 
+    def _lookup_tvmaze_alternative_titles(self, imdb_id: str) -> list[str] | None:
+        """Cinemeta has no alternative titles, so ask TVMaze. Best effort:
+        ``None`` (TVMaze off, show unknown, lookup failed) keeps stored titles."""
+        if not self._tvmaze_enabled:
+            return None
+        show_data = self._resolve_imdb_to_tvmaze(imdb_id)
+        if not show_data:
+            return None
+        try:
+            akas = self._tvmaze_get(f"/shows/{show_data['id']}/akas")
+        except Exception:
+            log.debug("TVmaze alternative titles lookup failed for %s", imdb_id)
+            return None
+        return _tvmaze_alternative_titles(akas, show_data)
+
     def _build_show_from_cinemeta(
         self, imdb_id: str, _language: str | None = None
     ) -> Show | None:
@@ -551,11 +600,13 @@ class NativeMetadataProvider(AbstractMetadataProvider):
                 )
             )
 
-        rating = meta.get("imdbRating")
-        try:
-            vote_average = float(rating) if rating not in (None, "") else None
-        except (TypeError, ValueError):
-            vote_average = None
+        vote_average = _parse_cinemeta_rating(meta.get("imdbRating"))
+
+        alternative_titles = self._lookup_tvmaze_alternative_titles(imdb_id)
+        if alternative_titles is not None:
+            alternative_titles = clean_alternative_titles(
+                meta["name"], alternative_titles
+            )
 
         return Show(
             external_id=imdb_id,
@@ -571,6 +622,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
             content_rating=None,
             genres=meta.get("genres") if isinstance(meta.get("genres"), list) else None,
             cast=_parse_cinemeta_cast(meta.get("cast")),
+            alternative_titles=alternative_titles,
         )
 
     def _build_show_from_tvmaze(
@@ -578,7 +630,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
     ) -> Show:
         """Build a Show from TVMaze data, keyed by IMDb ID."""
         show_data = self._tvmaze_get(
-            f"/shows/{tvmaze_id}", params={"embed[]": ["seasons", "cast"]}
+            f"/shows/{tvmaze_id}", params={"embed[]": ["seasons", "cast", "akas"]}
         )
 
         embedded = show_data.get("_embedded", {})
@@ -696,6 +748,10 @@ class NativeMetadataProvider(AbstractMetadataProvider):
             content_rating=None,
             genres=genres,
             cast=cast_names,
+            alternative_titles=clean_alternative_titles(
+                show_data["name"],
+                _tvmaze_alternative_titles(embedded.get("akas"), show_data),
+            ),
         )
 
     @override
@@ -765,7 +821,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
             meta = data.get("meta") or {}
             return {
                 "overview": meta.get("description"),
-                "vote_average": meta.get("imdbRating") or None,
+                "vote_average": _parse_cinemeta_rating(meta.get("imdbRating")),
                 "year": _parse_cinemeta_year(meta.get("year")),
             }
         except Exception:

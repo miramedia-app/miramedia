@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import delete, func, not_, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload, selectinload
+from sqlalchemy.orm import raiseload, selectinload
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.base import ExecutableOption
 
@@ -103,14 +103,14 @@ def _show_summary_eager_loads() -> tuple[ExecutableOption, ...]:
     needs to know "does this show exist?" or "show me the title bar" should
     use this in preference to :func:`_full_show_eager_loads`.
 
-    Downstream code MUST NOT touch ``Show.seasons`` on rows loaded this way
-    or async lazy-load will blow up with ``MissingGreenlet``.
+    Downstream code MUST NOT touch ``Show.seasons`` on rows loaded this way:
+    ``raiseload`` makes any access raise instead of returning a wrong value.
     """
-    return (noload(Show.seasons),)
+    return (raiseload(Show.seasons),)
 
 
 def _apply_show_list_filters(
-    stmt: Select[tuple[object, ...]],
+    stmt: Select[*tuple[Any, ...]],
     *,
     query: str | None = None,
     libraries: list[str] | None = None,
@@ -121,7 +121,7 @@ def _apply_show_list_filters(
     excluded_decades: list[int] | None = None,
     airing: list[str] | None = None,
     excluded_airing: list[str] | None = None,
-) -> Select[tuple[object, ...]]:
+) -> Select[*tuple[Any, ...]]:
     """Apply server-side filters shared by list + count endpoints."""
     stmt = apply_list_filters(
         stmt,
@@ -157,11 +157,11 @@ def _apply_show_list_filters(
 
 
 def _apply_show_status_filters(
-    stmt: Select[tuple[object, ...]],
+    stmt: Select[*tuple[Any, ...]],
     *,
     statuses: list[str] | None = None,
     excluded_statuses: list[str] | None = None,
-) -> Select[tuple[object, ...]]:
+) -> Select[*tuple[Any, ...]]:
     if statuses:
         stmt = stmt.where(Show.list_progress_status.in_(statuses))
     if excluded_statuses:
@@ -170,8 +170,8 @@ def _apply_show_status_filters(
 
 
 def _apply_show_sort(
-    stmt: Select[tuple[object, ...]], sort: str | None
-) -> Select[tuple[object, ...]]:
+    stmt: Select[*tuple[Any, ...]], sort: str | None
+) -> Select[*tuple[Any, ...]]:
     return apply_sort(
         stmt,
         sort,
@@ -253,7 +253,12 @@ class ShowRepository:
             return None
         else:
             if result:
-                return ShowSchema.model_validate(result)
+                return _show_schema_from_row_mapping(
+                    {
+                        col.key: getattr(result, col.key)
+                        for col in _SHOW_INTEGRITY_COLUMNS
+                    }
+                )
             return None
 
     async def shows_existing_by_identifiers(
@@ -289,7 +294,8 @@ class ShowRepository:
             ).where(or_(*conditions))
             rows = (await self.db.execute(stmt)).all()
             return [
-                (imdb_id, ext, prov, show_id) for imdb_id, ext, prov, show_id in rows
+                (imdb_id, ext, prov, ShowId(show_id))
+                for imdb_id, ext, prov, show_id in rows
             ]
         except SQLAlchemyError:
             log.exception("Bulk show lookup by identifiers failed")
@@ -309,7 +315,7 @@ class ShowRepository:
                 Show.metadata_provider == "native"
             )
             rows = (await self.db.execute(stmt)).all()
-            return {ext: sid for ext, sid in rows if ext}
+            return {ext: ShowId(sid) for ext, sid in rows if ext}
         except SQLAlchemyError:
             log.exception("Native IMDb index lookup failed")
             return {}
@@ -623,6 +629,7 @@ class ShowRepository:
                 ended=show.ended,
                 original_language=show.original_language,
                 imdb_id=show.imdb_id,
+                alternative_titles=show.alternative_titles,
                 seasons=[
                     Season(
                         id=season.id,
@@ -1526,6 +1533,7 @@ class ShowRepository:
                     id=ep_schema.id,
                     number=ep_schema.number,
                     title=ep_schema.title,
+                    overview=ep_schema.overview,
                     air_date=ep_schema.air_date,
                     air_time=ep_schema.air_time,
                     skipped=skipped,
@@ -1581,6 +1589,7 @@ class ShowRepository:
             season_id=season_id,
             number=episode_data.number,
             title=episode_data.title,
+            overview=episode_data.overview,
             air_date=episode_data.air_date,
             air_time=episode_data.air_time,
             skipped=skipped,
@@ -1624,6 +1633,7 @@ class ShowRepository:
                 season_id=season_id,
                 number=episode.number,
                 title=episode.title,
+                overview=episode.overview,
                 air_date=episode.air_date,
                 air_time=episode.air_time,
                 skipped=skipped,
@@ -1642,6 +1652,14 @@ class ShowRepository:
             msg = f"Show with id {show_id} not found."
             raise NotFoundError(msg)
         db_show.skipped = skipped
+        await self.db.flush()
+
+    async def update_show_prune_exempt(self, show_id: ShowId, exempt: bool) -> None:
+        show = await self.db.get(Show, show_id)
+        if show is None:
+            msg = f"show with id {show_id} not found."
+            raise NotFoundError(msg)
+        show.prune_exempt = exempt
         await self.db.flush()
 
     async def update_episode_skipped(
@@ -1761,6 +1779,8 @@ class ShowRepository:
         content_rating: str | None = ...,
         genres: list[str] | None = ...,
         cast: list[str] | None = ...,
+        alternative_titles: list[str] | None = ...,
+        custom_alternative_titles: list[str] | None = ...,
     ) -> tuple[ShowSchema, bool]:
         """
         Update attributes of an existing show.
@@ -1842,6 +1862,19 @@ class ShowRepository:
             updated = True
         if cast is not ... and not _lists_equal(db_show.cast, cast):
             db_show.cast = cast
+            updated = True
+        # Order is the search priority, so these compare as ordered lists.
+        if (
+            alternative_titles is not ...
+            and db_show.alternative_titles != alternative_titles
+        ):
+            db_show.alternative_titles = alternative_titles
+            updated = True
+        if (
+            custom_alternative_titles is not ...
+            and db_show.custom_alternative_titles != custom_alternative_titles
+        ):
+            db_show.custom_alternative_titles = custom_alternative_titles
             updated = True
         if updated:
             await self.db.flush()

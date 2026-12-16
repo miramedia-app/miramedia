@@ -1,23 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { SetStateAction } from "react";
 
 const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  post: vi.fn(),
   loading: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
   warning: vi.fn(),
   dismiss: vi.fn(),
-}));
-
-vi.mock("@/lib/api/client", () => ({
-  default: {
-    GET: mocks.get,
-    POST: mocks.post,
-  },
 }));
 
 vi.mock("sonner", () => ({
@@ -51,6 +42,7 @@ import {
   resolveTorrentRetry,
 } from "@/hooks/use-imports-queue-actions";
 import { qk } from "@/lib/query-keys";
+import { stubApiFetch } from "@/test-utils/api-fetch";
 import type {
   ImportItem,
   IntegrityImport,
@@ -60,12 +52,50 @@ import type {
   StagedChoice,
   TorrentImport,
 } from "@/lib/imports";
-import type { components } from "@/lib/api/api";
+import type { ScanRunStatus } from "@/lib/api/gen/models";
 
-type ScanRunStatus = components["schemas"]["ScanRunStatus"];
+const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  errorSpy.mockClear();
+});
+
+const HTTP_ERROR = { status: 500, body: { detail: "nope" } };
+
+function scanStatus(
+  state: ScanRunStatus["state"],
+  extra: Partial<ScanRunStatus> = {},
+): ScanRunStatus {
+  return {
+    state,
+    started_at: null,
+    finished_at: null,
+    items_found: 0,
+    last_error: null,
+    ...extra,
+  };
+}
 
 function createClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function scanResultBase(id: string) {
+  return {
+    directory: `/lib/${id}`,
+    detected_name: id,
+    detected_year: null,
+    media_type_hint: null,
+    library_name: "lib",
+    size_bytes: 0,
+    file_count: 0,
+    files: [],
+    imported_name: null,
+    imported_media_id: null,
+    imported_media_type: null,
+    import_error: null,
+  };
 }
 
 function scanItem(id: string, status: "pending" | "queued" | "imported"): ImportItem {
@@ -73,12 +103,7 @@ function scanItem(id: string, status: "pending" | "queued" | "imported"): Import
     kind: "scan",
     id,
     result: {
-      directory: `/lib/${id}`,
-      detected_name: id,
-      library_name: "lib",
-      size_bytes: 0,
-      file_count: 0,
-      files: [],
+      ...scanResultBase(id),
       status,
       candidates: [],
       provider_candidates: [],
@@ -91,12 +116,7 @@ function scanWithCandidate(id: string, candidate: ScanCandidate): ScanImport {
     kind: "scan",
     id,
     result: {
-      directory: `/lib/${id}`,
-      detected_name: id,
-      library_name: "lib",
-      size_bytes: 0,
-      file_count: 0,
-      files: [],
+      ...scanResultBase(id),
       status: "pending",
       candidates: [candidate],
       provider_candidates: [],
@@ -114,7 +134,16 @@ function torrentItem(id = "t1", title = "Some.Release.1080p"): TorrentImport {
       torrent_title: title,
       torrent_status: 3,
       source_dir: "/data/downloads/some.release",
-      progress: { total: 0, imported: 0, failed: 0, ambiguous: 0, pending: 0 },
+      media: null,
+      progress: {
+        total: 0,
+        imported: 0,
+        failed: 0,
+        ambiguous: 0,
+        pending: 0,
+        last_error: null,
+        last_attempt_at: null,
+      },
       files: [],
     },
   };
@@ -143,7 +172,9 @@ function candidate(): ScanCandidate {
     media_type: "movie",
     media_id: "00000000-0000-0000-0000-000000000001",
     media_name: "Some Movie",
+    media_year: null,
     confidence: 0.9,
+    breakdown: null,
   };
 }
 
@@ -153,60 +184,67 @@ function providerCandidate(): ScanProviderCandidate {
     external_id: "tt123",
     metadata_provider: "tmdb",
     name: "New Movie",
+    year: null,
+    overview: null,
+    poster_path: null,
+    imdb_id: null,
     confidence: 0.8,
+    breakdown: null,
   };
 }
 
 describe("fetchImportsPage", () => {
-  beforeEach(() => {
-    mocks.get.mockReset();
-  });
+  const IMPORTS = "GET /api/v1/imports";
 
   it("requests a single page with tab/offset/limit and returns body total", async () => {
     const items = [scanItem("a", "pending")];
-    mocks.get.mockResolvedValueOnce({
-      data: { items, total: 321 },
-      error: undefined,
-    });
+    const api = stubApiFetch({ [IMPORTS]: () => ({ body: { items, total: 321 } }) });
 
     const result = await fetchImportsPage("review", 3, 50);
 
-    expect(mocks.get).toHaveBeenCalledTimes(1);
-    expect(mocks.get).toHaveBeenCalledWith("/api/v1/imports", {
-      params: { query: { tab: "review", offset: 100, limit: 50 } },
-      signal: undefined,
+    expect(api.calls).toHaveLength(1);
+    expect(Object.fromEntries(api.calls[0]!.query)).toEqual({
+      tab: "review",
+      offset: "100",
+      limit: "50",
     });
     expect(result).toEqual({ items, total: 321 });
   });
 
   it("does not walk pages even when total far exceeds one page", async () => {
     const items = Array.from({ length: 50 }, (_, i) => scanItem(`s${i}`, "pending"));
-    mocks.get.mockResolvedValueOnce({
-      data: { items, total: 5000 },
-      error: undefined,
-    });
+    const api = stubApiFetch({ [IMPORTS]: () => ({ body: { items, total: 5000 } }) });
 
     const result = await fetchImportsPage("all", 1, 50);
 
-    expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(api.calls).toHaveLength(1);
     expect(result.items).toHaveLength(50);
     expect(result.total).toBe(5000);
   });
 
-  it("rejects when openapi-fetch returns an error object", async () => {
-    mocks.get.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: "boom" },
-    });
+  it("rejects with an ApiError when the API replies with an error", async () => {
+    stubApiFetch({ [IMPORTS]: () => ({ status: 500, body: { detail: "boom" } }) });
 
-    await expect(fetchImportsPage("review", 1, 50)).rejects.toEqual({ detail: "boom" });
+    await expect(fetchImportsPage("review", 1, 50)).rejects.toMatchObject({
+      status: 500,
+      detail: "boom",
+    });
+  });
+
+  it("sends a non-empty search as q and omits an empty one", async () => {
+    const api = stubApiFetch({ [IMPORTS]: () => ({ body: { items: [], total: 0 } }) });
+
+    await fetchImportsPage("review", 2, 50, undefined, "Beta");
+    await fetchImportsPage("review", 2, 50, undefined, "");
+
+    expect(api.calls.map((call) => Object.fromEntries(call.query))).toEqual([
+      { tab: "review", offset: "50", limit: "50", q: "Beta" },
+      { tab: "review", offset: "50", limit: "50" },
+    ]);
   });
 
   it("returns empty items and total 0 for an empty page", async () => {
-    mocks.get.mockResolvedValueOnce({
-      data: { items: [], total: 0 },
-      error: undefined,
-    });
+    stubApiFetch({ [IMPORTS]: () => ({ body: { items: [], total: 0 } }) });
 
     const result = await fetchImportsPage("done", 1, 50);
 
@@ -254,7 +292,7 @@ describe("queued-id reconciliation", () => {
   });
 });
 
-describe("250ms SSE list/counts coalescing", () => {
+describe("250ms SSE list, counts, and search coalescing", () => {
   let qc: QueryClient;
   let invalidate: ReturnType<typeof vi.spyOn>;
   let pending: { current: ReturnType<typeof setTimeout> | null };
@@ -280,9 +318,10 @@ describe("250ms SSE list/counts coalescing", () => {
     expect(invalidate).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(1);
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledTimes(3);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.imports.list() });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.imports.counts() });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["imports", "search-all"] });
   });
 
   it("does not restart the window when events arrive while a timer is pending", () => {
@@ -292,7 +331,7 @@ describe("250ms SSE list/counts coalescing", () => {
     vi.advanceTimersByTime(49);
     expect(invalidate).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledTimes(3);
   });
 
   it("clears the pending timer on dispose so unmount does not invalidate", () => {
@@ -305,10 +344,10 @@ describe("250ms SSE list/counts coalescing", () => {
   it("allows a new window after the previous one fires", () => {
     scheduleImportsListInvalidate(pending, qc);
     vi.advanceTimersByTime(IMPORTS_SSE_COALESCE_MS);
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledTimes(3);
     scheduleImportsListInvalidate(pending, qc);
     vi.advanceTimersByTime(IMPORTS_SSE_COALESCE_MS);
-    expect(invalidate).toHaveBeenCalledTimes(4);
+    expect(invalidate).toHaveBeenCalledTimes(6);
   });
 });
 
@@ -338,18 +377,152 @@ describe("SSE invalidation handlers", () => {
     expect(queue).toHaveBeenCalledOnce();
   });
 
-  it("torrent.refresh invalidates list and counts immediately", () => {
+  it("torrent.refresh invalidates list, counts, and search immediately", () => {
     handlers["torrent.refresh"](null, "torrent.refresh");
     expect(queue).not.toHaveBeenCalled();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.imports.list() });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.imports.counts() });
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["imports", "search-all"] });
+    expect(invalidate).toHaveBeenCalledTimes(3);
   });
 
   it("torrent.updated with an id invalidates that torrent then coalesces the list", () => {
     handlers["torrent.updated"]({ id: "tor-2" }, "torrent.updated");
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.torrents.detail("tor-2") });
     expect(queue).toHaveBeenCalledOnce();
+  });
+});
+
+describe("active import search list data", () => {
+  let qc: QueryClient;
+  let pending: { current: ReturnType<typeof setTimeout> | null };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    qc = createClient();
+    pending = { current: null };
+  });
+
+  afterEach(() => {
+    cancelImportsListInvalidate(pending);
+    qc.clear();
+    vi.useRealTimers();
+  });
+
+  async function flush(ms: number) {
+    await vi.advanceTimersByTimeAsync(ms);
+  }
+
+  function handlersFor() {
+    return createImportsSseHandlers(qc, () => scheduleImportsListInvalidate(pending, qc));
+  }
+
+  const REVIEW_SEARCH = qk.imports.list("review", 1, 50, "Beta");
+  const DONE_SEARCH = qk.imports.list("done", 1, 50, "Beta");
+
+  it("refreshes an active tab once after coalesced events and immediately on torrent.refresh", async () => {
+    let review = ["review-next"];
+    let reviewFetches = 0;
+    qc.setQueryData(REVIEW_SEARCH, ["review-old"]);
+    qc.setQueryData(DONE_SEARCH, ["done-old"]);
+    qc.setQueryData(qk.imports.list("review", 1, 50), { items: ["page"], total: 1 });
+    qc.setQueryData(qk.imports.counts(), { importing: 0 });
+    qc.setQueryData([...qk.imports.scan(), "status"], { state: "idle" });
+    qc.setQueryData(qk.torrents.detail("tor-1"), { id: "tor-1" });
+
+    const reviewObserver = new QueryObserver(qc, {
+      queryKey: REVIEW_SEARCH,
+      queryFn: async () => {
+        reviewFetches += 1;
+        return review;
+      },
+      staleTime: 10_000,
+    });
+    const doneObserver = new QueryObserver(qc, {
+      queryKey: DONE_SEARCH,
+      queryFn: async () => {
+        throw new Error("inactive search must not fetch");
+      },
+      enabled: false,
+      staleTime: 10_000,
+    });
+    const unsubscribeReview = reviewObserver.subscribe(() => {});
+    const unsubscribeDone = doneObserver.subscribe(() => {});
+    await flush(0);
+    expect(reviewFetches).toBe(0);
+    expect(reviewObserver.getCurrentResult().data).toEqual(["review-old"]);
+
+    const handlers = handlersFor();
+    handlers["import.updated"]({ torrent_id: "tor-1" }, "import.updated");
+    handlers["import.updated"]({ torrent_id: "tor-1" }, "import.updated");
+    handlers["torrent.updated"]({ id: "tor-2" }, "torrent.updated");
+
+    await flush(IMPORTS_SSE_COALESCE_MS - 1);
+    expect(reviewFetches).toBe(0);
+    expect(reviewObserver.getCurrentResult().data).toEqual(["review-old"]);
+
+    await flush(1);
+    expect(reviewFetches).toBe(1);
+    expect(reviewObserver.getCurrentResult().data).toEqual(["review-next"]);
+    expect(doneObserver.getCurrentResult().data).toEqual(["done-old"]);
+    const doneQuery = qc.getQueryCache().find({ queryKey: DONE_SEARCH });
+    expect(doneQuery?.state.isInvalidated).toBe(true);
+    expect(doneQuery?.isStaleByTime(10_000)).toBe(true);
+    expect(qc.getQueryData(qk.imports.list("review", 1, 50))).toEqual({
+      items: ["page"],
+      total: 1,
+    });
+    expect(qc.getQueryState(qk.imports.list("review", 1, 50))?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(qk.imports.counts())?.isInvalidated).toBe(true);
+    expect(qc.getQueryState([...qk.imports.scan(), "status"])?.isInvalidated).toBe(false);
+    expect(qc.getQueryData(qk.torrents.detail("tor-1"))).toEqual({ id: "tor-1" });
+    expect(qc.getQueryState(qk.torrents.detail("tor-1"))?.isInvalidated).toBe(true);
+
+    review = ["review-refresh"];
+    handlers["torrent.refresh"](null, "torrent.refresh");
+    await flush(0);
+    expect(reviewFetches).toBe(2);
+    expect(reviewObserver.getCurrentResult().data).toEqual(["review-refresh"]);
+    await flush(IMPORTS_SSE_COALESCE_MS);
+    expect(reviewFetches).toBe(2);
+
+    unsubscribeReview();
+    unsubscribeDone();
+  });
+
+  it("fetches an inactive search page only after the observer is enabled", async () => {
+    let fetches = 0;
+    qc.setQueryData(DONE_SEARCH, ["done-old"]);
+    const observer = new QueryObserver(qc, {
+      queryKey: DONE_SEARCH,
+      queryFn: async () => {
+        fetches += 1;
+        return ["done-next"];
+      },
+      enabled: false,
+      staleTime: 10_000,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    handlersFor()["import.updated"]({}, "import.updated");
+
+    await flush(IMPORTS_SSE_COALESCE_MS);
+    expect(fetches).toBe(0);
+    expect(observer.getCurrentResult().data).toEqual(["done-old"]);
+    expect(qc.getQueryState(DONE_SEARCH)?.isInvalidated).toBe(true);
+
+    observer.setOptions({
+      queryKey: DONE_SEARCH,
+      queryFn: async () => {
+        fetches += 1;
+        return ["done-next"];
+      },
+      enabled: true,
+      staleTime: 10_000,
+    });
+    await flush(0);
+    expect(fetches).toBe(1);
+    expect(observer.getCurrentResult().data).toEqual(["done-next"]);
+    unsubscribe();
   });
 });
 
@@ -418,15 +591,15 @@ describe("scan toast transitions", () => {
 
   it("opens a loading toast when a scan starts", () => {
     const refs = { toastId: { current: null as string | number | null } };
-    syncScanStatusToast("running", { state: "running", items_found: 0 }, refs, qc);
+    syncScanStatusToast("running", scanStatus("running"), refs, qc);
     expect(mocks.loading).toHaveBeenCalledWith("Scanning libraries…");
     expect(invalidate).not.toHaveBeenCalled();
   });
 
   it("replaces the loading toast with success and invalidates all imports on done", () => {
     const refs = { toastId: { current: null as string | number | null } };
-    syncScanStatusToast("running", { state: "running", items_found: 0 }, refs, qc);
-    const data: ScanRunStatus = { state: "done", items_found: 4 };
+    syncScanStatusToast("running", scanStatus("running"), refs, qc);
+    const data = scanStatus("done", { items_found: 4 });
     syncScanStatusToast("done", data, refs, qc);
     expect(mocks.success).toHaveBeenCalledWith("Scan complete · 4 candidate(s)", {
       id: "scan-toast",
@@ -437,51 +610,47 @@ describe("scan toast transitions", () => {
 
   it("replaces the loading toast with the last_error copy on error", () => {
     const refs = { toastId: { current: null as string | number | null } };
-    syncScanStatusToast("running", { state: "running", items_found: 0 }, refs, qc);
-    syncScanStatusToast(
-      "error",
-      { state: "error", items_found: 0, last_error: "disk full" },
-      refs,
-      qc,
-    );
+    syncScanStatusToast("running", scanStatus("running"), refs, qc);
+    syncScanStatusToast("error", scanStatus("error", { last_error: "disk full" }), refs, qc);
     expect(mocks.error).toHaveBeenCalledWith("Scan failed: disk full", { id: "scan-toast" });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.imports.all });
   });
 
   it("falls back to unknown when last_error is missing", () => {
     const refs = { toastId: { current: null as string | number | null } };
-    syncScanStatusToast("running", { state: "running", items_found: 0 }, refs, qc);
-    syncScanStatusToast("error", { state: "error", items_found: 0 }, refs, qc);
+    syncScanStatusToast("running", scanStatus("running"), refs, qc);
+    syncScanStatusToast("error", scanStatus("error"), refs, qc);
     expect(mocks.error).toHaveBeenCalledWith("Scan failed: unknown", { id: "scan-toast" });
   });
 
   it("dismisses the toast when returning to idle", () => {
     const refs = { toastId: { current: null as string | number | null } };
-    syncScanStatusToast("running", { state: "running", items_found: 0 }, refs, qc);
-    syncScanStatusToast("idle", { state: "idle", items_found: 0 }, refs, qc);
+    syncScanStatusToast("running", scanStatus("running"), refs, qc);
+    syncScanStatusToast("idle", scanStatus("idle"), refs, qc);
     expect(mocks.dismiss).toHaveBeenCalledWith("scan-toast");
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.imports.all });
   });
 });
 
 describe("triggerImportsScan", () => {
+  const SCAN = "POST /api/v1/imports/scan";
+
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("invalidates scan status after a successful start", async () => {
-    mocks.post.mockResolvedValueOnce({ data: { state: "running" }, error: undefined });
+    const api = stubApiFetch({ [SCAN]: () => ({ body: { state: "running", detail: "started" } }) });
     const qc = createClient();
     const invalidate = vi.spyOn(qc, "invalidateQueries");
     await triggerImportsScan(qc);
-    expect(mocks.post).toHaveBeenCalledWith("/api/v1/imports/scan");
+    expect(api.callsTo(SCAN)).toHaveLength(1);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [...qk.imports.scan(), "status"] });
   });
 
   it("toasts when a scan is already running", async () => {
-    mocks.post.mockResolvedValueOnce({
-      data: { state: "running", detail: "scan already in progress" },
-      error: undefined,
+    stubApiFetch({
+      [SCAN]: () => ({ body: { state: "running", detail: "scan already in progress" } }),
     });
     const qc = createClient();
     await triggerImportsScan(qc);
@@ -489,7 +658,7 @@ describe("triggerImportsScan", () => {
   });
 
   it("toasts when the scan cannot start", async () => {
-    mocks.post.mockResolvedValueOnce({ data: undefined, error: { detail: "nope" } });
+    stubApiFetch({ [SCAN]: () => HTTP_ERROR });
     const qc = createClient();
     const invalidate = vi.spyOn(qc, "invalidateQueries");
     await triggerImportsScan(qc);
@@ -506,6 +675,11 @@ describe("row and bulk invalidations", () => {
   let setStagedByScan: ReturnType<
     typeof vi.fn<(value: SetStateAction<Record<string, StagedChoice>>) => void>
   >;
+  let api: ReturnType<typeof stubApiFetch>;
+  const RESOLVE = "POST /api/v1/imports/resolve";
+  const IGNORE = "POST /api/v1/imports/ignore";
+  const REBASELINE =
+    "POST /api/v1/torrents/integrity/show/00000000-0000-0000-0000-0000000000aa/rebaseline";
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -514,7 +688,11 @@ describe("row and bulk invalidations", () => {
     unmarkQueued = vi.fn<(ids: string[]) => void>();
     setBusyId = vi.fn<(id: string | null) => void>();
     setStagedByScan = vi.fn<(value: SetStateAction<Record<string, StagedChoice>>) => void>();
-    mocks.post.mockResolvedValue({ data: {}, error: undefined });
+    api = stubApiFetch({
+      [RESOLVE]: () => ({ body: { ok: true, detail: "" } }),
+      [IGNORE]: () => ({ body: { ok: true, detail: "" } }),
+      [REBASELINE]: () => ({ body: { ok: true, detail: "" } }),
+    });
   });
 
   it("resolveTorrentRetry invalidates all imports on success", async () => {
@@ -527,7 +705,7 @@ describe("row and bulk invalidations", () => {
   });
 
   it("resolveTorrentRetry does not invalidate when the request fails", async () => {
-    mocks.post.mockResolvedValueOnce({ error: { detail: "nope" } });
+    api.routes[RESOLVE] = () => HTTP_ERROR;
     await resolveTorrentRetry(torrentItem(), { setBusyId, refreshAll });
     expect(mocks.error).toHaveBeenCalledWith("Could not queue retry.");
     expect(refreshAll).not.toHaveBeenCalled();
@@ -540,7 +718,7 @@ describe("row and bulk invalidations", () => {
     expect(refreshAll).toHaveBeenCalledOnce();
     expect(unmarkQueued).not.toHaveBeenCalled();
 
-    mocks.post.mockResolvedValueOnce({ error: { detail: "nope" } });
+    api.routes[RESOLVE] = () => HTTP_ERROR;
     await pickScanCandidate(item, candidate(), { setBusyId, markQueued, unmarkQueued, refreshAll });
     expect(unmarkQueued).toHaveBeenCalledWith(["s1"]);
     expect(mocks.error).toHaveBeenCalledWith("Could not queue import.");
@@ -567,9 +745,9 @@ describe("row and bulk invalidations", () => {
       vi.fn(() => true),
     );
     await ignoreItem(torrentItem(), { setBusyId, refreshAll });
-    expect(mocks.post).toHaveBeenCalledWith("/api/v1/imports/ignore", {
-      body: { kind: "torrent", id: "t1", delete_files: true },
-    });
+    expect(api.callsTo(IGNORE).map((c) => c.body)).toEqual([
+      { kind: "torrent", id: "t1", delete_files: true },
+    ]);
     expect(mocks.success).toHaveBeenCalledWith("Torrent removed.");
     expect(refreshAll).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
@@ -581,7 +759,7 @@ describe("row and bulk invalidations", () => {
       vi.fn(() => false),
     );
     await ignoreItem(torrentItem(), { setBusyId, refreshAll });
-    expect(mocks.post).not.toHaveBeenCalled();
+    expect(api.calls).toHaveLength(0);
     expect(refreshAll).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
@@ -620,9 +798,7 @@ describe("row and bulk invalidations", () => {
     const choice: StagedChoice = { kind: "candidate", data: candidate() };
     const ok = scanWithCandidate("ok", candidate());
     const fail = scanWithCandidate("fail", candidate());
-    mocks.post
-      .mockResolvedValueOnce({ data: {}, error: undefined })
-      .mockResolvedValueOnce({ error: { detail: "nope" } });
+    api.routes[RESOLVE] = (call) => ((call.body as { id: string }).id === "fail" ? HTTP_ERROR : {});
 
     await bulkImport([ok, fail], {
       queuedScanIds: new Set(),

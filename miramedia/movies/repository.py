@@ -100,7 +100,7 @@ def _movie_summary_eager_loads() -> tuple[ExecutableOption, ...]:
 
 
 def _apply_movie_list_filters(
-    stmt: Select[tuple[object, ...]],
+    stmt: Select[*tuple[Any, ...]],
     *,
     query: str | None = None,
     libraries: list[str] | None = None,
@@ -109,7 +109,7 @@ def _apply_movie_list_filters(
     excluded_genres: list[str] | None = None,
     decades: list[int] | None = None,
     excluded_decades: list[int] | None = None,
-) -> Select[tuple[object, ...]]:
+) -> Select[*tuple[Any, ...]]:
     """Apply server-side filters shared by list + count endpoints."""
     return apply_list_filters(
         stmt,
@@ -128,11 +128,11 @@ def _apply_movie_list_filters(
 
 
 def _apply_movie_status_filters(
-    stmt: Select[tuple[object, ...]],
+    stmt: Select[*tuple[Any, ...]],
     *,
     statuses: list[str] | None = None,
     excluded_statuses: list[str] | None = None,
-) -> Select[tuple[object, ...]]:
+) -> Select[*tuple[Any, ...]]:
     if statuses:
         wanted = MediaStatus.downloaded in statuses
         not_wanted = "not_downloaded" in statuses
@@ -149,8 +149,8 @@ def _apply_movie_status_filters(
 
 
 def _apply_movie_sort(
-    stmt: Select[tuple[object, ...]], sort: str | None
-) -> Select[tuple[object, ...]]:
+    stmt: Select[*tuple[Any, ...]], sort: str | None
+) -> Select[*tuple[Any, ...]]:
     return apply_sort(
         stmt,
         sort,
@@ -256,7 +256,8 @@ class MovieRepository:
             ).where(or_(*conditions))
             rows = (await self.db.execute(stmt)).all()
             return [
-                (imdb_id, ext, prov, movie_id) for imdb_id, ext, prov, movie_id in rows
+                (imdb_id, ext, prov, MovieId(movie_id))
+                for imdb_id, ext, prov, movie_id in rows
             ]
         except SQLAlchemyError:
             log.exception("Bulk movie lookup by identifiers failed")
@@ -274,7 +275,7 @@ class MovieRepository:
                 Movie.metadata_provider == "native"
             )
             rows = (await self.db.execute(stmt)).all()
-            return {ext: mid for ext, mid in rows if ext}
+            return {ext: MovieId(mid) for ext, mid in rows if ext}
         except SQLAlchemyError:
             log.exception("Native IMDb index lookup failed")
             return {}
@@ -573,6 +574,14 @@ class MovieRepository:
             await self.db.rollback()
             log.exception("Database error setting skipped for movie %s", movie_id)
             raise
+
+    async def update_movie_prune_exempt(self, movie_id: MovieId, exempt: bool) -> None:
+        movie = await self.db.get(Movie, movie_id)
+        if movie is None:
+            msg = f"movie with id {movie_id} not found."
+            raise NotFoundError(msg)
+        movie.prune_exempt = exempt
+        await self.db.flush()
 
     async def add_movie_file(self, movie_file: MovieFileSchema) -> MovieFileSchema:
         """
@@ -1038,7 +1047,7 @@ class MovieRepository:
             # Dedupe: same torrent can appear via multiple movie_files; keep first.
             seen: dict[tuple[MovieId, TorrentId], bool] = {}
             for torrent, movie_id, variant in rows:
-                key = (movie_id, torrent.id)
+                key = (MovieId(movie_id), TorrentId(torrent.id))
                 if key in seen:
                     continue
                 seen[key] = True

@@ -17,6 +17,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+from miramedia.imports.queue.search_text import search_fields
 from miramedia.imports.schemas import (
     ImportTab,
     IntegrityImportItem,
@@ -63,6 +64,7 @@ def project_queue_rows(
     row_by_key: dict[tuple[str, str, str], dict] = {}
     tabs = (ImportTab.review, ImportTab.retry, ImportTab.done, ImportTab.all)
     rank = bucket_rank(item)
+    fields = search_fields(item)
     for tab in tabs:
         if not service._tab_matches(item, tab):
             continue
@@ -88,6 +90,7 @@ def project_queue_rows(
             "bucket_rank": rank,
             "sort_at": sort_at,
             "payload": item.model_dump(mode="json"),
+            "search_fields": fields,
         }
     return row_by_key
 

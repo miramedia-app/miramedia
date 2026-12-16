@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from selectolax.parser import HTMLParser
+from selectolax.lexbor import LexborHTMLParser
 
 from miramedia.indexers.sites.torrentdownloads import TorrentDownloadsSite
 
@@ -25,7 +25,9 @@ class TestTorrentDownloadsParsing:
     def test_parse_row_metadata_skips_header_and_ads(
         self, site: TorrentDownloadsSite
     ) -> None:
-        rows = HTMLParser(_load_fixture("torrentdownloads.html")).css("div.grey_bar3")
+        rows = LexborHTMLParser(_load_fixture("torrentdownloads.html")).css(
+            "div.grey_bar3"
+        )
         # header + ad + 2 real rows
         assert len(rows) == 4
 
@@ -66,3 +68,25 @@ class TestTorrentDownloadsParsing:
     def test_empty_page_returns_nothing(self, site: TorrentDownloadsSite) -> None:
         with patch.object(site, "_fetch", return_value="<html><body></body></html>"):
             assert site._search("nothing here") == []
+
+    def test_search_keeps_detail_results_in_list_order(
+        self, site: TorrentDownloadsSite
+    ) -> None:
+        list_html = "".join(
+            f'<div class="grey_bar3"><a href="/torrent/{i}/item">Title {i}</a>'
+            f"<span>1 GB</span></div>"
+            for i in range(3)
+        )
+        magnets = {f"/torrent/{i}/item": f"magnet:{i}" for i in range(3)}
+        with (
+            patch.object(site, "_fetch_over_mirrors", return_value=list_html),
+            patch.object(
+                site,
+                "_fetch_detail",
+                side_effect=lambda path, **_kwargs: (magnets[path], 10),
+            ),
+        ):
+            results = site._search("query")
+
+        assert [result.title for result in results] == ["Title 0", "Title 1", "Title 2"]
+        assert [result.download_url for result in results] == list(magnets.values())

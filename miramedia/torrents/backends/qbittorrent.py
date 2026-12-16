@@ -12,7 +12,7 @@ from miramedia.torrents.backends.abstract_download_client import (
 )
 from miramedia.torrents.inspection import get_torrent_hash
 from miramedia.torrents.paths import torrent_title_path_component
-from miramedia.torrents.schemas import Torrent, TorrentStatus
+from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 if TYPE_CHECKING:
     from miramedia.torrents.inspection import TorrentFile
@@ -105,7 +105,9 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
                     self.config.category_name,
                 )
 
-    def download_torrent(self, indexer_result: IndexerQueryResult) -> Torrent:
+    def download_torrent(
+        self, indexer_result: IndexerQueryResult
+    ) -> TorrentClientAddResult:
         """
         Add a torrent to the download client and return the torrent object.
 
@@ -115,19 +117,28 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
         torrent_title_path_component(indexer_result.title)
         torrent_hash = get_torrent_hash(torrent=indexer_result)
         answer = None
+        created_in_client = True
 
         try:
             self.api_client.auth_log_in()
             self._ensure_category()
-            answer = self.api_client.torrents_add(
-                category="MiraMedia",
-                urls=indexer_result.download_url,
-                save_path=torrent_title_path_component(indexer_result.title),
-            )
+            existing = self.api_client.torrents_info(torrent_hashes=torrent_hash)
+            if existing:
+                created_in_client = False
+                log.info(
+                    "Torrent already in qBittorrent, reusing: %s",
+                    indexer_result.title,
+                )
+            else:
+                answer = self.api_client.torrents_add(
+                    category=self.config.category_name,
+                    urls=indexer_result.download_url,
+                    save_path=torrent_title_path_component(indexer_result.title),
+                )
         finally:
             self.api_client.auth_log_out()
 
-        if answer != "Ok.":
+        if created_in_client and answer != "Ok.":
             log.error(
                 "Failed to download torrent, API-Answer isn't 'Ok.'; API Answer: %s",
                 answer,
@@ -154,7 +165,9 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
             torrent.download_speed,
         ) = self.get_torrent_status(torrent)
 
-        return torrent
+        return TorrentClientAddResult(
+            torrent=torrent, created_in_client=created_in_client
+        )
 
     def remove_torrent(self, torrent: Torrent, delete_data: bool = False) -> None:
         """

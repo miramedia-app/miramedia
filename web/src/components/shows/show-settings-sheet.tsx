@@ -25,10 +25,12 @@ import { LanguageMultiCombobox } from "@/components/ui/language-multi-combobox";
 import { LibraryCombobox } from "@/components/library-combobox";
 import { MoveLibraryButton } from "@/components/move-library-button";
 import { PreferenceMultiSelect } from "@/components/preference-multi-select";
+import { useUser } from "@/components/providers/user-provider";
+import { AlternativeTitlesField } from "@/components/shows/alternative-titles-field";
 import { useMediaPreferences } from "@/hooks/use-media-preferences";
-import type { components } from "@/lib/api/api";
+import type { PublicShow } from "@/lib/api/gen/models";
 
-type Show = components["schemas"]["PublicShow"];
+type Show = PublicShow;
 
 export function ShowSettingsSheet({ show }: { show: Show }) {
   const [open, setOpen] = React.useState(false);
@@ -48,6 +50,7 @@ export function ShowSettingsSheet({ show }: { show: Show }) {
 
 function ShowSettingsBody({ show }: { show: Show }) {
   const prefs = useMediaPreferences(show, "show");
+  const { user } = useUser();
 
   return (
     <>
@@ -93,6 +96,10 @@ function ShowSettingsBody({ show }: { show: Show }) {
 
         <Separator />
 
+        <AlternativeTitlesField show={show} />
+
+        <Separator />
+
         <div className="flex flex-col gap-2">
           <Label>Continuous Download</Label>
           <Select
@@ -120,6 +127,42 @@ function ShowSettingsBody({ show }: { show: Show }) {
           </div>
           <Switch checked={!!show.skipped} onCheckedChange={prefs.toggleSkipped} />
         </div>
+
+        {user?.is_superuser && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <Label htmlFor="show-keep-forever">Keep forever</Label>
+                <p className="text-xs text-muted-foreground">
+                  Library prune will never delete this title’s files.
+                </p>
+              </div>
+              <Switch
+                id="show-keep-forever"
+                className="coarse:after:-inset-y-3.5"
+                checked={!!show.prune_exempt}
+                disabled={prefs.savingPruneExempt || show.prune_exempt === undefined}
+                onCheckedChange={prefs.setPruneExempt}
+              />
+            </div>
+            {show.prune_exempt === undefined && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Keep forever status is unavailable. Update the backend before changing protection.
+              </p>
+            )}
+            {prefs.pruneExemptError && (
+              <p role="alert" className="text-sm text-destructive">
+                {show.prune_exempt === undefined && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Keep forever status is unavailable. Update the backend before changing
+                    protection.
+                  </p>
+                )}
+                {prefs.pruneExemptError}
+              </p>
+            )}
+          </div>
+        )}
 
         <Separator />
 

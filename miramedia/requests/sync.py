@@ -14,18 +14,23 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from dataclasses import replace
 
-import httpx
+import httpx2
 
 from miramedia.requests.backends.seerr import (
     SEERR_MEDIA_AVAILABLE,
     SEERR_MEDIA_PARTIALLY_AVAILABLE,
     SEERR_REQ_APPROVED,
     SEERR_REQ_DECLINED,
+    ResolvedTitleMetadata,
     SeerrClient,
     SeerrRequest,
+    is_seerr_fallback_title,
+    seerr_fallback_title,
 )
-from miramedia.requests.repository import RequestRepository
+from miramedia.requests.models import SeerrActionKind
+from miramedia.requests.repository import ClaimedSeerrAction, RequestRepository
 from miramedia.requests.schemas import (
     MediaRequest,
     MediaRequestId,
@@ -36,15 +41,98 @@ from miramedia.requests.schemas import (
 
 log = logging.getLogger(__name__)
 
+MetadataPassCache = dict[tuple[str, int], ResolvedTitleMetadata]
+TvSeasonAvailabilityPassCache = dict[int, dict[int, int] | None]
+
+
+def _valid_seerr_tmdb_id(tmdb_id: int | None) -> int | None:
+    if tmdb_id is None or isinstance(tmdb_id, bool):
+        return None
+    if not isinstance(tmdb_id, int) or tmdb_id <= 0:
+        return None
+    return tmdb_id
+
+
+def _requested_seasons_satisfied(req: SeerrRequest) -> bool:
+    requested = {
+        s for s in req.seasons if isinstance(s, int) and not isinstance(s, bool)
+    }
+    if not requested:
+        return False
+    for season_number in requested:
+        status = req.season_availability.get(season_number)
+        if status != SEERR_MEDIA_AVAILABLE:
+            return False
+    return True
+
+
+def _needs_tv_season_detail_lookup(req: SeerrRequest) -> bool:
+    if req.media_type != "tv" or not req.seasons:
+        return False
+    if req.media_status != SEERR_MEDIA_PARTIALLY_AVAILABLE:
+        return False
+    if _valid_seerr_tmdb_id(req.tmdb_id) is None:
+        return False
+    if _requested_seasons_satisfied(req):
+        return False
+    requested = {
+        s for s in req.seasons if isinstance(s, int) and not isinstance(s, bool)
+    }
+    for season_number in requested:
+        if season_number not in req.season_availability:
+            return True
+    return False
+
 
 def map_seerr_status(req: SeerrRequest) -> RequestStatus:
-    if req.media_status in (SEERR_MEDIA_PARTIALLY_AVAILABLE, SEERR_MEDIA_AVAILABLE):
+    if req.media_status == SEERR_MEDIA_AVAILABLE:
         return RequestStatus.downloaded
+    if req.media_status == SEERR_MEDIA_PARTIALLY_AVAILABLE:
+        if req.media_type == "movie" or not req.seasons:
+            return RequestStatus.downloaded
+        if _requested_seasons_satisfied(req):
+            return RequestStatus.downloaded
     if req.request_status == SEERR_REQ_DECLINED:
         return RequestStatus.rejected
     if req.request_status == SEERR_REQ_APPROVED:
         return RequestStatus.approved
     return RequestStatus.pending
+
+
+def _seerr_media_type_key(media_type: MediaType) -> str:
+    return "movie" if media_type == MediaType.movie else "tv"
+
+
+def _identity_matches(
+    existing: MediaRequest | None,
+    sr_media_type: str,
+    tmdb_id: int,
+) -> bool:
+    if existing is None or existing.tmdb_id != tmdb_id:
+        return False
+    return _seerr_media_type_key(existing.media_type) == sr_media_type
+
+
+def _local_metadata_complete(
+    existing: MediaRequest | None,
+    sr_media_type: str,
+    tmdb_id: int,
+) -> bool:
+    if not _identity_matches(existing, sr_media_type, tmdb_id):
+        return False
+    if not existing.imdb_id:
+        return False
+    return not is_seerr_fallback_title(sr_media_type, tmdb_id, existing.title)
+
+
+def _preserve_known_title_on_failed_lookup(
+    existing: MediaRequest | None,
+    sr_media_type: str,
+    tmdb_id: int,
+) -> bool:
+    if not _identity_matches(existing, sr_media_type, tmdb_id):
+        return False
+    return not is_seerr_fallback_title(sr_media_type, tmdb_id, existing.title)
 
 
 async def resolve_tmdb(
@@ -74,7 +162,7 @@ async def resolve_tmdb(
     if imdb_id:
         # Release session before async Seerr HTTP so the asyncpg conn
         # doesn't sit idle-in-TX through provider latency. (The HTTP
-        # itself is non-blocking via httpx.AsyncClient.)
+        # itself is non-blocking via httpx2.AsyncClient.)
         await release_session_before_external_io(repository.db)
         found = await client.find_tmdb_by_imdb(imdb_id)
         if found is not None:
@@ -90,6 +178,113 @@ async def resolve_tmdb(
 _reconcile_lock = asyncio.Lock()
 
 
+async def _dispatch_seerr_action(
+    client: SeerrClient, action: ClaimedSeerrAction
+) -> None:
+    if action.kind == SeerrActionKind.approve:
+        if action.seerr_request_id is None:
+            msg = "approve action missing seerr_request_id"
+            raise ValueError(msg)
+        await client.approve(action.seerr_request_id)
+        return
+    if action.kind == SeerrActionKind.decline:
+        if action.seerr_request_id is None:
+            msg = "decline action missing seerr_request_id"
+            raise ValueError(msg)
+        await client.decline(action.seerr_request_id)
+        return
+    if action.kind == SeerrActionKind.delete:
+        if action.seerr_request_id is None:
+            msg = "delete action missing seerr_request_id"
+            raise ValueError(msg)
+        await client.delete_request(action.seerr_request_id)
+        return
+    if action.kind == SeerrActionKind.mark_available:
+        if action.seerr_media_id is None:
+            msg = "mark_available action missing seerr_media_id"
+            raise ValueError(msg)
+        await client.mark_media_available(action.seerr_media_id)
+        return
+    msg = f"unsupported Seerr action kind: {action.kind}"
+    raise ValueError(msg)
+
+
+async def replay_pending_seerr_actions(
+    repository: RequestRepository,
+    client: SeerrClient,
+    *,
+    limit: int = 10,
+    seerr_request_id: int | None = None,
+) -> int:
+    """Claim, send, and acknowledge durable outbound Seerr actions."""
+    from miramedia.database import release_session_before_external_io
+    from miramedia.requests.repository import SEERR_ACTION_RETRY_BASE_SECONDS
+
+    sent = 0
+    for _ in range(limit):
+        claimed = await repository.claim_next_seerr_actions(
+            limit=1, seerr_request_id=seerr_request_id
+        )
+        if not claimed:
+            break
+        action = claimed[0]
+        await release_session_before_external_io(repository.db)
+        if not await repository.verify_seerr_action_claim(
+            action.id, action.claim_token
+        ):
+            continue
+        try:
+            await _dispatch_seerr_action(client, action)
+        except httpx2.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 404 and action.kind in (
+                SeerrActionKind.approve,
+                SeerrActionKind.decline,
+            ):
+                backoff = min(
+                    SEERR_ACTION_RETRY_BASE_SECONDS * action.sequence,
+                    3600,
+                )
+                await repository.schedule_seerr_action_retry(
+                    action.id,
+                    action.claim_token,
+                    retry_after_seconds=backoff,
+                )
+                continue
+            if status == 404 and action.kind == SeerrActionKind.mark_available:
+                if await repository.acknowledge_seerr_action(
+                    action.id, action.claim_token, http_succeeded=True
+                ):
+                    sent += 1
+                continue
+            backoff = min(
+                SEERR_ACTION_RETRY_BASE_SECONDS * max(action.sequence, 1),
+                3600,
+            )
+            await repository.schedule_seerr_action_retry(
+                action.id,
+                action.claim_token,
+                retry_after_seconds=backoff,
+            )
+            continue
+        except httpx2.HTTPError:
+            backoff = min(
+                SEERR_ACTION_RETRY_BASE_SECONDS * max(action.sequence, 1),
+                3600,
+            )
+            await repository.schedule_seerr_action_retry(
+                action.id,
+                action.claim_token,
+                retry_after_seconds=backoff,
+            )
+            continue
+        if await repository.acknowledge_seerr_action(
+            action.id, action.claim_token, http_succeeded=True
+        ):
+            sent += 1
+    return sent
+
+
 class SeerrSyncService:
     def __init__(self, repository: RequestRepository, client: SeerrClient) -> None:
         self.repository = repository
@@ -102,18 +297,23 @@ class SeerrSyncService:
 
         # Release session before the multi-page fetch so the asyncpg
         # conn isn't pinned idle-in-TX through it. The HTTP itself is
-        # async (httpx.AsyncClient) and does not block the event loop.
+        # async (httpx2.AsyncClient) and does not block the event loop.
         await release_session_before_external_io(self.repository.db)
         try:
             seerr_requests = await self.client.iter_requests()
-        except httpx.HTTPError:
+        except httpx2.HTTPError:
             log.warning("Seerr pull failed", exc_info=True)
             return 0
 
+        remote_ids = {sr.request_id for sr in seerr_requests}
+        await self.repository.confirm_delete_tombstones(remote_ids)
+
+        metadata_cache: MetadataPassCache = {}
+        tv_season_cache: TvSeasonAvailabilityPassCache = {}
         synced = 0
         for sr in seerr_requests:
             try:
-                await self._upsert_one(sr)
+                await self._upsert_one(sr, metadata_cache, tv_season_cache)
                 synced += 1
             except Exception:
                 log.exception("Failed to mirror Seerr request %s", sr.request_id)
@@ -121,29 +321,81 @@ class SeerrSyncService:
             log.info("Mirrored %s Seerr request(s)", synced)
         return synced
 
-    async def _upsert_one(self, sr: SeerrRequest) -> None:
+    async def _upsert_one(
+        self,
+        sr: SeerrRequest,
+        metadata_cache: MetadataPassCache,
+        tv_season_cache: TvSeasonAvailabilityPassCache | None = None,
+    ) -> None:
         from miramedia.database import release_session_before_external_io
 
         existing = await self.repository.get_by_seerr_request_id(sr.request_id)
 
-        imdb_id = sr.imdb_id
-        title: str | None = None
-        if sr.tmdb_id is not None:
-            # Release the session before the async Seerr HTTP call so
-            # the conn isn't held through provider latency.
-            await release_session_before_external_io(self.repository.db)
-            title, resolved_imdb = await self.client.resolve_title_imdb(
-                sr.media_type, sr.tmdb_id
-            )
-            imdb_id = imdb_id or resolved_imdb
-        if title is None:
-            title = existing.title if existing else f"{sr.media_type} {sr.tmdb_id}"
+        effective_sr = sr
+        if _needs_tv_season_detail_lookup(sr):
+            tmdb_id = _valid_seerr_tmdb_id(sr.tmdb_id)
+            if tmdb_id is not None:
+                cache = tv_season_cache if tv_season_cache is not None else {}
+                if tmdb_id not in cache:
+                    await release_session_before_external_io(self.repository.db)
+                    cache[tmdb_id] = await self.client.get_tv_season_availability(
+                        tmdb_id
+                    )
+                detail_availability = cache[tmdb_id]
+                if detail_availability is not None:
+                    effective_sr = replace(sr, season_availability=detail_availability)
 
-        media_type = MediaType.movie if sr.media_type == "movie" else MediaType.show
+        imdb_id = effective_sr.imdb_id
+        title: str | None = None
+        if effective_sr.tmdb_id is not None:
+            if _local_metadata_complete(
+                existing, effective_sr.media_type, effective_sr.tmdb_id
+            ):
+                title = existing.title
+                imdb_id = imdb_id or existing.imdb_id
+            else:
+                cache_key = (effective_sr.media_type, effective_sr.tmdb_id)
+                resolved = metadata_cache.get(cache_key)
+                if resolved is None:
+                    await release_session_before_external_io(self.repository.db)
+                    lookup_title, lookup_imdb = await self.client.resolve_title_imdb(
+                        effective_sr.media_type, effective_sr.tmdb_id
+                    )
+                    resolved = ResolvedTitleMetadata(
+                        title=lookup_title,
+                        imdb_id=lookup_imdb,
+                        is_fallback=is_seerr_fallback_title(
+                            effective_sr.media_type, effective_sr.tmdb_id, lookup_title
+                        ),
+                    )
+                    metadata_cache[cache_key] = resolved
+                if resolved.is_fallback and _preserve_known_title_on_failed_lookup(
+                    existing, effective_sr.media_type, effective_sr.tmdb_id
+                ):
+                    title = existing.title
+                    imdb_id = imdb_id or existing.imdb_id
+                else:
+                    title = resolved.title
+                    imdb_id = imdb_id or resolved.imdb_id
+        if title is None:
+            if existing is not None:
+                title = existing.title
+            elif effective_sr.tmdb_id is not None:
+                title = seerr_fallback_title(
+                    effective_sr.media_type, effective_sr.tmdb_id
+                )
+            else:
+                title = effective_sr.media_type
+
+        media_type = (
+            MediaType.movie if effective_sr.media_type == "movie" else MediaType.show
+        )
         # Native indexer fulfillment is IMDb-keyed; carry the IMDb id as the
         # external_id so the scheduler can resolve a release.
         external_id = imdb_id or (existing.external_id if existing else "") or ""
-        season_number = sr.seasons[0] if len(sr.seasons) == 1 else None
+        season_number = (
+            effective_sr.seasons[0] if len(effective_sr.seasons) == 1 else None
+        )
 
         row = MediaRequest(
             id=existing.id if existing else MediaRequestId(uuid.uuid4()),
@@ -155,11 +407,11 @@ class SeerrSyncService:
             movie_id=existing.movie_id if existing else None,
             show_id=existing.show_id if existing else None,
             season_number=season_number,
-            status=map_seerr_status(sr),
+            status=map_seerr_status(effective_sr),
             source=RequestSource.seerr,
-            tmdb_id=sr.tmdb_id,
-            seerr_request_id=sr.request_id,
-            seerr_media_id=sr.media_id,
+            tmdb_id=effective_sr.tmdb_id,
+            seerr_request_id=effective_sr.request_id,
+            seerr_media_id=effective_sr.media_id,
         )
         await self.repository.upsert_seerr_request(row)
 
@@ -195,24 +447,27 @@ class SeerrSyncService:
                 )
                 if created is None:
                     continue
-                await self.repository.update_request(
+                await self.repository.link_initial_seerr_request(
                     row.id,
                     seerr_request_id=created.request_id,
                     seerr_media_id=created.media_id,
                 )
                 pushed += 1
-                # update_request re-checked out the session; release again
-                # before the optional approve/decline HTTP calls.
                 await release_session_before_external_io(self.repository.db)
-                if row.status in (
-                    RequestStatus.approved,
-                    RequestStatus.downloading,
-                    RequestStatus.downloaded,
-                ):
-                    await self.client.approve(created.request_id)
-                elif row.status == RequestStatus.rejected:
-                    await self.client.decline(created.request_id)
-            except httpx.HTTPError:
+                try:
+                    await replay_pending_seerr_actions(
+                        self.repository,
+                        self.client,
+                        limit=1,
+                        seerr_request_id=created.request_id,
+                    )
+                except httpx2.HTTPError as exc:
+                    log.warning(
+                        "Seerr replay after initial link failed for request %s (%s)",
+                        row.title,
+                        type(exc).__name__,
+                    )
+            except httpx2.HTTPError:
                 log.warning(
                     "Seerr push failed for request %s",
                     row.title,
@@ -228,5 +483,6 @@ class SeerrSyncService:
         # Without this, two reconciles read the same `seerr_request_id IS NULL`
         # rows and both POST to Seerr → duplicate requests created upstream.
         async with _reconcile_lock:
+            await replay_pending_seerr_actions(self.repository, self.client)
             await self.pull()
             await self.push()

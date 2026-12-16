@@ -3,7 +3,12 @@
 import * as React from "react";
 import { toast } from "sonner";
 
-import apiClient from "@/lib/api/client";
+import {
+  deleteTorrent,
+  pauseTorrentDownload,
+  resumeTorrentDownload,
+  retryTorrentDownload,
+} from "@/lib/api/gen/endpoints/torrents/torrents";
 import { bulkMutate, type BulkMutateResult } from "@/lib/bulk-mutate";
 
 type BulkTorrentVerb = "paused" | "resumed" | "deleted" | "retried";
@@ -49,7 +54,7 @@ interface RemoveOptions {
   onResult?: (result: BulkMutateResult<string>) => void;
 }
 
-type TorrentCall = (id: string) => Promise<{ error?: unknown }>;
+type TorrentCall = (id: string) => Promise<void>;
 
 export function useBulkTorrentActions(
   invalidateAll: () => Promise<void>,
@@ -90,10 +95,9 @@ export function useBulkTorrentActions(
     (ids: string[]) =>
       run(
         ids,
-        (id) =>
-          apiClient.POST("/api/v1/torrents/{torrent_id}/pause", {
-            params: { path: { torrent_id: id } },
-          }),
+        async (id) => {
+          await pauseTorrentDownload(id);
+        },
         "paused",
       ),
     [run],
@@ -103,10 +107,9 @@ export function useBulkTorrentActions(
     (ids: string[]) =>
       run(
         ids,
-        (id) =>
-          apiClient.POST("/api/v1/torrents/{torrent_id}/resume", {
-            params: { path: { torrent_id: id } },
-          }),
+        async (id) => {
+          await resumeTorrentDownload(id);
+        },
         "resumed",
       ),
     [run],
@@ -116,10 +119,9 @@ export function useBulkTorrentActions(
     (ids: string[]) =>
       run(
         ids,
-        (id) =>
-          apiClient.POST("/api/v1/torrents/{torrent_id}/retry", {
-            params: { path: { torrent_id: id } },
-          }),
+        async (id) => {
+          await retryTorrentDownload(id);
+        },
         "retried",
       ),
     [run],
@@ -129,17 +131,11 @@ export function useBulkTorrentActions(
     (ids: string[], { blockHash, onResult }: RemoveOptions = {}) =>
       run(
         ids,
-        (id) =>
-          blockHash === undefined
-            ? apiClient.DELETE("/api/v1/torrents/{torrent_id}", {
-                params: { path: { torrent_id: id } },
-              })
-            : apiClient.DELETE("/api/v1/torrents/{torrent_id}", {
-                params: {
-                  path: { torrent_id: id },
-                  query: { block_hash: blockHash },
-                },
-              }),
+        async (id) => {
+          await (blockHash === undefined
+            ? deleteTorrent(id)
+            : deleteTorrent(id, { block_hash: blockHash }));
+        },
         "deleted",
         onResult,
       ),

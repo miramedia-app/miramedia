@@ -37,26 +37,17 @@ def _getenv_int_default(source: Path, env_name: str) -> int:
     raise AssertionError(msg)
 
 
-def _taskiq_lane_defaults() -> tuple[int, int]:
-    text = STARTUP_SOURCE.read_text(encoding="utf-8")
-    interactive_fb = int(
-        re.search(r'interactive_env or "(\d+)"', text).group(1)  # type: ignore[union-attr]
-    )
-    background_fb = int(
-        re.search(r'background_env or "(\d+)"', text).group(1)  # type: ignore[union-attr]
-    )
-    else_match = re.search(
-        r"else:\n\s+interactive_max = (\d+)\n\s+background_max = (\d+)",
-        text,
-    )
-    if else_match is None:
-        msg = "could not find TaskIQ lane fallback defaults in startup.py"
-        raise AssertionError(msg)
-    interactive_else = int(else_match.group(1))
-    background_else = int(else_match.group(2))
-    assert interactive_fb == interactive_else
-    assert background_fb == background_else
-    return interactive_else, background_else
+def _lane_defaults(monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
+    from miramedia.task_runtime import lane_limits
+
+    for name in (
+        "MIRAMEDIA_INTERACTIVE_TASK_LIMIT",
+        "MIRAMEDIA_BACKGROUND_TASK_LIMIT",
+        "MIRAMEDIA_RECEIVER_MAX_TASKS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    limits = lane_limits()
+    return limits["interactive"], limits["background"]
 
 
 @pytest.mark.parametrize(
@@ -77,10 +68,11 @@ def _taskiq_lane_defaults() -> tuple[int, int]:
 def test_env_example_matches_runtime_defaults(
     env_name: str,
     expected: int | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     if env_name == "MIRAMEDIA_INTERACTIVE_TASK_LIMIT":
-        expected, _ = _taskiq_lane_defaults()
+        expected, _ = _lane_defaults(monkeypatch)
     elif env_name == "MIRAMEDIA_BACKGROUND_TASK_LIMIT":
-        _, expected = _taskiq_lane_defaults()
+        _, expected = _lane_defaults(monkeypatch)
     assert expected is not None
     assert _env_example_value(env_name) == expected

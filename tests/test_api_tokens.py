@@ -371,6 +371,33 @@ def test_create_token_rejects_whitespace_only_name(
     assert session.added == []
 
 
+@pytest.mark.parametrize(
+    "json_name",
+    [None, 123, 1.5, True, [], {}],
+    ids=["null", "int", "float", "bool", "list", "object"],
+)
+def test_create_token_rejects_invalid_name_type(
+    api_token_client: tuple[TestClient, uuid.UUID, FakeCreateTokenSession],
+    monkeypatch: pytest.MonkeyPatch,
+    json_name: object,
+) -> None:
+    client, _user_id, session = api_token_client
+    called = False
+
+    def _fail_generate() -> tuple[str, str, str]:
+        nonlocal called
+        called = True
+        return generate_token()
+
+    monkeypatch.setattr("miramedia.auth.router.generate_token", _fail_generate)
+    response = client.post(CREATE_TOKEN_PATH, json={"name": json_name})
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert any(err.get("loc") == ["body", "name"] for err in detail)
+    assert called is False
+    assert session.added == []
+
+
 def test_create_token_rejects_naive_expires_at(
     api_token_client: tuple[TestClient, uuid.UUID, FakeCreateTokenSession],
     monkeypatch: pytest.MonkeyPatch,

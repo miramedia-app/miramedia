@@ -14,14 +14,13 @@ import { MediaGridControls } from "@/components/media-grid-controls";
 import type { ActiveFilter, FacetDef } from "@/components/data-list";
 import { MediaPagination } from "@/components/media-pagination";
 import { VirtualMediaGrid } from "@/components/virtual-media-grid";
-import apiClient from "@/lib/api/client";
+import { apiFetchResponse } from "@/lib/api/fetch";
+import { getGetAllMoviesUrl, getMovieFacets } from "@/lib/api/gen/endpoints/movies/movies";
+import type { GetAllMoviesParams, PublicMovie } from "@/lib/api/gen/models";
 import { useMoviePrefetch } from "@/lib/use-media-prefetch";
-import type { components, paths } from "@/lib/api/api";
 
-type Movie = components["schemas"]["PublicMovie"] & {
-  vote_average?: number | null;
-};
-type MoviesQuery = NonNullable<paths["/api/v1/movies"]["get"]["parameters"]["query"]>;
+type Movie = PublicMovie;
+type MoviesQuery = GetAllMoviesParams;
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100, 200];
 
@@ -77,8 +76,7 @@ export default function MoviesPage() {
   const facetsQuery = useQuery({
     queryKey: ["movies", "facets"],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/movies/facets", { signal });
-      if (error) throw error;
+      const data = await getMovieFacets({ signal });
       return data ?? { libraries: [], genres: [], decades: [] };
     },
     staleTime: 5 * 60 * 1000,
@@ -95,17 +93,13 @@ export default function MoviesPage() {
         offset: (currentPage - 1) * pageSize,
         ...(filterParams as Partial<MoviesQuery>),
       };
-      const listRes = await apiClient.GET("/api/v1/movies", {
+      const listRes = await apiFetchResponse<Movie[]>(getGetAllMoviesUrl(baseQuery), {
+        method: "GET",
         signal,
-        params: { query: baseQuery },
       });
-      if (listRes.error) throw listRes.error;
-      const fallbackTotal = listRes.data?.length ?? 0;
-      const total = Number(listRes.response?.headers?.get("x-total-count") ?? fallbackTotal);
-      return {
-        items: (listRes.data ?? []) as Movie[],
-        total,
-      };
+      const items = listRes.data ?? [];
+      const total = Number(listRes.headers.get("x-total-count") ?? items.length);
+      return { items, total };
     },
     placeholderData: (prev) => prev,
     retry: 0,

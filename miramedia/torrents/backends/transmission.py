@@ -15,7 +15,7 @@ from miramedia.torrents.paths import (
     torrent_dir_under_root,
     torrent_title_path_component,
 )
-from miramedia.torrents.schemas import Torrent, TorrentStatus
+from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 if TYPE_CHECKING:
     from miramedia.torrents.inspection import TorrentFile
@@ -53,7 +53,9 @@ class TransmissionDownloadClient(AbstractDownloadClient):
     def check_connection(self) -> None:
         self._client.session_stats()
 
-    def download_torrent(self, indexer_result: IndexerQueryResult) -> Torrent:
+    def download_torrent(
+        self, indexer_result: IndexerQueryResult
+    ) -> TorrentClientAddResult:
         """
         Add a torrent to the Transmission client and return the torrent object.
 
@@ -65,16 +67,26 @@ class TransmissionDownloadClient(AbstractDownloadClient):
         download_dir = torrent_dir_under_root(
             MiraMediaConfig().misc.effective_completed_path, indexer_result.title
         )
+        created_in_client = True
         try:
-            self._client.add_torrent(
-                torrent=str(indexer_result.download_url),
-                download_dir=str(download_dir),
-            )
+            try:
+                self._client.get_torrent(torrent_hash)
+            except KeyError:
+                self._client.add_torrent(
+                    torrent=str(indexer_result.download_url),
+                    download_dir=str(download_dir),
+                )
 
-            log.info(
-                "Successfully added torrent to Transmission: %s",
-                indexer_result.title,
-            )
+                log.info(
+                    "Successfully added torrent to Transmission: %s",
+                    indexer_result.title,
+                )
+            else:
+                created_in_client = False
+                log.info(
+                    "Torrent already in Transmission, reusing: %s",
+                    indexer_result.title,
+                )
 
         except Exception:
             log.exception("Failed to add torrent to Transmission")
@@ -96,7 +108,9 @@ class TransmissionDownloadClient(AbstractDownloadClient):
             torrent.download_speed,
         ) = self.get_torrent_status(torrent)
 
-        return torrent
+        return TorrentClientAddResult(
+            torrent=torrent, created_in_client=created_in_client
+        )
 
     def remove_torrent(self, torrent: Torrent, delete_data: bool = False) -> None:
         """
@@ -123,9 +137,9 @@ class TransmissionDownloadClient(AbstractDownloadClient):
         """
 
         try:
-            transmission_torrent = self._client.get_torrent(torrent.hash)
-
-            if transmission_torrent is None:
+            try:
+                transmission_torrent = self._client.get_torrent(torrent.hash)
+            except KeyError:
                 log.warning("Torrent not found in Transmission: %s", torrent.hash)
                 return TorrentStatus.unknown, 0.0, 0, 0, 0
 
@@ -189,8 +203,6 @@ class TransmissionDownloadClient(AbstractDownloadClient):
                 torrent.hash,
                 exc_info=True,
             )
-            return None
-        if transmission_torrent is None:
             return None
         try:
             files = transmission_torrent.get_files()

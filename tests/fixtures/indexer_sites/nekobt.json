@@ -1,0 +1,68 @@
+{
+  "error": false,
+  "data": {
+    "results": [
+      {
+        "id": "13161015825677",
+        "uploaded_at": 1787099818069,
+        "title": "[Ironclad] Frieren: Beyond Journey's End - S02 (BD 1080p AV1) | Sousou no Frieren (Multi-Audio, Multi-Subs)",
+        "infohash": "07a748304e430ed0367e293cab7c3f0d8d89175e",
+        "filesize": "6107202578",
+        "seeders": "25",
+        "leechers": "0",
+        "completed": "909",
+        "deleted": null,
+        "hidden": false,
+        "waiting_approve": false,
+        "batch": true,
+        "category": 1
+      },
+      {
+        "id": "13025142971655",
+        "uploaded_at": 1786569064733,
+        "title": "[kikuri] Sousou no Frieren 2nd Season (BD 1080p HEVC Opus) | Frieren: Beyond Journey's End S02",
+        "infohash": "9332c4162a148bf47c25dc77fba8cd6c731da9e7",
+        "filesize": "24604413620",
+        "seeders": "35",
+        "leechers": "1",
+        "completed": "527",
+        "deleted": null,
+        "hidden": false,
+        "waiting_approve": false,
+        "batch": true,
+        "category": 1
+      },
+      {
+        "id": "12889368878856",
+        "uploaded_at": 1786038697183,
+        "title": "[DB] Sousou no Frieren 2nd Season | Frieren: Beyond Journey's End Season 2 [Dual Audio 10bit BD1080p][HEVC-x265]",
+        "infohash": "8011219944fe16818878adbec42396c47d1012e9",
+        "filesize": "8761797935",
+        "seeders": "47",
+        "leechers": "2",
+        "completed": "1353",
+        "deleted": null,
+        "hidden": false,
+        "waiting_approve": false,
+        "batch": true,
+        "category": 1
+      },
+      {
+        "id": "10835119693323",
+        "uploaded_at": 1778014286302,
+        "title": "[9volt] Sousou no Frieren S02 (WEB 1080p HEVC EAC-3 Dual Audio)",
+        "infohash": "2fd2133f28fbd29021b775c17c8e1cf5aceb9a15",
+        "filesize": "33343733854",
+        "seeders": "36",
+        "leechers": "1",
+        "completed": "1632",
+        "deleted": null,
+        "hidden": false,
+        "waiting_approve": false,
+        "batch": true,
+        "category": 1
+      }
+    ],
+    "more": true
+  }
+}

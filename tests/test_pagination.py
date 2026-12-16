@@ -62,3 +62,20 @@ def test_encode_cursor_strips_padding() -> None:
     cursor = encode_cursor({"n": 1})
     assert "=" not in cursor
     assert decode_cursor(cursor) == {"n": 1}
+
+
+def test_decode_cursor_rejects_json_array() -> None:
+    import base64
+    import json
+
+    raw = json.dumps([1, 2], separators=(",", ":")).encode()
+    cursor = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    assert decode_cursor(cursor) is None
+
+
+def test_parse_datetime_rejects_bool() -> None:
+    assert parse_datetime(True) is None  # type: ignore[arg-type]
+
+
+def test_parse_uuid_rejects_int() -> None:
+    assert parse_uuid(123) is None  # type: ignore[arg-type]

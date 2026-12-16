@@ -402,12 +402,21 @@ async def fulfill_approved_requests() -> None:
                         metadata_provider=metadata_provider,
                     )
                 if is_fresh:
-                    await _try_auto_download_show_id_impl(show.id)
+                    await _try_auto_download_show_id_impl(
+                        show.id, season_number=request.season_number
+                    )
                     async with bg_request_service() as (request_service, _):
                         await request_service.mark_downloading(request.id)
                 has_downloaded = False
+                seasons_to_scan = show.seasons
+                if request.season_number is not None:
+                    seasons_to_scan = [
+                        season
+                        for season in show.seasons
+                        if int(season.number) == request.season_number
+                    ]
                 async with bg_show_service() as show_service:
-                    for season in show.seasons:
+                    for season in seasons_to_scan:
                         season_dir = show_service.get_root_season_directory(
                             show, season.number
                         )

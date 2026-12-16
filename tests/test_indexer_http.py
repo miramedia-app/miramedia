@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from miramedia.indexers.http_retry import (
@@ -27,8 +27,8 @@ def _load_fixture(name: str) -> str:
     return (FIXTURES_DIR / name).read_text()
 
 
-def _request(url: str = "https://example.test/path") -> httpx.Request:
-    return httpx.Request("GET", url)
+def _request(url: str = "https://example.test/path") -> httpx2.Request:
+    return httpx2.Request("GET", url)
 
 
 def _response(
@@ -37,8 +37,8 @@ def _response(
     text: str = "",
     headers: dict[str, str] | None = None,
     url: str = "https://example.test/path",
-) -> httpx.Response:
-    return httpx.Response(
+) -> httpx2.Response:
+    return httpx2.Response(
         status_code,
         text=text,
         headers=headers or {},
@@ -116,7 +116,7 @@ class TestIndexerGet:
     def test_retries_transport_failure_once(self) -> None:
         client = MagicMock()
         client.get.side_effect = [
-            httpx.ConnectError("connection reset"),
+            httpx2.ConnectError("connection reset"),
             _response(200, text="ok"),
         ]
         sleeps: list[float] = []
@@ -153,6 +153,24 @@ class TestIndexerGet:
 
         assert sleeps == [12.0]
 
+    def test_does_not_retry_when_retry_after_exceeds_cap(self) -> None:
+        client = MagicMock()
+        client.get.return_value = _response(503, headers={"retry-after": "86400"})
+        sleeps: list[float] = []
+
+        response = indexer_get(
+            client,
+            "https://example.test/path",
+            deadline=300.0,
+            monotonic=lambda: 0.0,
+            sleep=lambda seconds: sleeps.append(seconds),
+            rand=lambda: 0.0,
+        )
+
+        assert response.status_code == 503
+        client.get.assert_called_once()
+        assert sleeps == []
+
     def test_clamps_retry_after_to_remaining_deadline(self) -> None:
         client = MagicMock()
         sleeps: list[float] = []
@@ -164,7 +182,7 @@ class TestIndexerGet:
             ]
         )
 
-        def fake_get(*_args: Any, **_kwargs: Any) -> httpx.Response:
+        def fake_get(*_args: Any, **_kwargs: Any) -> httpx2.Response:
             clock["t"] = 25.0
             return next(responses)
 
@@ -302,7 +320,7 @@ class TestIndexerGet:
 
 class TestX1337RetryMirrorIntegration:
     @staticmethod
-    def _fake_response(**kwargs: Any) -> httpx.Response:
+    def _fake_response(**kwargs: Any) -> httpx2.Response:
         return _response(**kwargs)
 
     def test_503_retry_then_mirror_failover_stays_bounded(self) -> None:
@@ -320,7 +338,7 @@ class TestX1337RetryMirrorIntegration:
             _client: MagicMock,
             url: str,
             **_kwargs: Any,
-        ) -> httpx.Response:
+        ) -> httpx2.Response:
             calls.append(url)
             if url.startswith("https://mirror-a.example"):
                 if calls.count(url) == 1:
@@ -370,7 +388,7 @@ class TestX1337RetryMirrorIntegration:
             _client: MagicMock,
             url: str,
             **_kwargs: Any,
-        ) -> httpx.Response:
+        ) -> httpx2.Response:
             calls.append(url)
             if url.startswith("https://mirror-a.example"):
                 return self._fake_response(

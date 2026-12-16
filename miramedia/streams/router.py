@@ -14,11 +14,12 @@ from cachetools import TTLCache
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, StringConstraints
+from pydantic import StringConstraints
 from starlette.responses import Response
 
 from miramedia.auth.users import current_active_user
 from miramedia.config import MiraMediaConfig
+from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency, release_session_before_external_io
 from miramedia.exceptions import NotFoundError
 from miramedia.media_inventory import find_inventory_path, upsert_inventory_path
@@ -85,7 +86,7 @@ def _resolve_hls_playlist_file(video_file: Path, playlist: Path) -> Path | None:
     return None
 
 
-class StreamProbeResponse(BaseModel):
+class StreamProbeResponse(ResponseModel):
     direct_play: bool
     container: str
     hls_playlist_url: str | None = None
@@ -351,7 +352,7 @@ async def _load_episode_file(
     episode_id: EpisodeId,
     file_id: UUID,
 ) -> EpisodeFile:
-    episode_file = await show_service.show_repository.get_episode_file_by_id(file_id)
+    episode_file = await show_service.get_episode_file_by_id(file_id)
     if episode_file is None or episode_file.episode_id != episode_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Episode file not found"
@@ -365,7 +366,7 @@ async def _load_movie_file(
     movie_id: UUID,
     file_id: UUID,
 ) -> MovieFile:
-    movie_file = await movie_service.movie_repository.get_movie_file_by_id(file_id)
+    movie_file = await movie_service.get_movie_file_by_id(file_id)
     if movie_file is None or movie_file.movie_id != movie_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Movie file not found"
@@ -386,9 +387,7 @@ async def _resolve_episode_video_file(
         season = await show_service.get_season_by_episode(
             episode_id=episode_file.episode_id
         )
-        show = await show_service.show_repository.get_show_by_season_id(
-            season_id=season.id
-        )
+        show = await show_service.get_show_by_season_id(season_id=season.id)
     except NotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Episode not found"
@@ -798,9 +797,7 @@ async def stream_episode_subtitle(
         season = await show_service.get_season_by_episode(
             episode_id=episode_file.episode_id
         )
-        show = await show_service.show_repository.get_show_by_season_id(
-            season_id=season.id
-        )
+        show = await show_service.get_show_by_season_id(season_id=season.id)
     except NotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Episode not found"

@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import apiClient from "@/lib/api/client";
+import { clearScanCache } from "@/lib/api/gen/endpoints/imports/imports";
 import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 
@@ -189,11 +189,7 @@ export function ImportsTab({
                 )
                   return;
                 try {
-                  const { error } = await apiClient.DELETE("/api/v1/imports/scan/cache");
-                  if (error) {
-                    toast.error("Failed to clear scan cache");
-                    return;
-                  }
+                  await clearScanCache();
                   toast.success("Scan cache cleared");
                   await qc.invalidateQueries({ queryKey: ["imports"] });
                 } catch {

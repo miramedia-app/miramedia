@@ -9,16 +9,17 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import pytest
-from selectolax.parser import HTMLParser
+from selectolax.lexbor import LexborHTMLParser
 
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.indexers.sites import eztv as eztv_module
 from miramedia.indexers.sites.base import DEFAULT_TRACKERS, build_magnet
-from miramedia.indexers.sites.bittorrented import BitTorrentedSite
 from miramedia.indexers.sites.eztv import EztvSite
 from miramedia.indexers.sites.limetorrents import LimeTorrentsSite
 from miramedia.indexers.sites.nyaa import NyaaSite
@@ -29,6 +30,9 @@ from miramedia.indexers.sites.x1337 import (
     parse_upload_age_days,
 )
 from miramedia.indexers.sites.yts import YtsSite
+
+if TYPE_CHECKING:
+    from miramedia.shows.schemas import Show
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "indexer_sites"
 
@@ -184,6 +188,117 @@ class TestEztvTextSearch:
         assert matched == [expected]
 
 
+def _eztv_page(season: int, count: int, *, start: int = 0) -> dict:
+    return {
+        "torrents": [
+            {
+                "hash": f"{season:02d}{start + index:038x}",
+                "filename": f"Law.and.Order.SVU.S{season:02d}E{index % 22 + 1:02d}."
+                f"{start + index}.1080p.x265-GRP.mkv",
+                "imdb_id": "0203259",
+                "size_bytes": "100",
+                "seeds": 1,
+            }
+            for index in range(count)
+        ]
+    }
+
+
+class TestEztvSeasonSearch:
+    @pytest.fixture(autouse=True)
+    def _clear_page_cache(self) -> None:
+        eztv_module._show_page_cache.clear()
+
+    @pytest.fixture
+    def site(self) -> EztvSite:
+        return EztvSite()
+
+    @staticmethod
+    def _show(imdb_id: str | None = "tt0203259") -> Show:
+        return cast("Show", SimpleNamespace(imdb_id=imdb_id))
+
+    @staticmethod
+    def _pages(fetch_json: Any) -> list[int]:
+        return [call.kwargs["params"]["page"] for call in fetch_json.call_args_list]
+
+    def test_reads_later_pages_until_past_the_season(self, site: EztvSite) -> None:
+        pages = [
+            _eztv_page(27, 100),
+            {
+                "torrents": _eztv_page(27, 60, start=100)["torrents"]
+                + _eztv_page(26, 40)["torrents"]
+            },
+            _eztv_page(26, 100, start=40),
+            _eztv_page(25, 100),
+            _eztv_page(24, 100),
+        ]
+        with patch.object(site, "_fetch_json", side_effect=pages) as fetch_json:
+            results = site.search_show("ignored S26", self._show(), 26)
+
+        assert self._pages(fetch_json) == [1, 2, 3, 4]
+        assert len(results) == 140
+        assert all(26 in r.season for r in results)
+        # EZTV's own show name differs from the library name: the IMDb match
+        # is what lets these rows through the title filter.
+        assert all(r.id_matched for r in results)
+
+    def test_stops_on_a_short_page(self, site: EztvSite) -> None:
+        with patch.object(
+            site, "_fetch_json", side_effect=[_eztv_page(26, 30)]
+        ) as fetch_json:
+            results = site.search_show("ignored S26", self._show(), 26)
+
+        assert self._pages(fetch_json) == [1]
+        assert len(results) == 30
+
+    def test_stops_when_a_mirror_repeats_the_same_page(self, site: EztvSite) -> None:
+        with patch.object(
+            site, "_fetch_json", return_value=_eztv_page(27, 100)
+        ) as fetch_json:
+            assert site.search_show("ignored S26", self._show(), 26) == []
+
+        assert self._pages(fetch_json) == [1, 2]
+
+    def test_page_count_is_bounded(self, site: EztvSite) -> None:
+        pages = [_eztv_page(27, 100, start=100 * i) for i in range(30)]
+        with patch.object(site, "_fetch_json", side_effect=pages) as fetch_json:
+            assert site.search_show("ignored S01", self._show(), 1) == []
+
+        assert len(fetch_json.call_args_list) == eztv_module._MAX_SHOW_PAGES
+
+    def test_row_of_another_imdb_id_is_not_trusted(self, site: EztvSite) -> None:
+        page = _eztv_page(26, 2)
+        page["torrents"][1]["imdb_id"] = "9999999"
+        with patch.object(site, "_fetch_json", return_value=page):
+            results = site.search_show("ignored S26", self._show(), 26)
+
+        assert [r.id_matched for r in results] == [True, False]
+
+    def test_second_search_reuses_cached_pages(self, site: EztvSite) -> None:
+        with patch.object(
+            site, "_fetch_json", return_value=_eztv_page(26, 30)
+        ) as fetch_json:
+            first = site.search_show("ignored S26E01", self._show(), 26)
+            second = site.search_show("ignored S26E02", self._show(), 26)
+
+        fetch_json.assert_called_once()
+        assert [r.title for r in first] == [r.title for r in second]
+        # Fresh result objects per search: ids are the persistence key.
+        assert {r.id for r in first}.isdisjoint(r.id for r in second)
+
+    def test_failed_page_is_not_cached(self, site: EztvSite) -> None:
+        with patch.object(site, "_fetch_json", side_effect=RuntimeError("boom")):
+            assert site.search_show("ignored S26", self._show(), 26) == []
+        with patch.object(site, "_fetch_json", return_value=_eztv_page(26, 3)):
+            assert len(site.search_show("ignored S26", self._show(), 26)) == 3
+
+    def test_show_without_imdb_id_uses_text_search(self, site: EztvSite) -> None:
+        with patch.object(site, "_search_eztv", return_value=[]) as text_search:
+            site.search_show("Some Show S26", self._show(None), 26)
+
+        text_search.assert_called_once_with("Some Show S26")
+
+
 # ---------------------------------------------------------------------------
 # 1337x — row metadata is pure; magnets require a mocked detail fetch
 # ---------------------------------------------------------------------------
@@ -196,7 +311,7 @@ class TestX1337Parsing:
 
     def test_parse_row_metadata(self, site: X1337Site) -> None:
         html = _load_fixture("x1337.html")
-        rows = HTMLParser(html).css("table.table-list tbody tr")
+        rows = LexborHTMLParser(html).css("table.table-list tbody tr")
         assert len(rows) == 3
 
         meta0 = site._parse_row_metadata(rows[0])
@@ -340,8 +455,8 @@ class TestX1337MirrorFailover:
     def test_offlist_redirect_falls_back_to_requested_mirror(
         self, site: X1337Site
     ) -> None:
-        site.url = "https://1337xx.to"
-        site.available_urls = ["https://1337xx.to"]
+        site.url = "https://1337x.st"
+        site.available_urls = ["https://1337x.st"]
         site._mirror_pref = None
         html = _load_fixture("x1337.html")
         detail_html = _load_fixture("x1337_detail_dated.html")
@@ -353,7 +468,7 @@ class TestX1337MirrorFailover:
                 return self._response(text=detail_html, url=url)
             return self._response(
                 text=html,
-                url="https://www.1337xx.to/sort-category-search/show/TV/seeders/desc/1/",
+                url="https://www.1337x.st/sort-category-search/show/TV/seeders/desc/1/",
             )
 
         with patch.object(site, "_plain_get", side_effect=fake_plain_get):
@@ -362,7 +477,7 @@ class TestX1337MirrorFailover:
         assert hard_error is False
         assert len(results) == 3
         assert detail_calls
-        assert all(url.startswith("https://1337xx.to/") for url in detail_calls)
+        assert all(url.startswith("https://1337x.st/") for url in detail_calls)
 
     def test_onlist_redirect_origin_is_adopted(self, site: X1337Site) -> None:
         site.url = "https://1337x.to"
@@ -390,8 +505,8 @@ class TestX1337MirrorFailover:
         assert all(url.startswith("https://1337x.st/") for url in detail_calls)
 
     def test_trending_offlist_redirect_does_not_raise(self, site: X1337Site) -> None:
-        site.url = "https://1337xx.to"
-        site.available_urls = ["https://1337xx.to"]
+        site.url = "https://1337x.st"
+        site.available_urls = ["https://1337x.st"]
         site._mirror_pref = None
         html = _load_fixture("x1337.html")
 
@@ -582,65 +697,6 @@ class TestX1337UploadAge:
 
 
 # ---------------------------------------------------------------------------
-# BitTorrented — JSON API
-# ---------------------------------------------------------------------------
-
-
-class TestBitTorrentedParsing:
-    @pytest.fixture
-    def site(self) -> BitTorrentedSite:
-        return BitTorrentedSite()
-
-    def test_map_fixture_rows(self, site: BitTorrentedSite) -> None:
-        payload = _load_json_fixture("bittorrented.json")
-        results = site._map_results(payload["results"])
-
-        assert len(results) == 3
-        assert results[0].title == "Sample Series S01E01 1080p"
-        assert results[0].seeders == 42
-        assert results[0].size == 1610612736
-        assert results[0].indexer == "bittorrented"
-        assert results[0].download_url == build_magnet(
-            "aabbccddeeff00112233445566778899aabbccdd",
-            "Sample Series S01E01 1080p",
-        )
-
-        assert results[1].seeders == 0
-        assert results[2].title == "Release & Partner S02E03"
-        params = _magnet_query_params(results[2].download_url)
-        assert unquote(params["dn"][0]) == "Release & Partner S02E03"
-
-    def test_short_query_skips_request(self, site: BitTorrentedSite) -> None:
-        with patch.object(site, "_fetch_json") as fetch_json:
-            assert site._search_api("ab") == []
-        fetch_json.assert_not_called()
-
-    def test_malformed_envelope_fails_safe(self, site: BitTorrentedSite) -> None:
-        with patch.object(site, "_fetch_json", return_value={"results": "nope"}):
-            assert site._search_api("valid query") == []
-
-    def test_api_error_returns_empty(self, site: BitTorrentedSite) -> None:
-        with patch.object(site, "_fetch_json", side_effect=RuntimeError("boom")):
-            assert site._search_api("valid query") == []
-
-    def test_search_uses_expected_params(self, site: BitTorrentedSite) -> None:
-        payload = _load_json_fixture("bittorrented.json")
-        with patch.object(site, "_fetch_json", return_value=payload) as fetch_json:
-            site.search("sample show", "tv")
-
-        fetch_json.assert_called_once()
-        url, kwargs = fetch_json.call_args
-        assert url == ("https://bittorrented.com/api/search/torrents",)
-        assert kwargs["params"] == {
-            "q": "sample show",
-            "type": "video",
-            "limit": 50,
-            "sortBy": "seeders",
-            "sortOrder": "desc",
-        }
-
-
-# ---------------------------------------------------------------------------
 # Nyaa
 # ---------------------------------------------------------------------------
 
@@ -652,7 +708,7 @@ class TestNyaaParsing:
 
     def test_parse_rows(self, site: NyaaSite) -> None:
         html = _load_fixture("nyaa.html")
-        rows = HTMLParser(html).css("table.torrent-list tbody tr")
+        rows = LexborHTMLParser(html).css("table.torrent-list tbody tr")
         assert len(rows) == 2
 
         r0 = site._parse_row(rows[0])
@@ -672,7 +728,7 @@ class TestNyaaParsing:
 
     def test_empty_results(self) -> None:
         html = _load_fixture("nyaa_empty.html")
-        rows = HTMLParser(html).css("table.torrent-list tbody tr")
+        rows = LexborHTMLParser(html).css("table.torrent-list tbody tr")
         assert rows == []
 
 
@@ -688,7 +744,7 @@ class TestLimeTorrentsParsing:
 
     def test_parse_rows(self, site: LimeTorrentsSite) -> None:
         html = _load_fixture("limetorrents.html")
-        rows = HTMLParser(html).css("table.table2 tr")
+        rows = LexborHTMLParser(html).css("table.table2 tr")
         data_rows = [r for r in rows if r.css_first("td.tdleft div.tt-name")]
         assert len(data_rows) == 2
 
@@ -711,7 +767,7 @@ class TestLimeTorrentsParsing:
     def test_single_size_cell_bounds_check(self, site: LimeTorrentsSite) -> None:
         """Regression: len(size_cell) > 1 guard must not crash on one td.tdnormal."""
         html = _load_fixture("limetorrents_single_size_cell.html")
-        rows = HTMLParser(html).css("table.table2 tr")
+        rows = LexborHTMLParser(html).css("table.table2 tr")
         data_rows = [r for r in rows if r.css_first("td.tdleft div.tt-name")]
         assert len(data_rows) == 1
 
@@ -724,7 +780,7 @@ class TestLimeTorrentsParsing:
 
     def test_empty_results(self) -> None:
         html = _load_fixture("limetorrents_empty.html")
-        rows = HTMLParser(html).css("table.table2 tr")
+        rows = LexborHTMLParser(html).css("table.table2 tr")
         data_rows = [r for r in rows if r.css_first("td.tdleft div.tt-name")]
         assert data_rows == []
 
@@ -827,6 +883,38 @@ class TestThePirateBayParsing:
             results = site._search_tpb("nonexistent")
         assert results == []
 
+    def test_season_search_falls_back_to_prefix_when_no_pack_exists(
+        self, site: ThePirateBaySite
+    ) -> None:
+        empty = _load_json_fixture("thepiratebay_empty.json")
+        payload = _load_json_fixture("thepiratebay.json")
+        with patch.object(
+            site, "_fetch_json", side_effect=[empty, payload]
+        ) as fetch_json:
+            results = site.search_show("Some Show S26", cast("Show", None), 26)
+
+        assert len(results) == 2
+        queries = [call.kwargs["params"]["q"] for call in fetch_json.call_args_list]
+        assert queries == ["Some Show S26", "Some Show S26*"]
+
+    def test_season_search_keeps_pack_results_without_prefix_query(
+        self, site: ThePirateBaySite
+    ) -> None:
+        payload = _load_json_fixture("thepiratebay.json")
+        with patch.object(site, "_fetch_json", return_value=payload) as fetch_json:
+            site.search_show("Some Show S26", cast("Show", None), 26)
+
+        fetch_json.assert_called_once()
+
+    def test_episode_search_does_not_use_prefix_query(
+        self, site: ThePirateBaySite
+    ) -> None:
+        empty = _load_json_fixture("thepiratebay_empty.json")
+        with patch.object(site, "_fetch_json", return_value=empty) as fetch_json:
+            assert site.search_show("Some Show S26E15", cast("Show", None), 26) == []
+
+        fetch_json.assert_called_once()
+
     def test_drops_row_with_invalid_info_hash(self, site: ThePirateBaySite) -> None:
         payload = [
             {
@@ -882,6 +970,41 @@ class TestYtsParsing:
         assert results[1].title == "Test Movie (2024) 720p web"
         assert results[1].seeders == 45
         assert results[1].size == 800000000
+
+    def test_negative_seeds_do_not_break_search(self, site: YtsSite) -> None:
+        payload = {
+            "status": "ok",
+            "data": {
+                "movies": [
+                    {
+                        "title": "Bad Seeds",
+                        "title_long": "Bad Seeds (2024)",
+                        "torrents": [
+                            {
+                                "hash": _VALID_HEX_HASH,
+                                "quality": "1080p",
+                                "type": "bluray",
+                                "seeds": -1,
+                                "size_bytes": 1000,
+                            },
+                            {
+                                "hash": "bbccddeeff00112233445566778899aabbccddee",
+                                "quality": "720p",
+                                "type": "web",
+                                "seeds": 12,
+                                "size_bytes": 2000,
+                            },
+                        ],
+                    }
+                ]
+            },
+        }
+        with patch.object(site, "_fetch_yts_json", return_value=payload):
+            results = site._search_yts("Bad Seeds")
+
+        assert len(results) == 2
+        assert results[0].seeders is None
+        assert results[1].seeders == 12
 
     def test_empty_results(self, site: YtsSite) -> None:
         payload = _load_json_fixture("yts_empty.json")
@@ -1183,7 +1306,7 @@ def test_html_sites_empty_fixture_returns_no_rows(
     fixture_name: str, row_selector: str
 ) -> None:
     html = _load_fixture(fixture_name)
-    tree = HTMLParser(html)
+    tree = LexborHTMLParser(html)
     if fixture_name == "limetorrents_empty.html":
         rows = [
             r for r in tree.css(row_selector) if r.css_first("td.tdleft div.tt-name")

@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useUser } from "@/components/providers/user-provider";
 import { useClearViewingActivity } from "@/hooks/use-watched-state";
-import apiClient from "@/lib/api/client";
+import { usersPatchCurrentUser } from "@/lib/api/gen/endpoints/users/users";
 
 export function UserSettings() {
   const { user } = useUser();
@@ -33,19 +33,22 @@ export function UserSettings() {
   const [isPending, startTransition] = React.useTransition();
 
   const passwordMismatch = confirmPassword !== "" && newPassword !== confirmPassword;
-  const canSave =
-    (newEmail !== "" || (newPassword !== "" && newPassword === confirmPassword)) && !isPending;
+  const passwordConfirmed = newPassword === "" || newPassword === confirmPassword;
+  const canSave = (newEmail !== "" || newPassword !== "") && passwordConfirmed && !isPending;
 
   function saveUser() {
     if (!canSave) return;
     startTransition(async () => {
-      const { error } = await apiClient.PATCH("/api/v1/users/me", {
-        body: {
+      let failed = false;
+      try {
+        await usersPatchCurrentUser({
           ...(newPassword !== "" && { password: newPassword }),
           ...(newEmail !== "" && { email: newEmail }),
-        },
-      });
-      if (error) {
+        });
+      } catch {
+        failed = true;
+      }
+      if (failed) {
         toast.error("Failed to update account");
       } else {
         toast.success("Account updated successfully.");
@@ -53,7 +56,11 @@ export function UserSettings() {
         setConfirmPassword("");
         setNewEmail("");
       }
-      await qc.invalidateQueries({ queryKey: ["users", "me"] });
+      try {
+        await qc.invalidateQueries({ queryKey: ["users", "me"] });
+      } catch {
+        // The account update already finished. A failed refresh is a separate fault.
+      }
     });
   }
 
@@ -87,6 +94,7 @@ export function UserSettings() {
                 onChange={(e) => setNewEmail(e.target.value)}
                 placeholder="Leave empty to keep current email"
                 type="email"
+                disabled={isPending}
               />
             </div>
           </div>
@@ -105,6 +113,7 @@ export function UserSettings() {
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Enter new password"
                 type="password"
+                disabled={isPending}
               />
             </div>
             <div className="space-y-2">
@@ -114,6 +123,7 @@ export function UserSettings() {
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Confirm new password"
                 type="password"
+                disabled={isPending}
                 className={passwordMismatch ? "border-destructive" : undefined}
               />
               {passwordMismatch && (

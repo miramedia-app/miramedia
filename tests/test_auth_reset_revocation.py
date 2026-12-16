@@ -10,12 +10,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import jwt
 import pytest
-from fastapi_users import BaseUserManager
-from fastapi_users.jwt import generate_jwt
 
 import miramedia.movies.models
 import miramedia.shows.models  # noqa: F401
 from miramedia.auth.db import User
+from miramedia.auth.tokens import SESSION_AUDIENCE, encode_jwt
 from miramedia.auth.users import (
     _IAT_LEEWAY_S,
     CachedJWTStrategy,
@@ -46,8 +45,8 @@ def _make_user(
     return user
 
 
-def _make_user_manager(user: User) -> BaseUserManager[User, uuid.UUID]:
-    manager = MagicMock(spec=BaseUserManager)
+def _make_user_manager(user: User) -> UserManager:
+    manager = MagicMock(spec=UserManager)
     manager.parse_id = lambda user_id: uuid.UUID(str(user_id))
     manager.get = AsyncMock(return_value=user)
     return manager
@@ -96,8 +95,8 @@ def test_legacy_token_without_iat_accepted_when_no_credentials_change() -> None:
         user = _make_user(credentials_changed_at=None)
         manager = _make_user_manager(user)
 
-        token = generate_jwt(
-            {"sub": str(user.id), "aud": strategy.token_audience},
+        token = encode_jwt(
+            {"sub": str(user.id), "aud": SESSION_AUDIENCE},
             "test",
             3600,
         )
@@ -115,8 +114,8 @@ def test_legacy_token_without_iat_rejected_after_credentials_change() -> None:
         user = _make_user(credentials_changed_at=datetime.now(UTC))
         manager = _make_user_manager(user)
 
-        token = generate_jwt(
-            {"sub": str(user.id), "aud": strategy.token_audience},
+        token = encode_jwt(
+            {"sub": str(user.id), "aud": SESSION_AUDIENCE},
             "test",
             3600,
         )

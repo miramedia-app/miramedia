@@ -67,12 +67,15 @@ export function ManageUrlsDialog({
           </ResponsiveDialogDescription>
         </ResponsiveDialogHeader>
         {urlSite && (
-          <div className="grid gap-2 py-2">
+          <div className="grid min-w-0 gap-2 py-2">
             {mirrors.map((mirror, index) => {
               const isActive = mirror.url === activeUrl;
               return (
-                <div key={mirror.url} className="flex items-center gap-2 rounded-md border p-2">
-                  <div className="flex flex-col">
+                <div
+                  key={mirror.url}
+                  className="flex min-w-0 items-center gap-2 rounded-md border p-2"
+                >
+                  <div className="flex shrink-0 flex-col">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -96,7 +99,7 @@ export function ManageUrlsDialog({
                   </div>
                   <button
                     type="button"
-                    className={`flex-1 truncate text-left text-sm ${
+                    className={`min-w-0 flex-1 truncate text-left text-sm ${
                       isActive ? "font-semibold text-foreground" : "text-muted-foreground"
                     } ${mirror.enabled ? "" : "line-through opacity-60"}`}
                     onClick={() => onSetActive(mirror.url)}
@@ -136,19 +139,19 @@ export function ManageUrlsDialog({
                 </div>
               );
             })}
-            <div className="flex gap-2">
+            <div className="flex min-w-0 gap-2">
               <Input
                 value={newUrl}
                 onChange={(e) => setNewUrl(e.target.value)}
                 placeholder="https://mirror.example.com"
-                className="flex-1"
+                className="min-w-0 flex-1"
                 onKeyDown={(e) => {
                   if (e.key === "Enter") onAddUrl();
                 }}
               />
               <Button
                 variant="outline"
-                className="gap-1"
+                className="shrink-0 gap-1"
                 onClick={() => onAddUrl()}
                 disabled={loading || !newUrl.trim()}
               >

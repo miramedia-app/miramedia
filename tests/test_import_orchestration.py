@@ -1,5 +1,6 @@
 """Characterization tests for import-from-torrent and import-from-file orchestration."""
 
+import os
 import uuid
 from contextlib import ExitStack
 from pathlib import Path
@@ -190,6 +191,55 @@ def _wrap_show_repo_lookup_counters(show_repo: FakeShowRepository) -> None:
     show_repo.get_episode = counting_get_episode  # type: ignore[method-assign]
     show_repo.get_season_by_episode = counting_get_season  # type: ignore[method-assign]
     show_repo.get_episode_files_by_season_id = counting_get_season_files  # type: ignore[method-assign]
+
+
+_SCAN_IDENTITY_INO = 0x0603_0603
+
+
+def _stat_with_dev_ino(
+    st: os.stat_result, *, st_dev: int, st_ino: int
+) -> os.stat_result:
+    return os.stat_result(
+        (
+            st.st_mode,
+            st_ino,
+            st_dev,
+            st.st_nlink,
+            st.st_uid,
+            st.st_gid,
+            st.st_size,
+            st.st_atime,
+            st.st_mtime,
+            st.st_ctime,
+        )
+    )
+
+
+def _patch_scan_identity_stat(
+    *,
+    library_path: Path,
+    alias_basename: str,
+    primary_basename: str,
+):
+    """Patch Path.stat only for scan dedupe identity checks."""
+
+    real_stat = Path.stat
+
+    def _patched_stat(self: Path, *args, **kwargs):
+        result = real_stat(self, *args, **kwargs)
+        try:
+            resolved = self.resolve()
+        except OSError:
+            return result
+        if resolved == library_path.resolve():
+            return _stat_with_dev_ino(result, st_dev=1, st_ino=_SCAN_IDENTITY_INO)
+        if self.name == alias_basename:
+            return _stat_with_dev_ino(result, st_dev=2, st_ino=_SCAN_IDENTITY_INO)
+        if self.name == primary_basename:
+            return _stat_with_dev_ino(result, st_dev=1, st_ino=_SCAN_IDENTITY_INO)
+        return result
+
+    return patch.object(Path, "stat", _patched_stat)
 
 
 class TestImportEpisodeFromFile:
@@ -549,6 +599,175 @@ class TestImportShowFromDirectory:
 
         assert imported is True
         assert len(repo.episode_files) == file_count_before
+
+    def test_scan_import_links_missing_episode_from_multi_episode_source(
+        self, tmp_path: Path
+    ) -> None:
+        show = _show_with_two_episodes()
+        show = show.model_copy(update={"name": "Multi Ep Show"})
+        season = show.seasons[0]
+        episode1 = season.episodes[0]
+        episode2 = season.episodes[1]
+        show_repo = FakeShowRepository()
+        show_repo.add_show(show)
+
+        source = tmp_path / "incoming" / "Multi Ep Show (2020)"
+        source.mkdir(parents=True)
+        combined = source / "Multi.Ep.Show.S01E01E02.1080p.mkv"
+        combined.write_bytes(b"multi-episode-bytes")
+
+        svc, repo, _ = build_show_service(show_repo=show_repo)
+
+        def _count_for(episode_id: EpisodeId) -> int:
+            return sum(
+                1 for ef in repo.episode_files.values() if ef.episode_id == episode_id
+            )
+
+        with ExitStack() as stack:
+            for p in _patch_config(tmp_path):
+                stack.enter_context(p)
+            _enter_patches(stack)
+            run_async(
+                svc.import_episode_from_file(
+                    show=show,
+                    season=season,
+                    episode=episode1,
+                    source_file=combined,
+                    torrent_id=None,
+                )
+            )
+            assert _count_for(episode1.id) == 1
+            assert _count_for(episode2.id) == 0
+
+            imported = run_async(svc.import_show_from_directory(show, source))
+            dot_source = source.parent / ("." + source.name)
+
+        assert imported is True
+        assert _count_for(episode1.id) == 1
+        assert _count_for(episode2.id) == 1
+
+        with ExitStack() as stack:
+            for p in _patch_config(tmp_path):
+                stack.enter_context(p)
+            _enter_patches(stack)
+            e1_before = _count_for(episode1.id)
+            e2_before = _count_for(episode2.id)
+            imported_again = run_async(svc.import_show_from_directory(show, dot_source))
+
+        assert imported_again is True
+        assert _count_for(episode1.id) == e1_before
+        assert _count_for(episode2.id) == e2_before
+
+    def test_scan_import_same_episode_alias_uses_device_and_inode(
+        self, tmp_path: Path
+    ) -> None:
+        show = make_show(name="Device Show", year=2020)
+        season = show.seasons[0]
+        episode = season.episodes[0]
+        show_repo = FakeShowRepository()
+        show_repo.add_show(show)
+
+        source = tmp_path / "incoming" / "Device Show (2020)"
+        source.mkdir(parents=True)
+        primary = source / "Device.Show.S01E01.1080p.mkv"
+        primary.write_bytes(b"same-bytes")
+        alias = source / "Device.Show.S01E01.alt.1080p.mkv"
+        alias.hardlink_to(primary)
+
+        svc, repo, _ = build_show_service(show_repo=show_repo)
+
+        with ExitStack() as stack:
+            for p in _patch_config(tmp_path):
+                stack.enter_context(p)
+            _enter_patches(stack)
+            run_async(
+                svc.import_episode_from_file(
+                    show=show,
+                    season=season,
+                    episode=episode,
+                    source_file=primary,
+                    torrent_id=None,
+                )
+            )
+            library_path = next((tmp_path / "shows").rglob("*.mkv"))
+            file_count_before = len(repo.episode_files)
+            stack.enter_context(
+                _patch_scan_identity_stat(
+                    library_path=library_path,
+                    alias_basename=alias.name,
+                    primary_basename=primary.name,
+                )
+            )
+            imported = run_async(svc.import_show_from_directory(show, source))
+            dot_source = source.parent / ("." + source.name)
+
+        assert imported is True
+        assert len(repo.episode_files) == file_count_before
+        updated = next(iter(repo.episode_files.values()))
+        assert updated.attempt_count >= 2
+        dot_primary = dot_source / primary.name
+        dot_alias = dot_source / alias.name
+        assert dot_primary.read_bytes() == b"same-bytes"
+        assert dot_alias.read_bytes() == b"same-bytes"
+
+    def test_scan_import_one_import_for_two_hardlink_aliases(
+        self, tmp_path: Path
+    ) -> None:
+        show = make_show(name="Hardlink Show", year=2020)
+        show_repo = FakeShowRepository()
+        show_repo.add_show(show)
+
+        source = tmp_path / "incoming" / "Hardlink Show (2020)"
+        source.mkdir(parents=True)
+        primary = source / "Hardlink.Show.S01E01.1080p.mkv"
+        primary.write_bytes(b"hardlink-bytes")
+        alias = source / "Hardlink.Show.S01E01.alt.1080p.mkv"
+        alias.hardlink_to(primary)
+        primary_bytes = primary.read_bytes()
+        alias_bytes = alias.read_bytes()
+
+        svc, repo, _ = build_show_service(show_repo=show_repo)
+        import_calls = 0
+        real_import = svc.import_episode_from_file
+
+        async def _counting_import(*args, **kwargs):
+            nonlocal import_calls
+            import_calls += 1
+            return await real_import(*args, **kwargs)
+
+        svc.import_episode_from_file = _counting_import  # type: ignore[method-assign]
+
+        with ExitStack() as stack:
+            for p in _patch_config(tmp_path):
+                stack.enter_context(p)
+            _enter_patches(stack)
+            imported = run_async(svc.import_show_from_directory(show, source))
+            dot_source = source.parent / ("." + source.name)
+
+        assert imported is True
+        assert import_calls == 1
+        assert len(repo.episode_files) == 1
+        assert (dot_source / primary.name).read_bytes() == primary_bytes
+        assert (dot_source / alias.name).read_bytes() == alias_bytes
+
+        import_calls_second = 0
+
+        async def _counting_import_second(*args, **kwargs):
+            nonlocal import_calls_second
+            import_calls_second += 1
+            return await real_import(*args, **kwargs)
+
+        svc.import_episode_from_file = _counting_import_second  # type: ignore[method-assign]
+
+        with ExitStack() as stack:
+            for p in _patch_config(tmp_path):
+                stack.enter_context(p)
+            _enter_patches(stack)
+            imported_again = run_async(svc.import_show_from_directory(show, dot_source))
+
+        assert imported_again is True
+        assert import_calls_second == 0
+        assert len(repo.episode_files) == 1
 
 
 class TestImportMovieFromTorrent:

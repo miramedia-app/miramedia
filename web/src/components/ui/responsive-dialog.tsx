@@ -26,7 +26,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 /**
- * Dialog on desktop, bottom-sheet Drawer (vaul, swipe-to-dismiss) on mobile.
+ * Dialog on desktop, bottom-sheet Drawer (Base UI, swipe-to-dismiss) on mobile.
  * Same API surface as `ui/dialog`; the mode is decided by `useIsMobile()`
  * (width < lg OR coarse pointer). Props specific to one primitive are not
  * forwarded — keep usage to the shared subset (`open`, `onOpenChange`,
@@ -66,29 +66,19 @@ function ResponsiveDialog({ children, ...props }: RootProps) {
 type TriggerLikeProps = {
   className?: string;
   children?: React.ReactNode;
-  /** Base UI style render element (e.g. `<Button />`); mapped to `asChild` on mobile. */
+  /** Base UI render element (e.g. `<Button />`), used by Dialog and Drawer alike. */
   render?: React.ReactElement;
   disabled?: boolean;
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
 };
 
-function asChildElement(render: React.ReactElement, children: React.ReactNode) {
-  return React.cloneElement(
-    render as React.ReactElement<{ children?: React.ReactNode }>,
-    {},
-    children,
-  );
-}
-
 function ResponsiveDialogTrigger({ render, children, ...props }: TriggerLikeProps) {
   const isMobile = useResponsiveDialogMobile();
   if (isMobile) {
-    return render ? (
-      <DrawerTrigger asChild {...props}>
-        {asChildElement(render, children)}
+    return (
+      <DrawerTrigger render={render} {...props}>
+        {children}
       </DrawerTrigger>
-    ) : (
-      <DrawerTrigger {...props}>{children}</DrawerTrigger>
     );
   }
   return (
@@ -101,12 +91,10 @@ function ResponsiveDialogTrigger({ render, children, ...props }: TriggerLikeProp
 function ResponsiveDialogClose({ render, children, ...props }: TriggerLikeProps) {
   const isMobile = useResponsiveDialogMobile();
   if (isMobile) {
-    return render ? (
-      <DrawerClose asChild {...props}>
-        {asChildElement(render, children)}
+    return (
+      <DrawerClose render={render} {...props}>
+        {children}
       </DrawerClose>
-    ) : (
-      <DrawerClose {...props}>{children}</DrawerClose>
     );
   }
   return (
@@ -125,7 +113,13 @@ function ResponsiveDialogContent({
   if (isMobile) {
     return (
       <DrawerContent
-        className={cn("pb-safe-b data-[vaul-drawer-direction=bottom]:max-h-[92dvh]", className)}
+        className={cn(
+          "pb-safe-b data-[swipe-axis=y]:[--drawer-content-max-height:92dvh]",
+          className,
+          // The bottom sheet spans the screen: drop the dialog's desktop width
+          // classes (w-fit, max-w-*, sm:min-w-*), which left a gap on the right.
+          "w-full max-w-none sm:max-w-none sm:min-w-0",
+        )}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{children}</div>
       </DrawerContent>

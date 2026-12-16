@@ -3,26 +3,36 @@ import { describe, expect, it } from "vitest";
 import { bulkMutate, isAlreadyGone } from "@/lib/bulk-mutate";
 
 describe("bulkMutate", () => {
-  it("reports every item as ok when none return an error", async () => {
-    const res = await bulkMutate([1, 2, 3], async () => ({ data: true, error: undefined }));
+  it("reports every item as ok when no op throws", async () => {
+    const res = await bulkMutate([1, 2, 3], async () => ({ ok: true }));
     expect(res).toEqual({ ok: 3, failed: 0, okItems: [1, 2, 3], failedItems: [] });
   });
 
-  it("reports every item as failed when all return an error", async () => {
-    const res = await bulkMutate(["a", "b"], async () => ({ error: { detail: "nope" } }));
+  it("reports every item as failed when every op throws", async () => {
+    const res = await bulkMutate(["a", "b"], async () => {
+      throw new Error("nope");
+    });
     expect(res.ok).toBe(0);
     expect(res.failed).toBe(2);
     expect(res.failedItems).toEqual(["a", "b"]);
   });
 
   it("splits mixed results and preserves input order", async () => {
-    const res = await bulkMutate([1, 2, 3, 4], async (n) =>
-      n % 2 === 0 ? { error: "bad" } : { data: n },
-    );
+    const res = await bulkMutate([1, 2, 3, 4], async (n) => {
+      if (n % 2 === 0) throw new Error("bad");
+    });
     expect(res.okItems).toEqual([1, 3]);
     expect(res.failedItems).toEqual([2, 4]);
     expect(res.ok).toBe(2);
     expect(res.failed).toBe(2);
+  });
+
+  it("counts a thrown op as one failed item and keeps the others", async () => {
+    const res = await bulkMutate([1, 2, 3], async (n) => {
+      if (n === 2) throw new Error("409");
+    });
+    expect(res.okItems).toEqual([1, 3]);
+    expect(res.failedItems).toEqual([2]);
   });
 
   it("never exceeds the concurrency limit", async () => {
@@ -36,7 +46,7 @@ describe("bulkMutate", () => {
         peak = Math.max(peak, inFlight);
         await new Promise((resolve) => setTimeout(resolve, 1));
         inFlight -= 1;
-        return { data: true, error: undefined };
+        return true;
       },
       3,
     );
@@ -45,7 +55,7 @@ describe("bulkMutate", () => {
   });
 
   it("returns empty counts for an empty item list", async () => {
-    const res = await bulkMutate([], async () => ({ data: true, error: undefined }));
+    const res = await bulkMutate([], async () => true);
     expect(res).toEqual({ ok: 0, failed: 0, okItems: [], failedItems: [] });
   });
 });

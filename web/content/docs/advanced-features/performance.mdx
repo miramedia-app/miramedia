@@ -30,8 +30,12 @@ several worker processes:
 1. Set `MIRAMEDIA_WEB_WORKERS=N` on the API service.
 2. Set `MIRAMEDIA_SCHEDULER_DISABLED=true` on the API workers so they do not
    each run the scheduler.
-3. Run the scheduler in a dedicated sidecar:
-   `python -m miramedia.scheduler_entrypoint` (see `docker-compose.yaml`).
+3. Run the scheduler in a dedicated sidecar with the same image:
+   `/app/startup.sh scheduler` (see the commented `miramedia-scheduler` block in
+   `docker-compose.yaml`). The API runs migrations; start the scheduler only
+   after the API healthcheck passes. On upgrades, stop the old scheduler first,
+   upgrade the API and wait for health, then start the scheduler at the same
+   version.
 4. The Postgres event bridge powers SSE across workers and is enabled by
    default — leave `MIRAMEDIA_EVENT_BRIDGE_DISABLED` unset.
 
@@ -63,6 +67,14 @@ waiting for a column error on a hot path.
 - **Prometheus** — `GET /api/v1/metrics` (scoped under the API prefix so
   reverse-proxy ACLs can gate it). Superuser-only by default; set
   `misc.metrics_public = true` for unauthenticated scraping.
+  - `indexer_site_searches_total{site,outcome}` — one per native site per
+    search; `outcome` = `results | empty | error | timeout`. Most sites catch
+    their own fetch errors, so a down site usually shows as `empty`; watch
+    `indexer_mirror_failures_total` alongside it.
+  - `indexer_mirror_failures_total{site}` — one per failed mirror attempt.
+  - `torrent_screening_rejections_total{gate}` — releases refused by the
+    executable-name, deny-list, and no-meaningful-video gates.
+  User-added Torznab sites use `site="custom"`.
 - **Health** — `GET /api/v1/health` never raises: it returns liveness plus a
   per-section `ok` flag for `db`, `alembic` (migration head match), and
   `cache`, so a degraded subsystem doesn't flap the compose healthcheck. DB

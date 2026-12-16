@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,11 +21,16 @@ MOVIES_PREFIX = "/api/v1/movies"
 
 
 def _public_show() -> PublicShow:
-    return PublicShow.model_validate(make_show(name="Listed Show"))
+    show = make_show(name="Listed Show")
+    return PublicShow.model_validate(
+        SimpleNamespace(**(show.model_dump() | {"prune_exempt": True}))
+    )
 
 
 def _public_movie() -> PublicMovie:
-    return PublicMovie.model_validate(make_movie(name="Listed Movie"))
+    movie = make_movie(name="Listed Movie")
+    movie.prune_exempt = True
+    return PublicMovie.model_validate(movie)
 
 
 @contextmanager
@@ -149,6 +155,18 @@ def test_omitted_limit_uses_default_pagination(
         **({"airing": None, "excluded_airing": None} if prefix == SHOWS_PREFIX else {}),
     )
     getattr(service, full_library_method).assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("client_factory", "prefix"),
+    [(shows_list_client, SHOWS_PREFIX), (movies_list_client, MOVIES_PREFIX)],
+)
+def test_list_api_serializes_prune_exemption(client_factory, prefix: str) -> None:
+    with client_factory() as (client, _service):
+        response = client.get(prefix)
+
+    assert response.status_code == 200, response.text
+    assert response.json()[0]["prune_exempt"] is True
 
 
 @pytest.mark.parametrize(

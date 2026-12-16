@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import apiClient from "@/lib/api/client";
+import { getAuthMetadata } from "@/lib/api/gen/endpoints/openid/openid";
 import { SignupCard } from "@/components/auth/signup-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,11 +29,12 @@ export default function SignupPage() {
   const { data, isPending } = useQuery({
     queryKey: ["auth", "metadata"],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/auth/metadata", { signal });
-      if (error || !data) {
+      try {
+        return await getAuthMetadata({ signal });
+      } catch (err) {
+        if (signal.aborted) throw err;
         return { oauth_providers: [], allow_registration: false };
       }
-      return data;
     },
   });
 

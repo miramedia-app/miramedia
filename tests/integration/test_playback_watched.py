@@ -393,3 +393,261 @@ def test_auto_remove_watched_media_ids_batch_removes_only_owner_items(
             ) = original
 
     run_async(_run())
+
+
+def test_set_watched_clearing_progress_success_postgresql(db, run_async) -> None:
+    async def _run() -> None:
+        from miramedia.playback.models import PlaybackProgress
+
+        user_id = await _seed_user(db)
+        movie, movie_file = await insert_movie_file(db)
+        service = await _service(db)
+        await service.upsert_progress(
+            user_id=user_id,
+            data=PlaybackProgressUpsert(
+                file_id=movie_file.id,
+                media_kind=MediaKind.movie,
+                position_ms=60_000,
+                duration_ms=100_000,
+            ),
+        )
+        state = await service.set_watched(
+            user_id=user_id,
+            data=WatchStateUpdate(
+                media_kind="movie",
+                media_id=movie.id,
+                watched=True,
+                clear_progress_file_id=movie_file.id,
+            ),
+        )
+        assert state.watched is True
+        assert state.source == "manual"
+        row = (
+            await db.execute(
+                select(PlaybackProgress).where(
+                    PlaybackProgress.user_id == user_id,
+                    PlaybackProgress.movie_file_id == movie_file.id,
+                )
+            )
+        ).scalar_one_or_none()
+        assert row is None
+
+    run_async(_run())
+
+
+def test_set_watched_clearing_progress_rollback_postgresql(
+    db, run_async, monkeypatch, make_session
+) -> None:
+    async def _run() -> None:
+        from miramedia.playback.models import MediaWatchState, PlaybackProgress
+
+        user_id = await _seed_user(db)
+        movie, movie_file = await insert_movie_file(db)
+        movie_id = movie.id
+        file_id = movie_file.id
+        service = await _service(db)
+        await service.upsert_progress(
+            user_id=user_id,
+            data=PlaybackProgressUpsert(
+                file_id=file_id,
+                media_kind=MediaKind.movie,
+                position_ms=60_000,
+                duration_ms=100_000,
+            ),
+        )
+        db.add(
+            MediaWatchState(
+                user_id=user_id,
+                movie_id=movie_id,
+                watched=False,
+                source="manual",
+                play_count=0,
+            )
+        )
+        await db.commit()
+
+        async def boom(*_args, **_kwargs):
+            msg = "injected failure"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(
+            "miramedia.playback.service.auto_remove_watched_from_lists",
+            boom,
+        )
+
+        with pytest.raises(RuntimeError, match="injected failure"):
+            await service.set_watched(
+                user_id=user_id,
+                data=WatchStateUpdate(
+                    media_kind="movie",
+                    media_id=movie_id,
+                    watched=True,
+                    clear_progress_file_id=file_id,
+                ),
+            )
+
+        verify = make_session()
+        progress_row = (
+            await verify.execute(
+                select(PlaybackProgress).where(
+                    PlaybackProgress.user_id == user_id,
+                    PlaybackProgress.movie_file_id == file_id,
+                )
+            )
+        ).scalar_one()
+        assert progress_row.position_ms == 60_000
+        watch_row = (
+            await verify.execute(
+                select(MediaWatchState).where(
+                    MediaWatchState.user_id == user_id,
+                    MediaWatchState.movie_id == movie_id,
+                )
+            )
+        ).scalar_one()
+        assert watch_row.watched is False
+        await verify.close()
+
+    run_async(_run())
+
+
+def test_set_watched_clearing_progress_other_user_isolated_postgresql(
+    db, run_async
+) -> None:
+    async def _run() -> None:
+        from miramedia.playback.models import PlaybackProgress
+
+        owner_id = await _seed_user(db)
+        other_id = await _seed_user(db)
+        movie, movie_file = await insert_movie_file(db)
+        service = await _service(db)
+        await service.upsert_progress(
+            user_id=owner_id,
+            data=PlaybackProgressUpsert(
+                file_id=movie_file.id,
+                media_kind=MediaKind.movie,
+                position_ms=60_000,
+                duration_ms=100_000,
+            ),
+        )
+        await service.upsert_progress(
+            user_id=other_id,
+            data=PlaybackProgressUpsert(
+                file_id=movie_file.id,
+                media_kind=MediaKind.movie,
+                position_ms=40_000,
+                duration_ms=100_000,
+            ),
+        )
+        await service.set_watched(
+            user_id=owner_id,
+            data=WatchStateUpdate(
+                media_kind="movie",
+                media_id=movie.id,
+                watched=True,
+                clear_progress_file_id=movie_file.id,
+            ),
+        )
+        owner_row = (
+            await db.execute(
+                select(PlaybackProgress).where(
+                    PlaybackProgress.user_id == owner_id,
+                    PlaybackProgress.movie_file_id == movie_file.id,
+                )
+            )
+        ).scalar_one_or_none()
+        other_row = (
+            await db.execute(
+                select(PlaybackProgress).where(
+                    PlaybackProgress.user_id == other_id,
+                    PlaybackProgress.movie_file_id == movie_file.id,
+                )
+            )
+        ).scalar_one()
+        assert owner_row is None
+        assert other_row.position_ms == 40_000
+
+    run_async(_run())
+
+
+def test_set_watched_clearing_progress_cancel_during_lock_rolls_back(
+    db, run_async, monkeypatch, make_session
+) -> None:
+    async def _run() -> None:
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        from sqlalchemy import text
+
+        from miramedia.playback.models import MediaWatchState, PlaybackProgress
+        from miramedia.playback.repository import user_row_lock_statement
+
+        user_id = await _seed_user(db)
+        movie, movie_file = await insert_movie_file(db)
+        movie_id = movie.id
+        file_id = movie_file.id
+        service = await _service(db)
+        await service.upsert_progress(
+            user_id=user_id,
+            data=PlaybackProgressUpsert(
+                file_id=file_id,
+                media_kind=MediaKind.movie,
+                position_ms=60_000,
+                duration_ms=100_000,
+            ),
+        )
+        blocker = make_session()
+        await blocker.execute(user_row_lock_statement(user_id))
+
+        rollback_spy = AsyncMock(wraps=db.rollback)
+        monkeypatch.setattr(db, "rollback", rollback_spy)
+        locking = asyncio.Event()
+        original_execute = db.execute
+
+        async def execute(statement, *args, **kwargs):
+            if "FOR UPDATE" in str(statement):
+                locking.set()
+            return await original_execute(statement, *args, **kwargs)
+
+        monkeypatch.setattr(db, "execute", execute)
+
+        task = asyncio.create_task(
+            service.set_watched(
+                user_id=user_id,
+                data=WatchStateUpdate(
+                    media_kind="movie",
+                    media_id=movie_id,
+                    watched=True,
+                    clear_progress_file_id=file_id,
+                ),
+            )
+        )
+        await asyncio.wait_for(locking.wait(), 3.0)
+        await asyncio.sleep(0.1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert rollback_spy.await_count >= 1
+        assert not db.in_transaction()
+        await db.execute(text("SELECT 1"))
+
+        progress_row = (
+            await db.execute(
+                select(PlaybackProgress).where(
+                    PlaybackProgress.user_id == user_id,
+                    PlaybackProgress.movie_file_id == file_id,
+                )
+            )
+        ).scalar_one()
+        assert progress_row.position_ms == 60_000
+        watch_row = (
+            await db.execute(
+                select(MediaWatchState).where(MediaWatchState.user_id == user_id)
+            )
+        ).scalar_one_or_none()
+        assert watch_row is None
+
+        await blocker.rollback()
+        await blocker.close()
+
+    run_async(_run())

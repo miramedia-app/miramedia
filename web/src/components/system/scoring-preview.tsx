@@ -7,11 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { scoringPreview } from "@/lib/api/gen/endpoints/indexers/indexers";
+import type { ScoringPreviewBreakdownEntry, ScoringPreviewResponse } from "@/lib/api/gen/models";
 
-type Result = components["schemas"]["ScoringPreviewResponse"];
-type BreakdownEntry = components["schemas"]["ScoringPreviewBreakdownEntry"];
+type Result = ScoringPreviewResponse;
+type BreakdownEntry = ScoringPreviewBreakdownEntry;
 
 export function ScoringPreview() {
   const [title, setTitle] = React.useState("The.Show.S01E01.1080p.WEB-DL.x265-GROUP");
@@ -32,10 +32,14 @@ export function ScoringPreview() {
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      const { data, error } = await apiClient.POST("/api/v1/indexers/scoring/preview", {
-        body: { title, flags, seeders, age_days: ageDays },
-      });
-      if (error || !data) {
+      let data: Result | undefined;
+      try {
+        data = await scoringPreview({ title, flags, seeders, age_days: ageDays });
+      } catch {
+        toast.error("Preview failed");
+        return;
+      }
+      if (!data) {
         toast.error("Preview failed");
         return;
       }

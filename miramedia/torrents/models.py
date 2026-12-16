@@ -21,7 +21,12 @@ from miramedia.torrents.schemas import Quality, TorrentHistoryOutcome, TorrentSt
 class Torrent(Base):
     __tablename__ = "torrent"
     __table_args__ = (
-        CheckConstraint("length(hash) = 40", name="torrent_hash_length"),
+        # ``hash`` is the download-client identity: 40-char info-hash for BitTorrent,
+        # opaque SABnzbd ``nzo_id`` for Usenet (variable length, sent back unchanged).
+        CheckConstraint(
+            "(usenet AND length(hash) > 0) OR (NOT usenet AND length(hash) = 40)",
+            name="torrent_hash_length",
+        ),
         Index("ix_torrent_status", "status"),
         Index(
             "ix_torrent_status_active",
@@ -45,7 +50,7 @@ class Torrent(Base):
     status: Mapped[TorrentStatus]
     title: Mapped[str]
     quality: Mapped[Quality]
-    hash: Mapped[str] = mapped_column(String(40), unique=True)
+    hash: Mapped[str] = mapped_column(String(255), unique=True)
     usenet: Mapped[bool]
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

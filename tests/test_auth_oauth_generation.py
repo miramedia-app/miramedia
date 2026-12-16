@@ -13,9 +13,10 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
-from fastapi_users.router.oauth import CSRF_TOKEN_COOKIE_NAME
 
+from miramedia.auth.oauth_router import CSRF_TOKEN_COOKIE_NAME
 from miramedia.auth.oauth_state import OAUTH_SNAPSHOT_COOKIE_NAME
+from miramedia.auth.oidc_client import IDTokenError
 from miramedia.auth.runtime import (
     OAUTH_ROUTE_NAME,
     auth_runtime_store,
@@ -166,6 +167,17 @@ def _oauth_authorize_cookies(authorize_response: object) -> dict[str, str]:
     return cookies
 
 
+def _send_cookies(client: TestClient, cookies: dict[str, str]) -> None:
+    """Put cookies on the client for its next requests.
+
+    The authorize reply sets ``Secure`` cookies, which the jar does not send
+    over the test client's ``http://``. Per-request ``cookies=`` is deprecated
+    in httpx2, so set plain copies on the client instead.
+    """
+    for name, value in cookies.items():
+        client.cookies.set(name, value)
+
+
 def _snapshot_cookie_cleared(callback_response: object) -> bool:
     headers = getattr(callback_response, "headers", {})
     for header in headers.get_list("set-cookie"):
@@ -311,10 +323,10 @@ def test_oauth_callback_uses_stable_provider_key_not_display_name(
         auth_url = authorize.json()["authorization_url"]
         state = parse_qs(urlparse(auth_url).query)["state"][0]
 
+        _send_cookies(client, oauth_cookies)
         callback = client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state},
-            cookies=oauth_cookies,
             follow_redirects=False,
         )
     assert callback.status_code in {200, 204, 302, 307}
@@ -355,10 +367,10 @@ def test_oauth_provider_key_stable_across_display_name_rename(
             "state"
         ][0]
         cookies_a = _oauth_authorize_cookies(authorize_a)
+        _send_cookies(client, cookies_a)
         client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state_a},
-            cookies=cookies_a,
             follow_redirects=False,
         )
 
@@ -371,10 +383,10 @@ def test_oauth_provider_key_stable_across_display_name_rename(
             "state"
         ][0]
         cookies_b = _oauth_authorize_cookies(authorize_b)
+        _send_cookies(client, cookies_b)
         client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state_b},
-            cookies=cookies_b,
             follow_redirects=False,
         )
 
@@ -459,10 +471,10 @@ def test_oauth_callback_keeps_request_generation_after_concurrent_swap(
 
         def _call_callback() -> None:
             try:
+                _send_cookies(client, oauth_cookies)
                 client.get(
                     OIDC_CALLBACK_PATH,
                     params={"code": "auth-code", "state": state},
-                    cookies=oauth_cookies,
                     follow_redirects=False,
                 )
             except BaseException as exc:
@@ -512,7 +524,11 @@ def test_oauth_callback_uses_authorize_generation_after_settings_swap_between_re
             _code_verifier: str | None = None,
         ) -> dict[str, str]:
             token_clients.append(str(client.client_id))
-            return {"access_token": "access-token", "token_type": "bearer"}
+            return {
+                "access_token": "access-token",
+                "token_type": "bearer",
+                "id_token": "id-token",
+            }
 
         client.get_access_token = AsyncMock(side_effect=_exchange)
         fake_openid.append(client)
@@ -577,10 +593,10 @@ def test_oauth_callback_uses_authorize_generation_after_settings_swap_between_re
         )
         assert swap.status_code == 200
 
+        _send_cookies(client, oauth_cookies)
         callback = client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state},
-            cookies=oauth_cookies,
             follow_redirects=False,
         )
         assert callback.status_code in {200, 204, 302, 307}
@@ -645,10 +661,10 @@ def test_oauth_callback_uses_authorize_issuer_after_runtime_switches_to_issuer_b
         assert auth_runtime_store.get_active().account_provider_name == KEY_B
         assert auth_runtime_store.get_active().openid_issuer == ISSUER_B
 
+        _send_cookies(client, oauth_cookies)
         callback = client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state_a},
-            cookies=oauth_cookies,
             follow_redirects=False,
         )
         assert callback.status_code in {200, 204, 302, 307}
@@ -722,10 +738,10 @@ def test_callback_rejects_issuer_flip_on_same_endpoint(
             "state"
         ][0]
 
+        _send_cookies(client, oauth_cookies)
         callback = client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state},
-            cookies=oauth_cookies,
             follow_redirects=False,
         )
 
@@ -745,10 +761,12 @@ def test_callback_rejects_missing_snapshot_cookie(
         ][0]
         client.cookies.pop(OAUTH_SNAPSHOT_COOKIE_NAME, None)
 
+        _send_cookies(
+            client, {CSRF_TOKEN_COOKIE_NAME: oauth_cookies[CSRF_TOKEN_COOKIE_NAME]}
+        )
         callback = client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state},
-            cookies={CSRF_TOKEN_COOKIE_NAME: oauth_cookies[CSRF_TOKEN_COOKIE_NAME]},
             follow_redirects=False,
         )
 
@@ -784,12 +802,139 @@ def test_callback_clears_snapshot_cookie(
             "state"
         ][0]
 
+        _send_cookies(client, oauth_cookies)
         callback = client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state},
-            cookies=oauth_cookies,
             follow_redirects=False,
         )
 
     assert callback.status_code in {200, 204, 302, 307}
     assert _snapshot_cookie_cleared(callback)
+
+
+def _run_login(
+    client: TestClient,
+) -> object:
+    authorize = client.get(OIDC_AUTHORIZE_PATH)
+    assert authorize.status_code == 200
+    state = parse_qs(urlparse(authorize.json()["authorization_url"]).query)["state"][0]
+    _send_cookies(client, _oauth_authorize_cookies(authorize))
+    return client.get(
+        OIDC_CALLBACK_PATH,
+        params={"code": "auth-code", "state": state},
+        follow_redirects=False,
+    )
+
+
+def _logged_in_user(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    from miramedia.auth.users import UserManager
+
+    calls: list[str] = []
+
+    async def _oauth_callback(
+        _self: UserManager,
+        _provider: str,
+        _access_token: str,
+        account_id: str,
+        *_args: object,
+        **_kwargs: object,
+    ) -> object:
+        calls.append(account_id)
+        return types.SimpleNamespace(
+            id=uuid.uuid4(), email="user@example.com", is_active=True
+        )
+
+    monkeypatch.setattr(UserManager, "oauth_callback", _oauth_callback)
+    return calls
+
+
+def test_login_binds_pkce_and_nonce_to_the_callback(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_openid: list[MagicMock],
+) -> None:
+    import base64
+    import hashlib
+
+    calls = _logged_in_user(monkeypatch)
+    with settings_client() as (client, _repo):
+        _enable_oidc(client)
+        callback = _run_login(client)
+
+    assert callback.status_code in {200, 204, 302, 307}
+    assert calls == ["account-1"]
+    authorize_client = next(c for c in fake_openid if c.get_authorization_url.called)
+    callback_client = next(c for c in fake_openid if c.get_access_token.called)
+    sent = authorize_client.get_authorization_url.call_args.kwargs
+    verifier = callback_client.get_access_token.call_args.args[2]
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    assert sent["code_challenge_method"] == "S256"
+    assert sent["code_challenge"] == base64.urlsafe_b64encode(digest).rstrip(
+        b"="
+    ).decode("ascii")
+    nonce = sent["extras_params"]["nonce"]
+    assert callback_client.validate_id_token.call_args.kwargs == {"nonce": nonce}
+
+
+def _set_on_callback_clients(fake_openid: list[MagicMock], configure: Any) -> None:
+    """Apply ``configure`` to every client built after this call."""
+    original = build_openid_client_mock
+
+    def _factory(**kwargs: object) -> MagicMock:
+        client = original(
+            endpoint=str(kwargs.get("openid_configuration_endpoint", ENDPOINT_DEFAULT)),
+            name=str(kwargs.get("name", "Provider")),
+            client_id=str(kwargs.get("client_id", "client-a")),
+            client_secret=str(kwargs.get("client_secret", "secret")),
+        )
+        configure(client)
+        fake_openid.append(client)
+        return client
+
+    return _factory
+
+
+@pytest.mark.parametrize(
+    "configure",
+    [
+        pytest.param(
+            lambda c: setattr(
+                c,
+                "validate_id_token",
+                AsyncMock(side_effect=IDTokenError("bad signature")),
+            ),
+            id="invalid-id-token",
+        ),
+        pytest.param(
+            lambda c: setattr(
+                c,
+                "get_access_token",
+                AsyncMock(return_value={"access_token": "a", "token_type": "bearer"}),
+            ),
+            id="missing-id-token",
+        ),
+        pytest.param(
+            lambda c: setattr(
+                c, "validate_id_token", AsyncMock(return_value={"sub": "someone-else"})
+            ),
+            id="userinfo-subject-mismatch",
+        ),
+    ],
+)
+def test_callback_rejects_unverified_identity(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_openid: list[MagicMock],
+    configure: Any,
+) -> None:
+    calls = _logged_in_user(monkeypatch)
+    with settings_client() as (client, _repo):
+        _enable_oidc(client)
+        monkeypatch.setattr(
+            "miramedia.auth.runtime.OpenID",
+            _set_on_callback_clients(fake_openid, configure),
+        )
+        callback = _run_login(client)
+
+    assert callback.status_code == 400
+    assert callback.json() == {"detail": "OAUTH_INVALID_STATE"}
+    assert calls == []

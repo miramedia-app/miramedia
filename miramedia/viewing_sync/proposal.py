@@ -48,11 +48,24 @@ def _remote_is_newer(
     return parsed > local + _CLOCK_SKEW
 
 
-def _clock_skew_quarantine(remote_at: datetime | None) -> bool:
+def remote_at_too_far_in_future(
+    remote_at: datetime | None,
+    *,
+    now: datetime | None = None,
+) -> bool:
     parsed = _parse_remote_at(remote_at)
     if parsed is None:
         return False
-    return parsed > datetime.now(UTC) + _FUTURE_SKEW
+    reference = now if now is not None else datetime.now(UTC)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=UTC)
+    else:
+        reference = reference.astimezone(UTC)
+    return parsed > reference + _FUTURE_SKEW
+
+
+def _clock_skew_quarantine(remote_at: datetime | None) -> bool:
+    return remote_at_too_far_in_future(remote_at)
 
 
 def build_proposal(
@@ -106,10 +119,8 @@ def build_proposal(
             **base,
         )
 
-    completed = (
-        is_completed(event.position_ms, event.duration_ms)
-        if event.duration_ms > 0
-        else event.remote_played
+    completed = event.remote_played or (
+        event.duration_ms > 0 and is_completed(event.position_ms, event.duration_ms)
     )
 
     if (

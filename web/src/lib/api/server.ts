@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
-import type { components } from "@/lib/api/api";
+import type { DashboardSummary } from "@/lib/api/gen/models";
 
-export type DashboardSummary = components["schemas"]["DashboardSummary"];
+export type { DashboardSummary };
 
 function apiBaseUrl(): string {
   return process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";

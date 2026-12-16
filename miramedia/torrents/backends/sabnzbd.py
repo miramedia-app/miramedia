@@ -6,7 +6,7 @@ from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
 )
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdHttpClient
-from miramedia.torrents.schemas import Torrent, TorrentStatus
+from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +43,9 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
         """Probe SABnzbd; raises on failure. Closes nothing — client is reusable."""
         self.client.version()
 
-    def download_torrent(self, indexer_result: IndexerQueryResult) -> Torrent:
+    def download_torrent(
+        self, indexer_result: IndexerQueryResult
+    ) -> TorrentClientAddResult:
         """
         Add a NZB/torrent to SABnzbd and return the torrent object.
 
@@ -58,8 +60,13 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
             if not response["status"]:
                 raise RuntimeError(f"Failed to add NZB to SABnzbd: {response}")  # noqa: EM102, TRY003, TRY301
 
-            # Generate a hash for the NZB (using title and download URL)
-            nzo_id = response["nzo_ids"][0]
+            nzo_ids = response.get("nzo_ids") or []
+            if not nzo_ids or not str(nzo_ids[0]).strip():
+                msg = "SABnzbd addurl succeeded but returned no nzo_id"
+                raise RuntimeError(msg)  # noqa: TRY301
+
+            # ``Torrent.hash`` stores the opaque SABnzbd nzo_id for API round-trips.
+            nzo_id = str(nzo_ids[0])
 
             # Create and return torrent object
             torrent = Torrent(
@@ -82,7 +89,7 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
             log.exception("Failed to download NZB %s", indexer_result.title)
             raise
 
-        return torrent
+        return TorrentClientAddResult(torrent=torrent, created_in_client=True)
 
     def remove_torrent(self, torrent: Torrent, delete_data: bool = False) -> None:
         """

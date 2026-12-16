@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, text, update
@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from miramedia.feeds.models import FeedItem, FeedSource
 from miramedia.feeds.schemas import FeedDecision, FeedEnvelope, FeedSourceKey
@@ -25,7 +26,42 @@ log = logging.getLogger(__name__)
 _FEED_ITEM_RETENTION_DAYS = 14
 _FEED_ITEM_RETENTION_MIN_ROWS = 5000
 _POLL_LEASE_SECONDS = 120
+_POLL_BACKOFF_BASE_SECONDS = 60
+_POLL_BACKOFF_MAX_SECONDS = 3600
+_POLL_BACKOFF_MAX_EXPONENT = 6
 _IDENTITY_LOOKUP_CHUNK_SIZE = 500
+
+
+def poll_retry_backoff_seconds(failure_count: int) -> int:
+    """Bounded exponential backoff for consecutive poll failures (design 385)."""
+    clamped = min(max(failure_count, 1), _POLL_BACKOFF_MAX_EXPONENT + 1)
+    exponent = min(clamped - 1, _POLL_BACKOFF_MAX_EXPONENT)
+    return min(
+        _POLL_BACKOFF_BASE_SECONDS * (2**exponent),
+        _POLL_BACKOFF_MAX_SECONDS,
+    )
+
+
+def _retry_backoff_seconds_expr(increment_failures: bool) -> ColumnElement[Any]:
+    if increment_failures:
+        exponent = func.least(
+            FeedSource.consecutive_failures, _POLL_BACKOFF_MAX_EXPONENT
+        )
+    else:
+        exponent = func.least(
+            func.greatest(FeedSource.consecutive_failures, 1) - 1,
+            _POLL_BACKOFF_MAX_EXPONENT,
+        )
+    return func.least(
+        _POLL_BACKOFF_BASE_SECONDS * func.power(2, exponent),
+        _POLL_BACKOFF_MAX_SECONDS,
+    )
+
+
+def _retry_next_poll_at_expr(increment_failures: bool) -> ColumnElement[Any]:
+    seconds = _retry_backoff_seconds_expr(increment_failures)
+    return func.now() + seconds * text("INTERVAL '1 second'")
+
 
 IdentityKind = Literal["guid", "info_hash", "url"]
 
@@ -148,7 +184,10 @@ class FeedRepository:
             SELECT id FROM feed_source
             WHERE enabled = true
               AND (lease_until IS NULL OR lease_until < NOW())
-            ORDER BY last_success_at NULLS FIRST
+              AND (next_poll_at IS NULL OR next_poll_at <= NOW())
+            ORDER BY next_poll_at NULLS FIRST,
+                     last_success_at NULLS FIRST,
+                     id
             FOR UPDATE SKIP LOCKED
             LIMIT 1
             """
@@ -229,6 +268,7 @@ class FeedRepository:
                     watermark_guid=watermark_guid,
                     consecutive_failures=0,
                     last_success_at=func.now(),
+                    next_poll_at=func.now(),
                     last_error=None,
                     lease_owner=None,
                     lease_until=None,
@@ -248,6 +288,7 @@ class FeedRepository:
     ) -> bool:
         values = {
             "last_error": reason[:500],
+            "next_poll_at": _retry_next_poll_at_expr(increment_failures),
             "lease_owner": None,
             "lease_until": None,
             "updated_at": func.now(),

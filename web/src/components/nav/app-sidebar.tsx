@@ -6,6 +6,7 @@ import { Logo } from "@/components/logo";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  Film,
   Bell,
   Clapperboard,
   Download,
@@ -32,7 +33,7 @@ import {
 import { WATCHLISTS_SIDEBAR } from "@/components/watchlists/watchlists-routes";
 import { useUser } from "@/components/providers/user-provider";
 import { useFeatures } from "@/components/providers/features-provider";
-import apiClient from "@/lib/api/client";
+import { getVersion } from "@/lib/api/gen/endpoints/system/system";
 import { NavMain, type NavItem } from "./nav-main";
 import { NavSystem, type NavSystemItem } from "./nav-system";
 import { NavUser } from "./nav-user";
@@ -42,7 +43,7 @@ const SYSTEM_ITEMS: NavSystemItem[] = [
   { title: "Users", url: "/dashboard/system/users", icon: Users },
   { title: "Indexers", url: "/dashboard/system/indexers", icon: Search },
   { title: "Settings", url: "/dashboard/system/settings", icon: Settings },
-  { title: "Diagnostics", url: "/dashboard/system/diagnostics", icon: Activity },
+  { title: "Status", url: "/dashboard/system/status", icon: Activity },
   { title: "Logs", url: "/dashboard/system/logs", icon: ScrollText },
 ];
 
@@ -50,6 +51,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const { user } = useUser();
   const isSuperuser = !!user?.is_superuser;
   const {
+    encodes: encodesEnabled,
     requests: requestsEnabled,
     notifications: notificationsEnabled,
     watchlists: watchlistsEnabled,
@@ -58,11 +60,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
 
   const { data: runtimeVersionData, isError: versionError } = useQuery({
     queryKey: ["system", "version"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/system/version", { signal });
-      if (error) throw error;
-      return data ?? null;
-    },
+    queryFn: async ({ signal }) => (await getVersion({ signal })) ?? null,
     retry: 1,
     staleTime: 60 * 60 * 1000,
   });
@@ -117,9 +115,17 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
         icon: FolderInput,
         isActive: true,
       });
+      if (encodesEnabled) {
+        items.push({
+          title: "Encodes",
+          url: "/dashboard/encodes",
+          icon: Film,
+          isActive: true,
+        });
+      }
     }
     return items;
-  }, [requestsEnabled, watchlistsEnabled, isSuperuser]);
+  }, [requestsEnabled, watchlistsEnabled, encodesEnabled, isSuperuser]);
 
   return (
     <Sidebar {...props} variant="inset">

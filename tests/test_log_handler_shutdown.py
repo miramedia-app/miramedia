@@ -9,6 +9,17 @@ from unittest.mock import patch
 
 from miramedia.logs.handler import DatabaseLogHandler
 
+_LOGGER_DRAIN_BEYOND_TICK = "miramedia.test.log_handler_shutdown.drain_beyond_tick"
+_LOGGER_IDEMPOTENT = "miramedia.test.log_handler_shutdown.idempotent"
+_LOGGER_FLUSH_PROGRESS = "miramedia.test.log_handler_shutdown.flush_progress"
+_LOGGER_FLUSH_RECOVER = "miramedia.test.log_handler_shutdown.flush_recover"
+
+
+def _count_rows(batches: list[list[dict]], logger_name: str) -> int:
+    return sum(
+        1 for batch in batches for row in batch if row.get("module") == logger_name
+    )
+
 
 class _RecordingSession:
     def __init__(self, batches: list[list[dict]]) -> None:
@@ -44,7 +55,7 @@ def test_close_drains_queue_beyond_single_flush_tick() -> None:
     with patch("miramedia.logs.handler._get_sync_session_maker", return_value=maker):
         for i in range(total):
             record = logging.LogRecord(
-                name="miramedia.test",
+                name=_LOGGER_DRAIN_BEYOND_TICK,
                 level=logging.INFO,
                 pathname="test.py",
                 lineno=1,
@@ -56,9 +67,14 @@ def test_close_drains_queue_beyond_single_flush_tick() -> None:
 
         handler.close()
 
-    written = sum(len(batch) for batch in maker.batches)
+    written = _count_rows(maker.batches, _LOGGER_DRAIN_BEYOND_TICK)
     assert written == total
-    assert len(maker.batches) > 1
+    own_batches = [
+        batch
+        for batch in maker.batches
+        if any(row.get("module") == _LOGGER_DRAIN_BEYOND_TICK for row in batch)
+    ]
+    assert len(own_batches) > 1
 
 
 def test_close_is_idempotent() -> None:
@@ -69,7 +85,7 @@ def test_close_is_idempotent() -> None:
     with patch("miramedia.logs.handler._get_sync_session_maker", return_value=maker):
         handler.emit(
             logging.LogRecord(
-                name="miramedia.test",
+                name=_LOGGER_IDEMPOTENT,
                 level=logging.INFO,
                 pathname="test.py",
                 lineno=1,
@@ -81,7 +97,7 @@ def test_close_is_idempotent() -> None:
         handler.close()
         handler.close()
 
-    assert sum(len(batch) for batch in maker.batches) == 1
+    assert _count_rows(maker.batches, _LOGGER_IDEMPOTENT) == 1
 
 
 def test_close_returns_promptly_when_flush_makes_no_progress() -> None:
@@ -119,7 +135,7 @@ def test_close_drains_queue_when_flush_progresses() -> None:
         for i in range(5):
             handler.emit(
                 logging.LogRecord(
-                    name="miramedia.test",
+                    name=_LOGGER_FLUSH_PROGRESS,
                     level=logging.INFO,
                     pathname="test.py",
                     lineno=1,
@@ -131,14 +147,14 @@ def test_close_drains_queue_when_flush_progresses() -> None:
         handler.close()
 
     assert handler._queue.empty()
-    assert sum(len(batch) for batch in maker.batches) == 5
+    assert _count_rows(maker.batches, _LOGGER_FLUSH_PROGRESS) == 5
 
 
-def _emit_records(handler: DatabaseLogHandler, count: int) -> None:
+def _emit_records(handler: DatabaseLogHandler, count: int, *, logger_name: str) -> None:
     for i in range(count):
         handler.emit(
             logging.LogRecord(
-                name="miramedia.test",
+                name=logger_name,
                 level=logging.INFO,
                 pathname="test.py",
                 lineno=1,
@@ -152,7 +168,7 @@ def _emit_records(handler: DatabaseLogHandler, count: int) -> None:
 def test_flush_retains_queue_when_session_maker_unavailable() -> None:
     """Records must stay queued when the sync session maker is unavailable."""
     handler = DatabaseLogHandler(level=logging.INFO)
-    _emit_records(handler, 3)
+    _emit_records(handler, 3, logger_name="miramedia.test.log_handler_shutdown.retain")
 
     with patch("miramedia.logs.handler._get_sync_session_maker", return_value=None):
         handler._flush()
@@ -164,7 +180,7 @@ def test_flush_writes_retained_records_after_session_maker_recovers() -> None:
     """Queued records must flush once the session maker becomes available."""
     maker = _RecordingSessionMaker()
     handler = DatabaseLogHandler(level=logging.INFO)
-    _emit_records(handler, 4)
+    _emit_records(handler, 4, logger_name=_LOGGER_FLUSH_RECOVER)
 
     with patch("miramedia.logs.handler._get_sync_session_maker", return_value=None):
         handler._flush()
@@ -174,13 +190,15 @@ def test_flush_writes_retained_records_after_session_maker_recovers() -> None:
         handler._flush()
 
     assert handler._queue.empty()
-    assert sum(len(batch) for batch in maker.batches) == 4
+    assert _count_rows(maker.batches, _LOGGER_FLUSH_RECOVER) == 4
 
 
 def test_close_returns_promptly_when_session_maker_unavailable() -> None:
     """close() must not hang when the session maker never becomes available."""
     handler = DatabaseLogHandler(level=logging.INFO)
-    _emit_records(handler, 10)
+    _emit_records(
+        handler, 10, logger_name="miramedia.test.log_handler_shutdown.unavailable"
+    )
 
     with patch("miramedia.logs.handler._get_sync_session_maker", return_value=None):
         start = time.monotonic()

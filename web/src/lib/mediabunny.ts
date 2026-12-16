@@ -1,3 +1,4 @@
+import { waitForEvent } from "@/lib/wait-for-event";
 import {
   Input,
   Output,
@@ -47,6 +48,14 @@ export function isHlsPlaylistUrl(url: string): boolean {
   return path.endsWith(".m3u8");
 }
 
+/** MSE SourceBuffer type for the tracks we will actually append. */
+export function buildSourceBufferMime(videoCodec: string | null, hasAudio: boolean): string {
+  const parts: string[] = [];
+  if (videoCodec) parts.push(videoCodec);
+  if (hasAudio) parts.push("mp4a.40.2");
+  return `video/mp4; codecs="${parts.join(", ")}"`;
+}
+
 function formatsForSource(source: MediaStreamSource) {
   if (source.type === "url" && isHlsPlaylistUrl(source.url)) {
     return HLS_FORMATS;
@@ -73,28 +82,34 @@ export interface ProbeResult {
 
 export async function probeMedia(source: MediaStreamSource): Promise<ProbeResult> {
   const input = createInput(source);
-  const format = await input.getFormat();
-  const tracks = await input.getTracks();
-  const duration = await input.computeDuration();
+  try {
+    const format = await input.getFormat();
+    const tracks = await input.getTracks();
+    const duration = await input.computeDuration();
 
-  let audioCodec: string | null = null;
-  let videoCodec: string | null = null;
-  let needsConversion = false;
+    let audioCodec: string | null = null;
+    let videoCodec: string | null = null;
+    let needsConversion = false;
 
-  for (const track of tracks) {
-    const codec = track.codec;
-    if (track.type === "audio" && codec) {
-      audioCodec = codec;
-      if (!BROWSER_NATIVE_AUDIO.has(codec)) needsConversion = true;
+    for (const track of tracks) {
+      const codec = track.codec;
+      if (track.type === "audio" && codec) {
+        audioCodec = codec;
+        if (!BROWSER_NATIVE_AUDIO.has(codec)) needsConversion = true;
+      }
+      if (track.type === "video" && codec) videoCodec = codec;
     }
-    if (track.type === "video" && codec) videoCodec = codec;
+
+    if (format instanceof MatroskaInputFormat) needsConversion = true;
+
+    return { needsConversion, audioCodec, videoCodec, duration };
+  } finally {
+    input[Symbol.dispose]();
   }
-
-  if (format instanceof MatroskaInputFormat) needsConversion = true;
-
-  input[Symbol.dispose]();
-  return { needsConversion, audioCodec, videoCodec, duration };
 }
+
+// Generous on purpose: slow phones can take seconds to open MSE.
+export const SOURCE_OPEN_TIMEOUT_MS = 30_000;
 
 type MediaSourceCtor = { new (): MediaSource };
 
@@ -133,7 +148,10 @@ export class StreamingPlayer {
 
   private appendQueue: Uint8Array[] = [];
   private appending = false;
+  private appendFailures = 0;
+  public onFatalError: ((err: unknown) => void) | null = null;
   private managedStreaming = true;
+  private disposed = false;
 
   private suppressSeekHandler = false;
   private seekDebounce: ReturnType<typeof setTimeout> | null = null;
@@ -153,7 +171,12 @@ export class StreamingPlayer {
   }
 
   /** Wire MSE and begin remux; returns once the pipeline is ready to append. */
-  async attach(videoElement: HTMLVideoElement, startTime = 0): Promise<void> {
+  async attach(
+    videoElement: HTMLVideoElement,
+    startTime = 0,
+    opts: { signal?: AbortSignal; openTimeoutMs?: number } = {},
+  ): Promise<void> {
+    this.throwIfStopped(opts.signal);
     this.videoElement = videoElement;
     this.playbackStarted = false;
     this.input = createInput(this.source);
@@ -172,60 +195,52 @@ export class StreamingPlayer {
       });
     }
 
+    const opened = waitForEvent(this.mediaSource, "sourceopen", {
+      signal: opts.signal,
+      timeoutMs: opts.openTimeoutMs ?? SOURCE_OPEN_TIMEOUT_MS,
+      timeoutMessage: "The browser did not open the media pipeline. Try Download File.",
+    });
     this.url = URL.createObjectURL(this.mediaSource);
     videoElement.src = this.url;
+    await opened;
+    this.throwIfStopped(opts.signal);
+    const [videoTracks, audioTracks] = await Promise.all([
+      this.input!.getVideoTracks(),
+      this.input!.getAudioTracks(),
+    ]);
+    this.throwIfStopped(opts.signal);
+    this.videoTrack = videoTracks[0] ?? null;
+    this.audioTrack = audioTracks[0] ?? null;
 
-    const sourceOpenPromise = new Promise<void>((resolve, reject) => {
-      this.mediaSource.addEventListener(
-        "sourceopen",
-        () => {
-          void (async () => {
-            try {
-              const [videoTracks, audioTracks] = await Promise.all([
-                this.input!.getVideoTracks(),
-                this.input!.getAudioTracks(),
-              ]);
-              this.videoTrack = videoTracks[0] ?? null;
-              this.audioTrack = audioTracks[0] ?? null;
+    const vCodec = this.videoTrack ? await this.videoTrack.getCodecParameterString() : null;
+    this.throwIfStopped(opts.signal);
+    const sbMime = buildSourceBufferMime(vCodec, this.audioTrack !== null);
 
-              const codecParts: string[] = [];
-              if (this.videoTrack) {
-                const vCodec = await this.videoTrack.getCodecParameterString();
-                if (vCodec) codecParts.push(vCodec);
-              }
-              codecParts.push("mp4a.40.2");
-              const sbMime = `video/mp4; codecs="${codecParts.join(", ")}"`;
-
-              this.sourceBuffer = this.mediaSource.addSourceBuffer(sbMime);
-              this.sourceBuffer.mode = "segments";
-              this.sourceBuffer.addEventListener("updateend", () => {
-                this.appending = false;
-                requestAnimationFrame(() => this.flushQueue());
-              });
-
-              const durationHint = this.durationHint;
-              if (durationHint && isFinite(durationHint)) {
-                this.mediaSource.duration = durationHint;
-              } else {
-                void this.input!.computeDuration().then((d) => {
-                  if (this.mediaSource && isFinite(d)) {
-                    this.mediaSource.duration = d;
-                  }
-                });
-              }
-              resolve();
-            } catch (err) {
-              reject(err);
-            }
-          })();
-        },
-        { once: true },
-      );
+    this.sourceBuffer = this.mediaSource.addSourceBuffer(sbMime);
+    this.sourceBuffer.mode = "segments";
+    this.sourceBuffer.addEventListener("updateend", () => {
+      this.appending = false;
+      this.appendFailures = 0;
+      requestAnimationFrame(() => this.flushQueue());
     });
 
-    await sourceOpenPromise;
+    const durationHint = this.durationHint;
+    if (durationHint && isFinite(durationHint)) {
+      this.mediaSource.duration = durationHint;
+    } else {
+      void this.input!.computeDuration().then((d) => {
+        if (this.mediaSource && isFinite(d)) {
+          this.mediaSource.duration = d;
+        }
+      });
+    }
+    this.throwIfStopped(opts.signal);
     videoElement.addEventListener("seeking", this.onSeeking);
     void this.startFrom(startTime);
+  }
+
+  private throwIfStopped(signal?: AbortSignal): void {
+    if (this.disposed || signal?.aborted) throw new DOMException("Aborted", "AbortError");
   }
 
   private onSeeking = () => {
@@ -271,7 +286,9 @@ export class StreamingPlayer {
 
   private flushQueue() {
     if (
+      this.disposed ||
       !this.managedStreaming ||
+      this.appendFailures >= 3 ||
       this.appending ||
       !this.sourceBuffer ||
       this.sourceBuffer.updating
@@ -292,7 +309,12 @@ export class StreamingPlayer {
         // Never discard an fMP4 init/media chunk. Losing one corrupts every
         // later append, which is especially easy during iOS MMS transitions.
         this.appendQueue.unshift(chunk);
-        console.error("appendBuffer error:", err);
+        this.appendFailures++;
+        if (this.appendFailures < 3) {
+          setTimeout(() => this.flushQueue(), 250);
+        } else {
+          this.onFatalError?.(err);
+        }
       }
     }
   }
@@ -317,96 +339,119 @@ export class StreamingPlayer {
   }
 
   async startFrom(startTime: number): Promise<void> {
+    if (this.disposed) return;
     const gen = ++this.generation;
-    if (this.currentOutput) {
-      this.currentOutput.cancel().catch(() => {});
-      this.currentOutput = null;
-    }
-    this.appendQueue = [];
-    this.appending = false;
-    if (!this.input || !this.videoTrack || gen !== this.generation) return;
-    const videoSink = new EncodedPacketSink(this.videoTrack);
-    const startPacket = await videoSink.getKeyPacket(startTime);
-    if (!startPacket || gen !== this.generation) return;
+    const stopped = () => this.disposed || gen !== this.generation;
+    try {
+      if (this.currentOutput) {
+        this.currentOutput.cancel().catch(() => {});
+        this.currentOutput = null;
+      }
+      this.appendQueue = [];
+      this.appending = false;
+      const videoTrack = this.videoTrack;
+      if (!this.input || !videoTrack || stopped()) return;
+      const videoSink = new EncodedPacketSink(videoTrack);
+      let startPacket = await videoSink.getKeyPacket(startTime);
+      if (stopped()) return;
+      if (!startPacket) {
+        // A valid MKV can start after zero. Keep its original timestamps.
+        startPacket = await videoSink.getFirstKeyPacket({ verifyKeyPackets: true });
+        if (stopped()) return;
+      }
+      if (!startPacket) {
+        throw new Error("No playable video keyframe was found. Try Download File.");
+      }
 
-    const writable = new WritableStream<StreamTargetChunk>({
-      write: (chunk) => {
-        if (gen !== this.generation) return;
-        this.appendQueue.push(new Uint8Array(chunk.data));
-        this.flushQueue();
-      },
-    });
+      const writable = new WritableStream<StreamTargetChunk>({
+        write: (chunk) => {
+          if (stopped()) return;
+          this.appendQueue.push(new Uint8Array(chunk.data));
+          this.flushQueue();
+        },
+      });
 
-    const output = new Output({
-      format: new Mp4OutputFormat({ fastStart: "fragmented", minimumFragmentDuration: 0.25 }),
-      target: new StreamTarget(writable),
-    });
+      const output = new Output({
+        format: new Mp4OutputFormat({ fastStart: "fragmented", minimumFragmentDuration: 0.25 }),
+        target: new StreamTarget(writable),
+      });
 
-    const videoSource = new EncodedVideoPacketSource(this.videoTrack.codec!);
-    output.addVideoTrack(videoSource);
+      const videoSource = new EncodedVideoPacketSource(videoTrack.codec!);
+      output.addVideoTrack(videoSource);
 
-    let audioSampleSink: AudioSampleSink | null = null;
-    let audioSource: AudioSampleSource | null = null;
-    if (this.audioTrack) {
-      audioSampleSink = new AudioSampleSink(this.audioTrack);
-      audioSource = new AudioSampleSource({ codec: "aac", bitrate: QUALITY_HIGH });
-      output.addAudioTrack(audioSource);
-    }
+      let audioSampleSink: AudioSampleSink | null = null;
+      let audioSource: AudioSampleSource | null = null;
+      if (this.audioTrack) {
+        audioSampleSink = new AudioSampleSink(this.audioTrack);
+        audioSource = new AudioSampleSource({ codec: "aac", bitrate: QUALITY_HIGH });
+        output.addAudioTrack(audioSource);
+      }
 
-    await output.start();
-    if (gen !== this.generation) {
-      output.cancel().catch(() => {});
-      return;
-    }
-    this.currentOutput = output;
+      await output.start();
+      if (stopped()) {
+        await output.cancel().catch(() => {});
+        return;
+      }
+      this.currentOutput = output;
 
-    (async () => {
-      try {
-        const config = await this.videoTrack!.getDecoderConfig();
-        const videoDone = (async () => {
-          let first = true;
-          for await (const packet of videoSink.packets(startPacket)) {
-            if (gen !== this.generation) break;
-            try {
-              await videoSource.add(
-                packet,
-                first && config ? { decoderConfig: config } : undefined,
-              );
-              first = false;
-            } catch {
-              break;
+      void (async () => {
+        try {
+          const config = await videoTrack.getDecoderConfig();
+          if (stopped()) return;
+          const videoDone = (async () => {
+            let first = true;
+            for await (const packet of videoSink.packets(startPacket)) {
+              if (stopped()) break;
+              try {
+                await videoSource.add(
+                  packet,
+                  first && config ? { decoderConfig: config } : undefined,
+                );
+                if (stopped()) break;
+                first = false;
+              } catch {
+                break;
+              }
             }
-          }
-        })();
+          })();
 
-        const audioDone = (async () => {
-          if (!audioSampleSink || !audioSource) return;
-          for await (const sample of audioSampleSink.samples(startTime)) {
-            // Always close the sample, on every exit path, so WebCodecs never
-            // GCs an unclosed AudioSample (the "garbage collected without close"
-            // warning).
-            try {
-              if (gen !== this.generation) break;
-              await audioSource.add(sample);
-            } catch {
-              break;
-            } finally {
-              sample.close();
+          const audioDone = (async () => {
+            if (!audioSampleSink || !audioSource) return;
+            for await (const sample of audioSampleSink.samples(startTime)) {
+              // Always close the sample, on every exit path, so WebCodecs never
+              // GCs an unclosed AudioSample (the "garbage collected without close"
+              // warning).
+              try {
+                if (stopped()) break;
+                await audioSource.add(sample);
+                if (stopped()) break;
+              } catch {
+                break;
+              } finally {
+                sample.close();
+              }
             }
-          }
-        })();
+          })();
 
-        await Promise.all([videoDone, audioDone]);
-        if (gen === this.generation) {
-          try {
-            await output.finalize();
-          } catch {}
-        }
-      } catch {}
-    })();
+          await Promise.all([videoDone, audioDone]);
+          if (!stopped()) {
+            try {
+              await output.finalize();
+            } catch {}
+          }
+        } catch {}
+      })();
+    } catch (err) {
+      // attach starts remux without awaiting it; never leak a rejected startup.
+      if (!stopped()) this.onFatalError?.(err);
+    }
   }
 
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.managedStreaming = false;
+    this.onFatalError = null;
     this.generation++;
     if (this.seekDebounce) clearTimeout(this.seekDebounce);
     if (this.videoElement) {

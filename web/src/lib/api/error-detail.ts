@@ -1,4 +1,4 @@
-/** Pull FastAPI `{ detail: string }` out of an openapi-fetch error payload. */
+/** Pull a FastAPI string `detail` out of an error (`ApiError` or `{ detail }`). */
 export function apiErrorDetail(error: unknown, fallback: string): string {
   if (typeof error === "object" && error !== null && "detail" in error) {
     const detail = (error as { detail: unknown }).detail;

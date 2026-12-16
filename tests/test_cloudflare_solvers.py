@@ -1,12 +1,12 @@
 """Tests for Cloudflare external solver backends and the selection factory.
 
-Solver HTTP boundary map (stub at module-level ``httpx.post``):
+Solver HTTP boundary map (stub at module-level ``httpx2.post``):
 
 FlareSolverrSolver (``miramedia.cloudflare.solvers.proxy``):
   - POST ``{endpoint}/v1`` with ``cmd``, ``url``, ``maxTimeout`` (ms), optional ``proxy``.
   - Success: ``{"status": "ok", "solution": {"response": html, "cookies": [{name,value}],
     "userAgent": ua}}`` → ``SolveResult`` with mapped html/cookies/user_agent.
-  - Failures: any ``httpx``/parse exception → None; non-2xx (``raise_for_status``) → None;
+  - Failures: any ``httpx2``/parse exception → None; non-2xx (``raise_for_status``) → None;
     ``status != "ok"`` → None; HTTP 200 ``status: ok`` with missing/empty ``solution`` or
     with no html and no cookies → None (see ``test_flare_solver_malformed_success_returns_none``).
 
@@ -27,10 +27,11 @@ FirecrawlSolver (``miramedia.cloudflare.solvers.firecrawl``):
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from unittest.mock import MagicMock
 
-import httpx
+import httpx2
 import pytest
 
 from miramedia.cloudflare.config import (
@@ -47,6 +48,46 @@ from miramedia.cloudflare.solvers.proxy import FlareSolverrSolver
 
 _TEST_URL = "https://indexer.example/search"
 _CUSTOM_TIMEOUT = 42.0
+
+# Synthetic markers for log-redaction regression tests (not real secrets).
+_SECRET_USERINFO = "SYNTH_USERINFO_MARKER"
+_SECRET_PATH = "SYNTH_PATH_MARKER"
+_SECRET_QUERY = "SYNTH_QUERY_MARKER"
+_SECRET_EXC = "SYNTH_EXC_MSG_MARKER"
+_SECRET_PROVIDER = "SYNTH_PROVIDER_DATA_MARKER"
+
+
+def _sensitive_target_url() -> str:
+    return (
+        f"https://{_SECRET_USERINFO}:pass@indexer.example"
+        f"/{_SECRET_PATH}/torznab?apikey={_SECRET_QUERY}&t=search"
+    )
+
+
+def _sensitive_backslash_host_url() -> str:
+    return f"https://indexer.example\\{_SECRET_PATH}?apikey={_SECRET_QUERY}"
+
+
+def _assert_solver_logs_safe(
+    combined: str, *, safe_origin: str = "https://indexer.example"
+) -> None:
+    lowered = combined.lower()
+    for marker in (
+        _SECRET_USERINFO,
+        _SECRET_PATH,
+        _SECRET_QUERY,
+        _SECRET_EXC,
+        _SECRET_PROVIDER,
+        "apikey=",
+        f"/{_SECRET_PATH}",
+    ):
+        assert marker not in combined
+        assert marker.lower() not in lowered
+    assert safe_origin in combined or "<redacted-url>" in combined
+
+
+def _connect_error_with_secrets(url: str) -> httpx2.ConnectError:
+    return httpx2.ConnectError(f"connection failed {_SECRET_EXC} url={url}")
 
 
 def _flare_success_payload(
@@ -81,8 +122,8 @@ def _httpx_json_response(
     else:
         resp.json.return_value = data or {}
     if raise_status:
-        request = httpx.Request("POST", _TEST_URL)
-        resp.raise_for_status.side_effect = httpx.HTTPStatusError(
+        request = httpx2.Request("POST", _TEST_URL)
+        resp.raise_for_status.side_effect = httpx2.HTTPStatusError(
             "server error",
             request=request,
             response=resp,
@@ -170,7 +211,7 @@ def test_flare_solver_maps_success_response(
         captured["kwargs"] = kwargs
         return _httpx_json_response(_flare_success_payload())
 
-    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx.post", fake_post)
+    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx2.post", fake_post)
     sub_url = "http://byparr:8191" if label == "byparr" else "http://flaresolverr:8191"
     solver = FlareSolverrSolver(endpoint=sub_url, timeout=_CUSTOM_TIMEOUT, label=label)
     result = solver.solve(_TEST_URL)
@@ -195,7 +236,7 @@ def test_flare_solver_cookieless_response_still_returns_html(
             _flare_success_payload(html="<html>only</html>", cookies=[], user_agent="")
         )
 
-    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx.post", fake_post)
+    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx2.post", fake_post)
     solver = FlareSolverrSolver(
         endpoint="http://sidecar:8191", timeout=_CUSTOM_TIMEOUT, label=label
     )
@@ -223,7 +264,7 @@ def test_browser_run_maps_success_response(monkeypatch: pytest.MonkeyPatch) -> N
         )
 
     monkeypatch.setattr(
-        "miramedia.cloudflare.solvers.browser_run.httpx.post", fake_post
+        "miramedia.cloudflare.solvers.browser_run.httpx2.post", fake_post
     )
     solver = BrowserRunSolver(
         BrowserRunConfig(account_id="acct-1", api_token="token-1"),
@@ -243,7 +284,7 @@ def test_browser_run_html_only_has_empty_cookies(
         return _httpx_json_response({"success": True, "result": "<html>only</html>"})
 
     monkeypatch.setattr(
-        "miramedia.cloudflare.solvers.browser_run.httpx.post", fake_post
+        "miramedia.cloudflare.solvers.browser_run.httpx2.post", fake_post
     )
     solver = BrowserRunSolver(
         BrowserRunConfig(account_id="acct", api_token="tok"),
@@ -271,7 +312,7 @@ def test_firecrawl_maps_success_response(monkeypatch: pytest.MonkeyPatch) -> Non
             {"success": True, "data": {"rawHtml": "<html>scraped</html>"}}
         )
 
-    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx.post", fake_post)
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", fake_post)
     solver = FirecrawlSolver(
         FirecrawlConfig(api_key="fc-key", base_url="https://api.firecrawl.dev"),
         timeout=_CUSTOM_TIMEOUT,
@@ -291,7 +332,7 @@ def test_firecrawl_cookieless_response_still_returns_html(
             {"success": True, "data": {"html": "<html>alt</html>"}}
         )
 
-    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx.post", fake_post)
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", fake_post)
     solver = FirecrawlSolver(
         FirecrawlConfig(api_key="fc-key"),
         timeout=_CUSTOM_TIMEOUT,
@@ -335,7 +376,7 @@ def test_flare_solver_malformed_success_returns_none(
     payload: dict[str, Any],
 ) -> None:
     monkeypatch.setattr(
-        "miramedia.cloudflare.solvers.proxy.httpx.post",
+        "miramedia.cloudflare.solvers.proxy.httpx2.post",
         lambda *_a, **_k: _httpx_json_response(payload),
     )
     solver = FlareSolverrSolver(endpoint="http://sidecar:8191", timeout=30.0)
@@ -348,7 +389,7 @@ def test_browser_run_malformed_success_returns_none(
     payload: dict[str, Any],
 ) -> None:
     monkeypatch.setattr(
-        "miramedia.cloudflare.solvers.browser_run.httpx.post",
+        "miramedia.cloudflare.solvers.browser_run.httpx2.post",
         lambda *_a, **_k: _httpx_json_response(payload),
     )
     solver = BrowserRunSolver(
@@ -364,7 +405,7 @@ def test_firecrawl_malformed_success_returns_none(
     payload: dict[str, Any],
 ) -> None:
     monkeypatch.setattr(
-        "miramedia.cloudflare.solvers.firecrawl.httpx.post",
+        "miramedia.cloudflare.solvers.firecrawl.httpx2.post",
         lambda *_a, **_k: _httpx_json_response(payload),
     )
     solver = FirecrawlSolver(FirecrawlConfig(api_key="key"), timeout=30.0)
@@ -377,11 +418,11 @@ def test_firecrawl_malformed_success_returns_none(
 
 _FLARE_FAILURES = [
     pytest.param(
-        httpx.ConnectTimeout("timed out"),
+        httpx2.ConnectTimeout("timed out"),
         id="connect_timeout",
     ),
     pytest.param(
-        httpx.ConnectError("connection refused"),
+        httpx2.ConnectError("connection refused"),
         id="connection_error",
     ),
     pytest.param(
@@ -400,11 +441,11 @@ _FLARE_FAILURES = [
 
 _BROWSER_RUN_FAILURES = [
     pytest.param(
-        httpx.ReadTimeout("timed out"),
+        httpx2.ReadTimeout("timed out"),
         id="read_timeout",
     ),
     pytest.param(
-        httpx.ConnectError("connection refused"),
+        httpx2.ConnectError("connection refused"),
         id="connection_error",
     ),
     pytest.param(
@@ -423,11 +464,11 @@ _BROWSER_RUN_FAILURES = [
 
 _FIRECRAWL_FAILURES = [
     pytest.param(
-        httpx.WriteTimeout("timed out"),
+        httpx2.WriteTimeout("timed out"),
         id="write_timeout",
     ),
     pytest.param(
-        httpx.ConnectError("connection refused"),
+        httpx2.ConnectError("connection refused"),
         id="connection_error",
     ),
     pytest.param(
@@ -452,12 +493,12 @@ def test_flare_solver_never_raises_on_failure(
 ) -> None:
     if isinstance(post_result, Exception):
         monkeypatch.setattr(
-            "miramedia.cloudflare.solvers.proxy.httpx.post",
+            "miramedia.cloudflare.solvers.proxy.httpx2.post",
             MagicMock(side_effect=post_result),
         )
     else:
         monkeypatch.setattr(
-            "miramedia.cloudflare.solvers.proxy.httpx.post",
+            "miramedia.cloudflare.solvers.proxy.httpx2.post",
             MagicMock(return_value=post_result),
         )
 
@@ -473,12 +514,12 @@ def test_browser_run_never_raises_on_failure(
 ) -> None:
     if isinstance(post_result, Exception):
         monkeypatch.setattr(
-            "miramedia.cloudflare.solvers.browser_run.httpx.post",
+            "miramedia.cloudflare.solvers.browser_run.httpx2.post",
             MagicMock(side_effect=post_result),
         )
     else:
         monkeypatch.setattr(
-            "miramedia.cloudflare.solvers.browser_run.httpx.post",
+            "miramedia.cloudflare.solvers.browser_run.httpx2.post",
             MagicMock(return_value=post_result),
         )
 
@@ -494,7 +535,7 @@ def test_browser_run_missing_credentials_returns_none_without_http(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     post = MagicMock()
-    monkeypatch.setattr("miramedia.cloudflare.solvers.browser_run.httpx.post", post)
+    monkeypatch.setattr("miramedia.cloudflare.solvers.browser_run.httpx2.post", post)
     solver = BrowserRunSolver(BrowserRunConfig(), timeout=30.0)
 
     assert solver.solve(_TEST_URL) is None
@@ -508,12 +549,12 @@ def test_firecrawl_never_raises_on_failure(
 ) -> None:
     if isinstance(post_result, Exception):
         monkeypatch.setattr(
-            "miramedia.cloudflare.solvers.firecrawl.httpx.post",
+            "miramedia.cloudflare.solvers.firecrawl.httpx2.post",
             MagicMock(side_effect=post_result),
         )
     else:
         monkeypatch.setattr(
-            "miramedia.cloudflare.solvers.firecrawl.httpx.post",
+            "miramedia.cloudflare.solvers.firecrawl.httpx2.post",
             MagicMock(return_value=post_result),
         )
 
@@ -526,7 +567,7 @@ def test_firecrawl_missing_api_key_returns_none_without_http(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     post = MagicMock()
-    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx.post", post)
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", post)
     solver = FirecrawlSolver(FirecrawlConfig(api_key=""), timeout=30.0)
 
     assert solver.solve(_TEST_URL) is None
@@ -545,7 +586,7 @@ def test_flare_solver_passes_timeout_to_httpx(monkeypatch: pytest.MonkeyPatch) -
         captured.update(kwargs)
         return _httpx_json_response(_flare_success_payload())
 
-    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx.post", fake_post)
+    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx2.post", fake_post)
     solver = FlareSolverrSolver(endpoint="http://sidecar:8191", timeout=_CUSTOM_TIMEOUT)
     solver.solve(_TEST_URL)
 
@@ -560,7 +601,7 @@ def test_browser_run_passes_timeout_to_httpx(monkeypatch: pytest.MonkeyPatch) ->
         return _httpx_json_response({"success": True, "result": "ok"})
 
     monkeypatch.setattr(
-        "miramedia.cloudflare.solvers.browser_run.httpx.post", fake_post
+        "miramedia.cloudflare.solvers.browser_run.httpx2.post", fake_post
     )
     solver = BrowserRunSolver(
         BrowserRunConfig(account_id="acct", api_token="tok"),
@@ -578,8 +619,363 @@ def test_firecrawl_passes_timeout_to_httpx(monkeypatch: pytest.MonkeyPatch) -> N
         captured.update(kwargs)
         return _httpx_json_response({"success": True, "data": {"rawHtml": "ok"}})
 
-    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx.post", fake_post)
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", fake_post)
     solver = FirecrawlSolver(FirecrawlConfig(api_key="key"), timeout=_CUSTOM_TIMEOUT)
     solver.solve(_TEST_URL)
 
     assert captured["timeout"] == _CUSTOM_TIMEOUT
+
+
+# ---------------------------------------------------------------------------
+# Log redaction (credentials must not appear in formatted logs)
+# ---------------------------------------------------------------------------
+
+
+def test_solver_log_url_helper_ipv6_malformed_and_no_host() -> None:
+    from miramedia.cloudflare.solvers.logging import solver_log_url
+
+    assert (
+        solver_log_url("https://[2001:db8::1]:8443/path?q=1")
+        == "https://[2001:db8::1]:8443"
+    )
+    assert solver_log_url("not-a-valid-url://") == "<redacted-url>"
+    assert solver_log_url("http://indexer.example:99999/path") == "<redacted-url>"
+    assert (
+        solver_log_url(
+            f"https://indexer.example\\{_SECRET_PATH}?apikey={_SECRET_QUERY}"
+        )
+        == "<redacted-url>"
+    )
+    assert (
+        solver_log_url(f"https://indexer.example/path?apikey={_SECRET_QUERY}")
+        == "https://indexer.example"
+    )
+
+
+def test_browser_run_logs_redact_on_backslash_host_poisoning(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_backslash_host_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response({"success": True, "data": {}})
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", fake_post)
+    solver = FirecrawlSolver(FirecrawlConfig(api_key="key"), timeout=30.0)
+    logger = "miramedia.cloudflare.solvers.firecrawl"
+    with caplog.at_level(logging.WARNING, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text, safe_origin="<redacted-url>")
+    assert "https://indexer.example" not in caplog.text.lower()
+
+
+@pytest.mark.parametrize("label", ["byparr", "flaresolverr"])
+def test_flare_solver_logs_redact_on_transport_exception(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    label: str,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        raise _connect_error_with_secrets(target)
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx2.post", fake_post)
+    solver = FlareSolverrSolver(
+        endpoint="http://sidecar:8191", timeout=30.0, label=label
+    )
+    logger = "miramedia.cloudflare.solvers.proxy"
+    with caplog.at_level(logging.ERROR, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert label in caplog.text
+    assert "ConnectError" in caplog.text
+
+
+@pytest.mark.parametrize("label", ["byparr", "flaresolverr"])
+def test_flare_solver_logs_redact_on_http_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    label: str,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response(raise_status=True)
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx2.post", fake_post)
+    solver = FlareSolverrSolver(
+        endpoint="http://sidecar:8191", timeout=30.0, label=label
+    )
+    logger = "miramedia.cloudflare.solvers.proxy"
+    with caplog.at_level(logging.ERROR, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert "HTTPStatusError" in caplog.text
+
+
+@pytest.mark.parametrize("label", ["byparr", "flaresolverr"])
+def test_flare_solver_logs_redact_on_provider_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    label: str,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response(
+            {"status": "error", "message": f"blocked {_SECRET_PROVIDER}"}
+        )
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx2.post", fake_post)
+    solver = FlareSolverrSolver(
+        endpoint="http://sidecar:8191", timeout=30.0, label=label
+    )
+    logger = "miramedia.cloudflare.solvers.proxy"
+    with caplog.at_level(logging.WARNING, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert label in caplog.text
+
+
+@pytest.mark.parametrize("label", ["byparr", "flaresolverr"])
+def test_flare_solver_logs_redact_on_empty_success(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    label: str,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response({"status": "ok", "solution": {}})
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.proxy.httpx2.post", fake_post)
+    solver = FlareSolverrSolver(
+        endpoint="http://sidecar:8191", timeout=30.0, label=label
+    )
+    logger = "miramedia.cloudflare.solvers.proxy"
+    with caplog.at_level(logging.WARNING, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+
+
+def test_browser_run_logs_redact_on_transport_exception(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        raise _connect_error_with_secrets(target)
+
+    monkeypatch.setattr(
+        "miramedia.cloudflare.solvers.browser_run.httpx2.post", fake_post
+    )
+    solver = BrowserRunSolver(
+        BrowserRunConfig(account_id="acct", api_token="tok"),
+        timeout=30.0,
+    )
+    logger = "miramedia.cloudflare.solvers.browser_run"
+    with caplog.at_level(logging.ERROR, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert "ConnectError" in caplog.text
+
+
+def test_browser_run_logs_redact_on_http_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response(raise_status=True)
+
+    monkeypatch.setattr(
+        "miramedia.cloudflare.solvers.browser_run.httpx2.post", fake_post
+    )
+    solver = BrowserRunSolver(
+        BrowserRunConfig(account_id="acct", api_token="tok"),
+        timeout=30.0,
+    )
+    logger = "miramedia.cloudflare.solvers.browser_run"
+    with caplog.at_level(logging.ERROR, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert "HTTPStatusError" in caplog.text
+
+
+def test_browser_run_logs_redact_on_provider_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response(
+            {
+                "success": False,
+                "errors": [{"message": f"render failed {_SECRET_PROVIDER}"}],
+            }
+        )
+
+    monkeypatch.setattr(
+        "miramedia.cloudflare.solvers.browser_run.httpx2.post", fake_post
+    )
+    solver = BrowserRunSolver(
+        BrowserRunConfig(account_id="acct", api_token="tok"),
+        timeout=30.0,
+    )
+    logger = "miramedia.cloudflare.solvers.browser_run"
+    with caplog.at_level(logging.WARNING, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert "browser_run" in caplog.text
+
+
+def test_browser_run_logs_redact_on_empty_success(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response({"success": True, "result": ""})
+
+    monkeypatch.setattr(
+        "miramedia.cloudflare.solvers.browser_run.httpx2.post", fake_post
+    )
+    solver = BrowserRunSolver(
+        BrowserRunConfig(account_id="acct", api_token="tok"),
+        timeout=30.0,
+    )
+    logger = "miramedia.cloudflare.solvers.browser_run"
+    with caplog.at_level(logging.WARNING, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+
+
+def test_firecrawl_logs_redact_on_transport_exception(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        raise _connect_error_with_secrets(target)
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", fake_post)
+    solver = FirecrawlSolver(FirecrawlConfig(api_key="key"), timeout=30.0)
+    logger = "miramedia.cloudflare.solvers.firecrawl"
+    with caplog.at_level(logging.ERROR, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert "ConnectError" in caplog.text
+
+
+def test_firecrawl_logs_redact_on_http_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response(raise_status=True)
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", fake_post)
+    solver = FirecrawlSolver(FirecrawlConfig(api_key="key"), timeout=30.0)
+    logger = "miramedia.cloudflare.solvers.firecrawl"
+    with caplog.at_level(logging.ERROR, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert "HTTPStatusError" in caplog.text
+
+
+def test_firecrawl_logs_redact_on_provider_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response(
+            {"success": False, "error": f"scrape denied {_SECRET_PROVIDER}"}
+        )
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", fake_post)
+    solver = FirecrawlSolver(FirecrawlConfig(api_key="key"), timeout=30.0)
+    logger = "miramedia.cloudflare.solvers.firecrawl"
+    with caplog.at_level(logging.WARNING, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)
+    assert "firecrawl" in caplog.text
+
+
+def test_firecrawl_logs_redact_on_empty_success(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target = _sensitive_target_url()
+    captured: dict[str, Any] = {}
+
+    def fake_post(_url: str, **kwargs: Any) -> MagicMock:
+        captured["json_url"] = kwargs["json"]["url"]
+        return _httpx_json_response({"success": True, "data": {}})
+
+    monkeypatch.setattr("miramedia.cloudflare.solvers.firecrawl.httpx2.post", fake_post)
+    solver = FirecrawlSolver(FirecrawlConfig(api_key="key"), timeout=30.0)
+    logger = "miramedia.cloudflare.solvers.firecrawl"
+    with caplog.at_level(logging.WARNING, logger=logger):
+        assert solver.solve(target) is None
+
+    assert captured["json_url"] == target
+    _assert_solver_logs_safe(caplog.text)

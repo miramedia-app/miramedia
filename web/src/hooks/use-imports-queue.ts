@@ -3,83 +3,36 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-// Backend caps `limit` at 200 per request, so the full list must be walked.
-const IMPORTS_MAX_LIMIT = 200;
-
 import { useImportsQueueActions } from "@/hooks/use-imports-queue-actions";
 import {
   pruneQueuedScanIds,
   useImportsQueueObservation,
 } from "@/hooks/use-imports-queue-observation";
-import apiClient from "@/lib/api/client";
+import { getCounts, getScanStatus, listImports } from "@/lib/api/gen/endpoints/imports/imports";
+import type { ScanRunStatus } from "@/lib/api/gen/models";
 import { qk } from "@/lib/query-keys";
 import { apiTabFromBucketFilter, effectiveChoice, importsListViewState } from "@/lib/imports";
 import type { ImportItem, ImportTabApi, ScanImport, StagedChoice } from "@/lib/imports";
-import type { components } from "@/lib/api/api";
-
-type ScanRunStatus = components["schemas"]["ScanRunStatus"];
 
 export { pruneQueuedScanIds };
 
-/** Single-page imports list fetch — no client page-walking. */
+/**
+ * Single-page imports list fetch — no client page-walking. A non-empty `q`
+ * filters server-side (trimmed + lowercased substring); "" is omitted.
+ */
 export async function fetchImportsPage(
   apiTab: ImportTabApi,
   page: number,
   pageSize: number,
   signal?: AbortSignal,
+  q = "",
 ): Promise<{ items: ImportItem[]; total: number }> {
-  const { data, error } = await apiClient.GET("/api/v1/imports", {
-    params: { query: { tab: apiTab, offset: (page - 1) * pageSize, limit: pageSize } },
-    signal,
-  });
-  if (error) throw error;
-  return { items: (data?.items ?? []) as ImportItem[], total: data?.total ?? 0 };
-}
-
-/**
- * Full imports list (all pages) for the active tab. The list endpoint caps
- * `limit` at 200, so walk offsets until we've collected `total` rows. Used only
- * while a search is active so the DataList can match across every page instead
- * of the loaded server page.
- *
- * NOTE: this 1B approach loads the whole (filtered) list client-side. If the
- * import count grows large, switch to server-side `q` filtering (2B) — the
- * backend would add a `q` query param to /api/v1/imports and return matching
- * rows + total.
- */
-export async function fetchAllImports(
-  apiTab: ImportTabApi,
-  signal?: AbortSignal,
-): Promise<ImportItem[]> {
-  const all: ImportItem[] = [];
-  let offset = 0;
-  for (;;) {
-    const { data, error } = await apiClient.GET("/api/v1/imports", {
-      params: { query: { tab: apiTab, offset, limit: IMPORTS_MAX_LIMIT } },
-      signal,
-    });
-    if (error) throw error;
-    const items = (data?.items ?? []) as ImportItem[];
-    all.push(...items);
-    const total = data?.total ?? all.length;
-    offset += items.length;
-    if (items.length === 0 || all.length >= total) break;
-  }
-  return all;
-}
-
-/**
- * Full-list fetch gated on `enabled` (search active), scoped to the active tab
- * so search stays within the tab. Kept separate from the paginated query so the
- * two never contend on one cache key.
- */
-export function useImportsSearchAll(apiTab: ImportTabApi, enabled: boolean) {
-  return useQuery({
-    queryKey: qk.imports.searchAll(apiTab),
-    queryFn: ({ signal }) => fetchAllImports(apiTab, signal),
-    enabled,
-    staleTime: 10_000,
-  });
+  const offset = (page - 1) * pageSize;
+  const data = await listImports(
+    q ? { tab: apiTab, offset, limit: pageSize, q } : { tab: apiTab, offset, limit: pageSize },
+    { signal },
+  );
+  return { items: data.items, total: data.total };
 }
 
 /**
@@ -88,29 +41,45 @@ export function useImportsSearchAll(apiTab: ImportTabApi, enabled: boolean) {
  * state, and every resolve/ignore/retry/import mutation. The route page owns
  * only presentation (columns, dialogs, DataList) over the returned contract.
  *
- * Behavior — query keys, request order, debounce/polling timing, confirmation
- * wording, toast copy, and cache invalidation — is preserved exactly from the
- * original page implementation.
+ * `filterParam`, `page`, `pageSize` and `searchText` are the committed list
+ * state (the URL). The list is filtered server-side by the trimmed text, which
+ * comes back as `searchQuery`. Polling, confirmation wording, toast copy, and
+ * cache invalidation are preserved from the original page implementation.
  */
-export function useImportsQueue(filterParam: string | null, page: number, pageSize: number) {
+export function useImportsQueue(
+  filterParam: string | null,
+  page: number,
+  pageSize: number,
+  searchText = "",
+) {
   const qc = useQueryClient();
   const apiTab = React.useMemo(() => apiTabFromBucketFilter(filterParam), [filterParam]);
 
   const [stagedByScan, setStagedByScan] = React.useState<Record<string, StagedChoice>>({});
 
+  // `trim()` is ECMAScript trim, the same set the server strips; the server
+  // folds case.
+  const searchQuery = searchText.trim();
+  const request = { tab: apiTab, q: searchQuery, page };
+
   const listQuery = useQuery({
-    queryKey: qk.imports.list(apiTab, page, pageSize),
-    queryFn: ({ signal }) => fetchImportsPage(apiTab, page, pageSize, signal),
-    placeholderData: (prev) => prev,
+    queryKey: qk.imports.list(request.tab, request.page, pageSize, request.q),
+    queryFn: ({ signal }) =>
+      fetchImportsPage(request.tab, request.page, pageSize, signal, request.q),
+    // The global provider defaults to 60s; event invalidation and page
+    // changes must always reach the server.
+    staleTime: 0,
+    // Keep the previous page visible only within the same tab and search;
+    // another tab or query must not flash the old rows.
+    placeholderData: (previousData, previousQuery) => {
+      const prevKey = previousQuery?.queryKey;
+      return prevKey?.[2] === request.tab && prevKey?.[5] === request.q ? previousData : undefined;
+    },
   });
 
   const scanStatusQuery = useQuery<ScanRunStatus>({
     queryKey: [...qk.imports.scan(), "status"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/imports/scan/status", { signal });
-      if (error) throw error;
-      return data!;
-    },
+    queryFn: ({ signal }) => getScanStatus({ signal }),
     // SSE drives import invalidation; this backstop only kicks in while a
     // scan is running and the event stream has dropped.
     refetchInterval: (q) => (q.state.data?.state === "running" ? 10000 : false),
@@ -122,11 +91,7 @@ export function useImportsQueue(filterParam: string | null, page: number, pageSi
   // backstop while a batch is in flight in case the stream drops.
   const countsQuery = useQuery({
     queryKey: [...qk.imports.counts()],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/imports/counts", { signal });
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) => getCounts({ signal }),
     refetchInterval: (q) => ((q.state.data?.importing ?? 0) > 0 ? 5000 : false),
     refetchIntervalInBackground: false,
   });
@@ -176,6 +141,7 @@ export function useImportsQueue(filterParam: string | null, page: number, pageSi
 
   return {
     apiTab,
+    searchQuery,
     items,
     totalCount: listQuery.data?.total,
     isLoading,

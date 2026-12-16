@@ -1,7 +1,10 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from typing import Literal
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from miramedia.core.schemas import ResponseModel
 from miramedia.settings.normalize import (
     migrate_native_metadata_enabled,
     migrate_requests_section,
@@ -96,6 +99,10 @@ class OpenIdSettingsSchema(SettingsSectionSchema):
     client_secret: str | None = None
     configuration_endpoint: str | None = None
     name: str | None = None
+    extra_scopes: list[str] | None = None
+    groups_claim: str | None = None
+    admin_groups: list[str] | None = None
+    disable_password_login: bool | None = None
 
 
 class AuthSettingsSchema(SettingsSectionSchema):
@@ -399,6 +406,26 @@ class RequestsSettingsSchema(SettingsSectionSchema):
         return migrate_requests_section(data)
 
 
+class NativeEncodeSettingsSchema(SettingsSectionSchema):
+    enabled: bool | None = None
+    crf: int | None = None
+    preset: str | None = None
+
+
+class EncodeSettingsSchema(SettingsSectionSchema):
+    target_video_codec: str | None = None
+    target_audio_codec: str | None = None
+    target_container: str | None = None
+    max_height: int | None = None
+    reencode_hdr: bool | None = None
+    max_concurrent: int | None = None
+    window_start: str | None = None
+    window_end: str | None = None
+    scan_interval_hours: int | None = None
+    replace_only_if_smaller: bool | None = None
+    native: NativeEncodeSettingsSchema | None = None
+
+
 # --- Watchlists ---
 class NativeWatchlistsSettingsSchema(SettingsSectionSchema):
     enabled: bool | None = None
@@ -512,6 +539,56 @@ class ImportsSettingsSchema(SettingsSectionSchema):
     auto_scan_interval_hours: int | None = None
 
 
+class PruneSettingsSchema(SettingsSectionSchema):
+    enabled: bool | None = None
+    apply: bool | None = None
+    include_movies: bool | None = None
+    include_episodes: bool | None = None
+    watched_days: int | None = Field(default=None, ge=0)
+    play_count: int | None = Field(default=None, ge=0)
+    added_days: int | None = Field(default=None, ge=0)
+    released_days: int | None = Field(default=None, ge=0)
+    watched_by: Literal["any", "all"] | None = None
+    grace_days: int | None = Field(default=None, ge=0)
+    expiry_enabled: bool | None = None
+    space_enabled: bool | None = None
+    min_free_gb: float | None = Field(default=None, ge=0)
+    target_free_gb: float | None = Field(default=None, ge=0)
+    max_deletes_per_run: int | None = Field(default=None, ge=1)
+    keep_latest_episode: bool | None = None
+    protect_watchlisted: bool | None = None
+    notify: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_prune_patch(self) -> PruneSettingsSchema:
+        data = self.model_dump(exclude_unset=True, exclude_none=True)
+        if data.get("apply"):
+            if data.get("enabled") is False:
+                msg = "apply requires enabled"
+                raise ValueError(msg)
+            if all(key in data for key in ("expiry_enabled", "space_enabled")) and not (
+                data["expiry_enabled"] or data["space_enabled"]
+            ):
+                msg = "apply requires an expiry or space trigger"
+                raise ValueError(msg)
+            criteria = ("watched_days", "play_count", "added_days", "released_days")
+            if all(key in data for key in criteria) and not any(
+                data[key] > 0 for key in criteria
+            ):
+                msg = "apply requires at least one eligibility criterion"
+                raise ValueError(msg)
+        if (
+            data.get("space_enabled")
+            and all(key in data for key in ("min_free_gb", "target_free_gb"))
+            and (
+                data["min_free_gb"] <= 0 or data["target_free_gb"] < data["min_free_gb"]
+            )
+        ):
+            msg = "space pruning requires target_free_gb >= min_free_gb > 0"
+            raise ValueError(msg)
+        return self
+
+
 # --- Top-level ---
 class SystemSettingsUpdate(SettingsSectionSchema):
     """Partial update — only include sections/fields you want to override."""
@@ -530,9 +607,11 @@ class SystemSettingsUpdate(SettingsSectionSchema):
     imports: ImportsSettingsSchema | None = None
     streams: StreamsSettingsSchema | None = None
     playback: PlaybackSettingsSchema | None = None
+    prune: PruneSettingsSchema | None = None
+    encode: EncodeSettingsSchema | None = None
 
 
-class SystemSettingsRead(BaseModel):
+class SystemSettingsRead(ResponseModel):
     """Full effective config (TOML + DB overrides merged)."""
 
     misc: dict
@@ -549,6 +628,8 @@ class SystemSettingsRead(BaseModel):
     imports: dict
     streams: dict
     playback: dict
+    prune: dict
+    encode: dict
     overrides: dict  # The raw DB overrides, so the UI can show what's been changed
     defaults: dict | None = (
         None  # TOML-only defaults, used for "Reset to default" tooltips

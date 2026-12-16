@@ -7,7 +7,11 @@ type EventHandler = (data: unknown, type: string) => void;
 interface Options {
   /** Path relative to the API base. Defaults to "/api/v1/events/stream". */
   url?: string;
-  /** Map of SSE event name to handler. */
+  /**
+   * Map of SSE event name to handler. The set of names must stay stable for
+   * the life of the hook: names are bound when EventSource connects. Names
+   * added later are not delivered until reconnect. Functions may change freely.
+   */
   handlers: Record<string, EventHandler>;
   /** Pause subscription when false (e.g. tab off-screen). Defaults true. */
   enabled?: boolean;
@@ -19,8 +23,8 @@ interface Options {
  * transparently, so the 15s server-side heartbeat needs no special handling.
  *
  * Auth: relies on cookies (backend mounts cookie auth at
- * `/api/v1/auth/cookie`). `withCredentials` matches the openapi-fetch
- * client's `credentials: "include"` mode in `src/lib/api/client.ts`.
+ * `/api/v1/auth/cookie`). `withCredentials` matches the API
+ * client's `credentials: "include"` mode in `src/lib/api/fetch.ts`.
  */
 export function useEventStream({
   url = "/api/v1/events/stream",
@@ -31,12 +35,14 @@ export function useEventStream({
   // render when callers pass inline objects/closures.
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+  const keySig = Object.keys(handlers).sort().join("\n");
+  const firstKeySig = useRef(keySig);
 
   useEffect(() => {
     if (!enabled) return;
 
-    // openapi-fetch is configured with `baseUrl: process.env.NEXT_PUBLIC_API_URL`
-    // so SSE must hit the same origin to keep cookies in scope.
+    // The API client (`@/lib/api/fetch`) prefixes `NEXT_PUBLIC_API_URL`, so SSE
+    // must hit the same origin to keep cookies in scope.
     const base = process.env.NEXT_PUBLIC_API_URL || "";
     const fullUrl = url.startsWith("http") ? url : `${base}${url}`;
 
@@ -86,4 +92,13 @@ export function useEventStream({
     };
     // handlers identity intentionally excluded — we read latest via ref.
   }, [url, enabled]);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
+    if (keySig !== firstKeySig.current) {
+      console.warn(
+        "useEventStream: handler names changed after mount; new names are not bound until reconnect. Keep the key set static.",
+      );
+    }
+  }, [keySig]);
 }

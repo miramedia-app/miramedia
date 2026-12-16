@@ -1,7 +1,9 @@
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import (
@@ -10,6 +12,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Path,
     Query,
     Request,
     Response,
@@ -18,18 +21,40 @@ from fastapi import (
 )
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
-from miramedia.auth.token_scopes import SCOPE_DOWNLOADS_WRITE, token_scope
-from miramedia.auth.users import current_active_user, current_superuser
+from miramedia.auth.token_scopes import (
+    SCOPE_DOWNLOADS_WRITE,
+    TOKEN_SCOPE_SESSION,
+    token_scope,
+)
+from miramedia.auth.users import (
+    SuperuserDep,
+    current_active_user,
+    current_superuser,
+)
 from miramedia.exceptions import ConflictError, NotFoundError
 from miramedia.imports.matching import find_candidate_media_matches
 from miramedia.imports.schemas import ManualParseCandidate, ManualParseResponse
+from miramedia.indexers import explanation as movie_explanation
 from miramedia.indexers.dependencies import indexer_service_dep
+from miramedia.indexers.explanation import (
+    AcquisitionExplanationRequest,
+    AcquisitionExplanationResponse,
+    ExplanationDisconnectedError,
+    ExplanationTimeoutError,
+    project_movie_explanation,
+    redact_display_text,
+    release_explanation_slot,
+    supervise_explanation,
+    try_acquire_explanation_slot,
+)
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
     IndexerQueryResultId,
     SearchStreamChunk,
 )
+from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.movies.dependencies import movie_repository_dep, movie_service_dep
+from miramedia.movies.schemas import MovieId
 from miramedia.naming import episode_file_stem, movie_file_stem
 from miramedia.shows.dependencies import show_repository_dep, show_service_dep
 from miramedia.torrents.dependencies import (
@@ -68,6 +93,7 @@ from miramedia.torrents.schemas import (
     RetryImportResult,
     RichTorrent,
     Torrent,
+    TorrentBlockRead,
     TorrentFilesResponse,
     TorrentStatus,
     UnifiedDownloadRequest,
@@ -226,6 +252,86 @@ async def search_torrents(
         )
 
     return filter_results_by_options(results, quality, codec)
+
+
+@router.post(
+    "/acquisition-explanations",
+    status_code=status.HTTP_200_OK,
+    response_model=AcquisitionExplanationResponse,
+    dependencies=[Depends(current_superuser)],
+    responses={
+        401: {"description": "Not authenticated"},
+        403: {"description": "Not a session superuser"},
+        404: {"description": "Movie not found."},
+        429: {"description": "explanation_in_progress"},
+        500: {"description": "explanation_failed"},
+        504: {"description": "explanation_timeout"},
+    },
+)
+@token_scope(TOKEN_SCOPE_SESSION)
+async def explain_movie_acquisition(
+    body: AcquisitionExplanationRequest,
+    request: Request,
+    movie_service: movie_service_dep,
+    user: SuperuserDep,
+) -> AcquisitionExplanationResponse | Response:
+    """Explain one plain movie search. This route does not download."""
+    if not try_acquire_explanation_slot(user.id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="explanation_in_progress",
+        )
+    try:
+        try:
+            movie = await movie_service.get_movie_by_id(MovieId(body.media_id))
+        except NotFoundError:
+            # The app 404 handler serves the SPA shell for HTTPException(404).
+            # NotFoundError keeps the fixed JSON detail on API routes.
+            message = "Movie not found."
+            raise NotFoundError(message) from None
+        observer = ScoringDecisionObserver(
+            max_candidates=body.max_candidates,
+            max_events=body.max_events,
+            display_sanitizer=redact_display_text,
+        )
+        started = time.perf_counter()
+        await supervise_explanation(
+            movie_service.get_all_available_torrents_for_movie(
+                movie,
+                search_query_override=None,
+                observer=observer,
+            ),
+            is_disconnected=request.is_disconnected,
+            deadline_seconds=movie_explanation.EXPLANATION_DEADLINE_SECONDS,
+        )
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return project_movie_explanation(
+            observer.report(),
+            media_id=body.media_id,
+            generated_at=datetime.now(UTC),
+            elapsed_ms=elapsed_ms,
+        )
+    except ExplanationTimeoutError:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="explanation_timeout",
+        ) from None
+    except ExplanationDisconnectedError:
+        return Response(status_code=499)
+    except (HTTPException, NotFoundError):
+        raise
+    except Exception as exc:
+        # Class name only. Exception text and tracebacks can contain URLs.
+        log.error(  # noqa: TRY400 — exception() would log the traceback and any URL
+            "acquisition explanation failed (%s)",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="explanation_failed",
+        ) from None
+    finally:
+        release_explanation_slot(user.id)
 
 
 @router.post(
@@ -663,6 +769,30 @@ async def resume_torrent_download(
     torrent: torrent_dep,
 ) -> Torrent:
     return await service.user_resume_download(torrent=torrent)
+
+
+@router.get(
+    "/blocks",
+    dependencies=[Depends(current_superuser)],
+)
+async def list_torrent_blocks(repo: torrent_repository_dep) -> list[TorrentBlockRead]:
+    return [
+        TorrentBlockRead.model_validate(row) for row in await repo.list_blocked_hashes()
+    ]
+
+
+@router.delete(
+    "/blocks/{info_hash}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(current_superuser)],
+)
+@token_scope(SCOPE_DOWNLOADS_WRITE)
+async def unblock_torrent_hash(
+    repo: torrent_repository_dep,
+    info_hash: Annotated[str, Path(pattern=r"^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$")],
+) -> None:
+    """Unblock a release; it becomes eligible on a later search only."""
+    await repo.remove_blocked_hash(info_hash)
 
 
 @router.get("/{torrent_id}", status_code=status.HTTP_200_OK)

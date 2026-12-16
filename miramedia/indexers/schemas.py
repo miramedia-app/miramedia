@@ -5,8 +5,9 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import pydantic
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from miramedia.core.schemas import ResponseModel
 from miramedia.settings.validation import SECRET_MASK
 from miramedia.torrents.models import Quality
 
@@ -14,7 +15,7 @@ IndexerQueryResultId = typing.NewType("IndexerQueryResultId", UUID)
 IndexerSiteId = typing.NewType("IndexerSiteId", UUID)
 
 
-class IndexerQueryResult(BaseModel):
+class IndexerQueryResult(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: IndexerQueryResultId = pydantic.Field(
@@ -25,7 +26,7 @@ class IndexerQueryResult(BaseModel):
         exclude=True,
         description="This can be a magnet link or URL to the .torrent file",
     )
-    seeders: int | None = None
+    seeders: int | None = Field(default=None, ge=0)
     flags: list[str]
     size: int
 
@@ -35,6 +36,11 @@ class IndexerQueryResult(BaseModel):
     score: int = 0
 
     indexer: str | None
+
+    # Set by a site that looked the release up by the media's own id (IMDb),
+    # so the title need not match the media name. Lives only on the in-memory
+    # result of the search that produced it; never stored or sent to clients.
+    id_matched: bool = pydantic.Field(default=False, exclude=True)
 
     @computed_field
     @property
@@ -221,15 +227,15 @@ class IndexerSiteUpdate(BaseModel):
     priority: int | None = None
 
 
-class IndexerSiteRead(BaseModel):
+class IndexerSiteRead(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: IndexerSiteId
     name: str
     site_type: str
     url: str
-    available_urls: list[str] = []
-    mirrors: list[MirrorEntry] = []
+    available_urls: list[str] = Field(default_factory=list)
+    mirrors: list[MirrorEntry] = Field(default_factory=list)
     api_key: str = ""
     supports_tv: bool
     supports_movies: bool
@@ -266,7 +272,7 @@ class IndexerSiteTestResult(BaseModel):
     result_count: int = 0
 
 
-class SearchStreamChunk(BaseModel):
+class SearchStreamChunk(ResponseModel):
     """Single SSE payload emitted by ``/torrents/search/stream`` as each
     indexer (or native-backend site) completes. The frontend accumulates
     chunks until the matching ``done`` event closes the stream."""

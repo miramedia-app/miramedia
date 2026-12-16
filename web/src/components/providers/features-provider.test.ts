@@ -1,14 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-}));
-
-vi.mock("@/lib/api/client", () => ({
-  default: {
-    GET: mocks.get,
-  },
-}));
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api/fetch";
+import { stubApiFetch } from "@/test-utils/api-fetch";
 
 import {
   DEFAULT_FEATURES,
@@ -19,6 +11,7 @@ import {
 } from "@/components/providers/features-provider";
 
 const sampleFeatures: Features = {
+  encodes: true,
   requests: true,
   subtitles: true,
   notifications: false,
@@ -35,6 +28,7 @@ const sampleFeatures: Features = {
 };
 
 const FAIL_CLOSED_FLAGS = [
+  "encodes",
   "requests",
   "subtitles",
   "notifications",
@@ -48,15 +42,25 @@ const FAIL_CLOSED_FLAGS = [
 ] as const;
 
 describe("fetchFeatures", () => {
-  it("resolves with data when the client returns { data }", async () => {
-    mocks.get.mockResolvedValueOnce({ data: sampleFeatures });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("resolves with data when the API replies 200", async () => {
+    stubApiFetch({ "GET /api/v1/features": () => ({ body: sampleFeatures }) });
     await expect(fetchFeatures()).resolves.toEqual(sampleFeatures);
   });
 
-  it("throws when the client returns { error }", async () => {
-    const error = { detail: "unavailable" };
-    mocks.get.mockResolvedValueOnce({ error });
-    await expect(fetchFeatures()).rejects.toBe(error);
+  it("throws when the API replies with an error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubApiFetch({
+      "GET /api/v1/features": () => ({ status: 503, body: { detail: "unavailable" } }),
+    });
+    const err = await fetchFeatures().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(503);
+    expect((err as ApiError).detail).toBe("unavailable");
   });
 });
 

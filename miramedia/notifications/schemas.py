@@ -5,10 +5,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from miramedia.core.schemas import ResponseModel
+
 NotificationId = typing.NewType("NotificationId", UUID)
 
 
-class Notification(BaseModel):
+class Notification(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: NotificationId = Field(

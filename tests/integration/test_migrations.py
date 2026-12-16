@@ -13,6 +13,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 
 from miramedia.imports.models import ScanResultCache
 from tests.integration._db_url import alembic_sync_url
@@ -561,5 +562,463 @@ def test_upgrade_and_downgrade_traverse_per_user_viewing_sync_cursor_revision(
                 f"actual={_database_revision(sync_url)!r})"
             )
 
+    if restore_error is not None:
+        pytest.fail(restore_error)
+
+
+def test_seerr_unique_migration_dedupes_existing_rows(integration_db_url: str) -> None:
+    sync_url = alembic_sync_url(integration_db_url)
+    _assert_disposable_database_for_alembic_downgrade(sync_url)
+    predecessor = "s7t8u9v0w1x2"
+    target = "t8u9v0w1x2y3"
+    head = _repo_head_revision()
+    ids = [uuid.uuid4() for _ in range(4)]
+    movie_id = uuid.uuid4()
+    restore_error: str | None = None
+    try:
+        downgrade = _run_alembic(sync_url, "downgrade", predecessor)
+        assert downgrade.returncode == 0, _format_alembic_failure(downgrade, sync_url)
+        assert _database_revision(sync_url) == predecessor
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("""
+                        INSERT INTO movie
+                            (id, external_id, metadata_provider, name, overview,
+                             library, skipped)
+                        VALUES (:id, 'plan521', 'test', 'Plan 521', '', '', false)
+                    """),
+                    {"id": movie_id},
+                )
+                rows = (
+                    (ids[0], None, datetime(2026, 1, 1, tzinfo=UTC), 404),
+                    (ids[1], movie_id, datetime(2026, 1, 3, tzinfo=UTC), 404),
+                    (ids[2], movie_id, datetime(2026, 1, 2, tzinfo=UTC), 404),
+                    (ids[3], None, datetime(2026, 1, 1, tzinfo=UTC), None),
+                )
+                for row_id, linked_movie, created_at, seerr_id in rows:
+                    conn.execute(
+                        text("""
+                            INSERT INTO media_request
+                                (id, media_type, title, external_id, metadata_provider,
+                                 status, movie_id, created_at, updated_at, seerr_request_id)
+                            VALUES (:id, 'movie', 'Migration test', 'plan521', 'test',
+                                    'downloaded', :movie_id, :created_at, :created_at,
+                                    :seerr_id)
+                        """),
+                        {
+                            "id": row_id,
+                            "movie_id": linked_movie,
+                            "created_at": created_at,
+                            "seerr_id": seerr_id,
+                        },
+                    )
+        finally:
+            engine.dispose()
+        upgrade = _run_alembic(sync_url, "upgrade", target)
+        assert upgrade.returncode == 0, _format_alembic_failure(upgrade, sync_url)
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.begin() as conn:
+                assert (
+                    conn.execute(
+                        text(
+                            "SELECT id FROM media_request WHERE seerr_request_id = 404"
+                        )
+                    ).scalar_one()
+                    == ids[2]
+                )
+                assert (
+                    conn.execute(
+                        text("SELECT count(*) FROM media_request WHERE id = :id"),
+                        {"id": ids[3]},
+                    ).scalar_one()
+                    == 1
+                )
+                with pytest.raises(IntegrityError):
+                    with conn.begin_nested():
+                        conn.execute(
+                            text("""
+                            INSERT INTO media_request
+                                (id, media_type, title, external_id, metadata_provider,
+                                 status, seerr_request_id)
+                            VALUES (:id, 'movie', 'Duplicate', 'plan521-duplicate',
+                                    'test', 'downloaded', 404)
+                        """),
+                            {"id": uuid.uuid4()},
+                        )
+        finally:
+            engine.dispose()
+        restore = _run_alembic(sync_url, "upgrade", "head")
+        assert restore.returncode == 0, _format_alembic_failure(restore, sync_url)
+    finally:
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.begin() as conn:
+                for row_id in ids:
+                    conn.execute(
+                        text("DELETE FROM media_request WHERE id = :id"),
+                        {"id": row_id},
+                    )
+                conn.execute(text("DELETE FROM movie WHERE id = :id"), {"id": movie_id})
+        finally:
+            engine.dispose()
+        restore = _restore_head_revision(sync_url)
+        if restore.returncode != 0:
+            restore_error = _format_alembic_failure(restore, sync_url)
+        elif _database_revision(sync_url) != head:
+            restore_error = f"failed to restore head revision {head}"
+    if restore_error is not None:
+        pytest.fail(restore_error)
+
+
+_INDEXER_MIRRORS_REVISION = "v0w1x2y3z4a5"
+_SOURCE_INFO_HASH_REVISION = "u9v0w1x2y3z4"
+
+
+def test_indexer_mirrors_migration_backfills_populated_sites(
+    integration_db_url: str,
+) -> None:
+    sync_url = alembic_sync_url(integration_db_url)
+    _assert_disposable_database_for_alembic_downgrade(sync_url)
+    head = _repo_head_revision()
+    predecessor = _immediate_predecessor_revision(_INDEXER_MIRRORS_REVISION)
+    assert predecessor == _SOURCE_INFO_HASH_REVISION
+    ids = [uuid.uuid4() for _ in range(3)]
+    restore_error: str | None = None
+    expected_seeded = [
+        {"url": url, "enabled": True, "source": "seeded"}
+        for url in ("https://a.example", "https://b.example")
+    ]
+    try:
+        downgrade = _run_alembic(sync_url, "downgrade", predecessor)
+        assert downgrade.returncode == 0, _format_alembic_failure(downgrade, sync_url)
+        assert _database_revision(sync_url) == predecessor
+
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.begin() as conn:
+                required = {
+                    row[0]
+                    for row in conn.execute(
+                        text("""
+                            SELECT column_name
+                            FROM information_schema.columns
+                            WHERE table_schema = 'public' AND table_name = 'indexer_site'
+                              AND is_nullable = 'NO' AND column_default IS NULL
+                        """)
+                    )
+                }
+                supplied = {
+                    "id",
+                    "name",
+                    "site_type",
+                    "url",
+                    "available_urls",
+                    "api_key",
+                    "supports_tv",
+                    "supports_movies",
+                    "categories_tv",
+                    "categories_movies",
+                    "cloudflare_protected",
+                    "enabled",
+                    "is_preloaded",
+                }
+                assert required <= supplied
+                rows = (
+                    (ids[0], "seeded", ["https://a.example", "https://b.example"]),
+                    (ids[1], "user", ["https://c.example"]),
+                    (ids[2], "empty", []),
+                )
+                for site_id, kind, urls in rows:
+                    conn.execute(
+                        text("""
+                            INSERT INTO indexer_site (
+                                id, name, site_type, url, available_urls, api_key,
+                                supports_tv, supports_movies, categories_tv,
+                                categories_movies, cloudflare_protected, enabled,
+                                is_preloaded
+                            ) VALUES (
+                                :id, :name, 'torznab', 'https://site.example',
+                                CAST(:urls AS varchar[]), '', true, true, '5000', '2000',
+                                false, true, :preloaded
+                            )
+                        """),
+                        {
+                            "id": site_id,
+                            "name": f"plan560-{site_id}",
+                            "urls": urls,
+                            "preloaded": kind == "seeded",
+                        },
+                    )
+        finally:
+            engine.dispose()
+
+        upgrade = _run_alembic(sync_url, "upgrade", _INDEXER_MIRRORS_REVISION)
+        assert upgrade.returncode == 0, _format_alembic_failure(upgrade, sync_url)
+        assert _database_revision(sync_url) == _INDEXER_MIRRORS_REVISION
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.connect() as conn:
+                mirrors = {
+                    row[0]: row[1]
+                    for row in conn.execute(
+                        text(
+                            "SELECT id, mirrors FROM indexer_site WHERE id = ANY(:ids)"
+                        ),
+                        {"ids": ids},
+                    )
+                }
+                urls = conn.execute(
+                    text("SELECT available_urls FROM indexer_site WHERE id = :id"),
+                    {"id": ids[0]},
+                ).scalar_one()
+            assert mirrors[ids[0]] == expected_seeded
+            assert mirrors[ids[1]] == [
+                {"url": "https://c.example", "enabled": True, "source": "user"}
+            ]
+            assert mirrors[ids[2]] == []
+            assert urls == ["https://a.example", "https://b.example"]
+        finally:
+            engine.dispose()
+
+        downgrade = _run_alembic(sync_url, "downgrade", predecessor)
+        assert downgrade.returncode == 0, _format_alembic_failure(downgrade, sync_url)
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.connect() as conn:
+                rows_left = conn.execute(
+                    text("SELECT count(*) FROM indexer_site WHERE id = ANY(:ids)"),
+                    {"ids": ids},
+                ).scalar_one()
+                columns = {
+                    row[0]
+                    for row in conn.execute(
+                        text("""
+                            SELECT column_name FROM information_schema.columns
+                            WHERE table_schema = 'public' AND table_name = 'indexer_site'
+                        """)
+                    )
+                }
+            assert rows_left == 3
+            assert "mirrors" not in columns
+        finally:
+            engine.dispose()
+        upgrade = _run_alembic(sync_url, "upgrade", "head")
+        assert upgrade.returncode == 0, _format_alembic_failure(upgrade, sync_url)
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.connect() as conn:
+                assert (
+                    conn.execute(
+                        text("SELECT mirrors FROM indexer_site WHERE id = :id"),
+                        {"id": ids[0]},
+                    ).scalar_one()
+                    == expected_seeded
+                )
+        finally:
+            engine.dispose()
+    finally:
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.begin() as conn:
+                for site_id in ids:
+                    conn.execute(
+                        text("DELETE FROM indexer_site WHERE id = :id"),
+                        {"id": site_id},
+                    )
+        finally:
+            engine.dispose()
+        restore = _restore_head_revision(sync_url)
+        if restore.returncode != 0:
+            restore_error = _format_alembic_failure(restore, sync_url)
+        elif _database_revision(sync_url) != head:
+            restore_error = f"failed to restore head revision {head}"
+    if restore_error is not None:
+        pytest.fail(restore_error)
+
+
+def test_source_info_hash_migration_backfills_populated_files(
+    integration_db_url: str,
+) -> None:
+    sync_url = alembic_sync_url(integration_db_url)
+    _assert_disposable_database_for_alembic_downgrade(sync_url)
+    head = _repo_head_revision()
+    predecessor = "t8u9v0w1x2y3"
+    revision = _script_directory().get_revision(_SOURCE_INFO_HASH_REVISION)
+    assert revision is not None
+    assert _immediate_predecessor_revision(_SOURCE_INFO_HASH_REVISION) == predecessor
+    torrent_id, movie_id = uuid.uuid4(), uuid.uuid4()
+    linked_file_id, unlinked_file_id = uuid.uuid4(), uuid.uuid4()
+    info_hash = "ab" * 20
+    restore_error: str | None = None
+    try:
+        downgrade = _run_alembic(sync_url, "downgrade", predecessor)
+        assert downgrade.returncode == 0, _format_alembic_failure(downgrade, sync_url)
+        assert _database_revision(sync_url) == predecessor
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.begin() as conn:
+                required_by_table = {}
+                for table in ("torrent", "movie", "movie_file"):
+                    required_by_table[table] = {
+                        row[0]
+                        for row in conn.execute(
+                            text("""
+                                SELECT column_name
+                                FROM information_schema.columns
+                                WHERE table_schema = 'public' AND table_name = :table
+                                  AND is_nullable = 'NO' AND column_default IS NULL
+                            """),
+                            {"table": table},
+                        )
+                    }
+                assert required_by_table["torrent"] <= {
+                    "id",
+                    "status",
+                    "title",
+                    "quality",
+                    "hash",
+                    "usenet",
+                }
+                assert required_by_table["movie"] <= {
+                    "id",
+                    "external_id",
+                    "metadata_provider",
+                    "name",
+                    "overview",
+                    "library",
+                    "skipped",
+                }
+                assert required_by_table["movie_file"] <= {
+                    "id",
+                    "movie_id",
+                    "quality",
+                    "variant",
+                    "torrent_id",
+                    "import_status",
+                    "attempt_count",
+                    "codec",
+                    "hdr",
+                    "source",
+                    "extra",
+                }
+                conn.execute(
+                    text("""
+                        INSERT INTO torrent (id, status, title, quality, hash, usenet)
+                        VALUES (:id, 'finished', 'Plan 560', 'hd', :hash, false)
+                    """),
+                    {"id": torrent_id, "hash": info_hash},
+                )
+                conn.execute(
+                    text("""
+                        INSERT INTO movie
+                            (id, external_id, metadata_provider, name, overview,
+                             library, skipped)
+                        VALUES (:id, 'plan560', 'test', 'Plan 560', '', '', false)
+                    """),
+                    {"id": movie_id},
+                )
+                for file_id, variant, linked_torrent in (
+                    (linked_file_id, "linked", torrent_id),
+                    (unlinked_file_id, "unlinked", None),
+                ):
+                    conn.execute(
+                        text("""
+                            INSERT INTO movie_file (
+                                id, movie_id, quality, variant, torrent_id,
+                                import_status, attempt_count, codec, hdr, source, extra
+                            ) VALUES (
+                                :id, :movie_id, 'hd', :variant, :torrent_id,
+                                'pending', 0, '', false, '', ''
+                            )
+                        """),
+                        {
+                            "id": file_id,
+                            "movie_id": movie_id,
+                            "variant": variant,
+                            "torrent_id": linked_torrent,
+                        },
+                    )
+        finally:
+            engine.dispose()
+
+        upgrade = _run_alembic(sync_url, "upgrade", "head")
+        assert upgrade.returncode == 0, _format_alembic_failure(upgrade, sync_url)
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.connect() as conn:
+                values = dict(
+                    conn.execute(
+                        text(
+                            "SELECT id, source_info_hash FROM movie_file WHERE id IN (:linked, :unlinked)"
+                        ),
+                        {"linked": linked_file_id, "unlinked": unlinked_file_id},
+                    ).all()
+                )
+                indexes = {
+                    row[0]
+                    for row in conn.execute(
+                        text(
+                            "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'"
+                        )
+                    )
+                }
+            assert values[linked_file_id] == info_hash
+            assert values[unlinked_file_id] is None
+            assert "ix_movie_file_source_info_hash" in indexes
+            assert "ix_episode_file_source_info_hash" in indexes
+        finally:
+            engine.dispose()
+
+        downgrade = _run_alembic(sync_url, "downgrade", predecessor)
+        assert downgrade.returncode == 0, _format_alembic_failure(downgrade, sync_url)
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.connect() as conn:
+                count = conn.execute(
+                    text("SELECT count(*) FROM movie_file WHERE id IN (:a, :b)"),
+                    {"a": linked_file_id, "b": unlinked_file_id},
+                ).scalar_one()
+                columns = {
+                    row[0]
+                    for row in conn.execute(
+                        text("""
+                            SELECT column_name FROM information_schema.columns
+                            WHERE table_schema = 'public' AND table_name = 'movie_file'
+                        """)
+                    )
+                }
+            assert count == 2
+            assert "source_info_hash" not in columns
+        finally:
+            engine.dispose()
+        upgrade = _run_alembic(sync_url, "upgrade", "head")
+        assert upgrade.returncode == 0, _format_alembic_failure(upgrade, sync_url)
+        assert _database_revision(sync_url) == head
+    finally:
+        engine = create_engine(sync_url, pool_pre_ping=True)
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("DELETE FROM movie_file WHERE id = :id"),
+                    {"id": linked_file_id},
+                )
+                conn.execute(
+                    text("DELETE FROM movie_file WHERE id = :id"),
+                    {"id": unlinked_file_id},
+                )
+                conn.execute(text("DELETE FROM movie WHERE id = :id"), {"id": movie_id})
+                conn.execute(
+                    text("DELETE FROM torrent WHERE id = :id"), {"id": torrent_id}
+                )
+        finally:
+            engine.dispose()
+        restore = _restore_head_revision(sync_url)
+        if restore.returncode != 0:
+            restore_error = _format_alembic_failure(restore, sync_url)
+        elif _database_revision(sync_url) != head:
+            restore_error = f"failed to restore head revision {head}"
     if restore_error is not None:
         pytest.fail(restore_error)

@@ -10,8 +10,17 @@ from typing import Any
 import pytest
 
 from miramedia.database.config import DbConfig
-from miramedia.diagnostics.database import get_database_diagnostics
-from miramedia.diagnostics.scheduler import get_scheduler_diagnostics, task_display_name
+from miramedia.diagnostics.database import (
+    collect_pool_snapshots,
+    get_database_diagnostics,
+)
+from miramedia.diagnostics.scheduler import (
+    _collect_worker_health,
+    _worker_health_from_rows,
+    get_scheduler_diagnostics,
+    task_display_name,
+)
+from miramedia.scheduler_worker_health import WorkerHealthRow
 from tests.fakes.db import FakeDb
 
 
@@ -105,13 +114,65 @@ class _FakePool:
 
 
 class _FakeEngine:
-    pool = _FakePool()
+    def __init__(self, pool: _FakePool | None = None) -> None:
+        self.pool = pool if pool is not None else _FakePool()
 
 
 def _install_fake_pools(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = _FakeEngine()
     monkeypatch.setattr("miramedia.diagnostics.database.get_engine", lambda: engine)
-    monkeypatch.setattr("miramedia.diagnostics.database.background_engine", engine)
+    monkeypatch.setattr("miramedia.database.background_engine", engine)
+
+
+def _pool_by_name(snapshots: list, name: str):
+    return next(pool for pool in snapshots if pool.name == name)
+
+
+def test_collect_pool_snapshots_reads_background_engine_assigned_after_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: module import must not capture a stale background_engine binding."""
+    import miramedia.database as db_module
+
+    monkeypatch.setattr(db_module, "background_engine", None)
+    bg_pool = _FakePool()
+    bg_pool.size = lambda: 99  # type: ignore[method-assign]
+    bg_engine = _FakeEngine(bg_pool)
+    monkeypatch.setattr(db_module, "background_engine", bg_engine)
+    monkeypatch.setattr(
+        "miramedia.diagnostics.database.get_engine", lambda: _FakeEngine()
+    )
+
+    snapshots = collect_pool_snapshots()
+    names = {pool.name for pool in snapshots}
+    assert "background" in names
+    background = _pool_by_name(snapshots, "background")
+    assert background.size == 99
+    assert background.checked_out == 1
+    assert background.overflow == -1
+
+
+def test_collect_pool_snapshots_omits_background_when_none_before_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("miramedia.database.background_engine", None)
+    monkeypatch.setattr(
+        "miramedia.diagnostics.database.get_engine", lambda: _FakeEngine()
+    )
+    snapshots = collect_pool_snapshots()
+    assert {pool.name for pool in snapshots} == {"request"}
+
+
+def test_collect_pool_snapshots_omits_background_when_none_after_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("miramedia.database.background_engine", _FakeEngine())
+    monkeypatch.setattr("miramedia.database.background_engine", None)
+    monkeypatch.setattr(
+        "miramedia.diagnostics.database.get_engine", lambda: _FakeEngine()
+    )
+    snapshots = collect_pool_snapshots()
+    assert "background" not in {pool.name for pool in snapshots}
 
 
 def _secret_cfg() -> _Cfg:
@@ -180,8 +241,106 @@ def test_database_snapshot_maps_postgresql_identity_connections_and_tables(
     assert "password" not in snapshot
 
 
+def test_collect_worker_health_empty_table_uses_clock() -> None:
+    clock = datetime(2026, 2, 1, 9, 0, tzinfo=UTC)
+
+    async def _fake_rows(_db: object) -> tuple[list, None]:
+        return [], None
+
+    async def _fake_clock(_db: object) -> datetime:
+        return clock
+
+    async def _run() -> None:
+        from unittest.mock import patch
+
+        with (
+            patch(
+                "miramedia.diagnostics.scheduler.read_worker_health_rows",
+                _fake_rows,
+            ),
+            patch(
+                "miramedia.diagnostics.scheduler.read_worker_health_db_now",
+                _fake_clock,
+            ),
+        ):
+            report = await _collect_worker_health(FakeDb())  # type: ignore[arg-type]
+        assert report.status == "ok"
+        assert report.published is False
+        assert report.db_now == clock
+        assert report.workers is not None
+        assert len(report.workers) == 3
+
+    asyncio.run(_run())
+
+
+def test_collect_worker_health_empty_table_unknown_when_clock_fails() -> None:
+    async def _fake_rows(_db: object) -> tuple[list, None]:
+        return [], None
+
+    async def _fake_clock(_db: object) -> None:
+        return None
+
+    async def _run() -> None:
+        from unittest.mock import patch
+
+        with (
+            patch(
+                "miramedia.diagnostics.scheduler.read_worker_health_rows",
+                _fake_rows,
+            ),
+            patch(
+                "miramedia.diagnostics.scheduler.read_worker_health_db_now",
+                _fake_clock,
+            ),
+        ):
+            report = await _collect_worker_health(FakeDb())  # type: ignore[arg-type]
+        assert report.status == "unknown"
+        assert report.workers is None
+        assert report.published is None
+        assert report.db_now is None
+
+    asyncio.run(_run())
+
+
+def test_worker_health_empty_read_is_not_failed() -> None:
+    observed = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    now = observed
+    report = _worker_health_from_rows([], now)
+    assert report.status == "ok"
+    assert report.published is False
+    assert report.workers is not None
+    assert len(report.workers) == 3
+    assert all(worker.state == "unknown" for worker in report.workers)
+
+
+def test_worker_health_failed_read_is_unknown() -> None:
+    report = _worker_health_from_rows(None, None)
+    assert report.status == "unknown"
+    assert report.workers is None
+
+
+def test_worker_health_stale_boundary() -> None:
+    observed = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    now = observed + __import__("datetime").timedelta(seconds=45, milliseconds=100)
+    row = WorkerHealthRow(
+        role="tasks",
+        phase="running",
+        owner_epoch=1,
+        observed_at=observed,
+        error_class=None,
+        stop_reason=None,
+    )
+    report = _worker_health_from_rows([row], now)
+    assert report.workers is not None
+    tasks = next(worker for worker in report.workers if worker.role == "tasks")
+    assert tasks.state == "stale"
+    assert tasks.age_seconds == 45
+
+
 def test_scheduler_catalog_includes_cron_tasks_without_db_rows() -> None:
     snap = _run(get_scheduler_diagnostics(FakeDb()))  # type: ignore[arg-type]
+    assert snap.worker_health.status == "unknown"
+    assert snap.worker_health.workers is None
     names = {task.task_name for task in snap.tasks}
     assert "miramedia.scheduler:verify_imported_files_task" in names
     assert "miramedia.scheduler:cleanup_old_logs_task" in names

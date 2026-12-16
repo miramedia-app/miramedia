@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { registerLogoutHandler } from "@/lib/api/middlewares";
+import { registerLogoutHandler } from "@/lib/api/fetch";
 import { authCoordinator, authTransition } from "@/lib/auth-generation";
 import { hardNavigate, resetAuthCache } from "@/lib/auth";
 import { UserProvider, useUser } from "@/components/providers/user-provider";

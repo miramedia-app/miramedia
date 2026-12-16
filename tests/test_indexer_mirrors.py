@@ -7,7 +7,11 @@ from collections.abc import Iterable
 
 import pytest
 
-from miramedia.indexers.mirrors import MirrorPreference, is_allowed_mirror_origin
+from miramedia.indexers.mirrors import (
+    MirrorPreference,
+    is_allowed_mirror_origin,
+    response_origin,
+)
 
 _MIRRORS = ("https://a.example", "https://b.example", "https://c.example")
 
@@ -141,6 +145,15 @@ def test_concurrent_ordered_and_mark_success_never_corrupts_snapshots() -> None:
         ("http://a.example", _MIRRORS, False),
         ("https://evil.example", _MIRRORS, False),
         ("https://a.example/", ("https://a.example/",), True),
+        ("https://a.example", ("https://a.example:443",), True),
+        ("https://a.example:443", ("https://a.example/",), True),
+        ("https://a.example:8443", ("https://a.example:8443",), True),
+        ("https://a.example:8443", ("https://a.example",), False),
+        ("https://[2001:db8::1]", ("https://[2001:DB8::1]:443",), True),
+        ("https://a.example:bad", ("https://a.example:bad",), False),
+        ("https://a.example", ("https://a.example:bad",), False),
+        ("https://a.example", ("https://A.Example",), True),
+        ("https://A.EXAMPLE", ("https://a.example",), True),
     ],
 )
 def test_is_allowed_mirror_origin(
@@ -149,3 +162,28 @@ def test_is_allowed_mirror_origin(
     expected: bool,
 ) -> None:
     assert is_allowed_mirror_origin(origin, mirrors) is expected
+
+
+@pytest.mark.parametrize(
+    ("response", "fallback", "expected"),
+    [
+        (
+            type("Response", (), {"url": "https://a.example/path?q=x"})(),
+            "https://b.example/",
+            "https://a.example",
+        ),
+        (
+            type("Response", (), {"url": "https://a.example:8443/path"})(),
+            "https://b.example/",
+            "https://a.example:8443",
+        ),
+        (
+            type("Response", (), {"url": ""})(),
+            "https://b.example/",
+            "https://b.example",
+        ),
+        (object(), "https://b.example/", "https://b.example"),
+    ],
+)
+def test_response_origin(response: object, fallback: str, expected: str) -> None:
+    assert response_origin(response, fallback) == expected

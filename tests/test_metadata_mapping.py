@@ -17,12 +17,15 @@ from miramedia.config import MiraMediaConfig
 from miramedia.metadata.backends.native import (
     NativeMetadataProvider,
     _parse_cinemeta_cast,
+    _parse_cinemeta_rating,
+    _tvmaze_alternative_titles,
 )
 from miramedia.metadata.backends.tmdb import (
     TMDB_DISCOVERY_POSTER_SIZE,
     TMDB_IMAGE_BASE,
     TmdbMetadataProvider,
     _discovery_poster_url,
+    _extract_alternative_titles,
     _extract_movie_content_rating,
     _extract_show_content_rating,
 )
@@ -119,6 +122,10 @@ def _tmdb_provider() -> TmdbMetadataProvider:
     provider = TmdbMetadataProvider.__new__(TmdbMetadataProvider)
     provider.primary_languages = []
     provider.default_language = "en"
+    # Keep every test offline: the real lookup calls the TMDB API.
+    provider._TmdbMetadataProvider__get_show_alternative_titles = (  # type: ignore[attr-defined]
+        lambda *_a, **_k: None
+    )
     return provider
 
 
@@ -608,3 +615,164 @@ def test_native_get_movie_metadata_maps_fields(
     assert result.cast == ["Leonardo DiCaprio", "Joseph Gordon-Levitt"]
     assert result.metadata_provider == "native"
     assert result.content_rating is None
+
+
+# ---------------------------------------------------------------------------
+# Alternative titles
+# ---------------------------------------------------------------------------
+
+
+def test_tmdb_alternative_titles_keep_english_and_origin_countries() -> None:
+    payload = {
+        "results": [
+            {"iso_3166_1": "US", "title": "Law & Order: SVU", "type": ""},
+            {"iso_3166_1": "DE", "title": "Law & Order: New York", "type": ""},
+            {"iso_3166_1": "NO", "title": "Norsk Tittel", "type": ""},
+            {"iso_3166_1": "GB", "title": None},
+            "not a row",
+        ]
+    }
+
+    assert _extract_alternative_titles(payload, ["NO"]) == [
+        "Law & Order: SVU",
+        "Norsk Tittel",
+    ]
+    assert _extract_alternative_titles({}, None) == []
+
+
+def test_tmdb_show_metadata_carries_cleaned_alternative_titles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    show_payload = {**_load_json("tmdb_show.json"), "seasons": []}
+    provider = _tmdb_provider()
+    for method, value in {
+        "__get_show_metadata": show_payload,
+        "__get_show_external_ids": {},
+        "__get_show_credits": [],
+        "__get_show_content_ratings": {},
+        "__get_show_alternative_titles": {
+            "results": [
+                {"iso_3166_1": "US", "title": "Breaking Bad"},
+                {"iso_3166_1": "US", "title": "BrBa"},
+                {"iso_3166_1": "FR", "title": "Le Chimiste"},
+            ]
+        },
+    }.items():
+        monkeypatch.setattr(
+            provider, f"_TmdbMetadataProvider{method}", lambda *_a, _v=value, **_k: _v
+        )
+
+    assert provider.get_show_metadata("1396", language="en").alternative_titles == [
+        "BrBa"
+    ]
+
+
+def test_tmdb_failed_alternative_titles_lookup_leaves_titles_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    show_payload = {**_load_json("tmdb_show.json"), "seasons": []}
+    provider = _tmdb_provider()
+    for method, value in {
+        "__get_show_metadata": show_payload,
+        "__get_show_external_ids": {},
+        "__get_show_credits": [],
+        "__get_show_content_ratings": {},
+        "__get_show_alternative_titles": None,
+    }.items():
+        monkeypatch.setattr(
+            provider, f"_TmdbMetadataProvider{method}", lambda *_a, _v=value, **_k: _v
+        )
+
+    # None (not []) so the refresh keeps the titles already stored.
+    assert provider.get_show_metadata("1396", language="en").alternative_titles is None
+
+
+def test_tvdb_show_metadata_keeps_english_and_original_language_aliases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    show_payload = {
+        **_load_json("tvdb_show.json"),
+        "seasons": [],
+        "originalLanguage": "nor",
+        "aliases": [
+            {"language": "eng", "name": "BrBa"},
+            {"language": "nor", "name": "Norsk Tittel"},
+            {"language": "fra", "name": "Le Chimiste"},
+            {"language": "eng"},
+        ],
+    }
+    provider = _tvdb_provider()
+    monkeypatch.setattr(
+        provider, "_TvdbMetadataProvider__get_show", lambda *_a, **_k: show_payload
+    )
+
+    assert provider.get_show_metadata("81189").alternative_titles == [
+        "BrBa",
+        "Norsk Tittel",
+    ]
+
+
+def test_tvmaze_alternative_titles_keep_general_and_english_entries() -> None:
+    akas = [
+        {"name": "The Office US", "country": None},
+        {"name": "The US Office", "country": {"code": "IE"}},
+        {"name": "Das B&uuml;ro", "country": {"code": "DE"}},
+        {"name": "Sherlock on Masterpiece", "country": {"code": "US"}},
+        {"country": None},
+    ]
+
+    assert _tvmaze_alternative_titles(akas, {}) == [
+        "The Office US",
+        "Sherlock on Masterpiece",
+    ]
+    assert _tvmaze_alternative_titles(
+        akas, {"network": {"country": {"code": "DE"}}}
+    ) == ["The Office US", "Das B\u00fcro", "Sherlock on Masterpiece"]
+    assert _tvmaze_alternative_titles(None, {}) == []
+
+
+def test_native_cinemeta_show_gets_alternative_titles_from_tvmaze(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    series = _load_json("cinemeta_series.json")
+    provider = _native_provider(tvmaze=True)
+    monkeypatch.setattr(provider, "_cinemeta_get", lambda _path: series)
+    calls: list[str] = []
+
+    def fake_tvmaze(path: str, **_kwargs: object) -> dict | list:
+        calls.append(path)
+        if path == "/lookup/shows":
+            return {"id": 169, "network": {"country": {"code": "US"}}}
+        return [{"name": "BrBa", "country": None}]
+
+    monkeypatch.setattr(provider, "_tvmaze_get", fake_tvmaze)
+
+    assert provider.get_show_metadata("tt0903747").alternative_titles == ["BrBa"]
+    assert calls == ["/lookup/shows", "/shows/169/akas"]
+
+
+def test_native_cinemeta_show_survives_tvmaze_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    series = _load_json("cinemeta_series.json")
+    provider = _native_provider(tvmaze=True)
+    monkeypatch.setattr(provider, "_cinemeta_get", lambda _path: series)
+
+    def broken_tvmaze(_path: str, **_kwargs: object) -> dict | list:
+        msg = "tvmaze down"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(provider, "_tvmaze_get", broken_tvmaze)
+
+    show = provider.get_show_metadata("tt0903747")
+    assert show.name == "Breaking Bad"
+    assert show.alternative_titles is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("7.5", 7.5), (8, 8.0), ("", None), (None, None), ("N/A", None)],
+)
+def test_parse_cinemeta_rating_gives_a_number_or_none(raw: object, expected) -> None:
+    # The IMDb lookup sends this to the frontend as `vote_average: number | null`.
+    assert _parse_cinemeta_rating(raw) == expected

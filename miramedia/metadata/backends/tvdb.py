@@ -1,12 +1,12 @@
 import logging
 from typing import override
 
-import tvdb_v4_official
-
 import miramedia.metadata.utils
 from miramedia.config import MiraMediaConfig
+from miramedia.indexers.query_text import clean_alternative_titles
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
-from miramedia.metadata.cache import cached
+from miramedia.metadata.backends.tvdb_client import TvdbClient
+from miramedia.metadata.cache import cached, metadata_cache_namespace
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Episode, Season, SeasonNumber, Show
@@ -14,13 +14,23 @@ from miramedia.shows.schemas import Episode, Season, SeasonNumber, Show
 log = logging.getLogger(__name__)
 
 
+def _artwork_url(image: object) -> str | None:
+    """Absolute artwork URL for a TVDB ``image`` path, or None when absent."""
+    return (
+        f"https://artworks.thetvdb.com{image}"
+        if isinstance(image, str) and image
+        else None
+    )
+
+
 class TvdbMetadataProvider(AbstractMetadataProvider):
     name = "tvdb"
 
     def __init__(self) -> None:
-        config = MiraMediaConfig().metadata.tvdb
+        snapshot = MiraMediaConfig().metadata.model_copy(deep=True)
+        self._metadata_cache_namespace = metadata_cache_namespace(snapshot)
         try:
-            self.client = tvdb_v4_official.TVDB(config.api_key)
+            self.client = TvdbClient(snapshot.tvdb.api_key)
         except Exception:
             log.exception("Failed to initialize TVDB client — check your API key")
             raise
@@ -94,6 +104,19 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
         if characters:
             return [c["name"] for c in characters if "name" in c]
         return []
+
+    @staticmethod
+    def __extract_alternative_titles(data: dict) -> list[str]:
+        # Aliases come in every language; release names use English or the
+        # show's original language.
+        languages = {"eng", data.get("originalLanguage")}
+        return [
+            alias["name"]
+            for alias in data.get("aliases") or []
+            if isinstance(alias, dict)
+            and alias.get("language") in languages
+            and isinstance(alias.get("name"), str)
+        ]
 
     @override
     def download_show_poster_image(self, show: Show) -> bool:
@@ -201,6 +224,9 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
             imdb_id=imdb_id,
             genres=genres,
             cast=cast,
+            alternative_titles=clean_alternative_titles(
+                series["name"], self.__extract_alternative_titles(series)
+            ),
         )
 
     @override
@@ -247,10 +273,7 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
 
                     formatted_results.append(
                         MetaDataProviderSearchResult(
-                            poster_path="https://artworks.thetvdb.com"
-                            + result.get("image")
-                            if result.get("image")
-                            else None,
+                            poster_path=_artwork_url(result.get("image")),
                             overview=result.get("overview"),
                             name=result["name"],
                             external_id=str(result["id"]),
@@ -312,9 +335,7 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
 
                 formatted_results.append(
                     MetaDataProviderSearchResult(
-                        poster_path="https://artworks.thetvdb.com" + result.get("image")
-                        if result.get("image")
-                        else None,
+                        poster_path=_artwork_url(result.get("image")),
                         overview=result.get("overview"),
                         name=result["name"],
                         external_id=str(result["id"]),

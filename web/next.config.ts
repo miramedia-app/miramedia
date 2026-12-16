@@ -1,12 +1,15 @@
 import type { NextConfig } from "next";
 import { createMDX } from "fumadocs-mdx/next";
+import packageJson from "./package.json";
 
 const basePath = process.env.BASE_PATH || "";
 
-// Honor NEXT_PUBLIC_* if set directly (dev compose); otherwise fall back to
-// legacy PUBLIC_* names baked at build time by the Dockerfile.
+// Honor NEXT_PUBLIC_API_URL if set directly (dev compose); otherwise fall back to
+// the legacy PUBLIC_API_URL name baked at build time by the Dockerfile.
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || process.env.PUBLIC_API_URL || "";
-const version = process.env.NEXT_PUBLIC_VERSION || process.env.PUBLIC_VERSION || "dev";
+// The app version comes only from package.json. `make bump` keeps it equal to
+// pyproject.toml, and tests/test_version.py fails when they differ.
+const version = packageJson.version;
 const corsUrls: string[] = JSON.parse(process.env.MIRAMEDIA_CORS_URLS || "[]");
 const allowedDevOrigins = corsUrls.map((origin) => new URL(origin).hostname);
 

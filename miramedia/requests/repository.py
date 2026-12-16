@@ -1,13 +1,15 @@
 import logging
-from datetime import UTC, datetime
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
-from miramedia.exceptions import NotFoundError
-from miramedia.requests.models import MediaRequest
+from miramedia.exceptions import ConflictError, NotFoundError
+from miramedia.requests.models import MediaRequest, SeerrActionKind, SeerrRequestAction
 from miramedia.requests.schemas import (
     MediaRequest as MediaRequestSchema,
 )
@@ -19,6 +21,21 @@ from miramedia.requests.schemas import (
 )
 
 log = logging.getLogger(__name__)
+
+SEERR_ACTION_ADVISORY_LOCK_BASE = 4871260100
+SEERR_ACTION_DEFAULT_LEASE_SECONDS = 120
+SEERR_ACTION_RETRY_BASE_SECONDS = 30
+
+
+@dataclass(frozen=True)
+class ClaimedSeerrAction:
+    id: UUID
+    local_request_id: UUID
+    seerr_request_id: int | None
+    seerr_media_id: int | None
+    kind: SeerrActionKind
+    sequence: int
+    claim_token: UUID
 
 
 class RequestRepository:
@@ -55,7 +72,7 @@ class RequestRepository:
         stmt = (
             select(MediaRequest)
             .options(joinedload(MediaRequest.requested_by))
-            .order_by(MediaRequest.created_at.desc())
+            .order_by(MediaRequest.created_at.desc(), MediaRequest.id.desc())
             .offset(offset)
             .limit(limit)
         )
@@ -67,6 +84,22 @@ class RequestRepository:
             stmt = stmt.where(MediaRequest.requested_by_id == requested_by_id)
         results = (await self.db.execute(stmt)).scalars().unique().all()
         return [self._to_schema(r) for r in results]
+
+    async def count_requests(
+        self,
+        status: RequestStatus | None = None,
+        media_type: MediaType | None = None,
+        requested_by_id: UUID | None = None,
+    ) -> int:
+        """Count rows for the list filters. This is not the global pending count."""
+        stmt = select(func.count(MediaRequest.id))
+        if status is not None:
+            stmt = stmt.where(MediaRequest.status == status)
+        if media_type is not None:
+            stmt = stmt.where(MediaRequest.media_type == media_type)
+        if requested_by_id is not None:
+            stmt = stmt.where(MediaRequest.requested_by_id == requested_by_id)
+        return (await self.db.execute(stmt)).scalar() or 0
 
     async def get_pending_count(self) -> int:
         stmt = select(func.count(MediaRequest.id)).where(
@@ -140,6 +173,14 @@ class RequestRepository:
         self, request: MediaRequestSchema
     ) -> MediaRequestSchema:
         """Insert or update a mirror row keyed on seerr_request_id."""
+        if request.seerr_request_id is not None:
+            await self._lock_outbound_subject(
+                local_request_id=request.id,
+                seerr_request_id=request.seerr_request_id,
+            )
+            if await self.has_delete_tombstone(request.seerr_request_id):
+                return request
+
         existing = (
             (
                 await self.db.execute(
@@ -150,6 +191,11 @@ class RequestRepository:
             )
             .scalars()
             .first()
+        )
+        pending_status = (
+            await self._pending_status_override(request.seerr_request_id)
+            if request.seerr_request_id is not None
+            else None
         )
         if existing is None:
             db_request = MediaRequest(
@@ -162,7 +208,7 @@ class RequestRepository:
                 movie_id=request.movie_id,
                 show_id=request.show_id,
                 season_number=request.season_number,
-                status=request.status,
+                status=pending_status or request.status,
                 wanted_quality=request.wanted_quality,
                 requested_by_id=request.requested_by_id,
                 decided_by_id=request.decided_by_id,
@@ -181,7 +227,8 @@ class RequestRepository:
         existing.title = request.title
         existing.imdb_id = request.imdb_id or existing.imdb_id
         existing.external_id = request.external_id or existing.external_id
-        existing.status = request.status
+        if pending_status is None:
+            existing.status = request.status
         existing.tmdb_id = request.tmdb_id or existing.tmdb_id
         existing.seerr_media_id = request.seerr_media_id
         existing.source = request.source
@@ -258,3 +305,496 @@ class RequestRepository:
             raise NotFoundError(msg)
         await self.db.delete(db_request)
         await self.db.commit()
+
+    # ---- Seerr outbound actions ----------------------------------------
+
+    async def _lock_outbound_subject(
+        self, *, local_request_id: UUID, seerr_request_id: int | None = None
+    ) -> None:
+        if seerr_request_id is not None:
+            key = SEERR_ACTION_ADVISORY_LOCK_BASE + (seerr_request_id % 1_000_000_000)
+        else:
+            key = SEERR_ACTION_ADVISORY_LOCK_BASE + (
+                local_request_id.int % 1_000_000_000
+            )
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": key},
+        )
+
+    async def _next_action_sequence(
+        self, local_request_id: UUID, *, seerr_request_id: int | None = None
+    ) -> int:
+        await self._lock_outbound_subject(
+            local_request_id=local_request_id,
+            seerr_request_id=seerr_request_id,
+        )
+        current = await self.db.scalar(
+            select(func.coalesce(func.max(SeerrRequestAction.sequence), 0)).where(
+                SeerrRequestAction.local_request_id == local_request_id
+            )
+        )
+        return int(current or 0) + 1
+
+    async def _enqueue_action(
+        self,
+        *,
+        local_request_id: UUID,
+        kind: SeerrActionKind,
+        seerr_request_id: int | None,
+        seerr_media_id: int | None,
+    ) -> SeerrRequestAction:
+        sequence = await self._next_action_sequence(
+            local_request_id, seerr_request_id=seerr_request_id
+        )
+        row = SeerrRequestAction(
+            id=uuid.uuid4(),
+            local_request_id=local_request_id,
+            seerr_request_id=seerr_request_id,
+            seerr_media_id=seerr_media_id,
+            kind=kind,
+            sequence=sequence,
+        )
+        self.db.add(row)
+        return row
+
+    @staticmethod
+    def _initial_link_moderation_kind(
+        status: RequestStatus,
+    ) -> SeerrActionKind | None:
+        if status in (
+            RequestStatus.approved,
+            RequestStatus.downloading,
+            RequestStatus.downloaded,
+        ):
+            return SeerrActionKind.approve
+        if status == RequestStatus.rejected:
+            return SeerrActionKind.decline
+        return None
+
+    async def _has_open_seerr_moderation_action(
+        self,
+        local_request_id: UUID,
+        *,
+        seerr_request_id: int,
+        kind: SeerrActionKind,
+    ) -> bool:
+        row = await self.db.scalar(
+            select(SeerrRequestAction.id)
+            .where(
+                SeerrRequestAction.local_request_id == local_request_id,
+                SeerrRequestAction.seerr_request_id == seerr_request_id,
+                SeerrRequestAction.kind == kind,
+                SeerrRequestAction.acked_at.is_(None),
+            )
+            .limit(1)
+        )
+        return row is not None
+
+    async def _has_acked_seerr_moderation_action(
+        self,
+        local_request_id: UUID,
+        *,
+        seerr_request_id: int,
+        kind: SeerrActionKind,
+    ) -> bool:
+        row = await self.db.scalar(
+            select(SeerrRequestAction.id)
+            .where(
+                SeerrRequestAction.local_request_id == local_request_id,
+                SeerrRequestAction.seerr_request_id == seerr_request_id,
+                SeerrRequestAction.kind == kind,
+                SeerrRequestAction.acked_at.is_not(None),
+            )
+            .limit(1)
+        )
+        return row is not None
+
+    async def link_initial_seerr_request(
+        self,
+        request_id: MediaRequestId,
+        *,
+        seerr_request_id: int,
+        seerr_media_id: int,
+    ) -> MediaRequestSchema:
+        """Persist a new Seerr identity and queue moderation intent atomically.
+
+        Uses the row's current persisted status (not a caller snapshot) to decide
+        whether to enqueue approve/decline. Re-linking the same remote identity is
+        idempotent and does not enqueue duplicate open actions.
+        """
+        db_request = await self.db.get(
+            MediaRequest,
+            request_id,
+            with_for_update=True,
+            populate_existing=True,
+        )
+        if not db_request:
+            msg = f"Request with id {request_id} not found."
+            raise NotFoundError(msg)
+
+        await self._lock_outbound_subject(
+            local_request_id=request_id,
+            seerr_request_id=seerr_request_id,
+        )
+
+        existing_request_id = db_request.seerr_request_id
+        if existing_request_id is not None:
+            if existing_request_id != seerr_request_id:
+                msg = (
+                    f"Request {request_id} is already linked to Seerr request "
+                    f"{existing_request_id}, cannot link {seerr_request_id}."
+                )
+                await self.db.rollback()
+                raise ConflictError(msg)
+            if (
+                db_request.seerr_media_id is not None
+                and db_request.seerr_media_id != seerr_media_id
+            ):
+                msg = (
+                    f"Request {request_id} is already linked to Seerr media "
+                    f"{db_request.seerr_media_id}, cannot link {seerr_media_id}."
+                )
+                await self.db.rollback()
+                raise ConflictError(msg)
+        else:
+            db_request.seerr_request_id = seerr_request_id
+            db_request.seerr_media_id = seerr_media_id
+            db_request.updated_at = datetime.now(UTC)
+
+        moderation_kind = self._initial_link_moderation_kind(db_request.status)
+        try:
+            if (
+                moderation_kind is not None
+                and not await self._has_open_seerr_moderation_action(
+                    request_id,
+                    seerr_request_id=seerr_request_id,
+                    kind=moderation_kind,
+                )
+                and not await self._has_acked_seerr_moderation_action(
+                    request_id,
+                    seerr_request_id=seerr_request_id,
+                    kind=moderation_kind,
+                )
+            ):
+                await self._enqueue_action(
+                    local_request_id=request_id,
+                    kind=moderation_kind,
+                    seerr_request_id=seerr_request_id,
+                    seerr_media_id=seerr_media_id,
+                )
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+        return await self.get_request(request_id)
+
+    async def approve_with_seerr_action(
+        self, request_id: MediaRequestId, decided_by_id: UUID, *, seerr_request_id: int
+    ) -> MediaRequestSchema:
+        db_request = await self.db.get(MediaRequest, request_id)
+        if not db_request:
+            msg = f"Request with id {request_id} not found."
+            raise NotFoundError(msg)
+        db_request.status = RequestStatus.approved
+        db_request.decided_by_id = decided_by_id
+        db_request.updated_at = datetime.now(UTC)
+        await self._enqueue_action(
+            local_request_id=request_id,
+            kind=SeerrActionKind.approve,
+            seerr_request_id=seerr_request_id,
+            seerr_media_id=db_request.seerr_media_id,
+        )
+        await self.db.commit()
+        return await self.get_request(request_id)
+
+    async def reject_with_seerr_action(
+        self, request_id: MediaRequestId, decided_by_id: UUID, *, seerr_request_id: int
+    ) -> MediaRequestSchema:
+        db_request = await self.db.get(MediaRequest, request_id)
+        if not db_request:
+            msg = f"Request with id {request_id} not found."
+            raise NotFoundError(msg)
+        db_request.status = RequestStatus.rejected
+        db_request.decided_by_id = decided_by_id
+        db_request.updated_at = datetime.now(UTC)
+        await self._enqueue_action(
+            local_request_id=request_id,
+            kind=SeerrActionKind.decline,
+            seerr_request_id=seerr_request_id,
+            seerr_media_id=db_request.seerr_media_id,
+        )
+        await self.db.commit()
+        return await self.get_request(request_id)
+
+    async def mark_downloaded_with_seerr_action(
+        self,
+        request_id: MediaRequestId,
+        *,
+        seerr_request_id: int | None,
+        seerr_media_id: int,
+    ) -> MediaRequestSchema:
+        db_request = await self.db.get(MediaRequest, request_id)
+        if not db_request:
+            msg = f"Request with id {request_id} not found."
+            raise NotFoundError(msg)
+        db_request.status = RequestStatus.downloaded
+        db_request.updated_at = datetime.now(UTC)
+        await self._enqueue_action(
+            local_request_id=request_id,
+            kind=SeerrActionKind.mark_available,
+            seerr_request_id=seerr_request_id,
+            seerr_media_id=seerr_media_id,
+        )
+        await self.db.commit()
+        return await self.get_request(request_id)
+
+    async def delete_with_seerr_action(
+        self,
+        request_id: MediaRequestId,
+        *,
+        seerr_request_id: int,
+        seerr_media_id: int | None,
+    ) -> None:
+        db_request = await self.db.get(MediaRequest, request_id)
+        if not db_request:
+            msg = f"Request with id {request_id} not found."
+            raise NotFoundError(msg)
+        await self._lock_outbound_subject(
+            local_request_id=request_id,
+            seerr_request_id=seerr_request_id,
+        )
+        await self._enqueue_action(
+            local_request_id=request_id,
+            kind=SeerrActionKind.delete,
+            seerr_request_id=seerr_request_id,
+            seerr_media_id=seerr_media_id,
+        )
+        await self.db.delete(db_request)
+        await self.db.commit()
+
+    async def has_delete_tombstone(self, seerr_request_id: int) -> bool:
+        row = await self.db.scalar(
+            select(SeerrRequestAction.id)
+            .where(
+                SeerrRequestAction.seerr_request_id == seerr_request_id,
+                SeerrRequestAction.kind == SeerrActionKind.delete,
+                SeerrRequestAction.acked_at.is_(None),
+            )
+            .limit(1)
+        )
+        return row is not None
+
+    async def _pending_status_override(
+        self, seerr_request_id: int
+    ) -> RequestStatus | None:
+        stmt = (
+            select(SeerrRequestAction.kind)
+            .where(
+                SeerrRequestAction.seerr_request_id == seerr_request_id,
+                SeerrRequestAction.acked_at.is_(None),
+                SeerrRequestAction.kind.in_(
+                    (
+                        SeerrActionKind.approve,
+                        SeerrActionKind.decline,
+                        SeerrActionKind.mark_available,
+                    )
+                ),
+            )
+            .order_by(SeerrRequestAction.sequence.desc())
+            .limit(1)
+        )
+        kind = await self.db.scalar(stmt)
+        if kind == SeerrActionKind.approve:
+            return RequestStatus.approved
+        if kind == SeerrActionKind.decline:
+            return RequestStatus.rejected
+        if kind == SeerrActionKind.mark_available:
+            return RequestStatus.downloaded
+        return None
+
+    async def claim_next_seerr_actions(
+        self,
+        *,
+        now: datetime | None = None,
+        lease_seconds: int = SEERR_ACTION_DEFAULT_LEASE_SECONDS,
+        limit: int = 1,
+        seerr_request_id: int | None = None,
+    ) -> list[ClaimedSeerrAction]:
+        now = now or datetime.now(UTC)
+        claimed: list[ClaimedSeerrAction] = []
+        for _ in range(limit):
+            stmt = (
+                select(SeerrRequestAction)
+                .where(
+                    SeerrRequestAction.acked_at.is_(None),
+                    (SeerrRequestAction.claim_expires_at.is_(None))
+                    | (SeerrRequestAction.claim_expires_at < now),
+                    (SeerrRequestAction.next_attempt_at.is_(None))
+                    | (SeerrRequestAction.next_attempt_at <= now),
+                    (SeerrRequestAction.kind != SeerrActionKind.delete)
+                    | (SeerrRequestAction.http_succeeded_at.is_(None)),
+                )
+                .order_by(SeerrRequestAction.created_at.asc())
+                .with_for_update(skip_locked=True)
+            )
+            if seerr_request_id is not None:
+                stmt = stmt.where(
+                    SeerrRequestAction.seerr_request_id == seerr_request_id
+                )
+            candidates = (await self.db.execute(stmt)).scalars().all()
+            picked: SeerrRequestAction | None = None
+            for candidate in candidates:
+                if candidate.seerr_request_id is None:
+                    picked = candidate
+                    break
+                earlier = await self.db.scalar(
+                    select(SeerrRequestAction.id)
+                    .where(
+                        SeerrRequestAction.seerr_request_id
+                        == candidate.seerr_request_id,
+                        SeerrRequestAction.acked_at.is_(None),
+                        SeerrRequestAction.sequence < candidate.sequence,
+                    )
+                    .limit(1)
+                )
+                if earlier is None:
+                    picked = candidate
+                    break
+            if picked is None:
+                break
+            token = uuid.uuid4()
+            picked.claim_token = token
+            picked.claim_expires_at = now + timedelta(seconds=lease_seconds)
+            picked.attempt_count += 1
+            await self.db.commit()
+            claimed.append(
+                ClaimedSeerrAction(
+                    id=picked.id,
+                    local_request_id=picked.local_request_id,
+                    seerr_request_id=picked.seerr_request_id,
+                    seerr_media_id=picked.seerr_media_id,
+                    kind=picked.kind,
+                    sequence=picked.sequence,
+                    claim_token=token,
+                )
+            )
+        return claimed
+
+    async def verify_seerr_action_claim(
+        self,
+        action_id: UUID,
+        claim_token: UUID,
+        *,
+        now: datetime | None = None,
+    ) -> bool:
+        now = now or datetime.now(UTC)
+        open_claim = await self.db.scalar(
+            select(SeerrRequestAction.id).where(
+                SeerrRequestAction.id == action_id,
+                SeerrRequestAction.claim_token == claim_token,
+                SeerrRequestAction.acked_at.is_(None),
+                SeerrRequestAction.claim_expires_at.is_not(None),
+                SeerrRequestAction.claim_expires_at > now,
+            )
+        )
+        return open_claim is not None
+
+    async def acknowledge_seerr_action(
+        self,
+        action_id: UUID,
+        claim_token: UUID,
+        *,
+        http_succeeded: bool = True,
+    ) -> bool:
+        now = datetime.now(UTC)
+        common = {
+            "claim_token": None,
+            "claim_expires_at": None,
+        }
+        if http_succeeded:
+            common["http_succeeded_at"] = now
+
+        stmt = (
+            update(SeerrRequestAction)
+            .where(
+                SeerrRequestAction.id == action_id,
+                SeerrRequestAction.claim_token == claim_token,
+                SeerrRequestAction.acked_at.is_(None),
+                SeerrRequestAction.kind != SeerrActionKind.delete,
+            )
+            .values(acked_at=now, **common)
+        )
+        result = await self.db.execute(stmt)
+        if result.rowcount == 1:
+            await self.db.commit()
+            return True
+
+        delete_stmt = (
+            update(SeerrRequestAction)
+            .where(
+                SeerrRequestAction.id == action_id,
+                SeerrRequestAction.claim_token == claim_token,
+                SeerrRequestAction.acked_at.is_(None),
+                SeerrRequestAction.kind == SeerrActionKind.delete,
+            )
+            .values(**common)
+        )
+        delete_result = await self.db.execute(delete_stmt)
+        if delete_result.rowcount == 1:
+            await self.db.commit()
+            return True
+        await self.db.rollback()
+        return False
+
+    async def schedule_seerr_action_retry(
+        self,
+        action_id: UUID,
+        claim_token: UUID,
+        *,
+        retry_after_seconds: int,
+    ) -> bool:
+        next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+        if retry_after_seconds > 0:
+            next_attempt_at = datetime.now(UTC) + timedelta(seconds=retry_after_seconds)
+        stmt = (
+            update(SeerrRequestAction)
+            .where(
+                SeerrRequestAction.id == action_id,
+                SeerrRequestAction.claim_token == claim_token,
+                SeerrRequestAction.acked_at.is_(None),
+            )
+            .values(
+                claim_token=None,
+                claim_expires_at=None,
+                next_attempt_at=next_attempt_at,
+            )
+        )
+        result = await self.db.execute(stmt)
+        if result.rowcount != 1:
+            await self.db.rollback()
+            return False
+        await self.db.commit()
+        return True
+
+    async def confirm_delete_tombstones(
+        self, remote_seerr_request_ids: set[int]
+    ) -> int:
+        stmt = select(SeerrRequestAction).where(
+            SeerrRequestAction.kind == SeerrActionKind.delete,
+            SeerrRequestAction.acked_at.is_(None),
+            SeerrRequestAction.http_succeeded_at.is_not(None),
+            SeerrRequestAction.seerr_request_id.is_not(None),
+        )
+        rows = (await self.db.execute(stmt)).scalars().all()
+        cleared = 0
+        now = datetime.now(UTC)
+        for row in rows:
+            if row.seerr_request_id not in remote_seerr_request_ids:
+                row.acked_at = now
+                row.claim_token = None
+                row.claim_expires_at = None
+                cleared += 1
+        if cleared:
+            await self.db.commit()
+        return cleared

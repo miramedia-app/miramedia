@@ -130,6 +130,7 @@ def test_features_reflects_config_flags() -> None:
         assert response.status_code == 200, response.text
         body = response.json()
         assert body == {
+            "encodes": config.encode.enabled,
             "requests": config.requests.enabled,
             "subtitles": config.subtitles.enabled,
             "notifications": config.notifications.native.enabled,
@@ -209,3 +210,40 @@ def test_dashboard_summary_returns_200_with_auth() -> None:
         }
     finally:
         app.dependency_overrides.clear()
+
+
+def test_health_details_keeps_only_the_keys_each_section_sets(
+    override_dependency, monkeypatch
+) -> None:
+    """The typed response must not add null keys a section never set."""
+    from miramedia.auth.users import current_superuser
+    from miramedia.core import router as core_router
+    from miramedia.database import get_session
+    from miramedia.main import app
+
+    async def _stub_session() -> Any:
+        yield None
+
+    async def _superuser() -> Any:
+        user = MagicMock()
+        user.is_superuser = True
+        return user
+
+    payload = {
+        "status": "ok",
+        "version": "1.0.0",
+        "message": "Hello World!",
+        "db": {"ok": False, "error": "timeout", "pools": {}},
+        "alembic": {"ok": False, "expected_head": "abc", "current_revision": None},
+        "cache": {"ok": False, "error": "unavailable"},
+    }
+    monkeypatch.setattr(
+        core_router, "_detailed_health", AsyncMock(return_value=payload)
+    )
+    override_dependency(get_session, _stub_session)
+    override_dependency(current_superuser, _superuser)
+
+    response = TestClient(app).get("/api/v1/health/details")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == payload

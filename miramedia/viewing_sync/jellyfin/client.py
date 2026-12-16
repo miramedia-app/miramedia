@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Self, cast
 
-import httpx
+import httpx2
 
 from miramedia.notifications.destination_policy import validate_webhook_url
 from miramedia.viewing_sync.digest import payload_digest_for_event
@@ -42,7 +42,7 @@ class JellyfinUser:
 
 class JellyfinClient:
     _api_key: str
-    _client: httpx.Client
+    _client: httpx2.Client
 
     def __init__(
         self,
@@ -70,7 +70,7 @@ class JellyfinClient:
             msg = f"Jellyfin url rejected: {reason}"
             raise JellyfinError(msg)
         self._api_key = api_key
-        self._client = httpx.Client(
+        self._client = httpx2.Client(
             base_url=base,
             headers={
                 "Accept": "application/json",
@@ -144,7 +144,7 @@ class JellyfinClient:
         for attempt in range(_MAX_ATTEMPTS):
             try:
                 response = self._client.request(method, path, params=params)
-            except httpx.RequestError as exc:
+            except httpx2.RequestError as exc:
                 last_error = exc
                 if attempt + 1 < _MAX_ATTEMPTS:
                     time.sleep(

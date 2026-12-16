@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-import httpx
+import httpx2
 import pytest
 
 from miramedia.viewing_sync.jellyfin.client import (
@@ -26,15 +26,15 @@ def _json_response(
     *,
     status_code: int = 200,
     content: bytes | None = None,
-) -> httpx.Response:
-    request = httpx.Request("GET", JELLYFIN_BASE)
+) -> httpx2.Response:
+    request = httpx2.Request("GET", JELLYFIN_BASE)
     if content is not None:
-        return httpx.Response(status_code, content=content, request=request)
-    return httpx.Response(status_code, json=payload, request=request)
+        return httpx2.Response(status_code, content=content, request=request)
+    return httpx2.Response(status_code, json=payload, request=request)
 
 
 def _make_client(
-    handler: Callable[[httpx.Request], httpx.Response],
+    handler: Callable[[httpx2.Request], httpx2.Response],
     *,
     api_key: str = TEST_API_KEY,
 ) -> JellyfinClient:
@@ -44,13 +44,13 @@ def _make_client(
         timeout_seconds=5,
     )
     client._client.close()
-    client._client = httpx.Client(
+    client._client = httpx2.Client(
         base_url=JELLYFIN_BASE,
         headers={
             "Accept": "application/json",
             "Authorization": _auth_header(api_key),
         },
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
         timeout=5,
     )
     return client
@@ -104,7 +104,7 @@ def test_redact_secret_text_masks_api_key() -> None:
 def test_iter_user_items_paginates_until_total_and_empty_batch() -> None:
     calls: list[int] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         start_index = int(request.url.params["startIndex"])
         calls.append(start_index)
         if start_index == 0:
@@ -136,7 +136,7 @@ def test_iter_user_items_paginates_until_total_and_empty_batch() -> None:
 def test_iter_user_items_encodes_min_last_played_date_as_utc_iso() -> None:
     seen: dict[str, str] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen["minLastPlayedDate"] = request.url.params["minLastPlayedDate"]
         return _json_response({"Items": [], "TotalRecordCount": 0})
 
@@ -158,7 +158,7 @@ def test_request_retries_once_on_retryable_status_then_succeeds(
     attempts: list[int] = []
     sleeps: list[float] = []
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         attempts.append(1)
         if len(attempts) == 1:
             return _json_response({"error": "busy"}, status_code=retry_status)
@@ -181,7 +181,7 @@ def test_request_retries_once_on_retryable_status_then_succeeds(
 
 
 def test_request_raises_jellyfin_error_on_terminal_http_status() -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         return _json_response({"Message": "missing"}, status_code=404)
 
     client = _make_client(handler)
@@ -199,9 +199,9 @@ def test_request_raises_redacted_jellyfin_error_after_transport_failures(
 ) -> None:
     sleeps: list[float] = []
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         message = f"connect failed token={TEST_API_KEY}"
-        raise httpx.ConnectError(message, request=httpx.Request("GET", JELLYFIN_BASE))
+        raise httpx2.ConnectError(message, request=httpx2.Request("GET", JELLYFIN_BASE))
 
     monkeypatch.setattr(
         "miramedia.viewing_sync.jellyfin.client.time.sleep",
@@ -220,7 +220,7 @@ def test_request_raises_redacted_jellyfin_error_after_transport_failures(
 
 
 def test_request_returns_none_for_empty_body() -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         return _json_response({}, content=b"")
 
     client = _make_client(handler)
@@ -231,7 +231,7 @@ def test_request_returns_none_for_empty_body() -> None:
 
 
 def test_request_propagates_json_decode_error_for_malformed_body() -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         return _json_response({}, content=b"not-json")
 
     client = _make_client(handler)

@@ -3,11 +3,15 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import apiClient from "@/lib/api/client";
+import { getPopularMovies, searchForMovie } from "@/lib/api/gen/endpoints/movies/movies";
+import {
+  getRecommendedShows,
+  searchMetadataProvidersForAShow,
+} from "@/lib/api/gen/endpoints/shows/shows";
 import { MediaSearchInput } from "@/components/media-search-input";
-import type { components } from "@/lib/api/api";
+import type { MetaDataProviderSearchResult } from "@/lib/api/gen/models";
 
-type SearchResult = components["schemas"]["MetaDataProviderSearchResult"];
+type SearchResult = MetaDataProviderSearchResult;
 
 const PAGE_SIZE = 10;
 
@@ -27,19 +31,19 @@ async function fetchMedia(
 ): Promise<SearchResult[]> {
   // Provider precedence (TMDB → TVDB → Cinemeta → TVMaze) is resolved
   // server-side; the client no longer pins a single provider.
-  const { data, error } =
-    query.length > 0
-      ? mediaType === "show"
-        ? await apiClient.GET("/api/v1/shows/search", { params: { query: { query } }, signal })
-        : await apiClient.GET("/api/v1/movies/search", { params: { query: { query } }, signal })
-      : mediaType === "show"
-        ? await apiClient.GET("/api/v1/shows/recommended", { params: { query: { skip } }, signal })
-        : await apiClient.GET("/api/v1/movies/recommended", {
-            params: { query: { skip } },
-            signal,
-          });
-  if (error) throw new Error("Metadata provider request failed");
-  return data ?? [];
+  try {
+    if (query.length > 0) {
+      return mediaType === "show"
+        ? await searchMetadataProvidersForAShow({ query }, { signal })
+        : await searchForMovie({ query }, { signal });
+    }
+    return mediaType === "show"
+      ? await getRecommendedShows({ skip }, { signal })
+      : await getPopularMovies({ skip }, { signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw err;
+    throw new Error("Metadata provider request failed");
+  }
 }
 
 const PROVIDER_ERROR =

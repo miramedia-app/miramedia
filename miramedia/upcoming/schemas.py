@@ -7,7 +7,9 @@ from datetime import date, time
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from miramedia.core.schemas import ResponseModel
 
 # Matches the calendar page's default preset (today → +30 days).
 DEFAULT_PAST_DAYS = 0
@@ -19,7 +21,7 @@ MAX_WINDOW_DAYS = 366
 MediaType = Literal["episode", "movie"]
 
 
-class UpcomingItem(BaseModel):
+class UpcomingItem(ResponseModel):
     """One row for the Upcoming / Calendar list."""
 
     media_type: MediaType
@@ -37,7 +39,7 @@ class UpcomingItem(BaseModel):
     downloaded: bool = False
 
 
-class UpcomingResponse(BaseModel):
+class UpcomingResponse(ResponseModel):
     items: list[UpcomingItem] = Field(default_factory=list)
     window_start: date
     window_end: date

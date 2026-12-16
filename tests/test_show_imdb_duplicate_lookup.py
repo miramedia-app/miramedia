@@ -151,6 +151,27 @@ def test_show_imdb_duplicate_lookup_issues_single_query() -> None:
     assert result.seasons == []
 
 
+class _RaiseloadShowRow(SimpleNamespace):
+    """Row whose ``seasons`` raises, as ``raiseload(Show.seasons)`` makes it."""
+
+    @property
+    def seasons(self) -> list[Any]:
+        msg = "summary lookup must not read Show.seasons"
+        raise AssertionError(msg)
+
+
+def test_show_imdb_duplicate_lookup_does_not_read_unloaded_seasons() -> None:
+    fields = vars(_show_row())
+    fields.pop("seasons")
+    session = _ImdbDuplicateRecordingSession(row=_RaiseloadShowRow(**fields))
+    repo = ShowRepository(session)  # type: ignore[arg-type]
+
+    result = _run(repo.show_exists_by_imdb_id("tt0903747"))
+
+    assert result is not None
+    assert result.seasons == []
+
+
 def test_show_imdb_duplicate_lookup_uses_summary_loader_not_full_tree() -> None:
     session = _ImdbDuplicateRecordingSession(row=_show_row())
     repo = ShowRepository(session)  # type: ignore[arg-type]

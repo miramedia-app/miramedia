@@ -43,9 +43,28 @@ class NativeRequestProvider(AbstractRequestProvider):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        *,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[MediaRequest]:
         return await self.repository.get_requests(
-            status=status, media_type=media_type, requested_by_id=requested_by_id
+            status=status,
+            media_type=media_type,
+            requested_by_id=requested_by_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    async def count_requests(
+        self,
+        status: RequestStatus | None = None,
+        media_type: MediaType | None = None,
+        requested_by_id: UUID | None = None,
+    ) -> int:
+        return await self.repository.count_requests(
+            status=status,
+            media_type=media_type,
+            requested_by_id=requested_by_id,
         )
 
     async def get_request(self, request_id: MediaRequestId) -> MediaRequest:
@@ -58,9 +77,9 @@ class NativeRequestProvider(AbstractRequestProvider):
         user_id: UUID,  # noqa: ARG002 — required by AbstractRequestProvider interface
     ) -> MediaRequest:
         kwargs: dict = {}
-        if data.wanted_quality is not None:
+        if "wanted_quality" in data.model_fields_set:
             kwargs["wanted_quality"] = data.wanted_quality
-        if data.note is not None:
+        if "note" in data.model_fields_set:
             kwargs["note"] = data.note
         return await self.repository.update_request(request_id, **kwargs)
 

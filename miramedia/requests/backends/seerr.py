@@ -5,7 +5,7 @@ list/create/approve/decline/delete requests, resolve a TMDB id to a
 title + IMDb id, and push availability back so Seerr stops showing the
 item as outstanding.
 
-Uses ``httpx.AsyncClient`` so calls don't block the event loop — every
+Uses ``httpx2.AsyncClient`` so calls don't block the event loop — every
 method is ``async`` and must be awaited. Callers that need to dispose
 of the client should ``await client.aclose()`` (or use ``async with``).
 """
@@ -13,10 +13,10 @@ of the client should ``await client.aclose()`` (or use ``async with``).
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Self
 
-import httpx
+import httpx2
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +30,26 @@ SEERR_MEDIA_PARTIALLY_AVAILABLE = 4
 SEERR_MEDIA_AVAILABLE = 5
 
 
+def seerr_fallback_title(media_type: str, tmdb_id: int) -> str:
+    """Display title returned when Seerr's TMDB proxy lookup fails."""
+    return f"{media_type} {tmdb_id}"
+
+
+def is_seerr_fallback_title(
+    media_type: str, tmdb_id: int | None, title: str | None
+) -> bool:
+    if tmdb_id is None or not title:
+        return False
+    return title == seerr_fallback_title(media_type, tmdb_id)
+
+
+@dataclass(frozen=True)
+class ResolvedTitleMetadata:
+    title: str
+    imdb_id: str | None
+    is_fallback: bool
+
+
 @dataclass
 class SeerrRequest:
     request_id: int
@@ -40,6 +60,7 @@ class SeerrRequest:
     tmdb_id: int | None
     imdb_id: str | None
     seasons: list[int]
+    season_availability: dict[int, int] = field(default_factory=dict)
 
 
 class SeerrError(RuntimeError):
@@ -52,7 +73,7 @@ class SeerrClient:
         if not base:
             msg = "Seerr url is not configured"
             raise SeerrError(msg)
-        self._client = httpx.AsyncClient(
+        self._client = httpx2.AsyncClient(
             base_url=f"{base}/api/v1",
             headers={"X-Api-Key": api_key, "Accept": "application/json"},
             timeout=timeout,
@@ -106,6 +127,31 @@ class SeerrClient:
         return out
 
     @staticmethod
+    def parse_media_season_availability(seasons_raw: object) -> dict[int, int]:
+        """Parse media-side season availability from list or TV-detail payloads."""
+        if seasons_raw is None or not isinstance(seasons_raw, list):
+            return {}
+        out: dict[int, int] = {}
+        for entry in seasons_raw:
+            if not isinstance(entry, dict):
+                continue
+            season_number = entry.get("seasonNumber")
+            status = entry.get("status")
+            if (
+                isinstance(season_number, bool)
+                or not isinstance(season_number, int)
+                or season_number < 0
+            ):
+                continue
+            if isinstance(status, bool) or not isinstance(status, int):
+                continue
+            if season_number in out and out[season_number] != status:
+                out[season_number] = -1
+            else:
+                out[season_number] = status
+        return out
+
+    @staticmethod
     def _parse_request(raw: dict) -> SeerrRequest | None:
         media = raw.get("media") or {}
         media_id = media.get("id")
@@ -117,6 +163,9 @@ class SeerrClient:
             for s in (raw.get("seasons") or [])
             if s.get("seasonNumber") is not None
         ]
+        season_availability = SeerrClient.parse_media_season_availability(
+            media.get("seasons")
+        )
         return SeerrRequest(
             request_id=int(request_id),
             media_id=int(media_id),
@@ -126,7 +175,31 @@ class SeerrClient:
             tmdb_id=media.get("tmdbId"),
             imdb_id=media.get("imdbId"),
             seasons=seasons,
+            season_availability=season_availability,
         )
+
+    async def get_tv_season_availability(self, tmdb_id: int) -> dict[int, int] | None:
+        """Fetch per-season media availability from Seerr TV details."""
+        try:
+            data = await self._get(f"/tv/{tmdb_id}")
+        except httpx2.HTTPError:
+            log.warning(
+                "Seerr TV season availability lookup failed for tmdb_id=%s",
+                tmdb_id,
+            )
+            return None
+        except ValueError:
+            log.warning(
+                "Seerr TV season availability response decode failed for tmdb_id=%s",
+                tmdb_id,
+            )
+            return None
+        if not isinstance(data, dict):
+            return None
+        media_info = data.get("mediaInfo")
+        if not isinstance(media_info, dict):
+            return None
+        return self.parse_media_season_availability(media_info.get("seasons"))
 
     async def find_tmdb_by_imdb(self, imdb_id: str) -> tuple[int, str] | None:
         """Resolve an IMDb id to (tmdb_id, media_type) via Seerr's TMDB proxy.
@@ -139,7 +212,7 @@ class SeerrClient:
             return None
         try:
             data = await self._get("/search", query=f"imdb:{imdb_id}")
-        except httpx.HTTPError:
+        except httpx2.HTTPError:
             log.warning(
                 "Seerr imdb->tmdb lookup failed for %s",
                 imdb_id,
@@ -157,20 +230,39 @@ class SeerrClient:
         self, media_type: str, tmdb_id: int
     ) -> tuple[str, str | None]:
         """Look up display title + IMDb id via Seerr's TMDB proxy."""
+        resolved = await self.resolve_title_metadata(media_type, tmdb_id)
+        return (resolved.title, resolved.imdb_id)
+
+    async def resolve_title_metadata(
+        self, media_type: str, tmdb_id: int
+    ) -> ResolvedTitleMetadata:
+        """Look up display title + IMDb id via Seerr's TMDB proxy."""
         path = "/movie" if media_type == "movie" else "/tv"
         try:
             data = await self._get(f"{path}/{tmdb_id}")
-        except httpx.HTTPError:
+        except httpx2.HTTPError:
             log.warning(
                 "Seerr title lookup failed for %s/%s",
                 media_type,
                 tmdb_id,
                 exc_info=True,
             )
-            return (f"{media_type} {tmdb_id}", None)
-        title = data.get("title") or data.get("name") or f"{media_type} {tmdb_id}"
+            return ResolvedTitleMetadata(
+                title=seerr_fallback_title(media_type, tmdb_id),
+                imdb_id=None,
+                is_fallback=True,
+            )
+        title = (
+            data.get("title")
+            or data.get("name")
+            or seerr_fallback_title(media_type, tmdb_id)
+        )
         imdb_id = (data.get("externalIds") or {}).get("imdbId")
-        return (str(title), imdb_id)
+        return ResolvedTitleMetadata(
+            title=str(title),
+            imdb_id=imdb_id,
+            is_fallback=False,
+        )
 
     # ---- write ---------------------------------------------------------
 

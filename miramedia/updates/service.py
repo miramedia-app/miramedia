@@ -7,11 +7,12 @@ import threading
 from datetime import UTC, datetime
 from typing import Self, cast
 
-import httpx
+import httpx2
 from cachetools import TTLCache
 
 from miramedia.config import MiraMediaConfig
 from miramedia.updates.schemas import UpdateInfo, VersionInfo
+from miramedia.version import APP_VERSION
 
 log = logging.getLogger(__name__)
 
@@ -198,11 +199,8 @@ class UpdateService:
     # ----- version helpers -----
 
     @staticmethod
-    def get_current_version() -> str | None:
-        v = os.getenv("PUBLIC_VERSION")
-        if v in (None, "", "dev"):
-            return v or None
-        return v
+    def get_current_version() -> str:
+        return APP_VERSION
 
     @staticmethod
     def get_version_info() -> VersionInfo:
@@ -228,7 +226,7 @@ class UpdateService:
             # trust_env=False: ignore HTTPS_PROXY/HTTP_PROXY env vars. Update
             # checks should always go direct to GitHub regardless of the host's
             # proxy config (which may be malformed, e.g. invalid IPv6).
-            with httpx.Client(trust_env=False) as client:
+            with httpx2.Client(trust_env=False) as client:
                 resp = client.get(
                     url,
                     headers=headers,
@@ -237,7 +235,7 @@ class UpdateService:
                 )
             resp.raise_for_status()
             releases = resp.json()
-        except httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             # 404 = misconfigured/unset repo. Don't spam WARN — DEBUG only.
             level = (
                 logging.DEBUG if exc.response.status_code == 404 else logging.WARNING
@@ -245,7 +243,7 @@ class UpdateService:
             log.log(level, "update check failed: HTTPStatusError: %s", exc)
             return None
         except Exception as exc:
-            # Catch broadly: httpx.HTTPError doesn't cover DNS / SSL / proxy errors
+            # Catch broadly: httpx2.HTTPError doesn't cover DNS / SSL / proxy errors
             log.warning("update check failed: %s: %s", type(exc).__name__, exc)
             return None
 
@@ -258,7 +256,8 @@ class UpdateService:
         return None
 
     def get_update_info(self, force: bool = False) -> UpdateInfo:
-        cfg = MiraMediaConfig().updates
+        config = MiraMediaConfig()
+        cfg = config.updates
         current = self.get_current_version()
 
         if not cfg.enabled:
@@ -311,10 +310,15 @@ class UpdateService:
         latest_tag = cached.get("tag_name") or ""
         latest = _strip_v(latest_tag)
         update_available = False
-        if current and is_semver(current) and is_semver(latest):
+        if config.misc.development:
+            # A development checkout is not a release install, so a newer
+            # release says nothing about it. Never report one (no banner, no
+            # notification).
+            update_available = False
+        elif current and is_semver(current) and is_semver(latest):
             update_available = compare_semver(latest, current) > 0
         elif current and latest and is_semver(latest):
-            # Current is non-semver (e.g. "dev", a git SHA, unset). Don't guess.
+            # Current is non-semver. Don't guess.
             update_available = False
         elif current and latest:
             update_available = _natural_gt(latest, current)

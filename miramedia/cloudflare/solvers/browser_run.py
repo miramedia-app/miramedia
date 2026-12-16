@@ -18,9 +18,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-import httpx
+import httpx2
 
 from miramedia.cloudflare.solvers import SolveResult
+from miramedia.cloudflare.solvers.logging import solver_log_url
 
 if TYPE_CHECKING:
     from miramedia.cloudflare.config import BrowserRunConfig
@@ -51,7 +52,7 @@ class BrowserRunSolver:
             except Exception:  # noqa: S110 — progress sink must never break the solve
                 pass
         try:
-            resp = httpx.post(
+            resp = httpx2.post(
                 endpoint,
                 headers={"Authorization": f"Bearer {self.api_token}"},
                 json={"url": url},
@@ -59,15 +60,25 @@ class BrowserRunSolver:
             )
             resp.raise_for_status()
             data = resp.json()
-        except Exception:
-            log.exception("browser_run request failed for %s", url)
+        except Exception as exc:
+            log.error(  # noqa: TRY400 — must not log exception text or traceback
+                "browser_run request failed for %s (%s)",
+                solver_log_url(url),
+                type(exc).__name__,
+            )
             return None
 
         if not data.get("success"):
-            log.warning("browser_run did not render %s: %s", url, data.get("errors"))
+            log.warning(
+                "browser_run did not render %s (provider error)",
+                solver_log_url(url),
+            )
             return None
         result = data.get("result")
         if not isinstance(result, str) or not result:
-            log.warning("browser_run returned ok with empty result for %s", url)
+            log.warning(
+                "browser_run returned ok with empty result for %s",
+                solver_log_url(url),
+            )
             return None
         return SolveResult(html=result)

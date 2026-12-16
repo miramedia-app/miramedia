@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import apiClient from "@/lib/api/client";
+import { createRequest } from "@/lib/api/gen/endpoints/requests/requests";
 import type { VariantProps } from "class-variance-authority";
 
 type Variant = NonNullable<VariantProps<typeof buttonVariants>["variant"]>;
@@ -67,8 +67,8 @@ export function RequestMediaDialog({
 
   function submitRequest() {
     startLoading(async () => {
-      const { error } = await apiClient.POST("/api/v1/requests", {
-        body: {
+      try {
+        await createRequest({
           media_type: mediaType,
           title,
           external_id: externalId,
@@ -79,14 +79,12 @@ export function RequestMediaDialog({
           season_number: seasonNumber,
           wanted_quality: wantedQuality === "default" ? null : Number(wantedQuality),
           note: note.trim() || null,
-        },
-      });
-      if (!error) {
+        });
         toast.success(`Request for "${title}" submitted`);
         setOpen(false);
         setNote("");
         setWantedQuality("default");
-      } else {
+      } catch {
         toast.error("Failed to submit request");
       }
     });

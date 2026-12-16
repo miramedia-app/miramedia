@@ -177,15 +177,15 @@ def setup_logging() -> None:
     logging.getLogger("requests").setLevel(logging.WARNING)
     logging.getLogger("transmission_rpc").setLevel(logging.WARNING)
     logging.getLogger("qbittorrentapi").setLevel(logging.WARNING)
-    logging.getLogger("taskiq").setLevel(logging.WARNING)
+    logging.getLogger("dbos").setLevel(logging.WARNING)
     # Protocol byte-trace spam: websockets keepalive PING/PONG (~every 2s) and
-    # httpcore connection traces carry zero app-diagnostic value. They stay
+    # httpcore2 connection traces carry zero app-diagnostic value. They stay
     # silent at INFO, but development mode lowers the root to DEBUG and unleashes
     # them — half the NAS startup-storm log was these. Cap explicitly so dev mode
-    # still yields miramedia.* DEBUG without the flood. httpx stays at INFO (its
+    # still yields miramedia.* DEBUG without the flood. httpx2 stays at INFO (its
     # "HTTP Request: ..." line is useful), so don't cap the whole tree.
     logging.getLogger("websockets").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    logging.getLogger("httpcore2").setLevel(logging.WARNING)
     logging.getLogger("nodriver").setLevel(logging.INFO)
     logging.getLogger("subliminal").setLevel(logging.DEBUG)
 

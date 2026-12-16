@@ -1,7 +1,7 @@
 import ipaddress
 import logging
 import socket
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from urllib.parse import urljoin, urlparse
 
@@ -104,7 +104,7 @@ def _validate_torrent_http_url(url: str) -> tuple[str, str]:
 
 
 @contextmanager
-def _dns_pin(hostname: str, pinned_ip: str) -> Iterator[None]:
+def _dns_pin(hostname: str, pinned_ip: str) -> Generator[None]:
     """Pin DNS resolution for *hostname* to *pinned_ip* for the current request."""
     real_getaddrinfo = socket.getaddrinfo
 

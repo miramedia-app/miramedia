@@ -17,9 +17,6 @@
 /.next/
 /out/
 
-# fumadocs-mdx generated source
-/.source/
-
 # playwright
 /test-results/
 /test-results-smoke/

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -158,41 +158,13 @@ async def cleanup_hls_cache() -> None:
 EMPTY_TORRENT_DIR_MIN_AGE = timedelta(hours=24)
 
 
-def _prune_empty_torrent_dirs_sync() -> int:
-    from miramedia.torrents.paths import (
-        _application_control_dir_paths,
-        _configured_torrent_roots,
-        _is_safe_deletion_target,
-        rmdir_empty_tree,
+def _prune_empty_torrent_dirs_sync(protected: Collection[Path] = ()) -> int:
+    from miramedia.torrents.paths import prune_empty_dirs_under_roots
+
+    return prune_empty_dirs_under_roots(
+        min_age_seconds=EMPTY_TORRENT_DIR_MIN_AGE.total_seconds(),
+        protected=protected,
     )
-
-    cfg = MiraMediaConfig().misc
-    roots = _configured_torrent_roots(cfg)
-    forbidden = _application_control_dir_paths(cfg)
-    cutoff = time.time() - EMPTY_TORRENT_DIR_MIN_AGE.total_seconds()
-
-    removed = 0
-    for root in roots:
-        try:
-            children = list(root.iterdir())
-        except OSError:
-            continue
-        for child in children:
-            if child.is_symlink() or not child.is_dir():
-                continue
-            if not _is_safe_deletion_target(child, roots, forbidden=forbidden):
-                continue
-            try:
-                if child.stat().st_mtime > cutoff:
-                    # Young enough to belong to an in-flight download that has
-                    # not written its first piece yet.
-                    continue
-                if rmdir_empty_tree(child):
-                    removed += 1
-                    log.info("Pruned empty torrent dir %s", child)
-            except OSError:
-                log.debug("Could not prune torrent dir %s", child, exc_info=True)
-    return removed
 
 
 async def prune_empty_torrent_dirs() -> None:
@@ -203,7 +175,19 @@ async def prune_empty_torrent_dirs() -> None:
     — a re-download of the same title can resolve onto one of them and fail the
     import with "source files missing".
     """
-    removed = await asyncio.to_thread(_prune_empty_torrent_dirs_sync)
+    from miramedia.background_services import bg_torrent_service
+    from miramedia.torrents.paths import exact_save_dirs_for_title
+
+    try:
+        async with bg_torrent_service() as svc:
+            torrents = await svc.torrent_repository.get_all_torrents()
+    except Exception:
+        # Without the torrent list we cannot tell a leftover from a live
+        # torrent's dir. Skipping a day is harmless; guessing is not.
+        log.exception("Empty-dir sweep skipped: could not load torrents")
+        return
+    protected = {p for t in torrents for p in exact_save_dirs_for_title(t.title)}
+    removed = await asyncio.to_thread(_prune_empty_torrent_dirs_sync, protected)
     if removed:
         log.info("Pruned %d empty torrent director(ies)", removed)
 
@@ -279,39 +263,10 @@ async def save_native_resume_data() -> None:
     await asyncio.to_thread(NativeDownloadClient().save_resume_data)
 
 
-async def purge_old_taskiq_messages(*, taskiq_table_names: set[str]) -> None:
-    """Delete stranded taskiq message rows older than 7 days.
+async def purge_old_task_runs() -> None:
+    """Delete finished background-task rows older than the retention period."""
+    from miramedia.task_runtime import purge_finished_task_runs
 
-    Each lane broker owns its own queue table — ``taskiq_messages_interactive``
-    and ``taskiq_messages_background``. There is NO bare ``taskiq_messages``
-    table, so we purge each broker's actual ``table_name`` rather than a
-    hardcoded name.
-
-    PostgresqlBroker stores each enqueued message as a row in its queue table;
-    the listening worker atomically removes it via
-    ``DELETE ... RETURNING`` when it claims the message. The table
-    therefore should only contain rows that were enqueued but never
-    claimed — either because no worker was running at the time or because
-    a NOTIFY was lost. On a long-running instance these orphaned rows
-    accumulate; this nightly purge bounds the growth.
-    """
-    from sqlalchemy import text
-
-    from miramedia.database import SessionLocalBackground
-
-    async with SessionLocalBackground() as db:
-        for table_name in taskiq_table_names:
-            try:
-                result = await db.execute(
-                    text(
-                        f"DELETE FROM {table_name} "  # noqa: S608 (trusted identifier)
-                        "WHERE created_at < NOW() - INTERVAL '7 days'"
-                    )
-                )
-                await db.commit()
-                deleted = result.rowcount or 0
-                if deleted:
-                    log.info("Purged %d stale rows from %s", deleted, table_name)
-            except Exception:
-                log.exception("Failed to purge %s", table_name)
-                await db.rollback()
+    deleted = await purge_finished_task_runs()
+    if deleted:
+        log.info("Purged %d finished task runs", deleted)

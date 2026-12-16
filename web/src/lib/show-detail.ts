@@ -1,10 +1,10 @@
-import type { components } from "@/lib/api/api";
+import type { PublicEpisodeFile, PublicSeason, SubtitleFile } from "@/lib/api/gen/models";
 
-export type Season = components["schemas"]["PublicSeason"];
+export type { RichTorrent, SubtitleFile } from "@/lib/api/gen/models";
+
+export type Season = PublicSeason;
 export type Episode = Season["episodes"][number];
-export type SubtitleFile = components["schemas"]["SubtitleFile"];
-export type EpisodeFile = components["schemas"]["PublicEpisodeFile"];
-export type RichTorrent = components["schemas"]["RichTorrent"];
+export type EpisodeFile = PublicEpisodeFile;
 
 /** One flattened row of the season → episode → file/subtitle tree. */
 export type TreeRow =

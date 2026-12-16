@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import apiClient from "@/lib/api/client";
+import { getAuthMetadata } from "@/lib/api/gen/endpoints/openid/openid";
 import { LoginCard } from "@/components/auth/login-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -9,11 +9,7 @@ import { Button } from "@/components/ui/button";
 export default function LoginPage() {
   const metadataQuery = useQuery({
     queryKey: ["auth", "metadata"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/auth/metadata", { signal });
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) => getAuthMetadata({ signal }),
   });
 
   return (
@@ -32,6 +28,7 @@ export default function LoginPage() {
       <LoginCard
         oauthProviderNames={metadataQuery.data?.oauth_providers ?? []}
         allowRegistration={metadataQuery.data?.allow_registration ?? false}
+        passwordLogin={metadataQuery.data?.password_login ?? true}
       />
     </div>
   );

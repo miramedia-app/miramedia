@@ -6,8 +6,10 @@ Canonical guide: CLAUDE.md — this file mirrors only the must-not-break rules f
 - Release commits (see `81cb7c5`, `83f779a`, `8ab845e`): subject `Release X.Y.Z: <summary>`;
   body of grouped title-case bullet sections (Features / Reliability / Migrations-CI / Tests, etc.,
   only those that apply); mandatory final line `Bump manifests to X.Y.Z (pyproject, uv.lock,
-  web/package.json, openapi.json).`; and actually bump the version string to `X.Y.Z` in all four:
-  `pyproject.toml`, `uv.lock` (miramedia entry), `web/package.json`, `web/public/openapi.json`.
+  web/package.json, openapi.json).`; and set the version with `make bump VERSION=X.Y.Z`.
+- Version: `pyproject.toml` is the single source. Change it only with `make bump VERSION=X.Y.Z`;
+  never edit the copies in `uv.lock`, `web/package.json`, or `web/public/openapi.json` by hand
+  (`tests/test_version.py` fails on a mismatch). There is no version env var.
 - Run `make openapi` after any API change that affects request/response shapes.
 - New SQLAlchemy models must be imported in `alembic/env.py` for autogenerate to see them.
 - Tests must remain DB-free (no live Postgres required to run the suite).

@@ -1,4 +1,4 @@
-"""Tests that NotificationManager rebuilds providers when settings revision changes."""
+"""Tests that NotificationManager uses the provider tuple published per settings revision."""
 
 from __future__ import annotations
 
@@ -7,12 +7,22 @@ from types import SimpleNamespace
 import pytest
 
 from miramedia.notifications.manager import NotificationManager
+from miramedia.notifications.provider_snapshot import (
+    capture_provider_build,
+    publish_provider_build_snapshot,
+)
 from miramedia.notifications.schemas import MessageNotification
+from miramedia.notifications.service_providers.email import (
+    EmailNotificationServiceProvider,
+)
 from miramedia.notifications.service_providers.gotify import (
     GotifyNotificationServiceProvider,
 )
 from miramedia.notifications.service_providers.ntfy import (
     NtfyNotificationServiceProvider,
+)
+from miramedia.notifications.service_providers.pushover import (
+    PushoverNotificationServiceProvider,
 )
 from miramedia.settings.reload import set_local_committed_revision
 
@@ -29,11 +39,23 @@ def _patch_notifications_config(
         config_factory,
     )
     monkeypatch.setattr(
+        "miramedia.notifications.provider_snapshot.MiraMediaConfig",
+        config_factory,
+    )
+    monkeypatch.setattr(
         "miramedia.notifications.service_providers.gotify.MiraMediaConfig",
         config_factory,
     )
     monkeypatch.setattr(
         "miramedia.notifications.service_providers.ntfy.MiraMediaConfig",
+        config_factory,
+    )
+    monkeypatch.setattr(
+        "miramedia.notifications.service_providers.email.MiraMediaConfig",
+        config_factory,
+    )
+    monkeypatch.setattr(
+        "miramedia.notifications.service_providers.pushover.MiraMediaConfig",
         config_factory,
     )
 
@@ -44,6 +66,7 @@ def notifications_config(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     def bump_revision() -> None:
         revision["value"] += 1
+        publish_provider_build_snapshot(revision["value"])
         set_local_committed_revision(revision["value"])
 
     notifications = SimpleNamespace(
@@ -62,8 +85,81 @@ def notifications_config(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     )
     _patch_notifications_config(monkeypatch, notifications)
     notifications.bump_revision = bump_revision  # type: ignore[attr-defined]
+    publish_provider_build_snapshot(0)
     set_local_committed_revision(0)
     return notifications
+
+
+def test_send_bootstraps_all_enabled_providers_without_published_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delivered: list[tuple[str, MessageNotification]] = []
+
+    def record(name: str):
+        def _send(
+            _self: object,
+            message: MessageNotification,
+        ) -> bool:
+            delivered.append((name, message))
+            return True
+
+        return _send
+
+    monkeypatch.setattr(
+        EmailNotificationServiceProvider,
+        "send_notification",
+        record("email"),
+    )
+    monkeypatch.setattr(
+        GotifyNotificationServiceProvider,
+        "send_notification",
+        record("gotify"),
+    )
+    monkeypatch.setattr(
+        NtfyNotificationServiceProvider,
+        "send_notification",
+        record("ntfy"),
+    )
+    monkeypatch.setattr(
+        PushoverNotificationServiceProvider,
+        "send_notification",
+        record("pushover"),
+    )
+
+    notifications = SimpleNamespace(
+        subject_prefix="",
+        email_notifications=SimpleNamespace(enabled=True, emails=["user@example.test"]),
+        gotify=SimpleNamespace(
+            enabled=True,
+            api_key="test-token",
+            url="https://gotify.example.test",
+        ),
+        ntfy=SimpleNamespace(
+            enabled=True,
+            url="https://ntfy.example.test/my-topic",
+        ),
+        pushover=SimpleNamespace(
+            enabled=True,
+            api_key="push-key",
+            user="push-user",
+        ),
+    )
+    _patch_notifications_config(monkeypatch, notifications)
+
+    assert capture_provider_build().providers == ()
+
+    manager = NotificationManager()
+    manager.send_notification("Update title", "Update body")
+
+    assert {name for name, _ in delivered} == {
+        "email",
+        "gotify",
+        "ntfy",
+        "pushover",
+    }
+    assert all(msg.title == "Update title" for _, msg in delivered)
+    assert all(msg.message == "Update body" for _, msg in delivered)
+    assert len(capture_provider_build().providers) == 4
 
 
 def test_provider_appears_after_config_enabled(
@@ -83,6 +179,7 @@ def test_provider_disappears_after_config_disabled(
     notifications_config: SimpleNamespace,
 ) -> None:
     notifications_config.gotify.enabled = True
+    notifications_config.bump_revision()
     manager = NotificationManager()
     assert manager.is_configured() is True
 
@@ -148,6 +245,7 @@ def test_constructor_failure_of_one_provider_does_not_block_send(
 
     notifications_config.gotify.enabled = True
     notifications_config.ntfy.enabled = True
+    notifications_config.bump_revision()
     manager = NotificationManager()
 
     manager.send_notification("Title", "Body")

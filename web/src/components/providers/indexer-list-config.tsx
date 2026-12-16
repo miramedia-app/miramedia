@@ -30,7 +30,7 @@ import type {
   MobileAction,
   SortOption,
 } from "@/components/data-list";
-import apiClient from "@/lib/api/client";
+import { updateIndexerSite } from "@/lib/api/gen/endpoints/indexers/indexers";
 import { bulkMutate } from "@/lib/bulk-mutate";
 import { toast } from "sonner";
 import {
@@ -295,12 +295,9 @@ export function buildIndexerBulkActions(
   invalidateSites: () => Promise<void> | void,
 ): BulkAction<Site>[] {
   const run = async (items: Site[], enabled: boolean) => {
-    const { ok, failed } = await bulkMutate(items, (s) =>
-      apiClient.PUT("/api/v1/indexers/sites/{site_id}", {
-        params: { path: { site_id: s.id } },
-        body: { enabled } as never,
-      }),
-    );
+    const { ok, failed } = await bulkMutate(items, async (s) => {
+      await updateIndexerSite(s.id, { enabled });
+    });
     await invalidateSites();
     const verb = enabled ? "Enabled" : "Disabled";
     const lower = enabled ? "enable" : "disable";

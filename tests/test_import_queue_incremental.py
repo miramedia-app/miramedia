@@ -197,3 +197,98 @@ def test_full_rebuild_repairs_missing_row() -> None:
         assert rows == 2
 
     asyncio.run(run())
+
+
+def _upsert_calls(db: AsyncMock) -> list[tuple[str, list[dict]]]:
+    """(compiled INSERT ... ON CONFLICT SQL, row params) for each bulk upsert."""
+    from sqlalchemy.dialects import postgresql
+
+    out: list[tuple[str, list[dict]]] = []
+    for call in db.execute.call_args_list:
+        if len(call.args) >= 2 and isinstance(call.args[1], list):
+            sql = str(call.args[0].compile(dialect=postgresql.dialect()))
+            out.append((" ".join(sql.split()), call.args[1]))
+    return out
+
+
+def _torrent_with_media(title: str, media_name: str | None) -> TorrentImportItem:
+    from miramedia.torrents.schemas import TorrentMediaContext
+
+    item = _torrent_item()
+    media = (
+        None
+        if media_name is None
+        else TorrentMediaContext(
+            media_type="show", media_id=uuid.uuid4(), media_name=media_name
+        )
+    )
+    entry = item.entry.model_copy(update={"torrent_title": title, "media": media})
+    return item.model_copy(update={"entry": entry})
+
+
+def test_projected_rows_carry_search_fields_with_payload() -> None:
+    service = _make_service()
+    item = _torrent_with_media("Some.BETA.Release", "Planet Show")
+    rows = project_queue_rows(service, item)
+    assert {r["tab"] for r in rows.values()} == {"review", "all"}
+    for row in rows.values():
+        assert row["payload"]["entry"]["torrent_title"] == "Some.BETA.Release"
+        assert row["search_fields"] == ["some.beta.release", "planet show"]
+
+    no_media = project_queue_rows(service, _torrent_with_media("Orbit", None))
+    assert {tuple(r["search_fields"]) for r in no_media.values()} == {("orbit", "")}
+
+
+def test_scan_status_change_reprojects_search_fields_per_tab() -> None:
+    service = _make_service()
+    pending = ScanImportItem(
+        id="/movies/Foo",
+        result=ScanResult(
+            directory="/movies/Foo",
+            detected_name="Foo Movie",
+            library_name="movies",
+            status="pending",
+        ),
+    )
+    imported = pending.model_copy(
+        update={"result": pending.result.model_copy(update={"status": "imported"})}
+    )
+    for item, tabs in ((pending, {"review", "all"}), (imported, {"done", "all"})):
+        rows = project_queue_rows(service, item)
+        assert {r["tab"] for r in rows.values()} == tabs
+        assert all(
+            r["search_fields"] == ["foo movie", "/movies/foo"] for r in rows.values()
+        )
+
+
+def test_incremental_upsert_updates_search_fields_with_payload() -> None:
+    async def run() -> None:
+        db = AsyncMock()
+        item = _torrent_with_media("Renamed.Release", "Show")
+        await sync_import_queue_item(db, _make_service(), item)
+        ((sql, rows),) = _upsert_calls(db)
+        assert "ON CONFLICT (kind, ref_id, tab) DO UPDATE SET" in sql
+        assert "payload = excluded.payload" in sql
+        assert "search_fields = excluded.search_fields" in sql
+        assert {r["tab"] for r in rows} == {"review", "all"}
+        assert all(r["search_fields"] == ["renamed.release", "show"] for r in rows)
+
+    asyncio.run(run())
+
+
+def test_full_rebuild_upsert_updates_search_fields_with_payload() -> None:
+    async def run() -> None:
+        from miramedia.imports.queue.sync import rebuild_import_queue
+
+        db = AsyncMock()
+        db.scalar = AsyncMock(return_value=0)
+        service = _make_service()
+        item = _torrent_with_media("Rebuilt.Release", None)
+        with patch.object(service, "_collect_items", AsyncMock(return_value=[item])):
+            await rebuild_import_queue(db, service)
+        ((sql, rows),) = _upsert_calls(db)
+        assert "payload = excluded.payload" in sql
+        assert "search_fields = excluded.search_fields" in sql
+        assert all(r["search_fields"] == ["rebuilt.release", ""] for r in rows)
+
+    asyncio.run(run())

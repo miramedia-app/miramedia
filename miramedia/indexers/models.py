@@ -20,13 +20,13 @@ class IndexerQueryResult(Base):
             "idx_indexer_query_result_score_seeders",
             "score",
             "seeders",
-            postgresql_ops={"score": "DESC", "seeders": "DESC"},
+            postgresql_ops={"score": "DESC", "seeders": "DESC NULLS LAST"},
         ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)
     title: Mapped[str]
     download_url: Mapped[str]
-    seeders: Mapped[int]
+    seeders: Mapped[int | None] = mapped_column(Integer, nullable=True)
     flags = mapped_column(ARRAY(String))
     quality: Mapped[Quality]
     season = mapped_column(ARRAY(Integer))

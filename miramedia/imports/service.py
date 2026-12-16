@@ -70,8 +70,6 @@ from miramedia.torrents.schemas import (
 from miramedia.torrents.service import TorrentService
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncSession
-
     from miramedia.torrents.models import TorrentHistory
 
 log = logging.getLogger(__name__)
@@ -82,28 +80,6 @@ _TORRENT_ID_MUST_BE_UUID = "torrent id must be a uuid"
 
 _RETRY_CAP_ATTEMPTS = 5  # past this many file-level attempts we call it "stuck"
 _IMPORT_ITEM_ADAPTER = TypeAdapter(ImportItem)
-
-# Process-wide "the queue has been built at least once" marker. An empty queue
-# is otherwise indistinguishable from a never-built one, so a steady-state empty
-# library would rebuild the whole queue (DELETE + scan all torrents + COMMIT) on
-# every counts/list poll from the dashboard. Once we have built — or confirmed a
-# non-empty — queue in this process, an empty result is treated as genuinely
-# empty rather than stale. Real changes still rebuild via the event-driven
-# queue_hooks / request_import_queue_rebuild paths.
-_queue_built_at: datetime | None = None
-# Re-confirm (cheap COUNT, not a rebuild) at most this often after the marker is
-# set, so a queue wiped out-of-band still gets repopulated within the window.
-_QUEUE_BUILT_TTL = timedelta(minutes=15)
-
-_QUEUE_BUILD_LOCK: asyncio.Lock | None = None
-
-
-def _get_queue_build_lock() -> asyncio.Lock:
-    """Lazy-init the queue-build lock so it's bound to the running event loop."""
-    global _QUEUE_BUILD_LOCK
-    if _QUEUE_BUILD_LOCK is None:
-        _QUEUE_BUILD_LOCK = asyncio.Lock()
-    return _QUEUE_BUILD_LOCK
 
 
 class ImportsService:
@@ -122,36 +98,6 @@ class ImportsService:
 
     # ---- listing ----------------------------------------------------------
 
-    async def _ensure_queue_populated(self, db: AsyncSession) -> None:
-        """Populate-on-first-call guard shared by ``list_imports`` and
-        ``get_counts``.
-
-        Rebuilds the queue only when it has never been built in this process
-        (or the build marker has gone stale) *and* the queue is currently
-        empty. A genuinely empty library no longer triggers a rebuild on every
-        poll: once a build is confirmed, the empty result is trusted until the
-        marker expires.
-        """
-        global _queue_built_at
-        from miramedia.imports.queue.sync import (
-            import_queue_is_empty,
-            rebuild_import_queue,
-        )
-
-        now = datetime.now(UTC)
-        if _queue_built_at is not None and (now - _queue_built_at) < _QUEUE_BUILT_TTL:
-            return
-        async with _get_queue_build_lock():
-            now = datetime.now(UTC)
-            if (
-                _queue_built_at is not None
-                and (now - _queue_built_at) < _QUEUE_BUILT_TTL
-            ):
-                return
-            if await import_queue_is_empty(db):
-                await rebuild_import_queue(db, self, only_if_empty=True)
-            _queue_built_at = datetime.now(UTC)
-
     async def list_imports(
         self,
         *,
@@ -159,17 +105,19 @@ class ImportsService:
         offset: int,
         limit: int,
         include_integrity: bool = False,
+        q: str | None = None,
     ) -> PaginatedImports:
-        from miramedia.imports.queue.sync import list_queue_page
+        from miramedia.imports.queue.sync import list_queue_page_for_request
 
         db = self.repository.db
-        await self._ensure_queue_populated(db)
-        payloads, total = await list_queue_page(
+        payloads, total = await list_queue_page_for_request(
             db,
+            self,
             tab=tab,
             offset=offset,
             limit=limit,
             include_integrity=include_integrity,
+            q=q,
         )
         items = [_IMPORT_ITEM_ADAPTER.validate_python(p) for p in payloads]
         return PaginatedImports(
@@ -180,11 +128,12 @@ class ImportsService:
         )
 
     async def get_counts(self, *, include_integrity: bool = False) -> ImportCounts:
-        from miramedia.imports.queue.sync import count_queue_by_tab
+        from miramedia.imports.queue.sync import count_queue_by_tab_for_request
 
         db = self.repository.db
-        await self._ensure_queue_populated(db)
-        by_tab = await count_queue_by_tab(db, include_integrity=include_integrity)
+        by_tab = await count_queue_by_tab_for_request(
+            db, self, include_integrity=include_integrity
+        )
         return ImportCounts(
             review=by_tab.get(ImportTab.review.value, 0),
             retry=by_tab.get(ImportTab.retry.value, 0),
@@ -712,7 +661,7 @@ class ImportsService:
         from miramedia.imports.tasks import run_library_scan_task
 
         try:
-            await run_library_scan_task.kiq()
+            await run_library_scan_task.enqueue()
         except Exception as exc:
             await self.repository.set_scan_run(
                 state=ScanRunState.error,

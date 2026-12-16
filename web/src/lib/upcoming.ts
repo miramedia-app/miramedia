@@ -1,8 +1,8 @@
-import type { components } from "@/lib/api/api";
+import type { UpcomingItem } from "@/lib/api/gen/models";
 import type { ActiveFilter, FacetDef } from "@/components/data-list/types";
 import { formatListItemCopy, type ListItemCopy } from "@/lib/watchlists";
 
-export type UpcomingItem = components["schemas"]["UpcomingItem"];
+export type { UpcomingItem };
 
 const dateHeadingFormatter = new Intl.DateTimeFormat(undefined, {
   weekday: "short",

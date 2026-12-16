@@ -28,7 +28,11 @@ import { isRowExpanded, nextExpandedRows } from "./expand-utils";
 import { nextFocusId } from "./focus-utils";
 import { countGroups } from "./grouping-utils";
 import { scrollMinWidth } from "./mobile-utils";
-import { useListFilters } from "./use-list-filters";
+import {
+  DEFAULT_PAGE_SIZE_OPTIONS,
+  useListFilters,
+  type ListFiltersState,
+} from "./use-list-filters";
 import { useListHotkeys } from "./use-list-hotkeys";
 import { selectionHeaderState, useListSelection } from "./use-list-selection";
 import type {
@@ -72,6 +76,8 @@ export interface DataListProps<T> {
   /** Free-text search predicate. */
   searchMatch?: (item: T, query: string) => boolean;
   searchPlaceholder?: string;
+  /** Maximum search text length in Unicode code points; longer input is clamped. */
+  searchMaxLength?: number;
   /**
    * Fires (debounced via React.useDeferredValue) with the trimmed search text
    * whenever it changes, "" when cleared. Server-paginated pages use this to
@@ -92,6 +98,10 @@ export interface DataListProps<T> {
   unselectableIds?: Set<string>;
   /** When true, hides checkbox column and disables bulk. */
   disableSelection?: boolean;
+  /** Replaces the "Select all N" summary (e.g. "Select page" for a server-filtered page). */
+  selectAllLabel?: string;
+  /** Clears the selection whenever this value changes after mount. */
+  selectionResetKey?: string;
 
   rowActions?: (item: T) => React.ReactNode;
   /** Fixed width for the trailing actions column. Defaults to '88px'. */
@@ -125,9 +135,20 @@ export interface DataListProps<T> {
   emptyDescription?: React.ReactNode;
   emptyIcon?: React.ReactNode;
   emptyAction?: React.ReactNode;
+  /**
+   * Replaces the list body (rows, skeleton, empty state) while non-null —
+   * e.g. a load error with Retry. Toolbar, search and filter state stay mounted.
+   */
+  errorContent?: React.ReactNode;
 
   /** Sync filter/search/sort/group to URL. Defaults to true. */
   urlSync?: boolean;
+  /**
+   * List state from the page's own `useListFilters`, for pages that build
+   * in-page navigations with `buildHref`. Replaces `urlSync`, `defaultSort`,
+   * `defaultGroupId` and the default `pageSize` for state purposes.
+   */
+  listState?: ListFiltersState;
   /** localStorage key for collapsed group state. */
   collapseStorageKey?: string;
   /** Default rows per page (default 50). Pass 0 or false to disable pagination. */
@@ -162,21 +183,42 @@ export interface DataListProps<T> {
   className?: string;
 }
 
-export function DataList<T>({
+export function DataList<T>(props: DataListProps<T>) {
+  return props.listState ? (
+    <DataListView {...props} listState={props.listState} />
+  ) : (
+    <DataListWithOwnState {...props} />
+  );
+}
+
+function DataListWithOwnState<T>(props: DataListProps<T>) {
+  const listState = useListFilters({
+    urlSync: props.urlSync ?? true,
+    defaultSort: props.defaultSort,
+    defaultGroup: props.defaultGroupId,
+    defaultPageSize: props.pageSize || 50,
+    maxPageSize: Math.max(...(props.pageSizeOptions ?? DEFAULT_PAGE_SIZE_OPTIONS)),
+  });
+  return <DataListView {...props} listState={listState} />;
+}
+
+function DataListView<T>({
+  listState,
   data,
   getId,
   columns,
   searchMatch,
   searchPlaceholder,
+  searchMaxLength,
   onSearchChange,
   facets,
   sortOptions,
-  defaultSort,
   groupings,
-  defaultGroupId,
   bulkActions,
   unselectableIds,
   disableSelection,
+  selectAllLabel,
+  selectionResetKey,
   rowActions,
   rowActionsWidth = "88px",
   mobileActions,
@@ -193,17 +235,17 @@ export function DataList<T>({
   emptyDescription,
   emptyIcon,
   emptyAction,
-  urlSync = true,
+  errorContent,
   collapseStorageKey,
   pageSize: defaultPageSize = 50,
-  pageSizeOptions = [20, 50, 100, 200],
+  pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
   totalCount,
   onPaginationChange,
   showHeader = true,
   bulkBarVariant = "inline",
   mobile,
   className,
-}: DataListProps<T>) {
+}: DataListProps<T> & { listState: ListFiltersState }) {
   const isMobile = useIsMobile();
   const mobileMode = mobile?.mode ?? "cards";
   const cardMode = isMobile && mobileMode === "cards";
@@ -214,12 +256,7 @@ export function DataList<T>({
   const paginationEnabled = !!defaultPageSize;
   const serverPaged = onPaginationChange != null;
   const totalKnown = isServerPaginationTotalKnown(serverPaged, totalCount);
-  const filtersState = useListFilters({
-    urlSync,
-    defaultSort,
-    defaultGroup: defaultGroupId,
-    defaultPageSize: defaultPageSize || 50,
-  });
+  const filtersState = listState;
   const {
     filters,
     setFilters,
@@ -243,7 +280,7 @@ export function DataList<T>({
 
   // Defer only the search text — typing into the input is the most latency-
   // sensitive interaction. `filters` and `sort` are already URL-debounced
-  // (use-list-filters.ts:160) so deferring them too would just make chip
+  // (`useListFilters`) so deferring them too would just make chip
   // changes visibly stale.
   const deferredSearch = React.useDeferredValue(search);
 
@@ -306,10 +343,14 @@ export function DataList<T>({
       : totalKnown
         ? computePaginationPages(totalFiltered, pageSize)
         : 1;
+  // Clamp only against a total that belongs to the list on screen: not while
+  // the server page is loading, and not while the local filter still runs on
+  // the previous (deferred) search text.
+  const totalIsCurrent = totalKnown && !loading && deferredSearch === search;
   React.useEffect(() => {
-    if (!totalKnown) return;
+    if (!totalIsCurrent) return;
     if (paginationEnabled && page > totalPages) setPage(totalPages);
-  }, [paginationEnabled, page, totalPages, setPage, totalKnown]);
+  }, [paginationEnabled, page, totalPages, setPage, totalIsCurrent]);
 
   const activeGrouping = React.useMemo(() => {
     if (!groupings || !group || group === "none") return null;
@@ -356,6 +397,16 @@ export function DataList<T>({
     allIds: allSelectableIds,
     disabledIds: unselectableIds,
   });
+
+  const clearSelection = selection.clear;
+  const selectionResetKeyRef = React.useRef(selectionResetKey);
+  React.useEffect(() => {
+    if (selectionResetKey === undefined || selectionResetKeyRef.current === selectionResetKey) {
+      return;
+    }
+    selectionResetKeyRef.current = selectionResetKey;
+    clearSelection();
+  }, [selectionResetKey, clearSelection]);
 
   const { collapsed, toggle: toggleGroup } = useCollapsedGroups(collapseStorageKey);
 
@@ -571,14 +622,15 @@ export function DataList<T>({
             filters={filters}
             onFiltersChange={(next: ActiveFilter[]) => setFilters(next)}
             placeholder={searchPlaceholder}
+            maxLength={searchMaxLength}
             inputRef={searchRef}
           />
         }
         sortOptions={sortOptions}
-        sort={sort || defaultSort}
+        sort={sort}
         onSortChange={(id) => setSort(id)}
         groupOptions={groupings?.map((g) => ({ id: g.id, label: g.label }))}
-        group={group || defaultGroupId || "none"}
+        group={group || "none"}
         onGroupChange={(id) => setGroup(id === "none" ? "" : id)}
         leading={toolbarLeading}
         trailing={
@@ -618,7 +670,9 @@ export function DataList<T>({
             aria-label="Select all"
           />
           <span>
-            {selection.count > 0 ? `${selection.count} selected` : `Select all ${totalFiltered}`}
+            {selection.count > 0
+              ? `${selection.count} selected`
+              : (selectAllLabel ?? `Select all ${totalFiltered}`)}
           </span>
         </label>
       )}
@@ -635,7 +689,9 @@ export function DataList<T>({
             onAllCheckedChange={toggleAll}
             onDeselectAll={() => selection.clear()}
             summary={
-              selection.count > 0 ? `${selection.count} selected` : `Select all ${totalFiltered}`
+              selection.count > 0
+                ? `${selection.count} selected`
+                : (selectAllLabel ?? `Select all ${totalFiltered}`)
             }
             hideActions={isMobile}
             actions={bulkActions.map((a) => (
@@ -654,7 +710,9 @@ export function DataList<T>({
           />
         )}
 
-      {loading ? (
+      {errorContent != null ? (
+        errorContent
+      ) : loading ? (
         <div className="overflow-hidden rounded-lg border bg-card">
           <DataListSkeleton density={density} />
         </div>

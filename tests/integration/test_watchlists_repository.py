@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import uuid
 
 import pytest
 from sqlalchemy import select
 
+from miramedia.exceptions import ConflictError, NotFoundError, UnprocessableEntityError
 from miramedia.file_status import ImportOutcome
 from miramedia.movies.repository import MovieRepository
 from miramedia.playback.models import (
@@ -542,5 +545,506 @@ def test_media_delete_cascades_watchlist_items(db, run_async) -> None:
         detail = await service.get_watchlist(user_id=user_id, watchlist_id=watchlist_id)
         assert detail is not None
         assert detail.items == []
+
+    run_async(_run())
+
+
+def _patch_count_lists_hold(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    hold_db_ids: set[int],
+    at_count: asyncio.Event,
+    release: asyncio.Event,
+    entered: set[int],
+) -> None:
+    original = WatchlistRepository.count_lists
+
+    async def wrapped(self: WatchlistRepository, *, user_id: uuid.UUID) -> int:
+        entered.add(id(self.db))
+        if id(self.db) in hold_db_ids:
+            at_count.set()
+            await release.wait()
+        return await original(self, user_id=user_id)
+
+    monkeypatch.setattr(WatchlistRepository, "count_lists", wrapped)
+
+
+def test_concurrent_create_distinct_names_enforces_list_quota(
+    make_session,
+    run_async,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _run() -> None:
+        setup = make_session()
+        user_id = await _seed_user(setup)
+        await setup.close()
+
+        at_count = asyncio.Event()
+        release = asyncio.Event()
+        entered: set[int] = set()
+        hold_db_ids: set[int] = set()
+
+        _patch_count_lists_hold(
+            monkeypatch,
+            hold_db_ids=hold_db_ids,
+            at_count=at_count,
+            release=release,
+            entered=entered,
+        )
+
+        async def holder() -> None:
+            session = make_session()
+            hold_db_ids.add(id(session))
+            repo = WatchlistRepository(session)
+            async with asyncio.timeout(15):
+                await repo.create(
+                    user_id=user_id,
+                    name="Alpha",
+                    description=None,
+                    max_lists=1,
+                )
+            await session.close()
+
+        async def challenger() -> None:
+            async with asyncio.timeout(15):
+                await at_count.wait()
+            session = make_session()
+            sid = id(session)
+            repo = WatchlistRepository(session)
+            create_task = asyncio.create_task(
+                repo.create(
+                    user_id=user_id,
+                    name="Beta",
+                    description=None,
+                    max_lists=1,
+                )
+            )
+            await asyncio.sleep(0.05)
+            if sid in entered:
+                create_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await create_task
+                msg = "second session entered count_lists before holder released"
+                raise AssertionError(msg)
+            release.set()
+            try:
+                async with asyncio.timeout(10):
+                    await create_task
+            except UnprocessableEntityError:
+                pass
+            else:
+                msg = "expected quota rejection for second distinct-name create"
+                raise AssertionError(msg)
+            await session.close()
+
+        async with asyncio.timeout(20):
+            await asyncio.gather(holder(), challenger())
+
+        verify = make_session()
+        assert await WatchlistRepository(verify).count_lists(user_id=user_id) == 1
+        await verify.close()
+
+    run_async(_run())
+
+
+def test_create_same_name_at_limit_raises_conflict_not_quota(db, run_async) -> None:
+    async def _run() -> None:
+        user_id = await _seed_user(db)
+        repo = WatchlistRepository(db)
+        await repo.create(
+            user_id=user_id,
+            name="Favorites",
+            description=None,
+            max_lists=1,
+        )
+        with pytest.raises(ConflictError):
+            await repo.create(
+                user_id=user_id,
+                name="favorites",
+                description=None,
+                max_lists=1,
+            )
+        assert await repo.count_lists(user_id=user_id) == 1
+
+    run_async(_run())
+
+
+def test_concurrent_same_name_at_max_one_conflict_not_quota(
+    make_session,
+    run_async,
+) -> None:
+    async def _run() -> None:
+        setup = make_session()
+        user_id = await _seed_user(setup)
+        await setup.close()
+
+        barrier = asyncio.Barrier(2)
+
+        async def attempt() -> tuple[str, BaseException | None, object]:
+            session = make_session()
+            repo = WatchlistRepository(session)
+            try:
+                await barrier.wait()
+                async with asyncio.timeout(15):
+                    await repo.create(
+                        user_id=user_id,
+                        name="Shared",
+                        description=None,
+                        max_lists=1,
+                    )
+                return "ok", None, session
+            except BaseException as exc:
+                return "err", exc, session
+
+        async with asyncio.timeout(20):
+            first, second = await asyncio.gather(attempt(), attempt())
+
+        for _status, _exc, session in (first, second):
+            await session.close()
+
+        outcomes = [first, second]
+        ok_count = sum(1 for status, _exc, _ in outcomes if status == "ok")
+        errors = [
+            exc for status, exc, _ in outcomes if status == "err" and exc is not None
+        ]
+        assert ok_count == 1
+        assert len(errors) == 1
+        assert isinstance(errors[0], ConflictError)
+        assert not any(isinstance(exc, UnprocessableEntityError) for exc in errors)
+
+        verify = make_session()
+        assert await WatchlistRepository(verify).count_lists(user_id=user_id) == 1
+        await verify.close()
+
+    run_async(_run())
+
+
+def test_create_higher_limit_allows_second_list(db, run_async) -> None:
+    async def _run() -> None:
+        user_id = await _seed_user(db)
+        repo = WatchlistRepository(db)
+        await repo.create(
+            user_id=user_id,
+            name="One",
+            description=None,
+            max_lists=2,
+        )
+        await repo.create(
+            user_id=user_id,
+            name="Two",
+            description=None,
+            max_lists=2,
+        )
+        with pytest.raises(UnprocessableEntityError, match="Maximum of 2"):
+            await repo.create(
+                user_id=user_id,
+                name="Three",
+                description=None,
+                max_lists=2,
+            )
+        assert await repo.count_lists(user_id=user_id) == 2
+
+    run_async(_run())
+
+
+def test_concurrent_last_slot_at_higher_limit(
+    make_session,
+    run_async,
+) -> None:
+    async def _run() -> None:
+        setup = make_session()
+        user_id = await _seed_user(setup)
+        await WatchlistRepository(setup).create(
+            user_id=user_id,
+            name="One",
+            description=None,
+            max_lists=2,
+        )
+        await setup.close()
+
+        barrier = asyncio.Barrier(2)
+
+        async def attempt(name: str) -> tuple[str, BaseException | None, object]:
+            session = make_session()
+            repo = WatchlistRepository(session)
+            try:
+                await barrier.wait()
+                async with asyncio.timeout(15):
+                    await repo.create(
+                        user_id=user_id,
+                        name=name,
+                        description=None,
+                        max_lists=2,
+                    )
+                return "ok", None, session
+            except BaseException as exc:
+                return "err", exc, session
+
+        async with asyncio.timeout(20):
+            left, right = await asyncio.gather(attempt("Two"), attempt("Three"))
+
+        for _status, _exc, session in (left, right):
+            await session.close()
+
+        outcomes = [left, right]
+        ok_count = sum(1 for status, _exc, _ in outcomes if status == "ok")
+        quota_errors = [
+            exc
+            for status, exc, _ in outcomes
+            if status == "err" and isinstance(exc, UnprocessableEntityError)
+        ]
+        assert ok_count == 1
+        assert len(quota_errors) == 1
+
+        verify = make_session()
+        assert await WatchlistRepository(verify).count_lists(user_id=user_id) == 2
+        await verify.close()
+
+    run_async(_run())
+
+
+def test_create_separate_owners_do_not_block_each_other(
+    make_session,
+    run_async,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _run() -> None:
+        setup = make_session()
+        user_a = await _seed_user(setup)
+        user_b = await _seed_user(setup)
+        await setup.close()
+
+        at_count = asyncio.Event()
+        release = asyncio.Event()
+        entered: set[int] = set()
+        hold_db_ids: set[int] = set()
+        owner_b_finished = asyncio.Event()
+
+        _patch_count_lists_hold(
+            monkeypatch,
+            hold_db_ids=hold_db_ids,
+            at_count=at_count,
+            release=release,
+            entered=entered,
+        )
+
+        async def owner_a_holder() -> None:
+            session = make_session()
+            hold_db_ids.add(id(session))
+            repo = WatchlistRepository(session)
+            async with asyncio.timeout(15):
+                await repo.create(
+                    user_id=user_a,
+                    name="A-list",
+                    description=None,
+                    max_lists=1,
+                )
+            await session.close()
+
+        async def owner_b_create() -> None:
+            async with asyncio.timeout(15):
+                await at_count.wait()
+            session = make_session()
+            repo = WatchlistRepository(session)
+            async with asyncio.timeout(10):
+                await repo.create(
+                    user_id=user_b,
+                    name="B-list",
+                    description=None,
+                    max_lists=1,
+                )
+            owner_b_finished.set()
+            await session.close()
+
+        async def release_when_b_done() -> None:
+            async with asyncio.timeout(15):
+                await owner_b_finished.wait()
+            release.set()
+
+        async with asyncio.timeout(25):
+            await asyncio.gather(
+                owner_a_holder(),
+                owner_b_create(),
+                release_when_b_done(),
+            )
+
+        verify = make_session()
+        repo = WatchlistRepository(verify)
+        assert await repo.count_lists(user_id=user_a) == 1
+        assert await repo.count_lists(user_id=user_b) == 1
+        await verify.close()
+
+    run_async(_run())
+
+
+def test_create_unlimited_skips_quota_lock_path(db, run_async) -> None:
+    async def _run() -> None:
+        user_id = await _seed_user(db)
+        repo = WatchlistRepository(db)
+        for index in range(3):
+            await repo.create(
+                user_id=user_id,
+                name=f"List {index}",
+                description=None,
+                max_lists=0,
+            )
+        assert await repo.count_lists(user_id=user_id) == 3
+
+    run_async(_run())
+
+
+def test_create_missing_owner_raises_not_found(make_session, run_async) -> None:
+    async def _run() -> None:
+        session = make_session()
+        repo = WatchlistRepository(session)
+        missing = uuid.uuid4()
+        with pytest.raises(NotFoundError, match="User not found"):
+            await repo.create(
+                user_id=missing,
+                name="Orphan",
+                description=None,
+                max_lists=1,
+            )
+        await session.close()
+
+    run_async(_run())
+
+
+def test_quota_rollback_releases_owner_lock(
+    make_session,
+    run_async,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _run() -> None:
+        setup = make_session()
+        user_id = await _seed_user(setup)
+        await WatchlistRepository(setup).create(
+            user_id=user_id,
+            name="Full",
+            description=None,
+            max_lists=1,
+        )
+        await setup.close()
+
+        quota_rejected = asyncio.Event()
+        waiter_acquired_lock = asyncio.Event()
+        waiter_done = asyncio.Event()
+        waiter_db_id: list[int] = []
+
+        original = WatchlistRepository.count_lists
+
+        async def waiter_count(self: WatchlistRepository, *, user_id: uuid.UUID) -> int:
+            if waiter_db_id and id(self.db) == waiter_db_id[0]:
+                waiter_acquired_lock.set()
+            return await original(self, user_id=user_id)
+
+        monkeypatch.setattr(WatchlistRepository, "count_lists", waiter_count)
+
+        reject_session = make_session()
+
+        async def rejecter() -> None:
+            repo = WatchlistRepository(reject_session)
+            async with asyncio.timeout(15):
+                with pytest.raises(UnprocessableEntityError):
+                    await repo.create(
+                        user_id=user_id,
+                        name="Overflow",
+                        description=None,
+                        max_lists=1,
+                    )
+            quota_rejected.set()
+            async with asyncio.timeout(15):
+                await waiter_acquired_lock.wait()
+            async with asyncio.timeout(15):
+                await waiter_done.wait()
+            await reject_session.close()
+
+        async def waiter() -> None:
+            async with asyncio.timeout(15):
+                await quota_rejected.wait()
+            session = make_session()
+            waiter_db_id.append(id(session))
+            repo = WatchlistRepository(session)
+            async with asyncio.timeout(15):
+                with pytest.raises(UnprocessableEntityError):
+                    await repo.create(
+                        user_id=user_id,
+                        name="Also overflow",
+                        description=None,
+                        max_lists=1,
+                    )
+            waiter_done.set()
+            await session.close()
+
+        async with asyncio.timeout(30):
+            await asyncio.gather(rejecter(), waiter())
+
+    run_async(_run())
+
+
+def test_integrity_error_rollback_releases_owner_lock(
+    make_session,
+    run_async,
+) -> None:
+    async def _run() -> None:
+        setup = make_session()
+        user_id = await _seed_user(setup)
+        await setup.close()
+
+        barrier = asyncio.Barrier(2)
+        loser_ready = asyncio.Event()
+        follow_up_done = asyncio.Event()
+        open_loser_sessions: list[object] = []
+
+        async def race_same_name() -> str:
+            session = make_session()
+            repo = WatchlistRepository(session)
+            await barrier.wait()
+            try:
+                async with asyncio.timeout(15):
+                    await repo.create(
+                        user_id=user_id,
+                        name="Race",
+                        description=None,
+                        max_lists=2,
+                    )
+                await session.close()
+                return "ok"
+            except ConflictError:
+                open_loser_sessions.append(session)
+                loser_ready.set()
+                async with asyncio.timeout(15):
+                    await follow_up_done.wait()
+                await session.close()
+                return "conflict"
+
+        async def follow_up_create() -> None:
+            async with asyncio.timeout(15):
+                await loser_ready.wait()
+            assert open_loser_sessions, "loser session must stay open for follow-up"
+            session = make_session()
+            repo = WatchlistRepository(session)
+            async with asyncio.timeout(15):
+                await repo.create(
+                    user_id=user_id,
+                    name="Follow-up",
+                    description=None,
+                    max_lists=2,
+                )
+            await session.close()
+            follow_up_done.set()
+
+        async with asyncio.timeout(40):
+            statuses = await asyncio.gather(
+                race_same_name(),
+                race_same_name(),
+                follow_up_create(),
+            )
+
+        assert set(statuses[:2]) == {"ok", "conflict"}
+
+        verify = make_session()
+        assert await WatchlistRepository(verify).count_lists(user_id=user_id) == 2
+        await verify.close()
 
     run_async(_run())

@@ -36,15 +36,18 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { MovieAcquisitionExplanation } from "@/components/acquisition/movie-acquisition-explanation";
 import { DownloadMediaDialog } from "@/components/download-dialogs/download-media-dialog";
 import { SubtitleSearchDialog } from "@/components/subtitle-search-dialog";
 import { useUser } from "@/components/providers/user-provider";
 import { useFeatures } from "@/components/providers/features-provider";
-import apiClient from "@/lib/api/client";
+import { deleteAMovie } from "@/lib/api/gen/endpoints/movies/movies";
+import { createRequest } from "@/lib/api/gen/endpoints/requests/requests";
+import { deleteAShow } from "@/lib/api/gen/endpoints/shows/shows";
+import type { PublicMovie, PublicShow } from "@/lib/api/gen/models";
 import { getFullyQualifiedMediaName, cn } from "@/lib/utils";
-import type { components } from "@/lib/api/api";
 
-type Media = components["schemas"]["PublicMovie"] | components["schemas"]["PublicShow"];
+type Media = PublicMovie | PublicShow;
 
 const QUALITY_OPTIONS = [
   { value: "default", label: "Default" },
@@ -98,11 +101,10 @@ export function MediaActionsMenu({
 
   async function handleRequest() {
     setRequesting(true);
-    const show = mediaType === "show" ? (media as components["schemas"]["PublicShow"]) : undefined;
-    const movie =
-      mediaType === "movie" ? (media as components["schemas"]["PublicMovie"]) : undefined;
-    const { error } = await apiClient.POST("/api/v1/requests", {
-      body: {
+    try {
+      const show = mediaType === "show" ? (media as PublicShow) : undefined;
+      const movie = mediaType === "movie" ? (media as PublicMovie) : undefined;
+      await createRequest({
         media_type: mediaType,
         title: getFullyQualifiedMediaName(media),
         external_id: String(media.external_id),
@@ -111,16 +113,15 @@ export function MediaActionsMenu({
         show_id: show?.id,
         wanted_quality: requestQuality === "default" ? null : Number(requestQuality),
         note: requestNote.trim() || null,
-      },
-    });
-    setRequesting(false);
-    if (!error) {
+      });
       toast.success(`Request for "${getFullyQualifiedMediaName(media)}" submitted`);
       setRequestOpen(false);
       setRequestNote("");
       setRequestQuality("default");
-    } else {
+    } catch {
       toast.error("Failed to submit request");
+    } finally {
+      setRequesting(false);
     }
   }
 
@@ -129,13 +130,9 @@ export function MediaActionsMenu({
     setDeleting(true);
     try {
       if (mediaType === "show") {
-        const { error } = await apiClient.DELETE("/api/v1/shows/{show_id}", {
-          params: {
-            path: { show_id: media.id! },
-            query: { delete_files_on_disk: deleteFilesOnDisk },
-          },
-        });
-        if (error) {
+        try {
+          await deleteAShow(media.id!, { delete_files_on_disk: deleteFilesOnDisk });
+        } catch {
           toast.error("Failed to delete show");
           return;
         }
@@ -144,13 +141,9 @@ export function MediaActionsMenu({
         await queryClient.invalidateQueries({ queryKey: ["shows"] });
         router.push("/dashboard/shows");
       } else {
-        const { error } = await apiClient.DELETE("/api/v1/movies/{movie_id}", {
-          params: {
-            path: { movie_id: media.id! },
-            query: { delete_files_on_disk: deleteFilesOnDisk },
-          },
-        });
-        if (error) {
+        try {
+          await deleteAMovie(media.id!, { delete_files_on_disk: deleteFilesOnDisk });
+        } catch {
           toast.error("Failed to delete movie");
           return;
         }
@@ -181,6 +174,9 @@ export function MediaActionsMenu({
               media={media}
             />
           )}
+          {mediaType === "movie" && media.id ? (
+            <MovieAcquisitionExplanation movieId={media.id} />
+          ) : null}
 
           {subtitlesEnabled &&
             (mediaType === "show" ? (

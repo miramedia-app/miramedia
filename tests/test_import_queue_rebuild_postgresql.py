@@ -23,7 +23,7 @@ from sqlalchemy.pool import NullPool
 from miramedia.imports.models import ImportQueueItem
 from miramedia.imports.queue.sync import (
     _acquire_import_queue_rebuild_advisory_lock,
-    import_queue_is_empty,
+    import_queue_is_bootstrapped,
     rebuild_import_queue,
 )
 from miramedia.imports.repository import ImportsRepository
@@ -188,13 +188,13 @@ async def _advisory_lock_blocks_second_session_until_commit(
     assert blocked_for >= 0.15
 
 
-def test_waiting_worker_skips_rebuild_after_peer_populates_queue(
+def test_waiting_worker_skips_rebuild_after_peer_builds_queue(
     pg_engine: AsyncEngine, run_async: Callable
 ) -> None:
-    run_async(_waiting_worker_skips_rebuild_after_peer_populates_queue(pg_engine))
+    run_async(_waiting_worker_skips_rebuild_after_peer_builds_queue(pg_engine))
 
 
-async def _waiting_worker_skips_rebuild_after_peer_populates_queue(
+async def _waiting_worker_skips_rebuild_after_peer_builds_queue(
     pg_engine: AsyncEngine,
 ) -> None:
     factory = async_sessionmaker(pg_engine, expire_on_commit=False)
@@ -215,7 +215,9 @@ async def _waiting_worker_skips_rebuild_after_peer_populates_queue(
         async with factory() as db:
             service = _make_service(db)
             with patch.object(ImportsService, "_collect_items", gated_collect):
-                return await rebuild_import_queue(db, service, only_if_empty=True)
+                return await rebuild_import_queue(
+                    db, service, only_if_unbootstrapped=True
+                )
 
     leader = asyncio.create_task(rebuild_once())
     await first_collect_started.wait()
@@ -232,7 +234,7 @@ async def _waiting_worker_skips_rebuild_after_peer_populates_queue(
             (await db.scalar(select(func.count()).select_from(ImportQueueItem))) or 0
         )
         assert total > 0
-        assert await import_queue_is_empty(db) is False
+        assert await import_queue_is_bootstrapped(db) is True
 
 
 def test_rebuild_failure_leaves_prior_queue_intact(

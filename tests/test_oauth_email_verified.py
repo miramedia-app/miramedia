@@ -12,11 +12,12 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
-from fastapi_users.exceptions import UserAlreadyExists
-from fastapi_users.router.common import ErrorCode
 
+from miramedia.auth.errors import ErrorCode
+from tests.fakes.auth import STORED_LOCAL_HASH, MemoryUserDatabase
 from tests.oauth_test_helpers import (
     ENDPOINT_DEFAULT,
+    KEY_DEFAULT,
     build_openid_client_mock,
 )
 
@@ -59,7 +60,6 @@ def _openid_client_with_profile(
     if email_verified is not None:
         profile["email_verified"] = email_verified
     client.get_profile = AsyncMock(return_value=profile)
-    client.get_id_email = AsyncMock(return_value=(account_id, email))
     return client
 
 
@@ -121,6 +121,24 @@ def settings_client() -> Generator[TestClient]:
         app.dependency_overrides.update(prior_overrides)
 
 
+@contextmanager
+def _client_with_user_db(user_db: MemoryUserDatabase) -> Generator[TestClient]:
+    from miramedia.auth.users import UserManager, get_user_manager
+    from miramedia.main import app
+
+    manager = UserManager(user_db)
+
+    async def _override() -> Any:
+        yield manager
+
+    app.dependency_overrides[get_user_manager] = _override
+    try:
+        with settings_client() as client:
+            yield client
+    finally:
+        app.dependency_overrides.pop(get_user_manager, None)
+
+
 def _oidc_payload(*, enabled: bool = True) -> dict[str, Any]:
     return {
         "auth": {
@@ -138,8 +156,7 @@ def _oidc_payload(*, enabled: bool = True) -> dict[str, Any]:
 def _oauth_authorize_cookies(authorize_response: object) -> dict[str, str]:
     import re
 
-    from fastapi_users.router.oauth import CSRF_TOKEN_COOKIE_NAME
-
+    from miramedia.auth.oauth_router import CSRF_TOKEN_COOKIE_NAME
     from miramedia.auth.oauth_state import OAUTH_SNAPSHOT_COOKIE_NAME
 
     headers = getattr(authorize_response, "headers", {})
@@ -150,6 +167,17 @@ def _oauth_authorize_cookies(authorize_response: object) -> dict[str, str]:
             if match:
                 cookies[name] = match.group(1)
     return cookies
+
+
+def _send_cookies(client: TestClient, cookies: dict[str, str]) -> None:
+    """Put cookies on the client for its next requests.
+
+    The authorize reply sets ``Secure`` cookies, which the jar does not send
+    over the test client's ``http://``. Per-request ``cookies=`` is deprecated
+    in httpx2, so set plain copies on the client instead.
+    """
+    for name, value in cookies.items():
+        client.cookies.set(name, value)
 
 
 def _run_oauth_callback(
@@ -178,10 +206,10 @@ def _run_oauth_callback(
         state = parse_qs(urlparse(authorize.json()["authorization_url"]).query)[
             "state"
         ][0]
+        _send_cookies(client, oauth_cookies)
         callback = client.get(
             OIDC_CALLBACK_PATH,
             params={"code": "auth-code", "state": state},
-            cookies=oauth_cookies,
             follow_redirects=False,
         )
     return callback, created
@@ -216,7 +244,7 @@ def _capture_oauth_callback(
     return captured
 
 
-def test_oauth_callback_verified_email_enables_association(
+def test_oauth_callback_verified_email_disables_association(
     monkeypatch: pytest.MonkeyPatch,
     fake_openid: list[MagicMock],  # noqa: ARG001
 ) -> None:
@@ -226,7 +254,7 @@ def test_oauth_callback_verified_email_enables_association(
         callback, _created = _run_oauth_callback(client, email_verified=True)
 
     assert callback.status_code in {200, 204, 302, 307}
-    assert captured == [(True, True)]
+    assert captured == [(False, True)]
 
 
 def test_oauth_callback_unverified_email_disables_association(
@@ -253,100 +281,140 @@ def test_oauth_callback_missing_email_verified_disables_association(
     assert captured == [(False, False)]
 
 
-def test_oauth_callback_unverified_email_collision_returns_already_exists(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("is_verified", "is_superuser", "email_verified"),
+    [
+        (False, False, True),
+        (True, False, True),
+        (True, True, True),
+        (False, False, False),
+        (True, True, None),
+    ],
+)
+def test_email_collision_returns_already_exists_without_linking(
+    is_verified: bool,
+    is_superuser: bool,
+    email_verified: bool | None,
 ) -> None:
-    from miramedia.auth.users import UserManager
+    user_db = MemoryUserDatabase()
+    user = user_db.add_local_user(
+        email="existing@example.com",
+        is_verified=is_verified,
+        is_superuser=is_superuser,
+    )
 
-    async def _oauth_callback(
-        _self: UserManager,
-        _provider: str,
-        *_args: object,
-        **kwargs: object,
-    ) -> object:
-        if not kwargs.get("associate_by_email"):
-            raise UserAlreadyExists()
-        return types.SimpleNamespace(
-            id=uuid.uuid4(),
-            email="user@example.com",
-            is_active=True,
-        )
-
-    monkeypatch.setattr(UserManager, "oauth_callback", _oauth_callback)
-
-    with settings_client() as client:
+    with _client_with_user_db(user_db) as client:
         callback, _created = _run_oauth_callback(
             client,
-            email_verified=False,
+            email_verified=email_verified,
             email="existing@example.com",
+            account_id="new-provider-account",
         )
 
     assert callback.status_code == 400
     assert callback.json()["detail"] == ErrorCode.OAUTH_USER_ALREADY_EXISTS
+    assert user.oauth_accounts == []
+    assert user.hashed_password == STORED_LOCAL_HASH
+    assert user.is_verified is is_verified
+    assert user.is_superuser is is_superuser
+    assert user.is_active is True
+    assert len(user_db.users) == 1
 
 
-def test_oauth_callback_unverified_email_collision_with_superuser(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("email_verified", [False, None, True])
+def test_known_provider_account_logs_in_without_joining_other_email(
+    email_verified: bool | None,
 ) -> None:
-    from miramedia.auth.users import UserManager
+    user_db = MemoryUserDatabase()
+    linked = user_db.add_local_user(email="linked@example.com", is_verified=False)
+    other = user_db.add_local_user(
+        email="other@example.com",
+        is_verified=True,
+        is_superuser=True,
+    )
+    account = user_db.attach_oauth_account(
+        linked,
+        oauth_name=KEY_DEFAULT,
+        account_id="known-account",
+        account_email="linked@example.com",
+    )
 
-    async def _oauth_callback(
-        _self: UserManager,
-        _provider: str,
-        *_args: object,
-        **kwargs: object,
-    ) -> object:
-        if not kwargs.get("associate_by_email"):
-            raise UserAlreadyExists()
-        return types.SimpleNamespace(
-            id=uuid.uuid4(),
-            email="admin@example.com",
-            is_active=True,
-            is_superuser=True,
+    with _client_with_user_db(user_db) as client:
+        callback, _created = _run_oauth_callback(
+            client,
+            email_verified=email_verified,
+            email="other@example.com",
+            account_id="known-account",
         )
 
-    monkeypatch.setattr(UserManager, "oauth_callback", _oauth_callback)
+    assert callback.status_code == 302
+    assert account.access_token == "access-token"
+    assert len(linked.oauth_accounts) == 1
+    assert linked.email == "linked@example.com"
+    assert linked.is_verified is False
+    assert linked.hashed_password == STORED_LOCAL_HASH
+    assert other.oauth_accounts == []
+    assert other.is_superuser is True
+    assert other.hashed_password == STORED_LOCAL_HASH
+    assert len(user_db.users) == 2
 
-    with settings_client() as client:
+
+def test_known_inactive_provider_account_is_rejected() -> None:
+    user_db = MemoryUserDatabase()
+    user = user_db.add_local_user(email="linked@example.com", is_active=False)
+    user_db.attach_oauth_account(
+        user,
+        oauth_name=KEY_DEFAULT,
+        account_id="known-account",
+        account_email="linked@example.com",
+    )
+
+    with _client_with_user_db(user_db) as client:
         callback, _created = _run_oauth_callback(
             client,
             email_verified=False,
-            email="admin@example.com",
+            email="linked@example.com",
+            account_id="known-account",
         )
 
     assert callback.status_code == 400
-    assert callback.json()["detail"] == ErrorCode.OAUTH_USER_ALREADY_EXISTS
+    assert callback.json()["detail"] == ErrorCode.LOGIN_BAD_CREDENTIALS
+    assert user.is_active is False
+    assert len(user.oauth_accounts) == 1
+    assert user.hashed_password == STORED_LOCAL_HASH
+    assert len(user_db.users) == 1
 
 
-def test_oauth_callback_already_linked_succeeds_with_unverified_email(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("email_verified", "expected_verified"),
+    [
+        (True, True),
+        (False, False),
+        (None, False),
+    ],
+)
+def test_new_provider_account_verification_follows_provider(
+    email_verified: bool | None,
+    expected_verified: bool,
 ) -> None:
-    from miramedia.auth.users import UserManager
+    user_db = MemoryUserDatabase()
 
-    captured: list[tuple[bool, bool]] = []
-
-    async def _oauth_callback(
-        _self: UserManager,
-        _provider: str,
-        *_args: object,
-        **kwargs: object,
-    ) -> object:
-        captured.append(
-            (
-                bool(kwargs.get("associate_by_email")),
-                bool(kwargs.get("is_verified_by_default")),
-            )
-        )
-        return types.SimpleNamespace(
-            id=uuid.uuid4(),
-            email="user@example.com",
-            is_active=True,
+    with _client_with_user_db(user_db) as client:
+        callback, _created = _run_oauth_callback(
+            client,
+            email_verified=email_verified,
+            email="fresh@example.com",
+            account_id="fresh-account",
         )
 
-    monkeypatch.setattr(UserManager, "oauth_callback", _oauth_callback)
-
-    with settings_client() as client:
-        callback, _created = _run_oauth_callback(client, email_verified=False)
-
-    assert callback.status_code in {200, 204, 302, 307}
-    assert captured == [(False, False)]
+    assert callback.status_code == 302
+    users = list(user_db.users.values())
+    assert len(users) == 1
+    created = users[0]
+    assert created.email == "fresh@example.com"
+    assert created.is_verified is expected_verified
+    assert created.is_active is True
+    assert created.hashed_password
+    assert len(created.oauth_accounts) == 1
+    assert created.oauth_accounts[0].account_id == "fresh-account"
+    assert created.oauth_accounts[0].oauth_name == KEY_DEFAULT

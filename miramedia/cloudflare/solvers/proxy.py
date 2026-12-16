@@ -19,9 +19,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-import httpx
+import httpx2
 
 from miramedia.cloudflare.solvers import SolveResult
+from miramedia.cloudflare.solvers.logging import solver_log_url
 
 if TYPE_CHECKING:
     from miramedia.cloudflare.solvers import ProgressCb
@@ -67,24 +68,28 @@ class FlareSolverrSolver:
 
         _emit(progress, f"Handing off to {self.label} sidecar…")
         try:
-            resp = httpx.post(
+            resp = httpx2.post(
                 f"{self.endpoint}/v1",
                 json=payload,
                 timeout=self.timeout + 30,
             )
             resp.raise_for_status()
             data = resp.json()
-        except Exception:
-            log.exception("%s request failed for %s", self.label, url)
+        except Exception as exc:
+            log.error(  # noqa: TRY400 — must not log exception text or traceback
+                "%s request failed for %s (%s)",
+                self.label,
+                solver_log_url(url),
+                type(exc).__name__,
+            )
             _emit(progress, f"{self.label} sidecar request failed")
             return None
 
         if str(data.get("status", "")).lower() != "ok":
             log.warning(
-                "%s did not solve %s: %s",
+                "%s did not solve %s (provider error)",
                 self.label,
-                url,
-                data.get("message") or data,
+                solver_log_url(url),
             )
             _emit(progress, f"{self.label} could not solve the challenge")
             return None
@@ -94,7 +99,7 @@ class FlareSolverrSolver:
             log.warning(
                 "%s returned ok with empty solution for %s",
                 self.label,
-                url,
+                solver_log_url(url),
             )
             _emit(progress, f"{self.label} returned an empty solution")
             return None
@@ -109,7 +114,7 @@ class FlareSolverrSolver:
             log.warning(
                 "%s returned ok with no html or cookies for %s",
                 self.label,
-                url,
+                solver_log_url(url),
             )
             _emit(progress, f"{self.label} returned an empty solution")
             return None

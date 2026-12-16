@@ -5,16 +5,21 @@ import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { useEventStream } from "@/hooks/use-event-stream";
-import apiClient from "@/lib/api/client";
+import { triggerScan as postTriggerScan } from "@/lib/api/gen/endpoints/imports/imports";
 import { qk } from "@/lib/query-keys";
 import type { ImportItem } from "@/lib/imports";
-import type { components } from "@/lib/api/api";
-
-type ScanRunStatus = components["schemas"]["ScanRunStatus"];
+import type { ScanRunStatus } from "@/lib/api/gen/models";
 
 export const IMPORTS_SSE_COALESCE_MS = 250;
 
 type TimeoutHandle = ReturnType<typeof setTimeout> | null;
+
+function invalidateImportListQueries(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: qk.imports.list() });
+  void qc.invalidateQueries({ queryKey: qk.imports.counts() });
+  // Prefix covers every tab. `search-all` is not under the `list` key.
+  void qc.invalidateQueries({ queryKey: ["imports", "search-all"] });
+}
 
 export function scheduleImportsListInvalidate(
   pending: { current: TimeoutHandle },
@@ -23,8 +28,7 @@ export function scheduleImportsListInvalidate(
   if (pending.current) return;
   pending.current = setTimeout(() => {
     pending.current = null;
-    void qc.invalidateQueries({ queryKey: qk.imports.list() });
-    void qc.invalidateQueries({ queryKey: qk.imports.counts() });
+    invalidateImportListQueries(qc);
   }, IMPORTS_SSE_COALESCE_MS);
 }
 
@@ -43,8 +47,7 @@ export function createImportsSseHandlers(
       queueImportsListInvalidate();
     },
     "torrent.refresh": () => {
-      void qc.invalidateQueries({ queryKey: qk.imports.list() });
-      void qc.invalidateQueries({ queryKey: qk.imports.counts() });
+      invalidateImportListQueries(qc);
     },
     "torrent.updated": (d: unknown) => {
       const id = (d as { id?: string } | null)?.id;
@@ -115,8 +118,10 @@ export function syncScanStatusToast(
 }
 
 export async function triggerImportsScan(qc: QueryClient) {
-  const { data, error } = await apiClient.POST("/api/v1/imports/scan");
-  if (error || !data) {
+  let data;
+  try {
+    data = await postTriggerScan();
+  } catch {
     toast.error("Could not start scan.");
     return;
   }
@@ -201,9 +206,8 @@ export function useImportsQueueObservation(
   }, [importing, importTotal]);
 
   // Surgical SSE updates: an import event that names a torrent_id only
-  // invalidates that torrent's detail key; the list is coalesced through a
-  // single 250ms debounced refetch so 20 events/sec don't trigger 20
-  // full-list refetches.
+  // invalidates that torrent's detail key. The paged list and full-list search
+  // share one 250ms refetch so a burst does not fetch the full list per event.
   const pendingImportsInvalidate = React.useRef<TimeoutHandle>(null);
   const queueImportsListInvalidate = React.useCallback(() => {
     scheduleImportsListInvalidate(pendingImportsInvalidate, qc);

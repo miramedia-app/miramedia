@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from miramedia.file_status import ImportOutcome
 from miramedia.movies.schemas import Movie, MovieFile, MovieId
+from miramedia.playback.repository import ProgressWrite
 from miramedia.playback.schemas import MediaKind, PlaybackProgress, WatchState
 from miramedia.requests.schemas import (
     MediaRequest,
@@ -999,14 +1001,41 @@ class FakeSettingsRepository:
         return saved
 
 
-class FakePlaybackRepository:
+class _PlaybackMemory:
     def __init__(self) -> None:
-        from unittest.mock import MagicMock
-
-        self.db = MagicMock()
         self.progress: dict[tuple[UUID, UUID], PlaybackProgress] = {}
         self.watch_states: dict[tuple[UUID, str, UUID], WatchState] = {}
         self.logical_media: dict[tuple[UUID, MediaKind], UUID] = {}
+        self.gates: dict[UUID, asyncio.Lock] = {}
+        self.gate_owner: dict[UUID, object] = {}
+
+
+class FakePlaybackRepository:
+    def __init__(self, memory: _PlaybackMemory | None = None) -> None:
+        from unittest.mock import MagicMock
+
+        self.memory = memory if memory is not None else _PlaybackMemory()
+        self.db = MagicMock()
+        self._progress_cache: dict[tuple[UUID, UUID], PlaybackProgress | None] = {}
+        self._watch_cache: dict[tuple[UUID, str, UUID], WatchState | None] = {}
+        self._held_user: UUID | None = None
+        self.gate_entries: list[UUID] = []
+        self.pause_after_gate_read: Callable[[], Awaitable[None]] | None = None
+        self.fail_before_commit = False
+        self.fail_after_progress_delete = False
+        self.fail_after_watch_upsert = False
+
+    @property
+    def progress(self) -> dict[tuple[UUID, UUID], PlaybackProgress]:
+        return self.memory.progress
+
+    @property
+    def watch_states(self) -> dict[tuple[UUID, str, UUID], WatchState]:
+        return self.memory.watch_states
+
+    @property
+    def logical_media(self) -> dict[tuple[UUID, MediaKind], UUID]:
+        return self.memory.logical_media
 
     def _progress_key(self, user_id: UUID, file_id: UUID) -> tuple[UUID, UUID]:
         return (user_id, file_id)
@@ -1030,6 +1059,150 @@ class FakePlaybackRepository:
             raise RuntimeError(msg)
         return media_id
 
+    async def _acquire_user_gate(self, user_id: UUID) -> None:
+        gate = self.memory.gates.setdefault(user_id, asyncio.Lock())
+        task = asyncio.current_task()
+        if self.memory.gate_owner.get(user_id) is task:
+            msg = "nested playback user gate"
+            raise RuntimeError(msg)
+        await gate.acquire()
+        self.memory.gate_owner[user_id] = task
+        self._held_user = user_id
+        self.gate_entries.append(user_id)
+
+    def _release_user_gate(self) -> None:
+        user_id = self._held_user
+        if user_id is None:
+            return
+        self.memory.gate_owner.pop(user_id, None)
+        self.memory.gates[user_id].release()
+        self._held_user = None
+
+    async def _pause_after_read(self) -> None:
+        hook = self.pause_after_gate_read
+        if hook is None:
+            return
+        self.pause_after_gate_read = None
+        await hook()
+
+    def _user_snapshot(
+        self, user_id: UUID
+    ) -> tuple[
+        dict[tuple[UUID, UUID], PlaybackProgress],
+        dict[tuple[UUID, str, UUID], WatchState],
+    ]:
+        progress = {
+            key: value.model_copy(deep=True)
+            for key, value in self.progress.items()
+            if key[0] == user_id
+        }
+        watches = {
+            key: value.model_copy(deep=True)
+            for key, value in self.watch_states.items()
+            if key[0] == user_id
+        }
+        return progress, watches
+
+    def _drop_user_rows(self, user_id: UUID, *, watches: bool) -> None:
+        for key in [key for key in self.progress if key[0] == user_id]:
+            del self.progress[key]
+        for key in [key for key in self._progress_cache if key[0] == user_id]:
+            del self._progress_cache[key]
+        if not watches:
+            return
+        for key in [key for key in self.watch_states if key[0] == user_id]:
+            del self.watch_states[key]
+        for key in [key for key in self._watch_cache if key[0] == user_id]:
+            del self._watch_cache[key]
+
+    def _restore_user(
+        self,
+        user_id: UUID,
+        snapshot: tuple[
+            dict[tuple[UUID, UUID], PlaybackProgress],
+            dict[tuple[UUID, str, UUID], WatchState],
+        ],
+    ) -> None:
+        progress, watches = snapshot
+        self._drop_user_rows(user_id, watches=True)
+        self.progress.update(progress)
+        self.watch_states.update(watches)
+
+    async def _finish_locked(self, operation: Callable[[], Awaitable]):
+        await self._pause_after_read()
+        result = await operation()
+        if self.fail_before_commit:
+            msg = "write failed"
+            raise RuntimeError(msg)
+        return result
+
+    async def _run_locked(self, user_id: UUID, operation: Callable[[], Awaitable]):
+        await self._acquire_user_gate(user_id)
+        snapshot = self._user_snapshot(user_id)
+        try:
+            result = await self._finish_locked(operation)
+        except BaseException:
+            self._restore_user(user_id, snapshot)
+            raise
+        else:
+            return result
+        finally:
+            self._release_user_gate()
+
+    def _remember_progress(
+        self, key: tuple[UUID, UUID], progress: PlaybackProgress | None
+    ) -> PlaybackProgress | None:
+        snapshot = progress.model_copy(deep=True) if progress is not None else None
+        self._progress_cache[key] = (
+            snapshot.model_copy(deep=True) if snapshot is not None else None
+        )
+        return snapshot
+
+    def _fresh_progress(
+        self,
+        user_id: UUID,
+        file_id: UUID,
+        media_kind: MediaKind | None,
+    ) -> PlaybackProgress | None:
+        key = self._progress_key(user_id, file_id)
+        current = self.progress.get(key)
+        if (
+            current is not None
+            and media_kind is not None
+            and current.media_kind != media_kind
+        ):
+            current = None
+        return self._remember_progress(key, current)
+
+    def _store_progress(
+        self, user_id: UUID, file_id: UUID, progress: PlaybackProgress
+    ) -> None:
+        key = self._progress_key(user_id, file_id)
+        self.progress[key] = progress
+        self._progress_cache[key] = progress.model_copy(deep=True)
+
+    def _fresh_watch(
+        self, user_id: UUID, media_kind: MediaKind, media_id: UUID
+    ) -> WatchState | None:
+        key = self._watch_key(user_id, media_kind, media_id)
+        current = self.watch_states.get(key)
+        snapshot = current.model_copy(deep=True) if current is not None else None
+        self._watch_cache[key] = (
+            snapshot.model_copy(deep=True) if snapshot is not None else None
+        )
+        return snapshot
+
+    def _store_watch(
+        self,
+        user_id: UUID,
+        media_kind: MediaKind,
+        media_id: UUID,
+        state: WatchState,
+    ) -> None:
+        key = self._watch_key(user_id, media_kind, media_id)
+        self.watch_states[key] = state
+        self._watch_cache[key] = state.model_copy(deep=True)
+
     async def get_progress(
         self,
         *,
@@ -1037,7 +1210,10 @@ class FakePlaybackRepository:
         file_id: UUID,
         media_kind: MediaKind | None = None,
     ) -> PlaybackProgress | None:
-        progress = self.progress.get(self._progress_key(user_id, file_id))
+        key = self._progress_key(user_id, file_id)
+        if key not in self._progress_cache:
+            self._remember_progress(key, self.progress.get(key))
+        progress = self._progress_cache[key]
         if progress is None:
             return None
         if media_kind is not None and progress.media_kind != media_kind:
@@ -1053,24 +1229,81 @@ class FakePlaybackRepository:
         position_ms: int,
         duration_ms: int,
         completed: bool,
-    ) -> PlaybackProgress:
-        progress = PlaybackProgress(
-            file_id=file_id,
-            media_kind=media_kind,
-            position_ms=position_ms,
-            duration_ms=duration_ms,
-            completed=completed,
-            updated_at=datetime.now(UTC),
-        )
-        self.progress[self._progress_key(user_id, file_id)] = progress
-        media_id = self.logical_media.get((file_id, media_kind))
-        if media_id is not None:
-            await self._sync_derived_watch_state(
-                user_id=user_id,
-                media_kind=media_kind,
-                media_id=media_id,
+    ) -> ProgressWrite:
+        async def operation() -> ProgressWrite:
+            previous = self._fresh_progress(user_id, file_id, media_kind)
+            became_completed = completed and (
+                previous is None or not previous.completed
             )
-        return progress
+            progress = PlaybackProgress(
+                file_id=file_id,
+                media_kind=media_kind,
+                position_ms=position_ms,
+                duration_ms=duration_ms,
+                completed=completed,
+                updated_at=datetime.now(UTC),
+            )
+            self._store_progress(user_id, file_id, progress)
+            media_id = self.logical_media.get((file_id, media_kind))
+            if media_id is not None:
+                await self._sync_derived_watch_state(
+                    user_id=user_id,
+                    media_kind=media_kind,
+                    media_id=media_id,
+                )
+                if became_completed:
+                    self._increment_play_count(user_id, media_kind, media_id)
+            return ProgressWrite(progress=progress, became_completed=became_completed)
+
+        return await self._run_locked(user_id, operation)
+
+    def _increment_play_count(
+        self, user_id: UUID, media_kind: MediaKind, media_id: UUID
+    ) -> None:
+        key = self._watch_key(user_id, media_kind, media_id)
+        previous = self.watch_states.get(key)
+        if previous is not None:
+            self._store_watch(
+                user_id,
+                media_kind,
+                media_id,
+                previous.model_copy(update={"play_count": previous.play_count + 1}),
+            )
+            return
+        self._store_watch(
+            user_id,
+            media_kind,
+            media_id,
+            WatchState(
+                media_kind=media_kind.value,
+                media_id=media_id,
+                watched=True,
+                source="derived",
+                watched_at=datetime.now(UTC),
+                play_count=1,
+            ),
+        )
+
+    async def _delete_progress_body(
+        self,
+        *,
+        user_id: UUID,
+        file_id: UUID,
+    ) -> None:
+        key = self._progress_key(user_id, file_id)
+        progress = self._fresh_progress(user_id, file_id, None)
+        self.progress.pop(key, None)
+        self._progress_cache.pop(key, None)
+        if progress is None:
+            return
+        media_id = self.logical_media.get((file_id, progress.media_kind))
+        if media_id is None:
+            return
+        await self._sync_derived_watch_state(
+            user_id=user_id,
+            media_kind=progress.media_kind,
+            media_id=media_id,
+        )
 
     async def delete_progress(
         self,
@@ -1078,29 +1311,31 @@ class FakePlaybackRepository:
         user_id: UUID,
         file_id: UUID,
     ) -> None:
-        key = self._progress_key(user_id, file_id)
-        progress = self.progress.pop(key, None)
-        if progress is not None:
-            media_id = self.logical_media.get((file_id, progress.media_kind))
-            if media_id is not None:
-                await self._sync_derived_watch_state(
-                    user_id=user_id,
-                    media_kind=progress.media_kind,
-                    media_id=media_id,
-                )
+        async def operation() -> None:
+            await self._delete_progress_body(user_id=user_id, file_id=file_id)
+
+        await self._run_locked(user_id, operation)
 
     async def delete_all_progress(self, *, user_id: UUID) -> None:
-        self.progress = {
-            key: value for key, value in self.progress.items() if key[0] != user_id
-        }
+        async def operation() -> None:
+            self._drop_user_rows(user_id, watches=False)
+            for key, state in list(self.watch_states.items()):
+                if key[0] != user_id or state.source != "derived":
+                    continue
+                self._store_watch(
+                    user_id,
+                    MediaKind(key[1]),
+                    key[2],
+                    state.model_copy(update={"watched": False, "watched_at": None}),
+                )
+
+        await self._run_locked(user_id, operation)
 
     async def delete_all_viewing_state(self, *, user_id: UUID) -> None:
-        self.progress = {
-            key: value for key, value in self.progress.items() if key[0] != user_id
-        }
-        self.watch_states = {
-            key: value for key, value in self.watch_states.items() if key[0] != user_id
-        }
+        async def operation() -> None:
+            self._drop_user_rows(user_id, watches=True)
+
+        await self._run_locked(user_id, operation)
 
     def _has_completed_progress(
         self,
@@ -1124,8 +1359,7 @@ class FakePlaybackRepository:
         media_kind: MediaKind,
         media_id: UUID,
     ) -> None:
-        key = self._watch_key(user_id, media_kind, media_id)
-        existing = self.watch_states.get(key)
+        existing = self._fresh_watch(user_id, media_kind, media_id)
         if existing is not None and existing.source == "manual":
             return
         if self._has_completed_progress(
@@ -1133,16 +1367,27 @@ class FakePlaybackRepository:
             media_kind=media_kind,
             media_id=media_id,
         ):
-            self.watch_states[key] = WatchState(
-                media_kind="movie" if media_kind == MediaKind.movie else "episode",
-                media_id=media_id,
-                watched=True,
-                source="derived",
-                watched_at=datetime.now(UTC),
+            self._store_watch(
+                user_id,
+                media_kind,
+                media_id,
+                WatchState(
+                    media_kind="movie" if media_kind == MediaKind.movie else "episode",
+                    media_id=media_id,
+                    watched=True,
+                    source="derived",
+                    watched_at=datetime.now(UTC),
+                    play_count=existing.play_count if existing is not None else 0,
+                ),
             )
             return
         if existing is not None and existing.source == "derived":
-            del self.watch_states[key]
+            self._store_watch(
+                user_id,
+                media_kind,
+                media_id,
+                existing.model_copy(update={"watched": False, "watched_at": None}),
+            )
 
     async def get_watched(
         self,
@@ -1152,7 +1397,12 @@ class FakePlaybackRepository:
         media_id: UUID,
     ) -> WatchState:
         key = self._watch_key(user_id, media_kind, media_id)
-        row = self.watch_states.get(key)
+        if key not in self._watch_cache:
+            current = self.watch_states.get(key)
+            self._watch_cache[key] = (
+                current.model_copy(deep=True) if current is not None else None
+            )
+        row = self._watch_cache[key]
         if row is not None and row.source == "manual":
             return row
         if self._has_completed_progress(
@@ -1166,6 +1416,7 @@ class FakePlaybackRepository:
                 watched=True,
                 source="derived",
                 watched_at=row.watched_at if row is not None else datetime.now(UTC),
+                play_count=row.play_count if row is not None else 0,
             )
         return WatchState(
             media_kind="movie" if media_kind == MediaKind.movie else "episode",
@@ -1173,7 +1424,30 @@ class FakePlaybackRepository:
             watched=False,
             source=None,
             watched_at=None,
+            play_count=row.play_count if row is not None else 0,
         )
+
+    def _apply_manual_watch(
+        self,
+        *,
+        user_id: UUID,
+        media_kind: MediaKind,
+        media_id: UUID,
+        watched: bool,
+    ) -> WatchState:
+        existing = self._fresh_watch(user_id, media_kind, media_id)
+        state = WatchState(
+            media_kind="movie" if media_kind == MediaKind.movie else "episode",
+            media_id=media_id,
+            watched=watched,
+            source="manual",
+            watched_at=datetime.now(UTC) if watched else None,
+            play_count=max(1, existing.play_count if existing else 0)
+            if watched
+            else (existing.play_count if existing else 0),
+        )
+        self._store_watch(user_id, media_kind, media_id, state)
+        return state
 
     async def set_watched(
         self,
@@ -1183,16 +1457,47 @@ class FakePlaybackRepository:
         media_id: UUID,
         watched: bool,
     ) -> WatchState:
-        key = self._watch_key(user_id, media_kind, media_id)
-        state = WatchState(
-            media_kind="movie" if media_kind == MediaKind.movie else "episode",
-            media_id=media_id,
-            watched=watched,
-            source="manual",
-            watched_at=datetime.now(UTC) if watched else None,
-        )
-        self.watch_states[key] = state
-        return state
+        async def operation() -> WatchState:
+            return self._apply_manual_watch(
+                user_id=user_id,
+                media_kind=media_kind,
+                media_id=media_id,
+                watched=watched,
+            )
+
+        return await self._run_locked(user_id, operation)
+
+    async def set_watched_clearing_progress(
+        self,
+        *,
+        user_id: UUID,
+        media_kind: MediaKind,
+        media_id: UUID,
+        watched: bool,
+        clear_progress_file_id: UUID,
+        before_commit: Callable[[], Awaitable[None]] | None = None,
+    ) -> WatchState:
+        async def operation() -> WatchState:
+            await self._delete_progress_body(
+                user_id=user_id, file_id=clear_progress_file_id
+            )
+            if self.fail_after_progress_delete:
+                msg = "progress write failed"
+                raise RuntimeError(msg)
+            state = self._apply_manual_watch(
+                user_id=user_id,
+                media_kind=media_kind,
+                media_id=media_id,
+                watched=watched,
+            )
+            if self.fail_after_watch_upsert:
+                msg = "watch write failed"
+                raise RuntimeError(msg)
+            if before_commit is not None:
+                await before_commit()
+            return state
+
+        return await self._run_locked(user_id, operation)
 
     async def clear_watched_override(
         self,
@@ -1201,15 +1506,34 @@ class FakePlaybackRepository:
         media_kind: MediaKind,
         media_id: UUID,
     ) -> WatchState:
-        key = self._watch_key(user_id, media_kind, media_id)
-        row = self.watch_states.get(key)
-        if row is not None and row.source == "manual":
-            del self.watch_states[key]
-        return await self.get_watched(
-            user_id=user_id,
-            media_kind=media_kind,
-            media_id=media_id,
-        )
+        async def operation() -> WatchState:
+            row = self._fresh_watch(user_id, media_kind, media_id)
+            if row is not None and row.source == "manual":
+                has_completed = self._has_completed_progress(
+                    user_id=user_id,
+                    media_kind=media_kind,
+                    media_id=media_id,
+                )
+                now = datetime.now(UTC)
+                self._store_watch(
+                    user_id,
+                    media_kind,
+                    media_id,
+                    row.model_copy(
+                        update={
+                            "source": "derived",
+                            "watched": has_completed,
+                            "watched_at": now if has_completed else None,
+                        }
+                    ),
+                )
+            return await self.get_watched(
+                user_id=user_id,
+                media_kind=media_kind,
+                media_id=media_id,
+            )
+
+        return await self._run_locked(user_id, operation)
 
     async def set_episodes_watched(
         self,
@@ -1218,13 +1542,19 @@ class FakePlaybackRepository:
         episode_ids: list[UUID],
         watched: bool,
     ) -> None:
-        for episode_id in episode_ids:
-            await self.set_watched(
-                user_id=user_id,
-                media_kind=MediaKind.episode,
-                media_id=episode_id,
-                watched=watched,
-            )
+        if not episode_ids:
+            return
+
+        async def operation() -> None:
+            for episode_id in episode_ids:
+                self._apply_manual_watch(
+                    user_id=user_id,
+                    media_kind=MediaKind.episode,
+                    media_id=episode_id,
+                    watched=watched,
+                )
+
+        await self._run_locked(user_id, operation)
 
     async def list_continue(
         self,
@@ -1327,13 +1657,30 @@ class FakeWatchlistRepository:
                 return True
         return False
 
+    async def count_lists(self, *, user_id: UUID) -> int:
+        return sum(1 for row in self.watchlists.values() if row.user_id == user_id)
+
     async def create(
         self,
         *,
         user_id: UUID,
         name: str,
         description: str | None,
+        max_lists: int = 0,
     ):
+        if max_lists > 0:
+            if await self.name_taken(user_id=user_id, name=name):
+                from miramedia.exceptions import ConflictError
+
+                msg = "A watchlist with this name already exists"
+                raise ConflictError(msg)
+            current = await self.count_lists(user_id=user_id)
+            if current >= max_lists:
+                from miramedia.exceptions import UnprocessableEntityError
+
+                msg = f"Maximum of {max_lists} lists per user reached"
+                raise UnprocessableEntityError(msg)
+
         now = datetime.now(UTC)
         row = _FakeWatchlistRow(
             id=uuid.uuid4(),
@@ -1497,6 +1844,7 @@ class FakeWatchlistRepository:
         user_id: UUID,
         media_kind: str,
         media_id: UUID,
+        commit: bool = True,  # noqa: ARG002
     ) -> int:
         removed = 0
         for item_id, item in list(self.items.items()):

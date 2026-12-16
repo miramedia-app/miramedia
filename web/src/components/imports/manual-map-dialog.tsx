@@ -22,10 +22,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
-
-type ManualMapItem = components["schemas"]["ManualMapItem"];
+import { getAShow } from "@/lib/api/gen/endpoints/shows/shows";
+import { listTorrentFiles, mapTorrentFiles } from "@/lib/api/gen/endpoints/torrents/torrents";
+import type { ManualMapItem } from "@/lib/api/gen/models";
 
 type Row = {
   relative_path: string;
@@ -80,10 +79,7 @@ export function ManualMapDialog({
     setMovieLabel("");
     setIsLoading(true);
     try {
-      const { data, error } = await apiClient.GET("/api/v1/torrents/{torrent_id}/files", {
-        params: { path: { torrent_id: torrentId } },
-      });
-      if (error || !data) throw new Error("failed");
+      const data = await listTorrentFiles(torrentId);
       const nextRows: Row[] = (data.files ?? []).map((f) => ({
         relative_path: f.relative_path,
         size: f.size ?? 0,
@@ -102,9 +98,9 @@ export function ManualMapDialog({
       setRows(nextRows);
 
       if (data.media?.media_type === "show") {
-        const { data: show } = await apiClient.GET("/api/v1/shows/{show_id}", {
-          params: { path: { show_id: data.media.media_id } },
-        });
+        // A failed show lookup leaves the episode list empty rather than
+        // failing the whole dialog (unchanged behavior).
+        const show = await getAShow(data.media.media_id).catch(() => undefined);
         const opts: EpisodeOption[] = (show?.seasons ?? [])
           .flatMap((s) =>
             (s.episodes ?? []).map((e) => ({
@@ -169,11 +165,7 @@ export function ManualMapDialog({
           variant: r.variant,
         };
       });
-      const { data, error } = await apiClient.POST("/api/v1/torrents/{torrent_id}/map", {
-        params: { path: { torrent_id: torrentId } },
-        body: { items },
-      });
-      if (error || !data) throw new Error("failed");
+      const data = await mapTorrentFiles(torrentId, { items });
       if (data.failed > 0) {
         toast.error(`${data.mapped} mapped, ${data.failed} failed.`);
       } else {

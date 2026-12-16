@@ -4,10 +4,11 @@ import logging
 import re
 from typing import ClassVar
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.indexers.sites.base import BaseSite, build_magnet
+from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites.base import BaseSite, build_magnet, parse_size_to_bytes
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
@@ -54,7 +55,7 @@ class LimeTorrentsSite(BaseSite):
             log.exception("LimeTorrents search failed")
             return []
 
-        tree = HTMLParser(html)
+        tree = LexborHTMLParser(html)
         rows = tree.css("table.table2 tr")
         if not rows:
             return []
@@ -73,7 +74,7 @@ class LimeTorrentsSite(BaseSite):
 
     _HASH_RE = re.compile(r"/torrent/([A-Fa-f0-9]{40})\.torrent")
 
-    def _parse_row(self, row: Node) -> IndexerQueryResult | None:
+    def _parse_row(self, row: LexborNode) -> IndexerQueryResult | None:
         name_cell = row.css_first("td.tdleft div.tt-name")
         if not name_cell:
             return None
@@ -95,16 +96,12 @@ class LimeTorrentsSite(BaseSite):
 
         size_cell = row.css("td.tdnormal")
         size_text = size_cell[1].text(strip=True) if len(size_cell) > 1 else ""
-        size_bytes = self._parse_size(size_text)
+        size_bytes = parse_size_to_bytes(size_text)
 
-        seeders = 0
         seed_cell = row.css_first("td.tdseed")
-        if seed_cell:
-            seed_text = seed_cell.text(strip=True).replace(",", "")
-            try:
-                seeders = int(seed_text)
-            except ValueError:
-                pass
+        seeders = (
+            parse_seeders(seed_cell.text(strip=True)) if seed_cell is not None else None
+        )
 
         return IndexerQueryResult(
             title=title,
@@ -116,13 +113,3 @@ class LimeTorrentsSite(BaseSite):
             age=0,
             indexer="limetorrents",
         )
-
-    @staticmethod
-    def _parse_size(size_str: str) -> int:
-        match = re.match(r"([\d.]+)\s*(GB|MB|KB|TB)", size_str, re.IGNORECASE)
-        if not match:
-            return 0
-        value = float(match.group(1))
-        unit = match.group(2).upper()
-        multipliers = {"KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
-        return int(value * multipliers.get(unit, 1))

@@ -311,9 +311,7 @@ def test_episode_subtitle_releases_session_before_convert(
     show_service = MagicMock()
     show_service.get_episode = AsyncMock(return_value=MagicMock(number=1))
     show_service.get_season_by_episode = AsyncMock(return_value=MagicMock(number=1))
-    show_service.show_repository.get_show_by_season_id = AsyncMock(
-        return_value=MagicMock()
-    )
+    show_service.get_show_by_season_id = AsyncMock(return_value=MagicMock())
     show_service.get_root_season_directory.return_value = tmp_path
 
     monkeypatch.setattr(

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import types
 import uuid
 from collections.abc import Mapping, Sequence
+
+import pytest
 
 
 def _make_user_manager():
@@ -140,3 +143,222 @@ def test_token_not_logged_when_email_disabled(monkeypatch, caplog):
         f"{warning_records[0].getMessage()!r}"
     )
     assert str(user.id) in warning_records[0].getMessage()
+
+
+def test_password_reset_email_allows_event_loop_progress(monkeypatch):
+    """Blocking delivery must run off the event loop so other coroutines can proceed."""
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+
+    started = threading.Event()
+    proceed = threading.Event()
+    send_active = threading.Event()
+    send_completed = threading.Event()
+    concurrent_during_send = threading.Event()
+
+    def blocking_send_email(**_kwargs: object) -> None:
+        started.set()
+        send_active.set()
+        try:
+            if not proceed.wait(timeout=2.0):
+                msg = "delivery was not released before timeout"
+                raise TimeoutError(msg)
+        finally:
+            send_active.clear()
+            send_completed.set()
+
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        blocking_send_email,
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    token = "loop-progress-token-not-in-logs"
+
+    async def release_when_send_starts() -> None:
+        if not await asyncio.to_thread(started.wait, timeout=2.0):
+            msg = "send did not start before timeout"
+            raise TimeoutError(msg)
+        if send_active.is_set():
+            concurrent_during_send.set()
+        proceed.set()
+
+    async def run_hook() -> None:
+        release_task = asyncio.create_task(release_when_send_starts())
+        try:
+            await manager.on_after_forgot_password(user, token)
+            assert send_completed.is_set(), (
+                "Password-reset delivery must finish before the hook returns"
+            )
+            assert concurrent_during_send.is_set(), (
+                "Expected concurrent coroutine progress while blocking send was active"
+            )
+        finally:
+            proceed.set()
+            await release_task
+
+    try:
+        asyncio.run(run_hook())
+    finally:
+        proceed.set()
+
+
+def test_password_reset_email_disabled_does_not_start_delivery(monkeypatch, caplog):
+    """When resets are disabled, delivery must not start."""
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", False)
+    delivery_started = threading.Event()
+
+    def must_not_run(**_kwargs: object) -> None:
+        delivery_started.set()
+        msg = "send_email must not run when resets are disabled"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        must_not_run,
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    token = "disabled-delivery-token-not-in-logs"
+
+    with caplog.at_level(logging.DEBUG, logger="miramedia.auth.users"):
+        asyncio.run(manager.on_after_forgot_password(user, token))
+
+    assert not delivery_started.is_set()
+    for record in caplog.records:
+        _assert_no_secret_in_log_record(record, token)
+    assert not any(
+        "sent password reset email" in r.getMessage().lower() for r in caplog.records
+    )
+
+
+def test_password_reset_email_failure_propagates(monkeypatch, caplog):
+    """Sender failures must propagate and must not log success."""
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+
+    def failing_send_email(**_kwargs: object) -> None:
+        msg = "smtp delivery failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        failing_send_email,
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    token = "failure-propagation-token-not-in-logs"
+
+    with caplog.at_level(logging.DEBUG, logger="miramedia.auth.users"):
+        with pytest.raises(RuntimeError, match="smtp delivery failed"):
+            asyncio.run(manager.on_after_forgot_password(user, token))
+
+    for record in caplog.records:
+        _assert_no_secret_in_log_record(record, token)
+    assert not any(
+        "sent password reset email" in r.getMessage().lower() for r in caplog.records
+    )
+
+
+def test_password_reset_email_sent_false_when_disabled(monkeypatch):
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", False)
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        lambda **_kwargs: None,
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    asyncio.run(manager.on_after_forgot_password(user, "outcome-token-disabled"))
+    assert manager.password_reset_email_sent is False
+
+
+def test_password_reset_email_sent_true_after_successful_send(monkeypatch):
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        lambda **_kwargs: None,
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    asyncio.run(manager.on_after_forgot_password(user, "outcome-token-success"))
+    assert manager.password_reset_email_sent is True
+
+
+def test_password_reset_email_sent_false_when_send_raises(monkeypatch):
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+
+    def failing_send(**_kwargs: object) -> None:
+        msg = "smtp delivery failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        failing_send,
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    with pytest.raises(RuntimeError, match="smtp delivery failed"):
+        asyncio.run(manager.on_after_forgot_password(user, "outcome-token-failure"))
+    assert manager.password_reset_email_sent is False
+
+
+def test_password_reset_email_sent_clears_after_success_then_disabled(monkeypatch):
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        lambda **_kwargs: None,
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    asyncio.run(manager.on_after_forgot_password(user, "outcome-token-first"))
+    assert manager.password_reset_email_sent is True
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", False)
+    asyncio.run(manager.on_after_forgot_password(user, "outcome-token-second"))
+    assert manager.password_reset_email_sent is False
+
+
+def test_password_reset_email_sent_clears_after_success_then_failure(monkeypatch):
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        lambda **_kwargs: None,
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    asyncio.run(manager.on_after_forgot_password(user, "outcome-token-first"))
+    assert manager.password_reset_email_sent is True
+
+    def failing_send(**_kwargs: object) -> None:
+        msg = "smtp delivery failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        failing_send,
+    )
+    with pytest.raises(RuntimeError, match="smtp delivery failed"):
+        asyncio.run(manager.on_after_forgot_password(user, "outcome-token-second"))
+    assert manager.password_reset_email_sent is False

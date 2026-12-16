@@ -1,0 +1,1273 @@
+{
+  "_comment": "Synthetic import-queue search compatibility corpus shared by tests/test_import_queue_search.py and web/src/hooks/use-imports-search.test.tsx. q is raw (untrimmed) user text.",
+  "folds": [
+    {
+      "name": "ascii",
+      "input": [
+        66,
+        69,
+        84,
+        65
+      ],
+      "output": [
+        98,
+        101,
+        116,
+        97
+      ]
+    },
+    {
+      "name": "sharp s",
+      "input": [
+        223
+      ],
+      "output": [
+        223
+      ]
+    },
+    {
+      "name": "double S",
+      "input": [
+        83,
+        83
+      ],
+      "output": [
+        115,
+        115
+      ]
+    },
+    {
+      "name": "capital dotted I",
+      "input": [
+        304
+      ],
+      "output": [
+        105,
+        775
+      ]
+    },
+    {
+      "name": "capital I",
+      "input": [
+        73
+      ],
+      "output": [
+        105
+      ]
+    },
+    {
+      "name": "dotless i",
+      "input": [
+        305
+      ],
+      "output": [
+        305
+      ]
+    },
+    {
+      "name": "capital sigma",
+      "input": [
+        931
+      ],
+      "output": [
+        963
+      ]
+    },
+    {
+      "name": "final sigma",
+      "input": [
+        962
+      ],
+      "output": [
+        962
+      ]
+    },
+    {
+      "name": "ohm sign",
+      "input": [
+        8486
+      ],
+      "output": [
+        969
+      ]
+    },
+    {
+      "name": "capital omega",
+      "input": [
+        937
+      ],
+      "output": [
+        969
+      ]
+    },
+    {
+      "name": "kelvin sign",
+      "input": [
+        8490
+      ],
+      "output": [
+        107
+      ]
+    },
+    {
+      "name": "angstrom sign",
+      "input": [
+        8491
+      ],
+      "output": [
+        229
+      ]
+    },
+    {
+      "name": "ffi ligature",
+      "input": [
+        64259
+      ],
+      "output": [
+        64259
+      ]
+    },
+    {
+      "name": "fi ligature",
+      "input": [
+        64257
+      ],
+      "output": [
+        64257
+      ]
+    },
+    {
+      "name": "precomposed E acute",
+      "input": [
+        201
+      ],
+      "output": [
+        233
+      ]
+    },
+    {
+      "name": "combining e acute",
+      "input": [
+        101,
+        769
+      ],
+      "output": [
+        101,
+        769
+      ]
+    },
+    {
+      "name": "Istanbul with dotted I",
+      "input": [
+        304,
+        115,
+        116,
+        97,
+        110,
+        98,
+        117,
+        108
+      ],
+      "output": [
+        105,
+        775,
+        115,
+        116,
+        97,
+        110,
+        98,
+        117,
+        108
+      ]
+    },
+    {
+      "name": "non-BMP",
+      "input": [
+        65536
+      ],
+      "output": [
+        65536
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "name": "absent",
+      "raw": null,
+      "needle": null
+    },
+    {
+      "name": "empty",
+      "raw": "",
+      "needle": null
+    },
+    {
+      "name": "spaces",
+      "raw": "   ",
+      "needle": null
+    },
+    {
+      "name": "tab and LF",
+      "raw": "\t\n",
+      "needle": null
+    },
+    {
+      "name": "NBSP",
+      "raw": "\u00a0",
+      "needle": null
+    },
+    {
+      "name": "BOM",
+      "raw": "\ufeff",
+      "needle": null
+    },
+    {
+      "name": "every ECMA trim code point",
+      "raw": "\t\n\u000b\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
+      "needle": null
+    },
+    {
+      "name": "padded",
+      "raw": "  Beta  ",
+      "needle": "beta"
+    },
+    {
+      "name": "internal spaces kept",
+      "raw": " Some  Beta\t",
+      "needle": "some  beta"
+    },
+    {
+      "name": "leading information separators kept",
+      "raw": "\u001c\u001e\u001fX",
+      "needle": "\u001c\u001e\u001fx"
+    },
+    {
+      "name": "zero-width space is not whitespace",
+      "raw": "\u200b",
+      "needle": "\u200b"
+    },
+    {
+      "name": "capital dotted I expands",
+      "raw": "\u0130",
+      "needle": "i\u0307"
+    }
+  ],
+  "matches": [
+    {
+      "name": "torrent title",
+      "item": {
+        "kind": "torrent",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "entry": {
+          "torrent_id": "00000000-0000-4000-8000-000000000001",
+          "torrent_title": "Some.BETA.Release",
+          "torrent_status": 1,
+          "source_dir": "",
+          "media": null,
+          "progress": {
+            "total": 1,
+            "imported": 0,
+            "failed": 1,
+            "ambiguous": 0,
+            "pending": 0,
+            "last_error": null,
+            "last_attempt_at": "2026-01-02T03:04:05Z"
+          },
+          "files": []
+        },
+        "backoff_seconds": null
+      },
+      "q": "beta",
+      "expected": true
+    },
+    {
+      "name": "torrent title mixed case",
+      "item": {
+        "kind": "torrent",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "entry": {
+          "torrent_id": "00000000-0000-4000-8000-000000000001",
+          "torrent_title": "some.beta.release",
+          "torrent_status": 1,
+          "source_dir": "",
+          "media": null,
+          "progress": {
+            "total": 1,
+            "imported": 0,
+            "failed": 1,
+            "ambiguous": 0,
+            "pending": 0,
+            "last_error": null,
+            "last_attempt_at": "2026-01-02T03:04:05Z"
+          },
+          "files": []
+        },
+        "backoff_seconds": null
+      },
+      "q": "BeTa",
+      "expected": true
+    },
+    {
+      "name": "torrent media name",
+      "item": {
+        "kind": "torrent",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "entry": {
+          "torrent_id": "00000000-0000-4000-8000-000000000001",
+          "torrent_title": "Release",
+          "torrent_status": 1,
+          "source_dir": "",
+          "media": {
+            "media_type": "show",
+            "media_id": "00000000-0000-4000-8000-000000000002",
+            "media_name": "Planet Show",
+            "media_year": null,
+            "metadata_provider": "",
+            "seasons": null,
+            "episodes": null
+          },
+          "progress": {
+            "total": 1,
+            "imported": 0,
+            "failed": 1,
+            "ambiguous": 0,
+            "pending": 0,
+            "last_error": null,
+            "last_attempt_at": "2026-01-02T03:04:05Z"
+          },
+          "files": []
+        },
+        "backoff_seconds": null
+      },
+      "q": "plan",
+      "expected": true
+    },
+    {
+      "name": "torrent null media keeps title match",
+      "item": {
+        "kind": "torrent",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "entry": {
+          "torrent_id": "00000000-0000-4000-8000-000000000001",
+          "torrent_title": "Orbit.Release",
+          "torrent_status": 1,
+          "source_dir": "",
+          "media": null,
+          "progress": {
+            "total": 1,
+            "imported": 0,
+            "failed": 1,
+            "ambiguous": 0,
+            "pending": 0,
+            "last_error": null,
+            "last_attempt_at": "2026-01-02T03:04:05Z"
+          },
+          "files": []
+        },
+        "backoff_seconds": null
+      },
+      "q": "orbit",
+      "expected": true
+    },
+    {
+      "name": "torrent null media does not match",
+      "item": {
+        "kind": "torrent",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "entry": {
+          "torrent_id": "00000000-0000-4000-8000-000000000001",
+          "torrent_title": "Orbit.Release",
+          "torrent_status": 1,
+          "source_dir": "",
+          "media": null,
+          "progress": {
+            "total": 1,
+            "imported": 0,
+            "failed": 1,
+            "ambiguous": 0,
+            "pending": 0,
+            "last_error": null,
+            "last_attempt_at": "2026-01-02T03:04:05Z"
+          },
+          "files": []
+        },
+        "backoff_seconds": null
+      },
+      "q": "zzz",
+      "expected": false
+    },
+    {
+      "name": "torrent excludes source dir",
+      "item": {
+        "kind": "torrent",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "entry": {
+          "torrent_id": "00000000-0000-4000-8000-000000000001",
+          "torrent_title": "Release",
+          "torrent_status": 1,
+          "source_dir": "/synthetic/needle",
+          "media": {
+            "media_type": "show",
+            "media_id": "00000000-0000-4000-8000-000000000002",
+            "media_name": "Show",
+            "media_year": null,
+            "metadata_provider": "",
+            "seasons": null,
+            "episodes": null
+          },
+          "progress": {
+            "total": 1,
+            "imported": 0,
+            "failed": 1,
+            "ambiguous": 0,
+            "pending": 0,
+            "last_error": null,
+            "last_attempt_at": "2026-01-02T03:04:05Z"
+          },
+          "files": []
+        },
+        "backoff_seconds": null
+      },
+      "q": "needle",
+      "expected": false
+    },
+    {
+      "name": "torrent excludes files and errors",
+      "item": {
+        "kind": "torrent",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "entry": {
+          "torrent_id": "00000000-0000-4000-8000-000000000001",
+          "torrent_title": "Release",
+          "torrent_status": 1,
+          "source_dir": "",
+          "media": {
+            "media_type": "show",
+            "media_id": "00000000-0000-4000-8000-000000000002",
+            "media_name": "Show",
+            "media_year": null,
+            "metadata_provider": "",
+            "seasons": null,
+            "episodes": null
+          },
+          "progress": {
+            "total": 1,
+            "imported": 0,
+            "failed": 1,
+            "ambiguous": 0,
+            "pending": 0,
+            "last_error": "needle",
+            "last_attempt_at": "2026-01-02T03:04:05Z"
+          },
+          "files": [
+            {
+              "media_label": "needle label",
+              "variant": "Variant",
+              "quality": 3,
+              "import_status": "failed_no_match",
+              "import_error": "needle error",
+              "last_attempt_at": null,
+              "imported_at": null,
+              "attempt_count": 0
+            }
+          ]
+        },
+        "backoff_seconds": null
+      },
+      "q": "needle",
+      "expected": false
+    },
+    {
+      "name": "media name",
+      "item": {
+        "kind": "media",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "media_type": "movie",
+        "media_name": "Planet Film",
+        "media_year": null,
+        "torrent_title": "",
+        "source_dir": "",
+        "imported_at": "2026-01-02T03:04:05Z",
+        "progress": {
+          "total": 1,
+          "imported": 1,
+          "failed": 0,
+          "ambiguous": 0,
+          "pending": 0,
+          "last_error": null,
+          "last_attempt_at": null
+        },
+        "files": []
+      },
+      "q": "planet",
+      "expected": true
+    },
+    {
+      "name": "media torrent title",
+      "item": {
+        "kind": "media",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "media_type": "movie",
+        "media_name": "Film",
+        "media_year": null,
+        "torrent_title": "Film.Release.NEEDLE",
+        "source_dir": "",
+        "imported_at": "2026-01-02T03:04:05Z",
+        "progress": {
+          "total": 1,
+          "imported": 1,
+          "failed": 0,
+          "ambiguous": 0,
+          "pending": 0,
+          "last_error": null,
+          "last_attempt_at": null
+        },
+        "files": []
+      },
+      "q": "needle",
+      "expected": true
+    },
+    {
+      "name": "media empty torrent title",
+      "item": {
+        "kind": "media",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "media_type": "movie",
+        "media_name": "Film",
+        "media_year": null,
+        "torrent_title": "",
+        "source_dir": "",
+        "imported_at": "2026-01-02T03:04:05Z",
+        "progress": {
+          "total": 1,
+          "imported": 1,
+          "failed": 0,
+          "ambiguous": 0,
+          "pending": 0,
+          "last_error": null,
+          "last_attempt_at": null
+        },
+        "files": []
+      },
+      "q": "needle",
+      "expected": false
+    },
+    {
+      "name": "media excludes source dir and files",
+      "item": {
+        "kind": "media",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "media_type": "movie",
+        "media_name": "Film",
+        "media_year": null,
+        "torrent_title": "Film.Release",
+        "source_dir": "/synthetic/needle",
+        "imported_at": "2026-01-02T03:04:05Z",
+        "progress": {
+          "total": 1,
+          "imported": 1,
+          "failed": 0,
+          "ambiguous": 0,
+          "pending": 0,
+          "last_error": null,
+          "last_attempt_at": null
+        },
+        "files": [
+          {
+            "media_label": "needle",
+            "variant": "Variant",
+            "quality": 3,
+            "import_status": "failed_no_match",
+            "import_error": null,
+            "last_attempt_at": null,
+            "imported_at": null,
+            "attempt_count": 0
+          }
+        ]
+      },
+      "q": "needle",
+      "expected": false
+    },
+    {
+      "name": "integrity media title",
+      "item": {
+        "kind": "integrity",
+        "id": "integrity:show:00000000-0000-4000-8000-000000000001",
+        "mismatch": {
+          "file_id": "00000000-0000-4000-8000-000000000001",
+          "media_type": "show",
+          "media_title": "Needle Show",
+          "episode": null,
+          "path": "/synthetic/a.mkv",
+          "quality": 3,
+          "variant_tag": "",
+          "import_error": "Synthetic hash mismatch",
+          "detected_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "q": "needle",
+      "expected": true
+    },
+    {
+      "name": "integrity path",
+      "item": {
+        "kind": "integrity",
+        "id": "integrity:show:00000000-0000-4000-8000-000000000001",
+        "mismatch": {
+          "file_id": "00000000-0000-4000-8000-000000000001",
+          "media_type": "show",
+          "media_title": "Show",
+          "episode": null,
+          "path": "/synthetic/Needle.mkv",
+          "quality": 3,
+          "variant_tag": "",
+          "import_error": "Synthetic hash mismatch",
+          "detected_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "q": "needle",
+      "expected": true
+    },
+    {
+      "name": "integrity null path does not match",
+      "item": {
+        "kind": "integrity",
+        "id": "integrity:show:00000000-0000-4000-8000-000000000001",
+        "mismatch": {
+          "file_id": "00000000-0000-4000-8000-000000000001",
+          "media_type": "show",
+          "media_title": "Show",
+          "episode": null,
+          "path": null,
+          "quality": 3,
+          "variant_tag": "",
+          "import_error": "Synthetic hash mismatch",
+          "detected_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "q": "needle",
+      "expected": false
+    },
+    {
+      "name": "integrity null path keeps title match",
+      "item": {
+        "kind": "integrity",
+        "id": "integrity:show:00000000-0000-4000-8000-000000000001",
+        "mismatch": {
+          "file_id": "00000000-0000-4000-8000-000000000001",
+          "media_type": "show",
+          "media_title": "Show",
+          "episode": null,
+          "path": null,
+          "quality": 3,
+          "variant_tag": "",
+          "import_error": "Synthetic hash mismatch",
+          "detected_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "q": "show",
+      "expected": true
+    },
+    {
+      "name": "integrity excludes episode error variant and file id",
+      "item": {
+        "kind": "integrity",
+        "id": "integrity:show:00000000-0000-4000-8000-000000000001",
+        "mismatch": {
+          "file_id": "00000000-0000-4000-8000-000000000001",
+          "media_type": "show",
+          "media_title": "Show",
+          "episode": "S01E01",
+          "path": "/synthetic/a.mkv",
+          "quality": 3,
+          "variant_tag": "needle",
+          "import_error": "needle",
+          "detected_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "q": "s01e01",
+      "expected": false
+    },
+    {
+      "name": "integrity excludes file id",
+      "item": {
+        "kind": "integrity",
+        "id": "integrity:show:00000000-0000-4000-8000-000000000001",
+        "mismatch": {
+          "file_id": "00000000-0000-4000-8000-000000000001",
+          "media_type": "show",
+          "media_title": "Show",
+          "episode": null,
+          "path": "/synthetic/a.mkv",
+          "quality": 3,
+          "variant_tag": "",
+          "import_error": "Synthetic hash mismatch",
+          "detected_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "q": "00000000-0000-4000-8000",
+      "expected": false
+    },
+    {
+      "name": "scan detected name",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "Needle Dir",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "needle",
+      "expected": true
+    },
+    {
+      "name": "scan directory",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/Needle",
+        "result": {
+          "directory": "/synthetic/Needle",
+          "detected_name": "Dir",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "needle",
+      "expected": true
+    },
+    {
+      "name": "scan excludes library imported name candidates files error",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "Dir",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "needle",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [
+            {
+              "media_type": "movie",
+              "media_id": "00000000-0000-4000-8000-000000000002",
+              "media_name": "needle",
+              "media_year": null,
+              "confidence": 0.0,
+              "breakdown": null
+            }
+          ],
+          "provider_candidates": [],
+          "files": [
+            {
+              "relative_path": "needle.mkv",
+              "size": 0,
+              "is_video": false
+            }
+          ],
+          "status": "pending",
+          "imported_name": "needle",
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": "needle"
+        }
+      },
+      "q": "needle",
+      "expected": false
+    },
+    {
+      "name": "literal percent matches percent",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "100% Done",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "%",
+      "expected": true
+    },
+    {
+      "name": "literal percent is not a wildcard",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "Done",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "%",
+      "expected": false
+    },
+    {
+      "name": "literal underscore matches underscore",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "a_b",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "_",
+      "expected": true
+    },
+    {
+      "name": "literal underscore is not a wildcard",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/x",
+        "result": {
+          "directory": "/synthetic/x",
+          "detected_name": "ab",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "a_b",
+      "expected": false
+    },
+    {
+      "name": "literal backslash matches backslash",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "a\\b",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "\\",
+      "expected": true
+    },
+    {
+      "name": "literal backslash is not an escape",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "a%b",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "\\%",
+      "expected": false
+    },
+    {
+      "name": "no match across field boundary",
+      "item": {
+        "kind": "scan",
+        "id": "bar",
+        "result": {
+          "directory": "bar",
+          "detected_name": "foo",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "obar",
+      "expected": false
+    },
+    {
+      "name": "precomposed e acute does not match plain e",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "Caf\u00e9",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "cafe",
+      "expected": false
+    },
+    {
+      "name": "combining acute does not equal precomposed",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "Cafe\u0301",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "caf\u00e9",
+      "expected": false
+    },
+    {
+      "name": "precomposed acute mixed case",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "CAF\u00c9",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "caf\u00e9",
+      "expected": true
+    },
+    {
+      "name": "sharp s does not match ss",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "Stra\u00dfe",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "strasse",
+      "expected": false
+    },
+    {
+      "name": "final sigma does not match sigma",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "\u03bf\u03b4\u03bf\u03c2",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "\u03c3",
+      "expected": false
+    },
+    {
+      "name": "capital dotted I matches its expansion",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "\u0130stanbul",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "i\u0307stanbul",
+      "expected": true
+    },
+    {
+      "name": "capital dotted I query folds the same way",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "\u0130stanbul",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "\u0130STANBUL",
+      "expected": true
+    },
+    {
+      "name": "capital dotted I expansion does not match plain i",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "\u0130stanbul",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "istanbul",
+      "expected": false
+    },
+    {
+      "name": "kelvin sign folds to k",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "\u212aelvin",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "kel",
+      "expected": true
+    },
+    {
+      "name": "non-BMP character",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "x\ud800\udc00y",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "\ud800\udc00y",
+      "expected": true
+    },
+    {
+      "name": "padded query",
+      "item": {
+        "kind": "scan",
+        "id": "/synthetic/a",
+        "result": {
+          "directory": "/synthetic/a",
+          "detected_name": "Some Beta",
+          "detected_year": null,
+          "media_type_hint": null,
+          "library_name": "lib",
+          "size_bytes": 0,
+          "file_count": 0,
+          "candidates": [],
+          "provider_candidates": [],
+          "files": [],
+          "status": "pending",
+          "imported_name": null,
+          "imported_media_id": null,
+          "imported_media_type": null,
+          "import_error": null
+        }
+      },
+      "q": "  Beta  ",
+      "expected": true
+    }
+  ]
+}

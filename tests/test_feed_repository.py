@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from miramedia.feeds.repository import (
     _IDENTITY_LOOKUP_CHUNK_SIZE,
@@ -15,6 +16,7 @@ from miramedia.feeds.repository import (
     FeedObservationInsert,
     FeedRepository,
     feed_item_identity,
+    poll_retry_backoff_seconds,
 )
 from miramedia.feeds.schemas import FeedDecision, FeedEnvelope
 from miramedia.indexers.schemas import IndexerQueryResult
@@ -208,6 +210,136 @@ def test_lookup_existing_identities_deduplicates_input_values():
 
     assert existing == {FeedItemIdentity("guid", "dup")}
     assert session.execute_calls == 1
+
+
+@pytest.mark.parametrize(
+    ("failure_count", "expected_seconds"),
+    [
+        (1, 60),
+        (2, 120),
+        (3, 240),
+        (7, 3600),
+        (100, 3600),
+    ],
+)
+def test_poll_retry_backoff_seconds_clamps_exponent(failure_count, expected_seconds):
+    assert poll_retry_backoff_seconds(failure_count) == expected_seconds
+
+
+def test_claim_source_sql_filters_due_sources_and_orders_fairly():
+    session = _ClaimCaptureSession()
+    repo = FeedRepository(session)  # type: ignore[arg-type]
+    _run(repo.claim_source("worker-1"))
+    assert session.claim_sql is not None
+    sql = session.claim_sql.lower()
+    assert "next_poll_at is null or next_poll_at <= now()" in sql.replace("\n", " ")
+    assert "order by next_poll_at nulls first" in sql
+    assert "last_success_at nulls first" in sql
+    assert ", id" in sql or " id\n" in sql
+    assert "for update skip locked" in sql
+
+
+def test_record_poll_hold_returns_false_for_stale_owner():
+    session = _UpdateCaptureSession(rowcount=0)
+    repo = FeedRepository(session)  # type: ignore[arg-type]
+    applied = _run(
+        repo.record_poll_hold(
+            uuid4(),
+            lease_owner="stale",
+            reason="HTTP 503",
+        )
+    )
+    assert applied is False
+
+
+def test_record_poll_hold_requires_lease_owner():
+    session = _UpdateCaptureSession()
+    repo = FeedRepository(session)  # type: ignore[arg-type]
+    source_id = uuid4()
+    _run(
+        repo.record_poll_hold(
+            source_id,
+            lease_owner="owner-a",
+            reason="HTTP 503",
+        )
+    )
+    compiled = session.last_update.compile(dialect=postgresql.dialect())
+    sql = str(compiled).lower()
+    assert "lease_owner" in sql
+    assert "next_poll_at" in sql
+    assert "consecutive_failures" in sql
+
+
+def test_record_poll_success_sets_next_poll_at():
+    session = _UpdateCaptureSession()
+    repo = FeedRepository(session)  # type: ignore[arg-type]
+    source_id = uuid4()
+    _run(
+        repo.record_poll_success(
+            source_id,
+            lease_owner="owner-a",
+            watermark_pub_date=None,
+            watermark_guid=None,
+        )
+    )
+    compiled = session.last_update.compile(dialect=postgresql.dialect())
+    sql = str(compiled).lower()
+    assert "next_poll_at" in sql
+    assert "consecutive_failures" in sql
+
+
+def test_record_poll_hold_without_increment_still_schedules_backoff():
+    session = _UpdateCaptureSession()
+    repo = FeedRepository(session)  # type: ignore[arg-type]
+    source_id = uuid4()
+    _run(
+        repo.record_poll_hold(
+            source_id,
+            lease_owner="owner-a",
+            reason="lease lost after fetch",
+            increment_failures=False,
+        )
+    )
+    compiled = session.last_update.compile(dialect=postgresql.dialect())
+    sql = str(compiled).lower()
+    assert "next_poll_at" in sql
+    assert "consecutive_failures + 1" not in sql
+
+
+class _ClaimCaptureSession:
+    def __init__(self) -> None:
+        self.claim_sql: str | None = None
+        self._source_id = uuid4()
+
+    async def execute(self, stmt):
+        compiled = str(stmt)
+        if "FOR UPDATE SKIP LOCKED" in compiled:
+            self.claim_sql = compiled
+            return SimpleNamespace(first=lambda: (self._source_id,))
+        if "UPDATE" in compiled.upper():
+            return SimpleNamespace()
+        msg = f"unexpected statement: {compiled}"
+        raise AssertionError(msg)
+
+    async def get(self, _model, _source_id):
+        return SimpleNamespace(
+            id=_source_id,
+            backend="jackett",
+            indexer_key="idx",
+            protocol="torznab",
+            watermark_pub_date=None,
+            watermark_guid=None,
+        )
+
+
+class _UpdateCaptureSession:
+    def __init__(self, rowcount: int = 1) -> None:
+        self.last_update = None
+        self._rowcount = rowcount
+
+    async def execute(self, stmt):
+        self.last_update = stmt
+        return SimpleNamespace(rowcount=self._rowcount)
 
 
 @pytest.mark.parametrize(

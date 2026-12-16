@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from miramedia.core.schemas import ResponseModel
 from miramedia.file_status import ImportOutcome
 from miramedia.storage.states import DisplayedHealthState, ListFilterState
 from miramedia.torrents.schemas import Quality
@@ -25,7 +26,7 @@ MISSING_SUMMARY_NOTE = (
 )
 
 
-class StorageHealthLibraryProbe(BaseModel):
+class StorageHealthLibraryProbe(ResponseModel):
     name: str
     kind: StorageMediaType
     path: str
@@ -33,7 +34,7 @@ class StorageHealthLibraryProbe(BaseModel):
     error: str | None = None
 
 
-class StorageVolume(BaseModel):
+class StorageVolume(ResponseModel):
     label: str
     path: str
     total_bytes: int | None = None
@@ -42,7 +43,7 @@ class StorageVolume(BaseModel):
     error: str | None = None
 
 
-class StorageHealthCounts(BaseModel):
+class StorageHealthCounts(ResponseModel):
     imported: int
     healthy: int
     unknown: int
@@ -52,7 +53,7 @@ class StorageHealthCounts(BaseModel):
     missing: None = None
 
 
-class StorageHealthSummary(BaseModel):
+class StorageHealthSummary(ResponseModel):
     generated_at: datetime
     integrity_check_enabled: bool
     integrity_check_interval_hours: int
@@ -63,7 +64,7 @@ class StorageHealthSummary(BaseModel):
     volumes: list[StorageVolume]
 
 
-class StorageHealthFile(BaseModel):
+class StorageHealthFile(ResponseModel):
     file_id: UUID
     media_type: StorageMediaType
     media_id: UUID
@@ -82,7 +83,7 @@ class StorageHealthFile(BaseModel):
     path: str | None
 
 
-class PaginatedStorageHealthFiles(BaseModel):
+class PaginatedStorageHealthFiles(ResponseModel):
     items: list[StorageHealthFile]
     total: int
     offset: int

@@ -100,6 +100,11 @@ async def _restore_committed_mutation_snapshot(
     from miramedia.auth.users import apply_mutable_transport_settings
 
     apply_mutable_transport_settings()
+    from miramedia.notifications.provider_snapshot import (
+        publish_provider_build_snapshot,
+    )
+
+    publish_provider_build_snapshot(rollback_revision)
     set_local_committed_revision(rollback_revision)
     publish_settings_revision_changed(rollback_revision)
     return rollback_revision
@@ -207,6 +212,11 @@ async def execute_settings_mutation(
                         SETTINGS_MUTATION_FAILED_DETAIL
                     ) from apply_exc
             else:
+                from miramedia.notifications.provider_snapshot import (
+                    publish_provider_build_snapshot,
+                )
+
+                publish_provider_build_snapshot(committed_revision)
                 _mutation_epoch += 1
                 set_local_committed_revision(committed_revision)
                 publish_settings_revision_changed(committed_revision)

@@ -13,8 +13,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from miramedia.core.schemas import ResponseModel
 from miramedia.torrents.schemas import (
     ImportFileDetail,
     ImportProgress,
@@ -27,14 +28,14 @@ from miramedia.torrents.schemas import (
 # --- Fuzzy-match breakdown (shared by scan + manual-parse candidates) ---------
 
 
-class MatchBreakdown(BaseModel):
+class MatchBreakdown(ResponseModel):
     """Why a fuzzy-match candidate scored what it did.
 
     Surfaced in the UI as a "why this match?" tooltip. Mirrors the dict
     returned by ``find_candidate_media_matches``.
     """
 
-    overlap_words: list[str] = []
+    overlap_words: list[str] = Field(default_factory=list)
     media_word_count: int = 0
     title_word_count: int = 0
     base_score: float = 0.0
@@ -44,7 +45,7 @@ class MatchBreakdown(BaseModel):
 # --- Library scan candidates / results ----------------------------------------
 
 
-class ScanSourceFile(BaseModel):
+class ScanSourceFile(ResponseModel):
     """A file on disk inside a scanned directory."""
 
     relative_path: str
@@ -52,7 +53,7 @@ class ScanSourceFile(BaseModel):
     is_video: bool = False
 
 
-class ScanCandidate(BaseModel):
+class ScanCandidate(ResponseModel):
     """A possible existing-library media match for a scanned directory."""
 
     media_type: MediaType
@@ -63,7 +64,7 @@ class ScanCandidate(BaseModel):
     breakdown: MatchBreakdown | None = None
 
 
-class ScanProviderCandidate(BaseModel):
+class ScanProviderCandidate(ResponseModel):
     """A metadata-provider search hit for a scanned directory with no (strong)
     existing-library match. Picking one creates the media in the DB, then
     imports the directory into it."""
@@ -80,7 +81,7 @@ class ScanProviderCandidate(BaseModel):
     breakdown: MatchBreakdown | None = None
 
 
-class ScanResult(BaseModel):
+class ScanResult(ResponseModel):
     """One unimported directory found during a library scan."""
 
     directory: str
@@ -90,9 +91,9 @@ class ScanResult(BaseModel):
     library_name: str
     size_bytes: int = 0
     file_count: int = 0
-    candidates: list[ScanCandidate] = []
-    provider_candidates: list[ScanProviderCandidate] = []
-    files: list[ScanSourceFile] = []
+    candidates: list[ScanCandidate] = Field(default_factory=list)
+    provider_candidates: list[ScanProviderCandidate] = Field(default_factory=list)
+    files: list[ScanSourceFile] = Field(default_factory=list)
     # "pending" until imported; "imported" once it finished successfully;
     # "failed" if the import was attempted but did not succeed. The row stays
     # in the imports list either way (finished vs needs-attention).
@@ -111,7 +112,7 @@ class ScanResponse(BaseModel):
 # --- Manual torrent-add parse candidates --------------------------------------
 
 
-class ManualParseCandidate(BaseModel):
+class ManualParseCandidate(ResponseModel):
     """A possible media match for a manually-added torrent."""
 
     media_type: MediaType
@@ -122,7 +123,7 @@ class ManualParseCandidate(BaseModel):
     breakdown: MatchBreakdown | None = None
 
 
-class ManualParseResponse(BaseModel):
+class ManualParseResponse(ResponseModel):
     """Result of parsing a magnet link or .torrent file."""
 
     download_token: uuid.UUID
@@ -140,7 +141,7 @@ class ImportTab(StrEnum):
     all = "all"
 
 
-class TorrentImportItem(BaseModel):
+class TorrentImportItem(ResponseModel):
     """Import row backed by a torrent + its per-file import progress."""
 
     kind: Literal["torrent"] = "torrent"
@@ -149,7 +150,7 @@ class TorrentImportItem(BaseModel):
     backoff_seconds: int | None = None
 
 
-class ScanImportItem(BaseModel):
+class ScanImportItem(ResponseModel):
     """Import row backed by a directory found in a library root."""
 
     kind: Literal["scan"] = "scan"
@@ -157,7 +158,7 @@ class ScanImportItem(BaseModel):
     result: ScanResult
 
 
-class MediaImportItem(BaseModel):
+class MediaImportItem(ResponseModel):
     """A finished import whose torrent has been cleaned up.
 
     With ``cleanup_after_import`` the torrent row is deleted on success, which
@@ -181,7 +182,7 @@ class MediaImportItem(BaseModel):
     files: list[ImportFileDetail]
 
 
-class IntegrityImportItem(BaseModel):
+class IntegrityImportItem(ResponseModel):
     """An imported library file the integrity audit flagged as corrupt.
 
     Superuser-only: excluded from the queue page/counts for ordinary users at
@@ -201,14 +202,14 @@ ImportItem = Annotated[
 ]
 
 
-class PaginatedImports(BaseModel):
+class PaginatedImports(ResponseModel):
     items: list[ImportItem]
     total: int
     offset: int
     limit: int
 
 
-class ImportCounts(BaseModel):
+class ImportCounts(ResponseModel):
     review: int = 0
     retry: int = 0
     done: int = 0
@@ -245,7 +246,7 @@ class ResolveRequest(BaseModel):
     metadata_provider: str | None = None
 
 
-class ResolveResult(BaseModel):
+class ResolveResult(ResponseModel):
     ok: bool
     detail: str = ""
 
@@ -259,6 +260,16 @@ class ResolveImportTaskPayload(BaseModel):
 
     body: ResolveRequest
     scan_claim_token: str | None = None
+
+
+class IgnoredImportPathRead(ResponseModel):
+    """One library-scan path the operator chose to ignore forever."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    path: str
+    created_at: datetime
 
 
 class IgnoreRequest(BaseModel):
@@ -277,7 +288,7 @@ class ScanRunState(StrEnum):
     error = "error"
 
 
-class ScanRunStatus(BaseModel):
+class ScanRunStatus(ResponseModel):
     state: ScanRunState = ScanRunState.idle
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -285,6 +296,6 @@ class ScanRunStatus(BaseModel):
     last_error: str | None = None
 
 
-class ScanTriggerResult(BaseModel):
+class ScanTriggerResult(ResponseModel):
     state: ScanRunState
     detail: str = ""

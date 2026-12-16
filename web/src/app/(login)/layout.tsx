@@ -4,7 +4,7 @@ import { Logo } from "@/components/logo";
 import { Separator } from "@/components/ui/separator";
 
 export default function LoginLayout({ children }: { children: React.ReactNode }) {
-  const version = process.env.NEXT_PUBLIC_VERSION || "dev";
+  const version = process.env.NEXT_PUBLIC_VERSION;
   return (
     <div className="grid min-h-svh lg:grid-cols-2">
       <div className="flex flex-col gap-4 p-6 md:p-10">

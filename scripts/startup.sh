@@ -2,6 +2,21 @@
 set -eEuo pipefail # fail if any errors are encountered
 
 # This script is used to start the MiraMedia service.
+# Optional first argument: `api` (default) or `scheduler`.
+
+ROLE="${1:-api}"
+if [ "$#" -gt 0 ]; then
+    shift
+fi
+
+case "$ROLE" in
+    api|scheduler) ;;
+    *)
+        echo "ERROR: Unknown startup mode: $ROLE" >&2
+        echo "Supported modes: api (default), scheduler" >&2
+        exit 1
+        ;;
+esac
 
 # Initialize config if it doesn't exist
 CONFIG_DIR=${MIRAMEDIA_CONFIG_DIR:-${CONFIG_DIR:-/app/config}}
@@ -83,6 +98,74 @@ else
     echo "Note: Ensure your host volumes are manually set to the correct permissions."
 fi
 
+_start_browser_prerequisites() {
+    # Start a virtual display for the Cloudflare bypass (headful browser in container)
+    if [ -z "${DISPLAY:-}" ] && command -v Xvfb > /dev/null 2>&1; then
+        # A crashed Xvfb leaves a stale lock (/tmp/.X99-lock + the X11 socket) behind.
+        # /tmp survives a `docker restart` (restart != recreate), so without this the
+        # new Xvfb sees :99 "in use", exits instantly, and the headful browser can
+        # never open its DevTools port — the bypass then just loops "version probe
+        # failed; Connection refused" until every solve times out. Clear it first so
+        # the display always comes back cleanly on restart.
+        # XVFB_SOCKET_DIR and XVFB_READY_TIMEOUT_S exist for tests (temp socket
+        # dir, short wait); production uses the defaults.
+        xvfb_socket="${XVFB_SOCKET_DIR:-/tmp/.X11-unix}/X99"
+        rm -f /tmp/.X99-lock "$xvfb_socket" 2>/dev/null || true
+        echo "Starting Xvfb virtual display..."
+        Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp -ac &
+        xvfb_pid=$!
+        xvfb_ready=0
+        xvfb_deadline=$((SECONDS + ${XVFB_READY_TIMEOUT_S:-10}))
+        while [ "$SECONDS" -lt "$xvfb_deadline" ]; do
+            if [ -e "$xvfb_socket" ]; then
+                xvfb_ready=1
+                break
+            fi
+            if ! kill -0 "$xvfb_pid" 2>/dev/null; then
+                break
+            fi
+            sleep 0.1
+        done
+        if [ "$xvfb_ready" -eq 1 ]; then
+            export DISPLAY=:99
+        elif kill -0 "$xvfb_pid" 2>/dev/null; then
+            # Still starting (slow host): use it once it is up rather than never.
+            echo "WARNING: Xvfb is not ready yet; continuing with DISPLAY=:99" >&2
+            export DISPLAY=:99
+        else
+            echo "WARNING: Xvfb did not become ready; browser-based Cloudflare bypass is unavailable" >&2
+        fi
+    fi
+
+    # Start a per-container dbus session bus. Chromium probes dbus on launch and
+    # loops on retries for ~25s before giving up when no bus is reachable, which
+    # causes the cloudflare bypass to time out waiting for the DevTools port.
+    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-launch > /dev/null 2>&1; then
+        echo "Starting dbus session bus..."
+        eval "$(dbus-launch --sh-syntax)"
+        export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
+    fi
+}
+
+if [ "$ROLE" = "scheduler" ]; then
+    echo "Scheduler mode: skipping DB migrations."
+    echo "The API service runs migrations. Start this container only after the"
+    echo "API healthcheck passes (startup order — not proof every subsystem is healthy)."
+    echo ""
+    echo "Supported upgrade order:"
+    echo "  1. Stop and drain the old scheduler."
+    echo "  2. Upgrade/recreate the API and wait for migrations + healthcheck."
+    echo "  3. Start the scheduler at the same application version."
+    echo ""
+    _start_browser_prerequisites
+    SCHEDULER_CMD=(/app/.venv/bin/python -m miramedia.scheduler_entrypoint)
+    if [ "$(id -u)" = '0' ]; then
+        exec gosu miramedia "${SCHEDULER_CMD[@]}"
+    else
+        exec "${SCHEDULER_CMD[@]}"
+    fi
+fi
+
 echo "Running DB migrations..."
 if [ "$(id -u)" = '0' ]; then
    migrate_cmd=(gosu miramedia uv run alembic upgrade head)
@@ -111,38 +194,16 @@ echo "   You can also register a new user and it will become admin if the email"
 echo "   matches one of the admin_emails in your config.toml"
 echo ""
 
-# Start a virtual display for the Cloudflare bypass (headful browser in container)
-if [ -z "${DISPLAY:-}" ] && command -v Xvfb > /dev/null 2>&1; then
-    # A crashed Xvfb leaves a stale lock (/tmp/.X99-lock + the X11 socket) behind.
-    # /tmp survives a `docker restart` (restart != recreate), so without this the
-    # new Xvfb sees :99 "in use", exits instantly, and the headful browser can
-    # never open its DevTools port — the bypass then just loops "version probe
-    # failed; Connection refused" until every solve times out. Clear it first so
-    # the display always comes back cleanly on restart.
-    rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 2>/dev/null || true
-    echo "Starting Xvfb virtual display..."
-    Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp -ac &
-    export DISPLAY=:99
-fi
-
-# Start a per-container dbus session bus. Chromium probes dbus on launch and
-# loops on retries for ~25s before giving up when no bus is reachable, which
-# causes the cloudflare bypass to time out waiting for the DevTools port.
-if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-launch > /dev/null 2>&1; then
-    echo "Starting dbus session bus..."
-    eval "$(dbus-launch --sh-syntax)"
-    export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
-fi
+_start_browser_prerequisites
 
 DEVELOPMENT_MODE=${MIRAMEDIA_MISC__DEVELOPMENT:-FALSE}
 PORT=${PORT:-8000}
 WORKERS="${MIRAMEDIA_WEB_WORKERS:-1}"
 
-# Workers > 1: the in-process taskiq scheduler MUST run in a separate
-# container with MIRAMEDIA_SCHEDULER_DISABLED=false, while these API
-# workers are launched with MIRAMEDIA_SCHEDULER_DISABLED=true. Otherwise
-# each worker spawns its own Receiver and every scheduled task fires N
-# times. See .env.example + the commented miramedia-scheduler block in
+# Workers > 1: run the scheduler (task runtime) in a separate container
+# with MIRAMEDIA_SCHEDULER_DISABLED=false, and launch these API workers
+# with MIRAMEDIA_SCHEDULER_DISABLED=true, so the API workers only queue
+# tasks. See .env.example + the commented miramedia-scheduler block in
 # docker-compose.yaml.
 echo "Starting with $WORKERS uvicorn worker(s)."
 if [ "$WORKERS" -gt 1 ] && [ "${MIRAMEDIA_SCHEDULER_DISABLED:-false}" != "true" ]; then
@@ -170,7 +231,7 @@ fi
 # lifespan shutdown. The Xvfb/dbus background jobs are orphaned and reaped by
 # tini (they're throwaway and die with the container).
 if [ "$(id -u)" = '0' ]; then
-    exec gosu miramedia uv run fastapi run /app/miramedia/main.py --port "$PORT" --proxy-headers $WORKER_OPTIONS $DEV_OPTIONS
+    exec gosu miramedia uv run uvicorn miramedia.main:app --app-dir /app --host 0.0.0.0 --port "$PORT" --proxy-headers $WORKER_OPTIONS $DEV_OPTIONS
 else
-    exec uv run fastapi run /app/miramedia/main.py --port "$PORT" --proxy-headers $WORKER_OPTIONS $DEV_OPTIONS
+    exec uv run uvicorn miramedia.main:app --app-dir /app --host 0.0.0.0 --port "$PORT" --proxy-headers $WORKER_OPTIONS $DEV_OPTIONS
 fi

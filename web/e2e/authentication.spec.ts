@@ -125,3 +125,24 @@ test("authentication: OIDC provider button requests authorize and navigates loca
 
   expect(mock.unhandled).toEqual([]);
 });
+
+test("authentication: OIDC-only login hides the password form", async ({ page }) => {
+  await installApiMock(page, {
+    ...authEntryRoutes({
+      oauthProviders: [OIDC_PROVIDER],
+      allowRegistration: true,
+      passwordLogin: false,
+      me: unauthorizedMe,
+    }),
+  });
+
+  await page.goto("/login/");
+  await expect(page.getByRole("button", { name: `Login with ${OIDC_PROVIDER}` })).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveCount(0);
+  await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /forgot your password/i })).toHaveCount(0);
+  await expect(page.getByText("Or continue with")).toHaveCount(0);
+  // Sign-up creates a password account, so it is hidden too.
+  await expect(page.getByRole("link", { name: /sign up/i })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/oidc-only-login.png" });
+});

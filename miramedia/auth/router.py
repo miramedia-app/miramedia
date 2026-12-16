@@ -1,15 +1,16 @@
 import logging
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import select
 
 from miramedia.auth.api_tokens import UserApiToken, generate_token
 from miramedia.auth.db import User
 from miramedia.auth.oauth_router import get_dynamic_oauth_router
-from miramedia.auth.runtime import auth_runtime_store
+from miramedia.auth.runtime import auth_runtime_store, password_login_enabled
 from miramedia.auth.schemas import AuthMetadata, UserRead
 from miramedia.auth.token_scopes import (
     SCOPE_DOWNLOADS_WRITE,
@@ -29,11 +30,12 @@ from miramedia.auth.users import (
     CurrentUserDep,
     SuperuserDep,
     current_superuser,
-    fastapi_users,
+    get_user_manager,
     invalidate_auth_cache,
     openid_cookie_auth_backend,
 )
 from miramedia.config import MiraMediaConfig
+from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency
 
 log = logging.getLogger(__name__)
@@ -43,11 +45,15 @@ auth_metadata_router = APIRouter(tags=["openid"])
 
 
 def get_openid_router() -> APIRouter:
+    # Do not associate by email. is_verified on an existing local row is not
+    # proof of ownership, including rows verified by the old email hook.
+    # A known issuer/account id can still sign in. A provider identity with
+    # no local email collision can still create an account.
     return get_dynamic_oauth_router(
         backend=openid_cookie_auth_backend,
-        get_user_manager=fastapi_users.get_user_manager,
+        get_user_manager=get_user_manager,
         state_secret=SECRET,
-        associate_by_email=True,
+        associate_by_email=False,
         is_verified_by_default=True,
         redirect_url=None,
     )
@@ -66,16 +72,13 @@ async def get_all_users(db: DbSessionDependency) -> list[UserRead]:
 
 @auth_metadata_router.get("/auth/metadata", status_code=status.HTTP_200_OK)
 def get_auth_metadata() -> AuthMetadata:
-    allow_registration = MiraMediaConfig().auth.allow_registration
+    password_login = password_login_enabled()
+    allow_registration = MiraMediaConfig().auth.allow_registration and password_login
     generation = auth_runtime_store.get_active()
-    if generation.oidc_enabled:
-        return AuthMetadata(
-            oauth_providers=[generation.provider_name],
-            allow_registration=allow_registration,
-        )
     return AuthMetadata(
-        oauth_providers=[],
+        oauth_providers=[generation.provider_name] if generation.oidc_enabled else [],
         allow_registration=allow_registration,
+        password_login=password_login,
     )
 
 
@@ -86,7 +89,7 @@ def get_auth_metadata() -> AuthMetadata:
 # API tokens via ``CurrentUserDep``.
 
 
-class ApiTokenRead(BaseModel):
+class ApiTokenRead(ResponseModel):
     id: uuid.UUID
     name: str
     preview: str  # last 4 chars of the plaintext token, for disambiguation only
@@ -97,14 +100,11 @@ class ApiTokenRead(BaseModel):
 
 
 class ApiTokenCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ]
     scopes: list[str] = Field(default_factory=list)
     expires_at: datetime | None = None
-
-    @field_validator("name", mode="before")
-    @classmethod
-    def strip_name(cls, value: str) -> str:
-        return value.strip()
 
     @field_validator("expires_at")
     @classmethod
@@ -258,7 +258,7 @@ class BulkUserUpdate(BaseModel):
     is_active: bool | None = None
 
 
-class BulkUserUpdateResult(BaseModel):
+class BulkUserUpdateResult(ResponseModel):
     updated: int
 
 
@@ -305,7 +305,7 @@ class InviteUserRequest(BaseModel):
     is_superuser: bool = False
 
 
-class InviteUserResponse(BaseModel):
+class InviteUserResponse(ResponseModel):
     user_id: uuid.UUID
     email: str
     invite_email_sent: bool
@@ -357,9 +357,10 @@ async def admin_invite_user(body: InviteUserRequest) -> InviteUserResponse:
                         detail="Could not create user",
                     ) from exc
 
-                email_sent = True
+                email_sent = False
                 try:
                     await user_manager.forgot_password(new_user)
+                    email_sent = user_manager.password_reset_email_sent
                 except Exception:
                     email_sent = False
                 return InviteUserResponse(

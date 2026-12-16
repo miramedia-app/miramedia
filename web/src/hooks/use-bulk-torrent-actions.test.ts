@@ -1,10 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   bulkMutate: vi.fn(),
-  delete: vi.fn(),
   error: vi.fn(),
-  post: vi.fn(),
   setBulkWorking: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
@@ -13,13 +11,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react", () => ({
   useCallback: <T>(callback: T) => callback,
   useState: () => [false, mocks.setBulkWorking],
-}));
-
-vi.mock("@/lib/api/client", () => ({
-  default: {
-    DELETE: mocks.delete,
-    POST: mocks.post,
-  },
 }));
 
 vi.mock("@/lib/bulk-mutate", () => ({
@@ -35,6 +26,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { reportBulkResult, useBulkTorrentActions } from "@/hooks/use-bulk-torrent-actions";
+import { stubApiFetch } from "@/test-utils/api-fetch";
 
 describe("reportBulkResult", () => {
   beforeEach(() => {
@@ -97,6 +89,10 @@ describe("useBulkTorrentActions", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("runs an action, reports its result, invalidates, and toggles working state", async () => {
     const result = {
       ok: 1,
@@ -128,7 +124,7 @@ describe("useBulkTorrentActions", () => {
       return result;
     });
     const callOrder: string[] = [];
-    mocks.delete.mockResolvedValue({ error: undefined });
+    const api = stubApiFetch({ "DELETE /api/v1/torrents/one": () => ({ status: 204 }) });
     const invalidateAll = vi.fn(async () => {
       callOrder.push("invalidate");
     });
@@ -142,12 +138,9 @@ describe("useBulkTorrentActions", () => {
 
     await actions.remove(["one", "two"], { blockHash: true, onResult });
 
-    expect(mocks.delete).toHaveBeenCalledWith("/api/v1/torrents/{torrent_id}", {
-      params: {
-        path: { torrent_id: "one" },
-        query: { block_hash: true },
-      },
-    });
+    const deletes = api.callsTo("DELETE /api/v1/torrents/one");
+    expect(deletes).toHaveLength(1);
+    expect(Object.fromEntries(deletes[0]!.query)).toEqual({ block_hash: "true" });
     expect(onResult).toHaveBeenCalledWith(result);
     expect(callOrder).toEqual(["result", "invalidate"]);
     expect(mocks.warning).toHaveBeenCalledWith("1 deleted, 1 failed");
@@ -159,16 +152,14 @@ describe("useBulkTorrentActions", () => {
       await operation(ids[0], 0);
       return result;
     });
-    mocks.post.mockResolvedValue({ error: undefined });
+    const api = stubApiFetch({ "POST /api/v1/torrents/one/retry": () => ({ status: 204 }) });
     const invalidateAll = vi.fn().mockResolvedValue(undefined);
     const actions = useBulkTorrentActions(invalidateAll);
 
     await expect(actions.retryOne("one")).resolves.toEqual(result);
 
     expect(mocks.bulkMutate).toHaveBeenCalledWith(["one"], expect.any(Function));
-    expect(mocks.post).toHaveBeenCalledWith("/api/v1/torrents/{torrent_id}/retry", {
-      params: { path: { torrent_id: "one" } },
-    });
+    expect(api.callsTo("POST /api/v1/torrents/one/retry")).toHaveLength(1);
     expect(mocks.success).toHaveBeenCalledWith("1 torrent retried");
     expect(invalidateAll).toHaveBeenCalledOnce();
   });

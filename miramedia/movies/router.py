@@ -12,6 +12,7 @@ from miramedia.auth.users import (
     require_can_add_media,
 )
 from miramedia.config import LibraryItem, MiraMediaConfig
+from miramedia.core.schemas import LibraryMoveResult, MediaAddQueued, ResponseModel
 from miramedia.database import release_session_before_external_io
 from miramedia.exceptions import NotFoundError
 from miramedia.metadata.dependencies import metadata_provider_dep
@@ -23,6 +24,7 @@ from miramedia.movies.dependencies import (
 )
 from miramedia.movies.schemas import (
     Movie,
+    MovieLookup,
     PublicMovie,
     PublicMovieFile,
 )
@@ -47,13 +49,13 @@ class PreferredCodecBody(BaseModel):
     preferred_codec: list[str] | None = None
 
 
-class MediaFacetOptions(BaseModel):
+class MediaFacetOptions(ResponseModel):
     libraries: list[str] = Field(default_factory=list)
     genres: list[str] = Field(default_factory=list)
     decades: list[int] = Field(default_factory=list)
 
 
-class MovieDetailBundle(BaseModel):
+class MovieDetailBundle(ResponseModel):
     movie: PublicMovie
     files: list[PublicMovieFile] = Field(default_factory=list)
     subtitles: list[SubtitleFile] = Field(default_factory=list)
@@ -90,13 +92,13 @@ async def search_for_movie(
 @router.get("/lookup/{imdb_id}")
 def lookup_movie_by_imdb(
     imdb_id: str, metadata_provider: metadata_provider_dep
-) -> dict:
+) -> MovieLookup:
     """Look up enriched metadata (overview, rating, year) for an IMDb id, pre-add."""
     if hasattr(metadata_provider, "enrich_movie_result"):
         result = metadata_provider.enrich_movie_result(imdb_id)
         if result:
-            return result
-    return {}
+            return MovieLookup.model_validate(result)
+    return MovieLookup()
 
 
 @router.get("/recommended")
@@ -169,19 +171,13 @@ async def get_all_movies(
     "",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_can_add_media)],
-    responses={
-        status.HTTP_201_CREATED: {
-            "model": Movie,
-            "description": "Successfully created movie",
-        }
-    },
 )
 async def add_a_movie(
     movie_service: movie_service_dep,
     metadata_provider: metadata_provider_dep,
     movie_id: Annotated[str, Query()],
     language: Annotated[str | None, Query()] = None,
-) -> Movie | dict:
+) -> Movie | MediaAddQueued:
     """Add a movie to the library.
 
     If the movie is already tracked, returns it synchronously. Otherwise
@@ -199,16 +195,16 @@ async def add_a_movie(
 
     from miramedia.scheduler import add_movie_task
 
-    await add_movie_task.kiq(
+    await add_movie_task.enqueue(
         external_id=movie_id,
         metadata_provider_name=metadata_provider.name,
         language=language,
     )
-    return {"status": "queued", "external_id": movie_id}
+    return MediaAddQueued(external_id=movie_id)
 
 
 @router.get("/libraries")
-def get_available_libraries() -> list[LibraryItem]:
+def get_movie_libraries() -> list[LibraryItem]:
     """
     Get available Movie libraries from configuration.
     """
@@ -276,7 +272,7 @@ async def delete_a_movie(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def set_library(
+async def set_movie_library(
     movie: movie_dep,
     movie_service: movie_service_dep,
     library: Annotated[str, Query()],
@@ -298,7 +294,7 @@ async def move_movie_library(
     movie_service: movie_service_dep,
     target_library: Annotated[str, Query()],
     delete_source: Annotated[bool, Query()] = True,
-) -> dict:
+) -> LibraryMoveResult:
     """Phase 8.1 — physically move a movie's directory under a new library."""
     try:
         return await movie_service.move_movie_library(
@@ -312,7 +308,7 @@ async def move_movie_library(
     "/{movie_id}/preferred-quality",
     dependencies=[Depends(current_superuser)],
 )
-async def set_preferred_quality(
+async def set_movie_preferred_quality(
     movie: movie_dep,
     movie_service: movie_service_dep,
     body: PreferredQualityBody,
@@ -340,7 +336,7 @@ async def set_preferred_quality(
     "/{movie_id}/preferred-codec",
     dependencies=[Depends(current_superuser)],
 )
-async def set_preferred_codec(
+async def set_movie_preferred_codec(
     movie: movie_dep,
     movie_service: movie_service_dep,
     body: PreferredCodecBody,
@@ -361,7 +357,7 @@ async def set_preferred_codec(
     "/{movie_id}/subtitle-languages",
     dependencies=[Depends(current_superuser)],
 )
-async def set_subtitle_languages(
+async def set_movie_subtitle_languages(
     movie: movie_dep,
     movie_service: movie_service_dep,
     subtitle_languages: Annotated[list[str] | None, Query()] = None,
@@ -379,7 +375,7 @@ async def set_subtitle_languages(
     "/{movie_id}/continuous-download",
     dependencies=[Depends(current_superuser)],
 )
-async def set_continuous_download(
+async def set_movie_continuous_download(
     movie: movie_dep,
     movie_service: movie_service_dep,
     continuous_download: Annotated[bool | None, Query()] = None,
@@ -406,9 +402,7 @@ async def set_movie_skipped(
     """
     Set the skipped status for a movie.
     """
-    await movie_service.movie_repository.update_movie_skipped(
-        movie_id=movie.id, skipped=skipped
-    )
+    await movie_service.set_movie_skipped(movie_id=movie.id, skipped=skipped)
 
 
 @router.post(
@@ -466,4 +460,19 @@ async def delete_movie_file(
         file_id=file_id,
         delete_from_disk=delete_from_disk,
         block_source=block_source,
+    )
+
+
+@router.post(
+    "/{movie_id}/prune-exempt",
+    dependencies=[Depends(current_superuser)],
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def set_movie_prune_exempt(
+    movie: movie_dep,
+    movie_service: movie_service_dep,
+    prune_exempt: Annotated[bool, Query()],
+) -> None:
+    await movie_service.movie_repository.update_movie_prune_exempt(
+        movie.id, prune_exempt
     )

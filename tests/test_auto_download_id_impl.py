@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
@@ -275,6 +276,76 @@ class TestShowAutoDownloadIdImpl:
             run_async(_try_auto_download_show_id_impl(show.id))
 
         mock_download.assert_awaited_once()
+
+    def test_season_scope_limits_indexer_fan_out(self) -> None:
+        yesterday = datetime.now(UTC).astimezone().date() - timedelta(days=1)
+        show = make_show(air_date=yesterday, season_number=1)
+        from miramedia.shows.schemas import (
+            Episode,
+            EpisodeId,
+            EpisodeNumber,
+            Season,
+            SeasonId,
+            SeasonNumber,
+        )
+
+        season2 = Season(
+            id=SeasonId(uuid.uuid4()),
+            show_id=show.id,
+            number=SeasonNumber(2),
+            episodes=[
+                Episode(
+                    id=EpisodeId(uuid.uuid4()),
+                    number=EpisodeNumber(1),
+                    title="S2E1",
+                    air_date=yesterday,
+                )
+            ],
+        )
+        show = show.model_copy(update={"seasons": [*show.seasons, season2]})
+        show_repo = FakeShowRepository()
+        show_repo.add_show(show)
+        svc, _, _ = build_show_service(show_repo=show_repo)
+        seasons_searched: list[int] = []
+
+        async def track_episode(*, season_number, episode_number, show_id):
+            _ = episode_number, show_id
+            seasons_searched.append(season_number)
+            return [_indexer_result()]
+
+        with (
+            self._bg_show(svc),
+            patch.object(
+                svc, "get_all_available_torrents_for_an_episode", track_episode
+            ),
+            patch.object(
+                svc,
+                "get_all_available_torrents_for_a_season",
+                AsyncMock(return_value=[]),
+            ),
+            patch.object(svc, "_episode_downloaded_from_cache", return_value=False),
+            patch.object(
+                svc.torrent_service,
+                "bulk_check_torrents_imported",
+                AsyncMock(return_value={}),
+            ),
+            patch.object(
+                svc.torrent_service,
+                "filter_deny_listed",
+                AsyncMock(side_effect=lambda results: results),
+            ),
+            patch.object(svc, "_scan_season_video_files", return_value=[]),
+            patch.object(
+                svc,
+                "_auto_download_first_valid",
+                AsyncMock(return_value=_indexer_result()),
+            ),
+        ):
+            from miramedia.shows.service import _try_auto_download_show_id_impl
+
+            run_async(_try_auto_download_show_id_impl(show.id, season_number=2))
+
+        assert seasons_searched == [2]
 
 
 class TestMovieAutoDownloadIdImpl:

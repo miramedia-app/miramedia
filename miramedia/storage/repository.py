@@ -9,19 +9,25 @@ from uuid import UUID
 from sqlalchemy import (
     ColumnElement,
     Select,
+    Text,
     and_,
+    bindparam,
     case,
+    cast,
     func,
     literal,
+    or_,
     select,
     true,
     union_all,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import SQLColumnExpression
 from sqlalchemy.sql.selectable import Select as SelectType
 
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.movies.schemas import MovieFile as MovieFileSchema
+from miramedia.search_text import ecma_trim
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show
 from miramedia.shows.schemas import EpisodeFile as EpisodeFileSchema
 from miramedia.storage.states import (
@@ -37,6 +43,43 @@ from miramedia.storage.states import (
 from miramedia.torrents.integrity import Sha1MismatchPageKey
 
 type ClauseFn = Callable[[type[EpisodeFile | MovieFile]], ColumnElement[bool]]
+
+_ICU_COLLATION = "und-x-icu"
+
+
+def normalize_storage_query(q: str | None) -> str | None:
+    """Trimmed needle text for SQL, or ``None`` when there is no filter."""
+    return ecma_trim(q)
+
+
+def _pad_number_expr(column: SQLColumnExpression[int]) -> SQLColumnExpression[str]:
+    return case(
+        (column.between(0, 9), literal("0") + cast(column, Text)),
+        else_=cast(column, Text),
+    )
+
+
+def _episode_label_expr(
+    season_number: SQLColumnExpression[int],
+    episode_number: SQLColumnExpression[int],
+) -> SQLColumnExpression[str]:
+    return (
+        literal("s")
+        + _pad_number_expr(season_number)
+        + literal("e")
+        + _pad_number_expr(episode_number)
+    )
+
+
+def _needle_lower(q_trimmed: str) -> SQLColumnExpression[str]:
+    bp = bindparam("storage_q", q_trimmed, type_=Text)
+    return func.lower(cast(bp, Text).collate(_ICU_COLLATION))
+
+
+def _title_contains(
+    needle: SQLColumnExpression[str], name: SQLColumnExpression[str]
+) -> SQLColumnExpression[bool]:
+    return func.strpos(func.lower(name.collate(_ICU_COLLATION)), needle) > 0
 
 
 class StorageHealthPage:
@@ -65,14 +108,6 @@ def _state_rank_expr(table: type[EpisodeFile | MovieFile]) -> ColumnElement[int]
         (healthy_clause(table), STATE_RANK["healthy"]),
         else_=STATE_RANK["healthy"],
     )
-
-
-def _escape_ilike(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def _title_pattern(q: str) -> str:
-    return f"%{_escape_ilike(q)}%"
 
 
 class StorageHealthRepository:
@@ -132,20 +167,28 @@ class StorageHealthRepository:
         if state is not None:
             predicates.append(_CLAUSE_BY_STATE[state](table))
         if q:
-            pattern = _title_pattern(q)
+            needle = _needle_lower(q)
             if media_type == "show":
+                title_hits = select(Show.id).where(_title_contains(needle, Show.name))
                 stmt = (
                     stmt.select_from(EpisodeFile)
                     .join(Episode, EpisodeFile.episode_id == Episode.id)
                     .join(Season, Episode.season_id == Season.id)
-                    .join(Show, Season.show_id == Show.id)
                 )
-                predicates.append(Show.name.ilike(pattern, escape="\\"))
+                predicates.append(
+                    or_(
+                        Season.show_id.in_(title_hits),
+                        func.strpos(
+                            _episode_label_expr(Season.number, Episode.number),
+                            needle,
+                        )
+                        > 0,
+                    )
+                )
             else:
-                stmt = stmt.select_from(MovieFile).join(
-                    Movie, MovieFile.movie_id == Movie.id
-                )
-                predicates.append(Movie.name.ilike(pattern, escape="\\"))
+                title_hits = select(Movie.id).where(_title_contains(needle, Movie.name))
+                stmt = stmt.select_from(MovieFile)
+                predicates.append(MovieFile.movie_id.in_(title_hits))
         if predicates:
             stmt = stmt.where(and_(*predicates))
         return stmt
@@ -159,9 +202,7 @@ class StorageHealthRepository:
         media_type: Literal["show", "movie"] | None = None,
         q: str | None = None,
     ) -> StorageHealthPage:
-        query = q.strip() if q else None
-        if query == "":
-            query = None
+        query = normalize_storage_query(q)
         parts: list[Select] = []
         if media_type in (None, "show"):
             parts.append(self._keys_select(media_type="show", state=state, q=query))
@@ -224,14 +265,17 @@ class StorageHealthRepository:
         rows = (await self.db.execute(stmt)).scalars().all()
         return {row.id: MovieFileSchema.model_validate(row) for row in rows}
 
-    async def list_title_library_names(self) -> list[str]:
-        show_q = select(Show.library)
-        movie_q = select(Movie.library)
+    async def list_title_library_pairs(
+        self,
+    ) -> list[tuple[Literal["show", "movie"], str]]:
+        show_q = select(literal("show"), Show.library)
+        movie_q = select(literal("movie"), Movie.library)
         stmt = union_all(show_q, movie_q)
         rows = (await self.db.execute(stmt)).all()
-        names: set[str] = set()
-        for (raw,) in rows:
+        pairs: set[tuple[Literal["show", "movie"], str]] = set()
+        for raw_kind, raw in rows:
+            kind: Literal["show", "movie"] = "show" if raw_kind == "show" else "movie"
             name = (raw or "").strip()
             if name and name != "Default":
-                names.add(name)
-        return sorted(names)
+                pairs.add((kind, name))
+        return sorted(pairs)

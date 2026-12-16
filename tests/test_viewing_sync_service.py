@@ -56,7 +56,13 @@ class _Episode:
 
 
 class _FetchResult:
-    __slots__ = ("events", "user_max_remote_at", "users_missing", "users_seen")
+    __slots__ = (
+        "events",
+        "user_max_remote_at",
+        "users_fetch_failed",
+        "users_missing",
+        "users_seen",
+    )
 
     def __init__(
         self,
@@ -65,11 +71,13 @@ class _FetchResult:
         users_seen: int,
         user_max_remote_at: dict[str, datetime | None] | None = None,
         users_missing: int = 0,
+        users_fetch_failed: int = 0,
     ) -> None:
         self.events = events
         self.users_seen = users_seen
         self.user_max_remote_at = user_max_remote_at or {}
         self.users_missing = users_missing
+        self.users_fetch_failed = users_fetch_failed
 
 
 def _event(**overrides: object) -> ExternalViewingEvent:
@@ -950,6 +958,202 @@ async def test_poll_once_success_path_finishes_run() -> None:
 
 
 @pytest.mark.anyio
+async def test_poll_once_user_fetch_failure_marks_run_error() -> None:
+    user_a = uuid4()
+    user_b = uuid4()
+    jf_user_a = "jf-user-a"
+    jf_user_b = "jf-user-b"
+    remote_b = datetime(2026, 2, 5, tzinfo=UTC)
+    movie = _movie()
+    file_id = uuid4()
+
+    service = _service_with_playback_mocks()
+    run_id = uuid4()
+    service.repository.start_run = AsyncMock(return_value=MagicMock(id=run_id))
+    service.repository.finish_run = AsyncMock()
+    set_user_cursor = _mock_user_cursors(service, {jf_user_a: None, jf_user_b: None})
+    service.repository.purge_stale_rows = AsyncMock()
+    _mock_batch_persistence(service)
+
+    media_key = UserMediaKey(
+        user_id=user_b,
+        media_kind=PlaybackMediaKind.movie,
+        media_id=movie.id,
+    )
+
+    with (
+        patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg,
+        patch.object(
+            service.repository,
+            "load_media_catalog",
+            new=AsyncMock(return_value=_movie_only_catalog(movie)),
+        ),
+        patch.object(
+            service,
+            "_fetch_jellyfin_events",
+            return_value=_FetchResult(
+                events=[
+                    _event(
+                        connector_user_id=jf_user_b,
+                        provider_ids={"Imdb": "tt123"},
+                    )
+                ],
+                users_seen=2,
+                user_max_remote_at={jf_user_b: remote_b},
+                users_fetch_failed=1,
+            ),
+        ),
+        patch(
+            "miramedia.viewing_sync.service.bulk_pick_playable_files",
+            new=AsyncMock(
+                return_value={
+                    media_key: PlayableFile(
+                        file_id=file_id,
+                        media_kind=PlaybackMediaKind.movie,
+                    )
+                }
+            ),
+        ),
+    ):
+        _enabled_config(
+            cfg,
+            user_id=user_a,
+            user_map={jf_user_a: str(user_a), jf_user_b: str(user_b)},
+        )
+        metrics = await service.poll_once()
+
+    assert metrics is not None
+    assert metrics.errors == 1
+    assert metrics.proposed_watched_sets == 1
+    set_user_cursor.assert_called_once_with("jellyfin", jf_user_b, remote_b)
+    service.repository.finish_run.assert_called_once_with(
+        run_id,
+        status="error",
+        metrics=metrics.to_dict(),
+        error_redacted=None,
+    )
+    _assert_playback_mutators_unused(service)
+
+
+@pytest.mark.anyio
+async def test_poll_once_all_user_fetch_failures_marks_run_error() -> None:
+    user_a = uuid4()
+    user_b = uuid4()
+    jf_user_a = "jf-user-a"
+    jf_user_b = "jf-user-b"
+
+    service = _service_with_playback_mocks()
+    run_id = uuid4()
+    service.repository.start_run = AsyncMock(return_value=MagicMock(id=run_id))
+    service.repository.finish_run = AsyncMock()
+    _mock_user_cursors(service, {jf_user_a: None, jf_user_b: None})
+    service.repository.purge_stale_rows = AsyncMock()
+    _mock_batch_persistence(service)
+
+    with (
+        patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg,
+        patch.object(
+            service.repository,
+            "load_media_catalog",
+            new=AsyncMock(return_value=_empty_catalog()),
+        ),
+        patch.object(
+            service,
+            "_fetch_jellyfin_events",
+            return_value=_FetchResult(
+                events=[],
+                users_seen=2,
+                users_fetch_failed=2,
+            ),
+        ),
+    ):
+        _enabled_config(
+            cfg,
+            user_id=user_a,
+            user_map={jf_user_a: str(user_a), jf_user_b: str(user_b)},
+        )
+        metrics = await service.poll_once()
+
+    assert metrics is not None
+    assert metrics.errors == 2
+    service.repository.finish_run.assert_called_once_with(
+        run_id,
+        status="error",
+        metrics=metrics.to_dict(),
+        error_redacted=None,
+    )
+    _assert_playback_mutators_unused(service)
+
+
+@pytest.mark.anyio
+async def test_poll_once_outer_fetch_failure_preserves_user_fetch_errors() -> None:
+    user_a = uuid4()
+    user_b = uuid4()
+    jf_user_a = "jf-user-a"
+    jf_user_b = "jf-user-b"
+
+    class _FakeClient:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def list_users(self) -> list[MagicMock]:
+            return [MagicMock(id=jf_user_a), MagicMock(id=jf_user_b)]
+
+        def iter_user_items(
+            self,
+            user_id: str,
+            *,
+            min_last_played_date: datetime | None = None,
+        ) -> list[dict[str, object]]:
+            _ = min_last_played_date
+            if user_id == jf_user_a:
+                msg = "upstream failed"
+                raise JellyfinError(msg)
+            boom = "catalog exploded"
+            raise ValueError(boom)
+
+    service = _service_with_playback_mocks()
+    run_id = uuid4()
+    service.repository.start_run = AsyncMock(return_value=MagicMock(id=run_id))
+    service.repository.finish_run = AsyncMock()
+    _mock_user_cursors(service, {jf_user_a: None, jf_user_b: None})
+    service.repository.purge_stale_rows = AsyncMock()
+    _mock_batch_persistence(service)
+
+    with (
+        patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg,
+        patch.object(
+            service.repository,
+            "load_media_catalog",
+            new=AsyncMock(return_value=_empty_catalog()),
+        ),
+        patch(
+            "miramedia.viewing_sync.service.JellyfinClient",
+            return_value=_FakeClient(),
+        ),
+    ):
+        _enabled_config(
+            cfg,
+            user_id=user_a,
+            user_map={jf_user_a: str(user_a), jf_user_b: str(user_b)},
+        )
+        metrics = await service.poll_once()
+
+    assert metrics is not None
+    assert metrics.errors == 2
+    service.repository.finish_run.assert_called_once_with(
+        run_id,
+        status="error",
+        metrics=metrics.to_dict(),
+        error_redacted=None,
+    )
+    _assert_playback_mutators_unused(service)
+
+
+@pytest.mark.anyio
 async def test_poll_once_advances_cursors_independently_per_user() -> None:
     user_a = uuid4()
     user_b = uuid4()
@@ -1324,3 +1528,328 @@ def test_fetch_jellyfin_events_user_failure_does_not_advance() -> None:
 
     assert user_a not in result.user_max_remote_at
     assert result.user_max_remote_at[user_b] == remote_b
+    assert result.users_fetch_failed == 1
+
+
+def test_fetch_jellyfin_events_paged_user_failure_does_not_advance() -> None:
+    user_id = "user-a"
+    remote_at = datetime(2026, 2, 5, tzinfo=UTC)
+
+    def _items_then_fail() -> object:
+        yield _jellyfin_movie_item(remote_at)
+        msg = "page failed"
+        raise JellyfinError(msg)
+
+    class _FakeClient:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def list_users(self) -> list[MagicMock]:
+            return [MagicMock(id=user_id)]
+
+        def iter_user_items(
+            self,
+            jellyfin_user: str,
+            *,
+            min_last_played_date: datetime | None = None,
+        ) -> object:
+            _ = jellyfin_user, min_last_played_date
+            return _items_then_fail()
+
+    with patch(
+        "miramedia.viewing_sync.service.JellyfinClient",
+        return_value=_FakeClient(),
+    ):
+        result = ViewingSyncDryRunService._fetch_jellyfin_events(
+            "http://127.0.0.1:8096",
+            "key",
+            30,
+            True,
+            True,
+            {user_id: uuid4()},
+            {user_id: None},
+        )
+
+    assert user_id not in result.user_max_remote_at
+    assert result.users_fetch_failed == 1
+    assert len(result.events) == 1
+
+
+_POLICY_NOW = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
+
+
+def _jellyfin_movie_item(last_played: datetime) -> dict[str, object]:
+    played_z = last_played.isoformat().replace("+00:00", "Z")
+    return {
+        "Id": "item-1",
+        "Type": "Movie",
+        "Name": "Example",
+        "RunTimeTicks": 100_000 * 10_000,
+        "ProviderIds": {"Imdb": "tt123"},
+        "UserData": {
+            "PlaybackPositionTicks": 95_000 * 10_000,
+            "Played": True,
+            "PlayCount": 1,
+            "LastPlayedDate": played_z,
+        },
+    }
+
+
+def _set_policy_clock(mock_dt: MagicMock) -> None:
+    mock_dt.now.return_value = _POLICY_NOW
+
+
+def test_fetch_jellyfin_events_cursor_ignores_future_timestamps() -> None:
+    user_id = "jf-user"
+    valid_at = _POLICY_NOW - timedelta(days=1)
+    future_at = _POLICY_NOW + timedelta(hours=2)
+
+    class _FakeClient:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def list_users(self) -> list[MagicMock]:
+            return [MagicMock(id=user_id)]
+
+        def iter_user_items(
+            self,
+            _user_id: str,
+            *,
+            min_last_played_date: datetime | None = None,
+        ) -> list[dict[str, object]]:
+            _ = min_last_played_date
+            return [
+                _jellyfin_movie_item(future_at),
+                _jellyfin_movie_item(valid_at),
+            ]
+
+    with (
+        patch("miramedia.viewing_sync.service.datetime", wraps=datetime) as service_dt,
+        patch(
+            "miramedia.viewing_sync.service.JellyfinClient",
+            return_value=_FakeClient(),
+        ),
+    ):
+        _set_policy_clock(service_dt)
+        result = ViewingSyncDryRunService._fetch_jellyfin_events(
+            "http://127.0.0.1:8096",
+            "key",
+            30,
+            True,
+            True,
+            {user_id: uuid4()},
+            {user_id: None},
+        )
+
+    assert len(result.events) == 2
+    assert result.user_max_remote_at[user_id] == valid_at
+
+
+def test_fetch_jellyfin_events_future_only_batch_has_null_cursor_max() -> None:
+    user_id = "jf-user"
+    future_at = _POLICY_NOW + timedelta(hours=2)
+
+    class _FakeClient:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def list_users(self) -> list[MagicMock]:
+            return [MagicMock(id=user_id)]
+
+        def iter_user_items(
+            self,
+            _user_id: str,
+            *,
+            min_last_played_date: datetime | None = None,
+        ) -> list[dict[str, object]]:
+            _ = min_last_played_date
+            return [_jellyfin_movie_item(future_at)]
+
+    with (
+        patch("miramedia.viewing_sync.service.datetime", wraps=datetime) as service_dt,
+        patch(
+            "miramedia.viewing_sync.service.JellyfinClient",
+            return_value=_FakeClient(),
+        ),
+    ):
+        _set_policy_clock(service_dt)
+        result = ViewingSyncDryRunService._fetch_jellyfin_events(
+            "http://127.0.0.1:8096",
+            "key",
+            30,
+            True,
+            True,
+            {user_id: uuid4()},
+            {user_id: None},
+        )
+
+    assert len(result.events) == 1
+    assert result.user_max_remote_at[user_id] is None
+
+
+@pytest.mark.anyio
+async def test_poll_once_future_only_batch_does_not_advance_cursor() -> None:
+    user_id = uuid4()
+    movie = _movie()
+    service = _service_with_playback_mocks()
+    run_id = uuid4()
+    file_id = uuid4()
+    existing_cursor = datetime(2026, 1, 1, tzinfo=UTC)
+    jellyfin_user = "jf-user"
+    future_at = _POLICY_NOW + timedelta(hours=2)
+
+    class _FakeClient:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def list_users(self) -> list[MagicMock]:
+            return [MagicMock(id=jellyfin_user)]
+
+        def iter_user_items(
+            self,
+            _user_id: str,
+            *,
+            min_last_played_date: datetime | None = None,
+        ) -> list[dict[str, object]]:
+            assert min_last_played_date == existing_cursor
+            return [_jellyfin_movie_item(future_at)]
+
+    service.repository.start_run = AsyncMock(return_value=MagicMock(id=run_id))
+    service.repository.finish_run = AsyncMock()
+    set_user_cursor = _mock_user_cursors(service, {jellyfin_user: existing_cursor})
+    service.repository.purge_stale_rows = AsyncMock()
+
+    media_key = UserMediaKey(
+        user_id=user_id,
+        media_kind=PlaybackMediaKind.movie,
+        media_id=movie.id,
+    )
+
+    with (
+        patch("miramedia.viewing_sync.service.datetime", wraps=datetime) as service_dt,
+        patch(
+            "miramedia.viewing_sync.proposal.datetime", wraps=datetime
+        ) as proposal_dt,
+        patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg,
+        patch(
+            "miramedia.viewing_sync.service.JellyfinClient",
+            return_value=_FakeClient(),
+        ),
+        patch.object(
+            service.repository,
+            "load_media_catalog",
+            new=AsyncMock(return_value=_movie_only_catalog(movie)),
+        ),
+        patch(
+            "miramedia.viewing_sync.service.bulk_pick_playable_files",
+            new=AsyncMock(
+                return_value={
+                    media_key: PlayableFile(
+                        file_id=file_id,
+                        media_kind=PlaybackMediaKind.movie,
+                    )
+                }
+            ),
+        ),
+    ):
+        _set_policy_clock(service_dt)
+        _set_policy_clock(proposal_dt)
+        _enabled_config(cfg, user_id=user_id)
+        metrics = await service.poll_once()
+
+    set_user_cursor.assert_not_called()
+    records = service.repository.insert_quarantines_batch.await_args.args[1]
+    assert records[0].reason == QuarantineReason.clock_skew
+    assert metrics is not None
+    assert metrics.quarantine_count == 1
+
+
+@pytest.mark.anyio
+async def test_poll_once_mixed_future_valid_advances_cursor_to_valid_max() -> None:
+    user_id = uuid4()
+    movie = _movie()
+    service = _service_with_playback_mocks()
+    run_id = uuid4()
+    file_id = uuid4()
+    jellyfin_user = "jf-user"
+    valid_at = _POLICY_NOW - timedelta(days=1)
+    future_at = _POLICY_NOW + timedelta(hours=2)
+
+    class _FakeClient:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def list_users(self) -> list[MagicMock]:
+            return [MagicMock(id=jellyfin_user)]
+
+        def iter_user_items(
+            self,
+            _user_id: str,
+            *,
+            min_last_played_date: datetime | None = None,
+        ) -> list[dict[str, object]]:
+            _ = min_last_played_date
+            return [
+                _jellyfin_movie_item(future_at),
+                _jellyfin_movie_item(valid_at),
+            ]
+
+    service.repository.start_run = AsyncMock(return_value=MagicMock(id=run_id))
+    service.repository.finish_run = AsyncMock()
+    set_user_cursor = _mock_user_cursors(service, {jellyfin_user: None})
+    service.repository.purge_stale_rows = AsyncMock()
+
+    media_key = UserMediaKey(
+        user_id=user_id,
+        media_kind=PlaybackMediaKind.movie,
+        media_id=movie.id,
+    )
+
+    with (
+        patch("miramedia.viewing_sync.service.datetime", wraps=datetime) as service_dt,
+        patch(
+            "miramedia.viewing_sync.proposal.datetime", wraps=datetime
+        ) as proposal_dt,
+        patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg,
+        patch(
+            "miramedia.viewing_sync.service.JellyfinClient",
+            return_value=_FakeClient(),
+        ),
+        patch.object(
+            service.repository,
+            "load_media_catalog",
+            new=AsyncMock(return_value=_movie_only_catalog(movie)),
+        ),
+        patch(
+            "miramedia.viewing_sync.service.bulk_pick_playable_files",
+            new=AsyncMock(
+                return_value={
+                    media_key: PlayableFile(
+                        file_id=file_id,
+                        media_kind=PlaybackMediaKind.movie,
+                    )
+                }
+            ),
+        ),
+    ):
+        _set_policy_clock(service_dt)
+        _set_policy_clock(proposal_dt)
+        _enabled_config(cfg, user_id=user_id)
+        await service.poll_once()
+
+    set_user_cursor.assert_called_once_with("jellyfin", jellyfin_user, valid_at)

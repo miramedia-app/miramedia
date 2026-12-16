@@ -12,6 +12,20 @@ Open an issue which describes the feature you would like to
 see, why you need it, and how it should work.
 There we can discuss its scope and implementation.
 
+## Before you open a PR
+
+- Install `uv`, Python 3.13, and `pnpm`. Always pass `--python 3.13` to `uv run`.
+- On a fresh clone, run `make frontend-bootstrap` once.
+- Run `make check` before every push. Run `make check-ci` when PostgreSQL and Chromium are available.
+- Keep the default test suite DB-free. PostgreSQL tests run through `make integration-test`.
+- After an API request or response shape change, run `make openapi` and commit the generated files.
+- Import each new SQLAlchemy model in `alembic/env.py`.
+- Never commit `config.toml`; use `config.example.toml` for examples.
+- Do not change the version in a PR. The maintainer sets it with `make bump VERSION=X.Y.Z` at release time.
+- Use a short, imperative commit subject.
+
+Full details: the Developer Guide in the docs (`web/content/docs/contributing-to-miramedia/developer-guide.mdx`).
+
 ## How to contribute
 
 Generally, if you have any questions or need help on the implementation side of MiraMedia,

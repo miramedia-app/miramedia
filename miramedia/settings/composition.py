@@ -20,6 +20,8 @@ SETTINGS_SECTIONS = (
     "imports",
     "streams",
     "playback",
+    "prune",
+    "encode",
 )
 
 

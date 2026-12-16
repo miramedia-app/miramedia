@@ -49,7 +49,7 @@ def build_db_url(
     """Build a SQLAlchemy URL with the requested driver.
 
     Defaults to ``asyncpg`` (the app + healthcheck engines). Pass
-    ``driver="psycopg"`` for sync consumers — alembic env, taskiq broker —
+    ``driver="psycopg"`` for sync consumers — alembic env, task runtime —
     so all three subsystems agree on credential URL-encoding instead of
     each module reinventing it (which previously broke on ``@`` / ``%`` in
     passwords).
@@ -57,7 +57,7 @@ def build_db_url(
     if driver == "psycopg":
         drivername = "postgresql+psycopg"
     elif driver == "psycopg_plain":
-        # taskiq passes a raw ``postgresql://...`` DSN to libpq, not a
+        # DBOS and psycopg take a raw ``postgresql://...`` DSN, not a
         # SQLAlchemy URL — accept the variant explicitly.
         drivername = "postgresql"
     else:
@@ -94,7 +94,7 @@ def init_engine(
     """Initialise the async engine + async sessionmaker. Idempotent.
 
     Also wires a separate ``background_engine`` + ``SessionLocalBackground``
-    so taskiq tasks have their own connection pool. Without this, a busy
+    so background tasks have their own connection pool. Without this, a busy
     scheduler can pin every connection in the request pool and make the UI
     feel hung while imports/metadata-refresh runs.
 

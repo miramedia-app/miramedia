@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, NoReturn
 
-import httpx
+import httpx2
 
 from miramedia.torrents.backends.sabnzbd import SabnzbdDownloadClient
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdHttpClient
@@ -15,19 +15,19 @@ API_URL = "http://localhost:8080/api"
 TEST_API_KEY = "test-api-key"
 
 
-def _json_response(payload: dict[str, Any]) -> httpx.Response:
-    request = httpx.Request("GET", API_URL)
-    return httpx.Response(200, json=payload, request=request)
+def _json_response(payload: dict[str, Any]) -> httpx2.Response:
+    request = httpx2.Request("GET", API_URL)
+    return httpx2.Response(200, json=payload, request=request)
 
 
-def _make_backend(handler: httpx.MockTransport) -> SabnzbdDownloadClient:
+def _make_backend(handler: httpx2.MockTransport) -> SabnzbdDownloadClient:
     backend = SabnzbdDownloadClient.__new__(SabnzbdDownloadClient)
     backend.client = SabnzbdHttpClient(
         host="http://localhost",
         port=8080,
         api_key=TEST_API_KEY,
         base_path="/api",
-        http_client=httpx.Client(transport=handler),
+        http_client=httpx2.Client(transport=handler),
     )
     return backend
 
@@ -50,7 +50,7 @@ def _unexpected_mode(mode: str) -> NoReturn:
 def test_queue_hit_downloading() -> None:
     history_called = False
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal history_called
         mode = request.url.params["mode"]
         if mode == "queue":
@@ -74,7 +74,7 @@ def test_queue_hit_downloading() -> None:
             return _json_response({"history": {"slots": []}})
         _unexpected_mode(mode)
 
-    backend = _make_backend(httpx.MockTransport(handler))
+    backend = _make_backend(httpx2.MockTransport(handler))
     status, progress, num_peers, num_seeds, dl_speed = backend.get_torrent_status(
         _make_torrent()
     )
@@ -88,7 +88,7 @@ def test_queue_hit_downloading() -> None:
 
 
 def test_queue_hit_extracting() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         mode = request.url.params["mode"]
         if mode == "queue":
             return _json_response(
@@ -108,7 +108,7 @@ def test_queue_hit_extracting() -> None:
             )
         _unexpected_mode(mode)
 
-    backend = _make_backend(httpx.MockTransport(handler))
+    backend = _make_backend(httpx2.MockTransport(handler))
     status, progress, *_ = backend.get_torrent_status(_make_torrent())
 
     assert status == TorrentStatus.downloading
@@ -116,7 +116,7 @@ def test_queue_hit_extracting() -> None:
 
 
 def test_queue_miss_history_completed() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         mode = request.url.params["mode"]
         if mode == "queue":
             return _json_response({"queue": {"status": "Idle", "slots": []}})
@@ -127,7 +127,7 @@ def test_queue_miss_history_completed() -> None:
             )
         _unexpected_mode(mode)
 
-    backend = _make_backend(httpx.MockTransport(handler))
+    backend = _make_backend(httpx2.MockTransport(handler))
     status, progress, num_peers, num_seeds, dl_speed = backend.get_torrent_status(
         _make_torrent()
     )
@@ -140,7 +140,7 @@ def test_queue_miss_history_completed() -> None:
 
 
 def test_queue_miss_history_failed() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         mode = request.url.params["mode"]
         if mode == "queue":
             return _json_response({"queue": {"status": "Idle", "slots": []}})
@@ -150,7 +150,7 @@ def test_queue_miss_history_failed() -> None:
             )
         _unexpected_mode(mode)
 
-    backend = _make_backend(httpx.MockTransport(handler))
+    backend = _make_backend(httpx2.MockTransport(handler))
     status, progress, *_ = backend.get_torrent_status(_make_torrent())
 
     assert status == TorrentStatus.error
@@ -158,7 +158,7 @@ def test_queue_miss_history_failed() -> None:
 
 
 def test_both_miss_returns_unknown() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         mode = request.url.params["mode"]
         if mode == "queue":
             return _json_response({"queue": {"status": "Idle", "slots": []}})
@@ -166,7 +166,7 @@ def test_both_miss_returns_unknown() -> None:
             return _json_response({"history": {"slots": []}})
         _unexpected_mode(mode)
 
-    backend = _make_backend(httpx.MockTransport(handler))
+    backend = _make_backend(httpx2.MockTransport(handler))
     status, progress, *_ = backend.get_torrent_status(_make_torrent())
 
     assert status == TorrentStatus.unknown
@@ -176,15 +176,15 @@ def test_both_miss_returns_unknown() -> None:
 def test_history_error_returns_unknown() -> None:
     connect_error = "connection refused"
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         mode = request.url.params["mode"]
         if mode == "queue":
             return _json_response({"queue": {"status": "Idle", "slots": []}})
         if mode == "history":
-            raise httpx.ConnectError(connect_error)
+            raise httpx2.ConnectError(connect_error)
         _unexpected_mode(mode)
 
-    backend = _make_backend(httpx.MockTransport(handler))
+    backend = _make_backend(httpx2.MockTransport(handler))
     status, progress, *_ = backend.get_torrent_status(_make_torrent())
 
     assert status == TorrentStatus.unknown

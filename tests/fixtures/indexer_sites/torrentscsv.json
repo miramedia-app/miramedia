@@ -1,0 +1,49 @@
+{
+  "torrents": [
+    {
+      "infohash": "34ff1fae9661d72152fb1fc31e27c15297072654",
+      "name": "Severance - Season 1 - Mp4 x264 AC3 1080p",
+      "size_bytes": 10575330041,
+      "created_unix": 1649403463,
+      "seeders": 775,
+      "leechers": 320,
+      "completed": 32047,
+      "scraped_date": 1792919411,
+      "id": 1224
+    },
+    {
+      "infohash": "959ed8be27cffcb61603eff33d393c94df2be2d7",
+      "name": "Severance Season 2 Mp4 1080p",
+      "size_bytes": 12246342176,
+      "created_unix": 1743514354,
+      "seeders": 703,
+      "leechers": 333,
+      "completed": 30716,
+      "scraped_date": 1792938999,
+      "id": 1296
+    },
+    {
+      "infohash": "75175a559fe56d7b83dbc19a71b1aaeebce1913b",
+      "name": "Severance S01 1080p WEBRip x265",
+      "size_bytes": 7269232148,
+      "created_unix": 1649494212,
+      "seeders": 581,
+      "leechers": 150,
+      "completed": 7095,
+      "scraped_date": 1792928750,
+      "id": 1503
+    },
+    {
+      "infohash": "2fcc2c404ca104ada71c174d6703d54869f2b929",
+      "name": "Severance (2022) S01 (1080p BluRay x265 10bit EAC3 5.1 Silence) REPACK",
+      "size_bytes": 16152079718,
+      "created_unix": 1740816342,
+      "seeders": 424,
+      "leechers": 55,
+      "completed": 5268,
+      "scraped_date": 1792943479,
+      "id": 1970
+    }
+  ],
+  "next": 19144
+}

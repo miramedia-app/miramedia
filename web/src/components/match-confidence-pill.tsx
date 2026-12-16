@@ -2,10 +2,10 @@
 
 import { Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { components } from "@/lib/api/api";
+import type { MatchBreakdown } from "@/lib/api/gen/models";
 import { cn } from "@/lib/utils";
 
-type Breakdown = components["schemas"]["MatchBreakdown"];
+type Breakdown = MatchBreakdown;
 
 export function MatchConfidencePill({
   confidence,

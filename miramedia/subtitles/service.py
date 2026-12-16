@@ -213,6 +213,54 @@ class SubtitleService:
                 results.append(subtitle)
         return results
 
+    def _unlink_subtitle_if_candidate(
+        self,
+        media_dir: Path,
+        file_stems: list[str],
+        file_name: str,
+    ) -> bool:
+        """Scan, membership-check, and unlink one subtitle basename off the event loop."""
+        if not file_name or file_name in {".", ".."}:
+            log.warning(
+                "Rejected subtitle delete with invalid file_name: %r", file_name
+            )
+            return False
+        if Path(file_name).suffix.lower() not in SUBTITLE_EXTENSIONS:
+            log.warning(
+                "Rejected subtitle delete with unsupported extension: %r", file_name
+            )
+            return False
+
+        candidate_names = {
+            s.file_name
+            for s in self.get_existing_subtitle_languages_for_stems(
+                media_dir, file_stems
+            )
+        }
+        if file_name not in candidate_names:
+            log.warning(
+                "Rejected subtitle delete: %r is not a listed candidate", file_name
+            )
+            return False
+
+        target = media_dir / file_name
+        if target.is_symlink():
+            log.warning("Rejected subtitle delete on symlink: %s", target)
+            return False
+        if not target.exists():
+            log.warning("Subtitle file not found: %s", target)
+            return False
+        if not target.is_file():
+            log.warning("Rejected subtitle delete on non-file: %s", target)
+            return False
+
+        try:
+            target.unlink()
+        except FileNotFoundError:
+            log.warning("Subtitle file not found: %s", target)
+            return False
+        return True
+
     async def get_episode_subtitle_status(
         self, episode_id: EpisodeId
     ) -> SubtitleStatus:
@@ -500,6 +548,7 @@ class SubtitleService:
     ) -> None:
         """Delete a specific subtitle file for an episode."""
         try:
+            episode = await self.show_service.get_episode(episode_id=episode_id)
             season = await self.show_service.get_season_by_episode(
                 episode_id=episode_id
             )
@@ -521,18 +570,18 @@ class SubtitleService:
         season_dir = self.show_service.get_root_season_directory(
             show=show, season_number=season.number
         )
-        target = season_dir / file_name
-
-        def _unlink() -> bool:
-            if target.exists() and target.is_file():
-                target.unlink()
-                return True
-            return False
-
-        if await asyncio.to_thread(_unlink):
-            log.info("Deleted subtitle file: %s", target)
-        else:
-            log.warning("Subtitle file not found: %s", target)
+        file_stems = episode_file_stem_candidates(
+            show,
+            season_number=season.number,
+            episode_number=episode.number,
+            quality=Quality.unknown,
+            parts=NameParts(),
+        )
+        await self._release_session_before_external_io()
+        if await asyncio.to_thread(
+            self._unlink_subtitle_if_candidate, season_dir, file_stems, file_name
+        ):
+            log.info("Deleted subtitle file: %s", season_dir / file_name)
 
     async def get_movie_subtitle_files(self, movie_id: MovieId) -> list[SubtitleFile]:
         """List all subtitle files for a movie."""
@@ -561,18 +610,12 @@ class SubtitleService:
             log.warning("Rejected subtitle delete with unsafe file_name: %r", file_name)
             return
         movie_root = self.movie_service.get_movie_root_path(movie=movie)
-        target = movie_root / file_name
-
-        def _unlink() -> bool:
-            if target.exists() and target.is_file():
-                target.unlink()
-                return True
-            return False
-
-        if await asyncio.to_thread(_unlink):
-            log.info("Deleted subtitle file: %s", target)
-        else:
-            log.warning("Subtitle file not found: %s", target)
+        file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
+        await self._release_session_before_external_io()
+        if await asyncio.to_thread(
+            self._unlink_subtitle_if_candidate, movie_root, file_stems, file_name
+        ):
+            log.info("Deleted subtitle file: %s", movie_root / file_name)
 
     # --- Native subtitle search (subliminal) ---
 
@@ -763,14 +806,12 @@ class SubtitleService:
         # Enrich video with database metadata for better provider matching
         if year and not video.year:
             video.year = year
-        if imdb_id and not video.imdb_id:
-            video.imdb_id = imdb_id
-        if (
-            series_imdb_id
-            and hasattr(video, "series_imdb_id")
-            and not video.series_imdb_id
-        ):
-            video.series_imdb_id = series_imdb_id
+        # subliminal 2.8 stores IMDb ids on ``external_ids``, not as attributes.
+        external_ids = video.external_ids
+        if imdb_id and not external_ids.get("imdb_id"):
+            external_ids["imdb_id"] = imdb_id
+        if series_imdb_id and not external_ids.get("series_imdb_id"):
+            external_ids["series_imdb_id"] = series_imdb_id
 
         # Build provider list dynamically from config
         providers: list[str] = []

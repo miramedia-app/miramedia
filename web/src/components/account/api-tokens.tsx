@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Copy, KeyRound, LoaderCircle, Plus, Trash2 } from "lucide-react";
 import { copyToClipboard } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,10 +20,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import apiClient from "@/lib/api/client";
-import type { components } from "@/lib/api/api";
+import { ApiError } from "@/lib/api/fetch";
+import { createMyToken, listMyTokens, revokeMyToken } from "@/lib/api/gen/endpoints/users/users";
+import type { ApiTokenCreate, ApiTokenRead } from "@/lib/api/gen/models";
 
-type ApiTokenRead = components["schemas"]["ApiTokenRead"];
+const TOKEN_QUERY_KEY = ["users", "me", "tokens"] as const;
+
+const LIST_LOAD_FAILURE = "Could not load API tokens";
+const LIST_LOAD_FAILURE_DETAIL = "The list request failed. Use Retry to load the list again.";
+const LIST_REFRESH_FAILURE_DETAIL =
+  "The list could not be refreshed. Tokens from the last successful load stay on this page. Use Retry to load the list again.";
+const CREATE_FAILURE = "Failed to create token";
+const CREATE_TRANSPORT_FAILURE =
+  "The create request did not finish. Refresh the list and inspect it before you create another token. If a token was created, this page does not have its one-time value.";
+const CREATE_REFRESH_FAILURE =
+  "The token was created, but the list did not refresh. Use Retry to load the list again.";
+const REVOKE_FAILURE = "Failed to revoke token";
+const REVOKE_TRANSPORT_FAILURE =
+  "The revoke request did not finish. Refresh the list and check the token before you act on it.";
+const REVOKE_REFRESH_FAILURE =
+  "The token was revoked, but the list did not refresh. Use Retry to load the list again.";
 
 const API_TOKEN_SCOPE_OPTIONS: { value: string; label: string }[] = [
   { value: "library:read", label: "Library read — catalog, queue, notifications" },
@@ -38,24 +55,47 @@ function formatDate(value: string | null | undefined): string {
   return new Date(value).toLocaleString();
 }
 
+function FailureNotice({
+  message,
+  onDismiss,
+  className,
+}: {
+  message: string;
+  onDismiss: () => void;
+  className?: string;
+}) {
+  return (
+    <Alert variant="destructive" className={className}>
+      <AlertDescription>
+        <p>{message}</p>
+        <Button variant="outline" size="sm" className="mt-2" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export function ApiTokens() {
   const qc = useQueryClient();
   const tokensQuery = useQuery({
-    queryKey: ["users", "me", "tokens"],
+    queryKey: TOKEN_QUERY_KEY,
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/users/me/tokens", { signal });
-      if (error) {
-        toast.error("Failed to load API tokens");
-        return [] as ApiTokenRead[];
+      try {
+        return await listMyTokens({ signal });
+      } catch (err) {
+        if (err instanceof ApiError) throw new Error("Failed to load API tokens");
+        throw err;
       }
-      return (data ?? []) as ApiTokenRead[];
     },
   });
-  const tokens = tokensQuery.data ?? [];
-  const loading = tokensQuery.isLoading;
+  const tokens = tokensQuery.data;
+  const loading = tokensQuery.isPending;
+  const listFailed = tokensQuery.isError;
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
+  const [createFailure, setCreateFailure] = React.useState<string | null>(null);
   const [newName, setNewName] = React.useState("");
   const [newExpiresAt, setNewExpiresAt] = React.useState("");
   const [selectedScopes, setSelectedScopes] = React.useState<string[]>([]);
@@ -65,6 +105,25 @@ export function ApiTokens() {
   const [revealedScopes, setRevealedScopes] = React.useState<string[]>([]);
 
   const [revoking, setRevoking] = React.useState<Record<string, boolean>>({});
+  const [revokeFailureById, setRevokeFailureById] = React.useState<Record<string, string>>({});
+
+  function clearRevokeFailure(tokenId: string) {
+    setRevokeFailureById((current) => {
+      if (!(tokenId in current)) return current;
+      const next = { ...current };
+      delete next[tokenId];
+      return next;
+    });
+  }
+
+  function showRevokeFailure(tokenId: string, message: string) {
+    setRevokeFailureById((current) => ({ ...current, [tokenId]: message }));
+  }
+
+  async function refreshTokenList() {
+    await qc.invalidateQueries({ queryKey: TOKEN_QUERY_KEY });
+    return qc.getQueryState(TOKEN_QUERY_KEY)?.status !== "error";
+  }
 
   function toggleScope(scope: string, checked: boolean) {
     setSelectedScopes((prev) => (checked ? [...prev, scope] : prev.filter((s) => s !== scope)));
@@ -75,26 +134,33 @@ export function ApiTokens() {
       toast.error("Name is required");
       return;
     }
+    setCreateFailure(null);
     setCreating(true);
     try {
-      const body: { name: string; scopes: string[]; expires_at?: string | null } = {
+      const body: ApiTokenCreate = {
         name: newName.trim(),
         scopes: selectedScopes,
       };
       if (newExpiresAt) body.expires_at = new Date(newExpiresAt).toISOString();
-      const { data, error } = await apiClient.POST("/api/v1/users/me/tokens", { body });
-      if (error || !data) {
-        toast.error("Failed to create token");
+      let created: Awaited<ReturnType<typeof createMyToken>>;
+      try {
+        created = await createMyToken(body);
+        if (!created) {
+          setCreateFailure(CREATE_FAILURE);
+          return;
+        }
+      } catch (err) {
+        setCreateFailure(err instanceof ApiError ? CREATE_FAILURE : CREATE_TRANSPORT_FAILURE);
         return;
       }
-      setRevealedToken((data as { token: string }).token);
-      setRevealedName((data as { name: string }).name);
-      setRevealedScopes((data as { scopes: string[] }).scopes ?? []);
+      setRevealedToken(created.token);
+      setRevealedName(created.name);
+      setRevealedScopes(created.scopes);
       setCreateOpen(false);
       setNewName("");
       setNewExpiresAt("");
       setSelectedScopes([]);
-      await qc.invalidateQueries({ queryKey: ["users", "me", "tokens"] });
+      if (!(await refreshTokenList())) toast.error(CREATE_REFRESH_FAILURE);
     } finally {
       setCreating(false);
     }
@@ -102,17 +168,20 @@ export function ApiTokens() {
 
   async function revoke(token: ApiTokenRead) {
     if (!confirm(`Revoke token "${token.name}"? This cannot be undone.`)) return;
+    clearRevokeFailure(token.id);
     setRevoking((r) => ({ ...r, [token.id]: true }));
     try {
-      const { error } = await apiClient.DELETE("/api/v1/users/me/tokens/{token_id}", {
-        params: { path: { token_id: token.id } },
-      });
-      if (error) {
-        toast.error("Failed to revoke token");
+      try {
+        await revokeMyToken(token.id);
+      } catch (err) {
+        showRevokeFailure(
+          token.id,
+          err instanceof ApiError ? REVOKE_FAILURE : REVOKE_TRANSPORT_FAILURE,
+        );
         return;
       }
       toast.success(`Revoked "${token.name}"`);
-      await qc.invalidateQueries({ queryKey: ["users", "me", "tokens"] });
+      if (!(await refreshTokenList())) toast.error(REVOKE_REFRESH_FAILURE);
     } finally {
       // Delete the key rather than setting it to false — otherwise the
       // record grows unbounded across the session as tokens come and go.
@@ -159,64 +228,95 @@ export function ApiTokens() {
             <div className="flex items-center justify-center py-8">
               <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
-          ) : tokens.length === 0 ? (
-            <p className="py-4 text-sm text-muted-foreground">No API tokens yet.</p>
           ) : (
-            <ul className="space-y-3">
-              {tokens.map((token) => (
-                <li
-                  key={token.id}
-                  className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <KeyRound className="h-4 w-4 text-muted-foreground" />
-                      <span className="font-medium">{token.name}</span>
-                      <Badge variant="outline" className="font-mono text-xs">
-                        …{token.preview}
-                      </Badge>
-                      {token.expires_at && new Date(token.expires_at) < new Date() && (
-                        <Badge variant="destructive" className="text-xs">
-                          Expired
-                        </Badge>
-                      )}
-                    </div>
-                    {token.scopes?.length ? (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {token.scopes.map((scope) => (
-                          <Badge key={scope} variant="secondary" className="font-mono text-xs">
-                            {scope}
+            <div className="space-y-3">
+              {listFailed ? (
+                <Alert variant="destructive">
+                  <AlertTitle>{LIST_LOAD_FAILURE}</AlertTitle>
+                  <AlertDescription>
+                    <p>
+                      {tokensQuery.isRefetchError
+                        ? LIST_REFRESH_FAILURE_DETAIL
+                        : LIST_LOAD_FAILURE_DETAIL}
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => void tokensQuery.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {tokens && tokens.length > 0 ? (
+                <ul className="space-y-3">
+                  {tokens.map((token) => (
+                    <li
+                      key={token.id}
+                      className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <KeyRound className="h-4 w-4 text-muted-foreground" />
+                          <span className="font-medium">{token.name}</span>
+                          <Badge variant="outline" className="font-mono text-xs">
+                            …{token.preview}
                           </Badge>
-                        ))}
+                          {token.expires_at && new Date(token.expires_at) < new Date() && (
+                            <Badge variant="destructive" className="text-xs">
+                              Expired
+                            </Badge>
+                          )}
+                        </div>
+                        {token.scopes?.length ? (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {token.scopes.map((scope) => (
+                              <Badge key={scope} variant="secondary" className="font-mono text-xs">
+                                {scope}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            No scopes — cannot call API routes
+                          </p>
+                        )}
+                        <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+                          <span>Created {formatDate(token.created_at)}</span>
+                          <span>Last used {formatDate(token.last_used_at)}</span>
+                          {token.expires_at && <span>Expires {formatDate(token.expires_at)}</span>}
+                        </div>
+                        {revokeFailureById[token.id] ? (
+                          <FailureNotice
+                            className="mt-3"
+                            message={revokeFailureById[token.id]}
+                            onDismiss={() => clearRevokeFailure(token.id)}
+                          />
+                        ) : null}
                       </div>
-                    ) : (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        No scopes — cannot call API routes
-                      </p>
-                    )}
-                    <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
-                      <span>Created {formatDate(token.created_at)}</span>
-                      <span>Last used {formatDate(token.last_used_at)}</span>
-                      {token.expires_at && <span>Expires {formatDate(token.expires_at)}</span>}
-                    </div>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="self-end sm:self-auto"
-                    onClick={() => void revoke(token)}
-                    disabled={revoking[token.id]}
-                    aria-label="Revoke token"
-                  >
-                    {revoking[token.id] ? (
-                      <LoaderCircle className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-4 w-4 text-muted-foreground" />
-                    )}
-                  </Button>
-                </li>
-              ))}
-            </ul>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="self-end sm:self-auto"
+                        onClick={() => void revoke(token)}
+                        disabled={revoking[token.id]}
+                        aria-label="Revoke token"
+                      >
+                        {revoking[token.id] ? (
+                          <LoaderCircle className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-4 w-4 text-muted-foreground" />
+                        )}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : listFailed ? null : (
+                <p className="py-4 text-sm text-muted-foreground">No API tokens yet.</p>
+              )}
+            </div>
           )}
         </CardContent>
       </Card>
@@ -272,6 +372,9 @@ export function ApiTokens() {
               />
               <p className="text-xs text-muted-foreground">Leave empty for a non-expiring token.</p>
             </div>
+            {createFailure ? (
+              <FailureNotice message={createFailure} onDismiss={() => setCreateFailure(null)} />
+            ) : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>

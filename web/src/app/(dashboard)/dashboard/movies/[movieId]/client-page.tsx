@@ -58,9 +58,16 @@ import { DirectDownloadAction } from "@/components/direct-download-action";
 import { useFeatures } from "@/components/providers/features-provider";
 import { useBulkTorrentActions } from "@/hooks/use-bulk-torrent-actions";
 import { useSetWatched } from "@/hooks/use-watched-state";
-import apiClient from "@/lib/api/client";
+import { ApiError } from "@/lib/api/fetch";
+import {
+  deleteMovieFile,
+  getAMoviesTorrents,
+  setMovieSkipped as setMovieSkippedApi,
+} from "@/lib/api/gen/endpoints/movies/movies";
+import { deleteMovieSubtitleFile } from "@/lib/api/gen/endpoints/subtitles/subtitles";
+import { deleteTorrent } from "@/lib/api/gen/endpoints/torrents/torrents";
 import { qk } from "@/lib/query-keys";
-import { bulkMutate, isAlreadyGone } from "@/lib/bulk-mutate";
+import { bulkMutate } from "@/lib/bulk-mutate";
 import {
   formatFileSuffix,
   getFullyQualifiedMediaName,
@@ -73,13 +80,20 @@ const VideoPlayerDialog = dynamic(
   { ssr: false },
 );
 import { languageName } from "@/lib/languages";
-import type { components } from "@/lib/api/api";
+import type { PublicMovieFile, RichTorrent, SubtitleFile } from "@/lib/api/gen/models";
 import { importedFileRowActions } from "@/lib/media-download";
 import { watchlistOverflowActionsEnabled } from "@/lib/watchlists";
 
-type MovieFile = components["schemas"]["PublicMovieFile"];
-type SubtitleFile = components["schemas"]["SubtitleFile"];
-type RichTorrent = components["schemas"]["RichTorrent"];
+type MovieFile = PublicMovieFile;
+
+/** DELETE of a missing row is success: the file is already gone. */
+async function deleteIgnoringMissing(op: () => Promise<unknown>): Promise<void> {
+  try {
+    await op();
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 404)) throw err;
+  }
+}
 
 type FileRow =
   | { kind: "file"; id: string; data: MovieFile }
@@ -128,12 +142,8 @@ export default function MovieDetailClientPage() {
   const torrentsQuery = useQuery({
     queryKey: ["movie", movieId, "torrents", "live"],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/movies/{movie_id}/torrents", {
-        signal,
-        params: { path: { movie_id: movieId! } },
-      });
-      if (error) throw error;
-      return (data ?? []) as RichTorrent[];
+      const data = await getAMoviesTorrents(movieId!, { signal });
+      return data ?? [];
     },
     enabled: !!movieId && bundleTorrents !== undefined,
     initialData: bundleTorrents,
@@ -295,10 +305,9 @@ export default function MovieDetailClientPage() {
       if (!movie?.id) return;
       setOtherBulkWorking(true);
       try {
-        const { error } = await apiClient.POST("/api/v1/movies/{movie_id}/skip", {
-          params: { path: { movie_id: movie.id }, query: { skipped } },
-        });
-        if (error) {
+        try {
+          await setMovieSkippedApi(movie.id, { skipped });
+        } catch {
           toast.error("Failed to update skip status");
           return;
         }
@@ -406,25 +415,15 @@ export default function MovieDetailClientPage() {
     if (!selectedFiles.size || !movie) return;
     setOtherBulkWorking(true);
     try {
-      const { ok, failed, failedItems } = await bulkMutate([...selectedFiles], (key) => {
+      const { ok, failed, failedItems } = await bulkMutate([...selectedFiles], async (key) => {
         if (key.startsWith("sub:")) {
           const fileName = key.slice(4);
-          return apiClient.DELETE("/api/v1/subtitles/movies/{movie_id}/files", {
-            params: {
-              path: { movie_id: movie.id! },
-              query: { file_name: fileName },
-            },
-          });
+          await deleteMovieSubtitleFile(movie.id!, { file_name: fileName });
         } else {
           const fileId = key.slice(5);
-          return apiClient
-            .DELETE("/api/v1/movies/{movie_id}/files/{file_id}", {
-              params: {
-                path: { movie_id: movie.id!, file_id: fileId },
-                query: { delete_from_disk: true },
-              },
-            })
-            .then((result) => (isAlreadyGone(result.response) ? {} : result));
+          await deleteIgnoringMissing(() =>
+            deleteMovieFile(movie.id!, fileId, { delete_from_disk: true }),
+          );
         }
       });
       if (failed === 0) {
@@ -448,13 +447,14 @@ export default function MovieDetailClientPage() {
     try {
       const t = deleteTarget;
       if (t.type === "file") {
-        const { response } = await apiClient.DELETE("/api/v1/movies/{movie_id}/files/{file_id}", {
-          params: {
-            path: { movie_id: movie.id!, file_id: t.fileId },
-            query: { delete_from_disk: true, block_source: blockSource },
-          },
-        });
-        if (!isAlreadyGone(response)) {
+        try {
+          await deleteIgnoringMissing(() =>
+            deleteMovieFile(movie.id!, t.fileId, {
+              delete_from_disk: true,
+              block_source: blockSource,
+            }),
+          );
+        } catch {
           toast.error("Failed to delete file");
           return;
         }
@@ -465,13 +465,9 @@ export default function MovieDetailClientPage() {
           return next;
         });
       } else if (t.type === "subtitle") {
-        const { response } = await apiClient.DELETE("/api/v1/subtitles/movies/{movie_id}/files", {
-          params: {
-            path: { movie_id: movie.id! },
-            query: { file_name: t.fileName },
-          },
-        });
-        if (!response.ok) {
+        try {
+          await deleteMovieSubtitleFile(movie.id!, { file_name: t.fileName });
+        } catch {
           toast.error("Failed to delete subtitle");
           return;
         }
@@ -482,10 +478,9 @@ export default function MovieDetailClientPage() {
           return next;
         });
       } else if (t.type === "torrent") {
-        const { error } = await apiClient.DELETE("/api/v1/torrents/{torrent_id}", {
-          params: { path: { torrent_id: t.torrentId } },
-        });
-        if (error) {
+        try {
+          await deleteTorrent(t.torrentId);
+        } catch {
           toast.error("Failed to delete torrent");
           return;
         }
@@ -549,7 +544,7 @@ export default function MovieDetailClientPage() {
         mobile: { role: "meta", order: 0 },
         render: (r) => (
           <StatusPill
-            status={r.kind === "file" ? r.data.file_status : "imported"}
+            status={r.kind === "file" ? (r.data.file_status ?? "queued") : "imported"}
             className="capitalize"
           />
         ),

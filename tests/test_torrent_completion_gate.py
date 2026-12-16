@@ -82,12 +82,15 @@ def test_real_release_is_kept() -> None:
 
 def test_exe_only_payload_is_rejected_and_deny_listed() -> None:
     svc = _make_service(_StubDownloadManager(_exe_only_files()))
+    torrent = make_torrent()
 
-    kept, block_mock = _run_gate(svc, [make_torrent()])
+    kept, block_mock = _run_gate(svc, [torrent])
 
     assert kept == []
     block_mock.assert_awaited_once()
-    _torrent, kwargs = block_mock.await_args
+    args, kwargs = block_mock.await_args
+    assert len(args) == 1
+    assert args[0] is torrent
     assert kwargs == {"reason": "no_meaningful_video"}
 
 
@@ -136,3 +139,4 @@ def test_gate_is_per_torrent() -> None:
 
     assert [t.title for t in kept] == [good.title]
     assert block_mock.await_count == 1
+    assert block_mock.await_args.args[0] is bad

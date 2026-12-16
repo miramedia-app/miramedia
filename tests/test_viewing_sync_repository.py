@@ -330,6 +330,7 @@ def test_bulk_get_watched_prefers_manual_over_completed_progress() -> None:
             watched=False,
             source=WatchStateSource.manual,
             watched_at=datetime(2026, 1, 2, tzinfo=UTC),
+            play_count=0,
             updated_at=datetime(2026, 1, 2, tzinfo=UTC),
         )
     ]

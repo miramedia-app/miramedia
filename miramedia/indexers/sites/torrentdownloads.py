@@ -8,11 +8,14 @@ numeric seed count.
 
 import logging
 import re
+import time
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers.http_retry import indexer_fanout_deadline
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.indexers.sites.base import BaseSite
+from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites.base import BaseSite, parse_size_to_bytes
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
@@ -53,13 +56,16 @@ class TorrentDownloadsSite(BaseSite):
 
     def _search(self, query: str) -> list[IndexerQueryResult]:
         params = {"search": query}
+        deadline = indexer_fanout_deadline()
         try:
-            html = self._fetch_over_mirrors("/search/", params=params)
+            html = self._fetch_over_mirrors(
+                "/search/", params=params, deadline=deadline
+            )
         except Exception:
             log.exception("TorrentDownloads search failed")
             return []
 
-        tree = HTMLParser(html)
+        tree = LexborHTMLParser(html)
         rows = tree.css("div.grey_bar3")
         if not rows:
             return []
@@ -73,35 +79,34 @@ class TorrentDownloadsSite(BaseSite):
             except Exception:
                 log.debug("Failed to parse TorrentDownloads row", exc_info=True)
 
-        # Detail-page fetch per row is expensive — bound the fan-out.
+        candidates = parsed[:15]
+        details = self._map_bounded(
+            lambda meta: self._fetch_detail(meta["detail_path"], deadline=deadline),
+            candidates,
+        )
         results: list[IndexerQueryResult] = []
-        for meta in parsed[:15]:
-            try:
-                magnet, seeders = self._fetch_detail(meta["detail_path"])
-                if magnet:
-                    results.append(
-                        IndexerQueryResult(
-                            title=meta["title"],
-                            download_url=magnet,
-                            seeders=seeders,
-                            flags=[],
-                            size=meta["size"],
-                            usenet=False,
-                            age=0,
-                            indexer="torrentdownloads",
-                        )
+        for meta, detail in zip(candidates, details, strict=True):
+            if detail is None:
+                continue
+            magnet, seeders = detail
+            if magnet:
+                results.append(
+                    IndexerQueryResult(
+                        title=meta["title"],
+                        download_url=magnet,
+                        seeders=seeders,
+                        flags=[],
+                        size=meta["size"],
+                        usenet=False,
+                        age=0,
+                        indexer="torrentdownloads",
                     )
-            except Exception:
-                log.debug(
-                    "Failed to fetch TorrentDownloads magnet for %s",
-                    meta["title"],
-                    exc_info=True,
                 )
 
         log.info("TorrentDownloads returned %s results for: %s", len(results), query)
         return results
 
-    def _parse_row_metadata(self, row: Node) -> dict | None:
+    def _parse_row_metadata(self, row: LexborNode) -> dict | None:
         link = row.css_first('a[href^="/torrent/"]')
         if not link:
             return None
@@ -120,15 +125,23 @@ class TorrentDownloadsSite(BaseSite):
         for span in row.css("span"):
             match = self._SIZE_RE.search(span.text(strip=True))
             if match:
-                size_bytes = self._parse_size(match.group(0))
+                size_bytes = parse_size_to_bytes(match.group(0))
 
         return {"title": title, "detail_path": detail_path, "size": size_bytes}
 
-    def _fetch_detail(self, detail_path: str) -> tuple[str | None, int]:
+    def _fetch_detail(
+        self, detail_path: str, *, deadline: float | None = None
+    ) -> tuple[str | None, int | None]:
+        if deadline is not None and time.monotonic() >= deadline:
+            return None, 0
         # Fetch the detail page from the last-known-good mirror the search used.
         base = self._get_mirror_pref().ordered()[0]
         try:
-            html = self._fetch(f"{base}{detail_path}")
+            html = self._fetch(
+                f"{base}{detail_path}",
+                allowed_origins=self._mirror_list(),
+                deadline=deadline,
+            )
         except Exception:
             log.debug("Failed to fetch TorrentDownloads detail page: %s", detail_path)
             return None, 0
@@ -136,21 +149,9 @@ class TorrentDownloadsSite(BaseSite):
         magnet_match = self._MAGNET_RE.search(html)
         magnet = magnet_match.group(0) if magnet_match else None
 
-        seeders = 0
+        seeders: int | None = None
         seed_match = self._SEEDS_RE.search(html)
         if seed_match:
-            try:
-                seeders = int(seed_match.group(1))
-            except ValueError:
-                pass
+            seeders = parse_seeders(seed_match.group(1))
 
         return magnet, seeders
-
-    def _parse_size(self, size_str: str) -> int:
-        match = self._SIZE_RE.match(size_str)
-        if not match:
-            return 0
-        value = float(match.group(1))
-        unit = match.group(2).upper()
-        multipliers = {"KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
-        return int(value * multipliers.get(unit, 1))

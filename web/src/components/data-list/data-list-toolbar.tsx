@@ -109,16 +109,16 @@ export function DataListToolbar<T>({
 
       {isMobile && (hasSort || hasGroup) ? (
         <Drawer>
-          <DrawerTrigger asChild>
-            <Button variant="outline" size="default" className="gap-1 text-xs">
-              <SlidersHorizontalIcon className="h-4 w-4" />
-              Filters
-              {activeCount > 0 && (
-                <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 text-primary-foreground tabular-nums">
-                  {activeCount}
-                </span>
-              )}
-            </Button>
+          <DrawerTrigger
+            render={<Button variant="outline" size="default" className="gap-1 text-xs" />}
+          >
+            <SlidersHorizontalIcon className="h-4 w-4" />
+            Filters
+            {activeCount > 0 && (
+              <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 text-primary-foreground tabular-nums">
+                {activeCount}
+              </span>
+            )}
           </DrawerTrigger>
           <DrawerContent className="pb-safe-b">
             <DrawerHeader className="text-left">

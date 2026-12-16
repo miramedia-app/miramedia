@@ -5,28 +5,14 @@ from __future__ import annotations
 import importlib
 
 import miramedia.scheduler as scheduler
+from miramedia.task_runtime import TASKS
 
 
-def _registered_task_snapshot() -> dict[str, dict[str, object]]:
-    snapshot: dict[str, dict[str, object]] = {}
-    for broker_name, broker in (
-        ("interactive", scheduler.interactive_broker),
-        ("background", scheduler.background_broker),
-    ):
-        for task_name, task in broker.get_all_tasks().items():
-            if not task_name.startswith("miramedia.scheduler:"):
-                continue
-            snapshot[task_name] = {
-                "broker": broker_name,
-                "labels": dict(task.labels),
-            }
-    return snapshot
-
-
-def _startup_schedule_snapshot() -> dict[str, list[dict[str, str]]]:
+def _registered_lanes() -> dict[str, str]:
     return {
-        task_name: [dict(entry) for entry in entries]
-        for task_name, entries in scheduler._STARTUP_SCHEDULES.items()
+        name: spec.lane
+        for name, spec in TASKS.items()
+        if name.startswith("miramedia.scheduler:")
     }
 
 
@@ -49,10 +35,12 @@ EXPECTED_TASK_NAMES = frozenset(
         "miramedia.scheduler:jellyfin_viewing_state_dry_run_task",
         "miramedia.scheduler:observe_release_feeds_task",
         "miramedia.scheduler:prune_empty_torrent_dirs_task",
+        "miramedia.scheduler:prune_task",
         "miramedia.scheduler:purge_old_indexer_query_results_task",
-        "miramedia.scheduler:purge_old_taskiq_messages_task",
+        "miramedia.scheduler:purge_old_task_runs_task",
         "miramedia.scheduler:reclaim_stale_queued_imports_task",
         "miramedia.scheduler:save_native_resume_data_task",
+        "miramedia.scheduler:scan_encode_queue_task",
         "miramedia.scheduler:scan_missing_subtitles_task",
         "miramedia.scheduler:scheduled_library_scan_task",
         "miramedia.scheduler:update_all_movies_metadata_task",
@@ -67,35 +55,25 @@ EXPECTED_STARTUP_SCHEDULE_KEYS = frozenset(EXPECTED_TASK_NAMES) - {
 }
 
 
-def test_registered_task_names_and_labels_snapshot() -> None:
-    snapshot = _registered_task_snapshot()
-    assert frozenset(snapshot) == EXPECTED_TASK_NAMES
-    for task_name in EXPECTED_TASK_NAMES:
-        labels = snapshot[task_name]["labels"]
-        assert "labels" in labels
-        priority = labels["labels"]["priority"]
+def test_registered_task_names_and_lanes_snapshot() -> None:
+    lanes = _registered_lanes()
+    assert frozenset(lanes) == EXPECTED_TASK_NAMES
+    for task_name, lane in lanes.items():
         if task_name.endswith(("add_movie_task", "add_show_task")):
-            assert priority == "interactive"
-            assert snapshot[task_name]["broker"] == "interactive"
+            assert lane == "interactive"
         else:
-            assert priority == "background"
-            assert snapshot[task_name]["broker"] == "background"
+            assert lane == "background"
 
 
-def test_startup_schedules_snapshot_keys() -> None:
-    schedules = _startup_schedule_snapshot()
-    assert frozenset(schedules) == EXPECTED_STARTUP_SCHEDULE_KEYS
-    for entries in schedules.values():
-        assert len(entries) == 1
-        assert "cron" in entries[0]
-        assert entries[0]["cron"]
+def test_scheduled_crons_snapshot_keys() -> None:
+    crons = scheduler.scheduled_crons()
+    assert frozenset(crons) == EXPECTED_STARTUP_SCHEDULE_KEYS
+    assert crons["miramedia.scheduler:prune_task"] == "0 4 * * *"
+    assert all(cron for cron in crons.values())
 
 
-def test_startup_schedules_match_task_labels() -> None:
-    tasks = _registered_task_snapshot()
-    schedules = _startup_schedule_snapshot()
-    for task_name in schedules:
-        assert task_name in tasks
+def test_every_scheduled_task_is_registered() -> None:
+    assert set(scheduler.scheduled_crons()) <= set(TASKS)
 
 
 def test_scheduler_entrypoint_main_exists(monkeypatch) -> None:

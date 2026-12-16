@@ -1,11 +1,20 @@
-import type { components } from "@/lib/api/api";
+import type {
+  ContinueWatchingItem,
+  UpNextItem,
+  WatchlistDetail,
+  WatchlistItemCreate,
+  WatchlistItemView,
+  WatchlistSummary,
+} from "@/lib/api/gen/models";
 
-export type ContinueWatchingItem = components["schemas"]["ContinueWatchingItem"];
-export type UpNextItem = components["schemas"]["UpNextItem"];
-export type WatchlistDetail = components["schemas"]["WatchlistDetail"];
-export type WatchlistItemView = components["schemas"]["WatchlistItemView"];
-export type WatchlistSummary = components["schemas"]["WatchlistSummary"];
-export type WatchlistMediaKind = components["schemas"]["WatchlistItemCreate"]["media_kind"];
+export type {
+  ContinueWatchingItem,
+  UpNextItem,
+  WatchlistDetail,
+  WatchlistItemView,
+  WatchlistSummary,
+};
+export type WatchlistMediaKind = WatchlistItemCreate["media_kind"];
 
 export type AsyncListViewState = "pending" | "error" | "empty" | "ready";
 

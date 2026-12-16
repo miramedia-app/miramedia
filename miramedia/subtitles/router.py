@@ -12,6 +12,7 @@ from miramedia.subtitles.dependencies import subtitle_service_dep
 from miramedia.subtitles.schemas import (
     ShowSubtitleStatus,
     SubtitleFile,
+    SubtitleScanResult,
     SubtitleSearchResponse,
     SubtitleStatus,
 )
@@ -149,10 +150,10 @@ async def delete_movie_subtitle_file(
 async def search_movie_subtitles(
     movie_id: MovieId,
     subtitle_service: subtitle_service_dep,
-) -> dict:
+) -> SubtitleSearchResponse:
     """Trigger subtitle search for a movie."""
     downloaded = await subtitle_service.search_movie_subtitles(movie_id)
-    return {"downloaded": downloaded, "count": len(downloaded)}
+    return SubtitleSearchResponse(downloaded=downloaded, count=len(downloaded))
 
 
 # --- Maintenance -------------------------------------------------------------
@@ -164,7 +165,7 @@ async def search_movie_subtitles(
 )
 async def scan_all_subtitles(
     subtitle_service: subtitle_service_dep,
-) -> dict:
+) -> SubtitleScanResult:
     """Trigger a full scan for all missing subtitles."""
     await subtitle_service.scan_all_missing_subtitles()
-    return {"status": "scan complete"}
+    return SubtitleScanResult()

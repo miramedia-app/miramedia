@@ -53,7 +53,7 @@ the one-time migration has completed.
 ## Bootstrap admin
 
 On first start, **if the user table is empty**, MiraMedia creates a
-superuser with email `admin@example.com` and password `admin`. Log in, then
+superuser with email `admin@example.com` and password `miramedia`. Log in, then
 **change the password immediately** from the account menu. After that, manage
 all users and superuser status at **System → Users** in the dashboard.
 
@@ -117,7 +117,65 @@ Google, Azure AD, …).
   `/.well-known/openid-configuration`. No trailing slash.
 - `name` — label shown on the login-page button.
 
-When enabled, accounts are associated by email and treated as verified.
+Provider requirements:
+
+- The discovery document must list `issuer`, `authorization_endpoint`,
+  `token_endpoint` and `jwks_uri`. Every OIDC-compliant provider publishes them.
+- The client authenticates with `client_secret_basic` or `client_secret_post`.
+- The token response must contain an `id_token` signed with an asymmetric
+  algorithm (RS256, ES256, PS256, EdDSA, …). MiraMedia checks its signature,
+  issuer, audience, expiry and nonce, and rejects the login if any check fails.
+- Each login uses PKCE (S256). A provider that does not support PKCE ignores it.
+
+For step-by-step setup with Keycloak, Zitadel, Authentik, Authelia, Pocket ID
+or Kanidm, see [Identity providers](/docs/configuration/identity-providers).
+
+### Admin groups
+
+- `extra_scopes` — scopes requested in addition to `openid email profile`, for
+  example `["groups"]`. Some providers send groups only for a dedicated scope.
+- `groups_claim` — the claim that lists the user's groups or roles. Default
+  `groups`. The value can be a list of names, one name, or an object whose keys
+  are the names (Zitadel project roles).
+- `admin_groups` — members of any listed group become superusers each time they
+  log in with OIDC, and other OIDC users lose superuser. Leave it empty to manage
+  roles only in **System → Users**.
+
+If a login has no `groups_claim` at all, MiraMedia keeps the user's current role,
+so a provider that stops sending groups does not remove every administrator.
+Users who log in with a password are never changed.
+
+### OIDC-only login
+
+Set `disable_password_login = true` to refuse password login, registration and
+password resets. The login page then shows only the provider button. Existing
+API tokens keep working.
+
+<Callout type="warn">
+
+Password login comes back automatically when the provider is disabled or its
+configuration does not load. If the provider loads but login still fails, set
+the environment variable `MIRAMEDIA_FORCE_PASSWORD_LOGIN=1` and restart to log
+in with a password again.
+
+</Callout>
+
+When enabled, a provider account that is already linked can still sign in.
+A provider identity with no existing link creates a new account when that
+email is not already registered. MiraMedia does not join a provider identity
+to an existing account when only the email matches. If sign-in reports that
+the account already exists, use your current login method and ask an
+administrator for help.
+
+A new account is verified only when the provider reports that the email is
+verified. A change to your email in MiraMedia does not verify that address.
+An administrator can mark the account verified from **System → Users**.
+MiraMedia sends no verification link to the user: "verified" means approved by
+an administrator. When someone signs up (form or a new, unverified provider
+account) and SMTP is configured (`[notifications.smtp_config]`), every active
+administrator gets an email with a link to **System → Users**. Accounts that
+an administrator creates or invites send no such email.
+There is no page for connecting a provider account to an existing login.
 
 ### Redirect URI
 
@@ -148,4 +206,8 @@ client_id = "miramedia-client"
 client_secret = "from-provider"
 configuration_endpoint = "https://auth.example.com/.well-known/openid-configuration"
 name = "Authentik"
+extra_scopes = []
+groups_claim = "groups"
+admin_groups = ["miramedia-admins"]
+disable_password_login = false
 ```

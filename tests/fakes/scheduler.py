@@ -64,6 +64,7 @@ def make_request(
     imdb_id: str | None = None,
     metadata_provider: str = "native",
     title: str = "Test Title",
+    season_number: int | None = None,
 ) -> MediaRequest:
     return MediaRequest(
         id=MediaRequestId(uuid.uuid4()),
@@ -73,6 +74,7 @@ def make_request(
         imdb_id=imdb_id,
         metadata_provider=metadata_provider,
         status=status,
+        season_number=season_number,
     )
 
 

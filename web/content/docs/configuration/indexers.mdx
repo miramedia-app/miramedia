@@ -29,32 +29,46 @@ Torznab recent-search feeds without grabbing — see
 ## Native indexer (`[indexers.native]`)
 
 Queries torrent sites directly — no Prowlarr/Jackett required. Enabled in the
-shipped `config.example.toml`. Ships with nine preloaded sites:
+shipped `config.example.toml`. Ships with sixteen preloaded sites:
 
 | Site | Type | Default URL | Media | Cloudflare | Enabled by default |
 | --- | --- | --- | --- | --- | --- |
-| YTS | JSON API | `yts.gg` (mirrors `yts.mx`, `yts.bz`, `yts.am`) | Movies | No | Yes |
-| EZTV | JSON API | `eztvx.to` | TV only | No | Yes |
-| EXT | HTML scraper | `ext.to` (mirrors `ext2.to`, `t.extto.com`, `extto.com`) | TV + Movies | Yes | Yes |
+| YTS | JSON API | `movies-api.accel.li` (mirrors `yts.gg`, `yts.bz`, `yts.am`) | Movies | No | Yes |
+| EZTV | JSON API | `eztvx.to` (mirrors `eztv.wf`, `eztv.tf`, `eztv.yt`, `eztv1.xyz`) | TV only | No | Yes |
+| EXT | HTML scraper | `ext.to` (mirrors `ext2.to`, `search.extto.com`, `t.extto.com`, `extto.com`) | TV + Movies | Yes | Yes |
 | The Pirate Bay | JSON API (ApiBay) | `apibay.org` | TV + Movies | No | Yes |
-| 1337x | HTML scraper | `1337x.to` | TV + Movies | Yes | **No** |
-| BitTorrented | HTML scraper | `bittorrented.com` | TV + Movies | No | Yes |
-| LimeTorrents | HTML scraper | `www.limetorrents.fun` | TV + Movies | No | Yes |
-| Nyaa | HTML scraper | `nyaa.si` | TV + Movies | No | Yes |
+| 1337x | HTML scraper | `1337x.to` (mirrors `1337x.st`, `x1337x.ws`, `x1337x.eu`, `x1337x.cc`) | TV + Movies | Yes | Yes |
+| LimeTorrents | HTML scraper | `www.limetorrents.fun` (mirror `www.limetorrents.lol`) | TV + Movies | No | Yes |
+| Nyaa | HTML scraper | `nyaa.si` (mirrors `nyaa.iss.ink`, `nyaa.land`, `nyaa.mom`, `nyaa.media`) | TV + Movies | No | Yes |
 | TorrentDownloads | HTML scraper | `www.torrentdownloads.pro` | TV + Movies | No | Yes |
+| Knaben | JSON API (multi-site search) | `api.knaben.org` | TV + Movies | No | Yes |
+| Torrents-CSV | JSON API | `torrents-csv.com` | TV + Movies | No | Yes |
+| Uindex | HTML scraper | `uindex.org` | TV + Movies | Yes | Yes |
+| TorrentDownload | HTML scraper | `www.torrentdownload.info` | TV + Movies | No | Yes |
+| showRSS | RSS feed (recent episodes only) | `showrss.info` | TV only | No | Yes |
+| Tokyo Toshokan | RSS search | `www.tokyotosho.info` (mirrors `www.tokyotosho.se`, `tokyo-tosho.net`) | TV + Movies (anime) | No | Yes |
+| nekoBT | JSON API | `nekobt.to` | TV + Movies (anime) | No | Yes |
+| SubsPlease | JSON API | `subsplease.org` | TV + Movies (anime) | No | Yes |
 
-1337x and EXT are Cloudflare-protected. 1337x ships **disabled by default**
-because the bypass needs a browser (see [Cloudflare Bypass](cloudflare)) —
-enable it from **System → Indexers** once your Cloudflare solver is
-configured. EXT ships enabled because its mirror failover reaches a domain that
-currently serves search HTML without a Cloudflare interstitial.
+1337x, EXT and Uindex are Cloudflare-protected: their search pages currently
+answer plain HTTP with a Cloudflare challenge. They ship enabled, but they
+return results only when a Cloudflare solver is configured (see
+[Cloudflare Bypass](cloudflare)). Without one, disable them from
+**System → Indexers** to skip the wasted requests.
+
+Knaben searches many public trackers at once (including The Pirate Bay,
+1337x and EZTV) through its own API, so it can return 1337x releases even
+without a Cloudflare solver. showRSS has no keyword search: it matches your
+query against its feed of the latest episodes, so it only finds recent
+releases. Tokyo Toshokan, showRSS and SubsPlease publish no seeder counts.
 
 - `enabled`
 - `max_concurrent_searches` — parallel site queries. Default `5`.
 - `disabled_sites` — list of preloaded site keys to turn off, e.g.
   `["nyaa", "limetorrents"]`. The keys are `yts`, `eztv`, `ext`,
-  `thepiratebay`, `1337x`, `bittorrented`, `limetorrents`, `nyaa`,
-  `torrentdownloads`.
+  `thepiratebay`, `1337x`, `limetorrents`, `nyaa`, `torrentdownloads`,
+  `knaben`, `torrentscsv`, `uindex`, `torrentdownload`, `showrss`,
+  `tokyotosho`, `nekobt`, `subsplease`.
 - `custom_torznab_sites` — additional Torznab endpoints (see below).
 
 Preloaded sites live in the database and are also manageable from the UI at

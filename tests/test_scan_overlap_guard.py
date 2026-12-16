@@ -45,8 +45,8 @@ def _scan_patches(
     mock_repo = MagicMock()
     mock_repo.set_scan_run = set_scan_run or AsyncMock()
     mock_repo.list_ignored_paths = AsyncMock(return_value=[])
-    mock_repo.list_terminal_scan_cache = AsyncMock(return_value=[])
-    mock_repo.replace_scan_cache = AsyncMock()
+    mock_repo.list_scan_cache_snapshot = AsyncMock(return_value={})
+    mock_repo.reconcile_scan_cache = AsyncMock()
 
     mock_config = MagicMock()
     mock_config.imports.auto_import_on_scan = False

@@ -22,39 +22,38 @@ import {
   ImportExpandedContent,
   buildImportColumns,
   buildImportMobileActions,
-  importSearchMatch,
   isImportExpandable,
 } from "@/components/imports/import-list-config";
-import { DataList, DataListEmpty } from "@/components/data-list";
-import type { BulkAction } from "@/components/data-list";
-import { useImportsQueue, useImportsSearchAll } from "@/hooks/use-imports-queue";
+import { DataList, DataListEmpty, readListPagination } from "@/components/data-list";
+import type { BulkAction, FacetDef } from "@/components/data-list";
+import { useImportsQueue } from "@/hooks/use-imports-queue";
 import type { ImportItem, ScanImport } from "@/lib/imports";
+
+// Server-enforced cap on raw search text (`q` max_length, in code points).
+const IMPORTS_SEARCH_MAX_LENGTH = 200;
+
+// Search text filters server-side (no client `searchMatch`): the server pages
+// the matches within the selected tab. While searching, the Status facet stays
+// the tab control but must not re-filter that page; the kind facet and
+// groupings are page-local, so they are suspended (an active kind chip is kept
+// and applies again once the search clears).
+const SEARCH_FACETS: FacetDef<ImportItem>[] = IMPORT_FACETS.filter((f) => f.id === "bucket").map(
+  (f) => ({ ...f, predicate: () => true }),
+);
+
+// DataList pages on the server when `onPaginationChange` is set; the URL owns the page.
+const URL_OWNS_PAGE = () => {};
 
 export default function ImportsPage() {
   const searchParams = useSearchParams();
-  // Mirror DataList's URL-synced page/pageSize so the query key tracks the
-  // server page immediately (including deep links with ?p=).
-  const [listPage, setListPage] = React.useState(() => {
-    const pageRaw = searchParams.get("p");
-    const psRaw = searchParams.get("ps");
-    return {
-      page: pageRaw ? Math.max(1, Number.parseInt(pageRaw, 10) || 1) : 1,
-      pageSize: psRaw ? Math.max(1, Number.parseInt(psRaw, 10) || 50) : 50,
-    };
-  });
-  const onPaginationChange = React.useCallback((next: { page: number; pageSize: number }) => {
-    setListPage((prev) =>
-      prev.page === next.page && prev.pageSize === next.pageSize ? prev : next,
-    );
-  }, []);
-  // Tab filter (?f=) is outside DataList — reset to page 1 when it changes so
-  // the user doesn't land on an out-of-range page for the new tab.
+  // The request is the URL that DataList commits (debounced, with search and
+  // filter edits resetting the page in the same write), so tab, text and page
+  // always change together.
   const filterParam = searchParams.get("f");
-  React.useEffect(() => {
-    setListPage((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-  }, [filterParam]);
+  const searchText = searchParams.get("q") ?? "";
+  const { page, pageSize } = readListPagination(searchParams);
   const {
-    apiTab,
+    searchQuery,
     items,
     totalCount,
     isLoading,
@@ -75,16 +74,8 @@ export default function ImportsPage() {
     ignoreItem,
     bulkRetry,
     bulkImport,
-  } = useImportsQueue(filterParam, listPage.page, listPage.pageSize);
-
-  // While a search is active, fetch the full list (all pages) for the active
-  // tab so the DataList matches across every page, not just the loaded server
-  // page. 1B loads the whole filtered list client-side; the future 2B scale
-  // path is a server-side `q` param on /api/v1/imports (see fetchAllImports).
-  const [searchQuery, setSearchQuery] = React.useState("");
+  } = useImportsQueue(filterParam, page, pageSize, searchText);
   const searching = searchQuery.length > 0;
-  const searchAllQuery = useImportsSearchAll(apiTab, searching);
-  const data = searching ? (searchAllQuery.data ?? []) : items;
 
   const [mapDialogTorrent, setMapDialogTorrent] = React.useState<{
     id: string;
@@ -194,76 +185,78 @@ export default function ImportsPage() {
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Imports" }]}
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
-        {listView === "error" ? (
-          <DataListEmpty
-            icon={<TriangleAlert />}
-            title="Imports could not be loaded"
-            description="The import list request failed. Check that the backend is reachable."
-            action={
-              <Button variant="outline" size="sm" onClick={() => void refetchList()}>
-                Retry
+        <DataList<ImportItem>
+          data={items}
+          getId={(it) => it.id}
+          columns={columns}
+          pageSize={50}
+          totalCount={totalCount}
+          onPaginationChange={URL_OWNS_PAGE}
+          searchPlaceholder="Search or filter imports…"
+          loading={isLoading && items.length === 0}
+          density="rich"
+          groupings={searching ? undefined : IMPORT_GROUPINGS}
+          defaultGroupId="bucket"
+          collapseStorageKey="imports"
+          facets={searching ? SEARCH_FACETS : IMPORT_FACETS}
+          selectAllLabel={searching ? "Select page" : undefined}
+          selectionResetKey={searchQuery}
+          searchMaxLength={IMPORTS_SEARCH_MAX_LENGTH}
+          errorContent={
+            listView === "error" ? (
+              <DataListEmpty
+                icon={<TriangleAlert />}
+                title="Imports could not be loaded"
+                description="The import list request failed. Check that the backend is reachable."
+                action={
+                  <Button variant="outline" size="sm" onClick={() => void refetchList()}>
+                    Retry
+                  </Button>
+                }
+              />
+            ) : undefined
+          }
+          emptyIcon={<FolderInput />}
+          emptyTitle="No imports yet"
+          emptyDescription="Run a scan to surface library candidates."
+          toolbarTrailing={
+            <>
+              <Button
+                size="default"
+                variant="outline"
+                className="text-xs"
+                onClick={() => void triggerScan()}
+                disabled={scanState === "running"}
+              >
+                {scanState === "running" ? (
+                  <LoaderCircle className="mr-1 h-4 w-4 animate-spin" />
+                ) : (
+                  <ScanLine className="mr-1 h-4 w-4" />
+                )}
+                Scan
               </Button>
-            }
-          />
-        ) : (
-          <DataList<ImportItem>
-            data={data}
-            getId={(it) => it.id}
-            columns={columns}
-            pageSize={50}
-            totalCount={searching ? undefined : totalCount}
-            onPaginationChange={searching ? undefined : onPaginationChange}
-            searchPlaceholder="Search or filter imports…"
-            searchMatch={importSearchMatch}
-            onSearchChange={setSearchQuery}
-            loading={searching ? searchAllQuery.isLoading : isLoading && items.length === 0}
-            density="rich"
-            groupings={IMPORT_GROUPINGS}
-            defaultGroupId="bucket"
-            collapseStorageKey="imports"
-            facets={IMPORT_FACETS}
-            emptyIcon={<FolderInput />}
-            emptyTitle="No imports yet"
-            emptyDescription="Run a scan to surface library candidates."
-            toolbarTrailing={
-              <>
-                <Button
-                  size="default"
-                  variant="outline"
-                  className="text-xs"
-                  onClick={() => void triggerScan()}
-                  disabled={scanState === "running"}
-                >
-                  {scanState === "running" ? (
-                    <LoaderCircle className="mr-1 h-4 w-4 animate-spin" />
-                  ) : (
-                    <ScanLine className="mr-1 h-4 w-4" />
-                  )}
-                  Scan
-                </Button>
-                <Button
-                  size="default"
-                  variant="outline"
-                  className="text-xs"
-                  onClick={refreshAll}
-                  disabled={isLoading}
-                >
-                  {isLoading ? (
-                    <LoaderCircle className="mr-1 h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="mr-1 h-4 w-4" />
-                  )}
-                  Refresh
-                </Button>
-              </>
-            }
-            bulkActions={bulkActions}
-            isExpandable={isImportExpandable}
-            expandedContent={(it) => <ImportExpandedContent item={it} />}
-            rowActions={renderRowActions}
-            mobileActions={mobileActions}
-          />
-        )}
+              <Button
+                size="default"
+                variant="outline"
+                className="text-xs"
+                onClick={refreshAll}
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <LoaderCircle className="mr-1 h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="mr-1 h-4 w-4" />
+                )}
+                Refresh
+              </Button>
+            </>
+          }
+          bulkActions={bulkActions}
+          isExpandable={isImportExpandable}
+          expandedContent={(it) => <ImportExpandedContent item={it} />}
+          rowActions={renderRowActions}
+          mobileActions={mobileActions}
+        />
       </main>
 
       {mapDialogTorrent && (

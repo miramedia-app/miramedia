@@ -19,9 +19,7 @@ import {
   getTorrentQualityString,
   getTorrentStatusString,
 } from "@/lib/utils";
-import type { components } from "@/lib/api/api";
-
-type RichTorrent = components["schemas"]["RichTorrent"];
+import type { RichTorrent } from "@/lib/api/gen/models";
 
 export type ShowDetailTorrentsListProps = {
   torrents: RichTorrent[];

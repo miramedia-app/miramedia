@@ -3,24 +3,31 @@
 from __future__ import annotations
 
 import io
+import sys
+import threading
+import types
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from typing import Self
 from unittest.mock import MagicMock
 
 import pytest
+from subliminal.extensions import provider_manager
 
 from miramedia.subtitles.bounded_decode import (
     MAX_SUBTITLE_MEMBER_BYTES,
     MAX_SUBTITLE_RESPONSE_BYTES,
     ResponseReadLimitError,
-    decode_bounded_zip_with_selector,
     read_bounded_stream,
 )
+from miramedia.subtitles.plugins import PLUGIN_PROVIDER_IDS
 from miramedia.subtitles.plugins.adapter import (
+    _OFFLINE_PLUGINS,
     _apply_plugin_http_bounds,
-    install_bounded_vendored_extract_patches,
+    _bounded_urlopen,
+    build_plugin_provider,
 )
-from miramedia.subtitles.plugins.vendored import subf2m
 
 _RAW_SRT = b"1\r\n00:00:01,000 --> 00:00:02,000\r\nHello\r\n\r\n"
 
@@ -33,90 +40,172 @@ def _zip_bytes(entries: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-class _FakeHttpPlugin:
-    def _http_get(
-        self, url: str, timeout: float = 10, referer: str | None = None
-    ) -> bytes:
-        del url, timeout, referer
-        with urllib.request.urlopen("http://example.com/subtitle.srt") as response:
-            return response.read()
+def _fake_http_plugin(short_name: str) -> object:
+    """A plugin instance whose class lives in its own throwaway module.
+
+    Like the vendored plugins, it calls ``urllib.request.urlopen`` through its
+    module's ``urllib`` name.
+    """
+    name = f"miramedia.subtitles.plugins.vendored.{short_name}"
+    module = types.ModuleType(name)
+    exec(  # noqa: S102 - fixed test source, mirrors a vendored plugin
+        "import urllib.request\n"
+        "class Plugin:\n"
+        "    def _http_get(self, url):\n"
+        "        with urllib.request.urlopen(url) as response:\n"
+        "            return response.read()\n",
+        module.__dict__,
+    )
+    sys.modules[name] = module
+    return module.Plugin()
+
+
+def _response(read: object) -> MagicMock:
+    response = MagicMock()
+    response.read = MagicMock(side_effect=read)
+    response.__enter__ = MagicMock(return_value=response)
+    response.__exit__ = MagicMock(return_value=False)
+    return response
 
 
 class TestVendoredHttpBounds:
-    def test_bounded_http_get_rejects_oversized_stream(
+    def test_bounded_urlopen_rejects_oversized_stream(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        impl = _FakeHttpPlugin()
-        _apply_plugin_http_bounds(impl)
-        response = MagicMock()
-        response.read = MagicMock(
-            side_effect=lambda _amt=-1: b"x" * (MAX_SUBTITLE_RESPONSE_BYTES + 1)
-        )
-        response.__enter__ = MagicMock(return_value=response)
-        response.__exit__ = MagicMock(return_value=False)
-        monkeypatch.setattr(urllib.request, "urlopen", MagicMock(return_value=response))
+        impl = _fake_http_plugin("fake_plugin_big")
+        assert _apply_plugin_http_bounds(impl) == ["urlopen"]
+        big = _response(lambda _amt=-1: b"x" * (MAX_SUBTITLE_RESPONSE_BYTES + 1))
+        monkeypatch.setattr(urllib.request, "urlopen", MagicMock(return_value=big))
 
         with pytest.raises(ResponseReadLimitError):
             impl._http_get("http://example.com/subtitle.zip")
 
-    def test_bounded_http_get_accepts_small_stream(
+    def test_bounded_urlopen_accepts_small_stream(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        impl = _FakeHttpPlugin()
+        impl = _fake_http_plugin("fake_plugin_small")
         _apply_plugin_http_bounds(impl)
-        payload = _RAW_SRT
-        response = MagicMock()
-        response.read = MagicMock(side_effect=[payload, b""])
-        response.__enter__ = MagicMock(return_value=response)
-        response.__exit__ = MagicMock(return_value=False)
-        monkeypatch.setattr(urllib.request, "urlopen", MagicMock(return_value=response))
+        small = _response([_RAW_SRT, b""])
+        monkeypatch.setattr(urllib.request, "urlopen", MagicMock(return_value=small))
 
-        assert impl._http_get("http://example.com/subtitle.srt") == payload
+        assert impl._http_get("http://example.com/subtitle.srt") == _RAW_SRT
+
+    def test_bounding_never_touches_the_global_urlopen(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Regression: the old adapter swapped urllib.request.urlopen during each
+        # plugin call; concurrent calls could restore a wrapper and leave the
+        # subtitle byte cap on every urlopen in the process.
+        real = MagicMock(side_effect=lambda *_a, **_k: _response([_RAW_SRT, b""]))
+        monkeypatch.setattr(urllib.request, "urlopen", real)
+        plugins = [_fake_http_plugin(f"fake_plugin_thread_{i}") for i in range(4)]
+        for plugin in plugins:
+            _apply_plugin_http_bounds(plugin)
+        seen: list[object] = []
+        barrier = threading.Barrier(len(plugins))
+
+        def run(plugin: object) -> bytes:
+            barrier.wait()
+            body = plugin._http_get("http://example.com/x.srt")
+            seen.append(urllib.request.urlopen)
+            return body
+
+        with ThreadPoolExecutor(max_workers=len(plugins)) as pool:
+            bodies = list(pool.map(run, plugins))
+
+        assert bodies == [_RAW_SRT] * len(plugins)
+        assert all(fn is real for fn in seen)
+        assert urllib.request.urlopen is real
 
 
-class TestVendoredZipExtractPatches:
-    def test_subf2m_extract_rejects_oversized_response(self) -> None:
-        install_bounded_vendored_extract_patches()
-        oversized = b"x" * (MAX_SUBTITLE_RESPONSE_BYTES + 1)
-        result = subf2m.extract_download(oversized, {})
+class _FakeOpener:
+    def __init__(self, response: object) -> None:
+        self._response = response
 
-        assert result.get("empty") is True
+    def open(self, *_args: object, **_kwargs: object) -> object:
+        return self._response
 
-    def test_subf2m_extract_decodes_zip(self) -> None:
-        install_bounded_vendored_extract_patches()
-        archive = _zip_bytes({"movie.eng.srt": _RAW_SRT})
-        result = subf2m.extract_download(archive, {})
 
-        assert result.get("empty") is False
-        assert result.get("format") == "srt"
+class _FakeOpenerPlugin:
+    """Shape of subtitlecat/tvsubtitles: reads through ``self._opener``."""
 
-    def test_subf2m_extract_rejects_oversized_member_at_runtime(self) -> None:
-        install_bounded_vendored_extract_patches()
-        info = zipfile.ZipInfo("movie.srt")
-        info.compress_type = zipfile.ZIP_STORED
-        info.file_size = 1
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as zf:
-            zf.writestr(info, b"B" * (MAX_SUBTITLE_MEMBER_BYTES + 1))
-        result = subf2m.extract_download(buffer.getvalue(), {})
+    def __init__(self, response: object) -> None:
+        self._opener = _FakeOpener(response)
 
-        assert result.get("empty") is True
 
-    def test_selector_preserves_season_episode_pick(self) -> None:
-        archive = _zip_bytes(
-            {
-                "other.srt": b"wrong",
-                "show.s01e02.eng.srt": _RAW_SRT,
-            }
-        )
-        decoded = decode_bounded_zip_with_selector(
-            archive,
-            subf2m.select_subtitle_file,
-            {"season": 1, "episode": 2},
-        )
+class _Response:
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = list(chunks)
 
-        assert decoded.content == _RAW_SRT
-        assert decoded.member_name == "show.s01e02.eng.srt"
+    def read(self, _amt: int = -1) -> bytes:
+        return self._chunks.pop(0) if self._chunks else b""
+
+    read1 = read
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+
+class TestOpenerHttpBounds:
+    def test_opener_read_rejects_oversized_body(self) -> None:
+        big = b"x" * (MAX_SUBTITLE_RESPONSE_BYTES + 1)
+        impl = _FakeOpenerPlugin(_Response([big]))
+        # The fake lives in this test module, outside the vendored package.
+        assert _apply_plugin_http_bounds(impl) == ["_opener"]
+
+        with (
+            impl._opener.open("http://example.com") as response,
+            pytest.raises(ResponseReadLimitError),
+        ):
+            response.read()
+
+    def test_opener_incremental_reads_are_capped_cumulatively(self) -> None:
+        chunk = b"x" * (MAX_SUBTITLE_RESPONSE_BYTES // 2 + 1)
+        impl = _FakeOpenerPlugin(_Response([chunk, chunk]))
+        _apply_plugin_http_bounds(impl)
+
+        with impl._opener.open("http://example.com") as response:
+            assert response.read1(65536) == chunk
+            with pytest.raises(ResponseReadLimitError):
+                response.read1(65536)
+
+    def test_opener_small_body_passes(self) -> None:
+        impl = _FakeOpenerPlugin(_Response([_RAW_SRT, b""]))
+        _apply_plugin_http_bounds(impl)
+
+        with impl._opener.open("http://example.com") as response:
+            assert response.read() == _RAW_SRT
+
+    def test_plugin_without_http_hook_reports_nothing_applied(self) -> None:
+        assert _apply_plugin_http_bounds(object()) == []
+
+
+class TestEveryVendoredPluginIsBounded:
+    """Guard against a plugin update silently escaping the HTTP byte cap."""
+
+    @pytest.mark.parametrize("provider_id", PLUGIN_PROVIDER_IDS)
+    def test_plugin_http_hooks_are_bounded(self, provider_id: str) -> None:
+        provider_cls = provider_manager[provider_id].plugin
+        provider = provider_cls()
+        provider.initialize()  # raises when a network plugin has no bound hook
+
+        if provider_id in _OFFLINE_PLUGINS:
+            return
+        impl = provider._impl
+        module = sys.modules[type(impl).__module__]
+        # The plugin module sees a capped urlopen; the process-wide one is untouched.
+        assert module.urllib.request.urlopen is _bounded_urlopen
+        assert urllib.request.urlopen is not _bounded_urlopen
+        if hasattr(impl, "_opener"):
+            assert impl._opener.open._bounded_http
+
+    def test_initialize_fails_closed_without_http_hook(self) -> None:
+        provider_cls = build_plugin_provider("fakenet", object, ["eng"])
+        with pytest.raises(RuntimeError, match="no HTTP hook"):
+            provider_cls().initialize()
 
 
 class TestReadBoundedStream:

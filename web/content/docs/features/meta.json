@@ -7,6 +7,7 @@
     "downloads-and-imports",
     "streaming",
     "requests",
+    "encode",
     "users-and-auth"
   ]
 }

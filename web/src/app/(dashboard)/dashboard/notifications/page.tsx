@@ -5,15 +5,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Bell, BellOff, Check, CheckCheck, Undo2 } from "lucide-react";
 import { DashboardHeader } from "@/components/dashboard-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DataList, DataListEmpty } from "@/components/data-list";
 import type { BulkAction, ColumnDef, FacetDef, GroupByDef } from "@/components/data-list";
 import { useFeatures, useFeaturesStatus } from "@/components/providers/features-provider";
-import apiClient from "@/lib/api/client";
+import {
+  getAllNotifications,
+  markNotificationAsRead,
+  markNotificationAsUnread,
+} from "@/lib/api/gen/endpoints/notifications/notifications";
+import type { Notification } from "@/lib/api/gen/models";
 import { bulkMutate } from "@/lib/bulk-mutate";
-import type { components } from "@/lib/api/api";
-
-type Notification = components["schemas"]["Notification"];
 
 export default function NotificationsPage() {
   const qc = useQueryClient();
@@ -22,11 +25,7 @@ export default function NotificationsPage() {
 
   const allQuery = useQuery({
     queryKey: ["notifications", "all"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/notifications", { signal });
-      if (error) throw error;
-      return (data ?? []) as Notification[];
-    },
+    queryFn: ({ signal }) => getAllNotifications({ signal }),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
     enabled: notificationsEnabled,
@@ -34,40 +33,57 @@ export default function NotificationsPage() {
 
   const notifications = allQuery.data ?? [];
   const unread = notifications.filter((n) => !n.read);
+  // With cached rows a read failure sits above the still-usable list; without
+  // rows it replaces the list body so a failure never reads as "All caught up".
+  // A retry with no rows shows the skeleton instead.
+  const hasRows = notifications.length > 0;
+  const readErrorInBody = allQuery.isError && !hasRows && !allQuery.isFetching;
+  const readError = (
+    <Alert variant="destructive">
+      <AlertTitle>
+        {hasRows ? "Failed to refresh notifications" : "Failed to load notifications"}
+      </AlertTitle>
+      <AlertDescription className="flex items-center gap-2">
+        {hasRows
+          ? "The list below may be out of date."
+          : "Check that the backend is reachable and try again."}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={allQuery.isFetching}
+          aria-busy={allQuery.isFetching}
+          onClick={() => void allQuery.refetch()}
+        >
+          Retry
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
 
   const refresh = React.useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["notifications"] });
   }, [qc]);
 
-  async function markAsRead(id: string) {
-    const { response } = await apiClient.PATCH("/api/v1/notifications/{notification_id}/read", {
-      params: { path: { notification_id: id } },
-    });
-    if (response.ok) refresh();
-  }
-
-  async function markAsUnread(id: string) {
-    const { response } = await apiClient.PATCH("/api/v1/notifications/{notification_id}/unread", {
-      params: { path: { notification_id: id } },
-    });
-    if (response.ok) refresh();
+  async function setRead(id: string, read: boolean) {
+    try {
+      await (read ? markNotificationAsRead(id) : markNotificationAsUnread(id));
+    } catch {
+      toast.error(`Could not mark the notification as ${read ? "read" : "unread"}`);
+      return;
+    }
+    refresh();
   }
 
   const bulkMark = React.useCallback(
     async (items: Notification[], read: boolean) => {
-      const targets = items.filter((n) => !!n.read !== read);
+      const targets = items.filter((n) => n.read !== read);
       if (targets.length === 0) return;
       const verbLabel = read ? "marked as read" : "marked as unread";
       // Cap concurrency so "mark all read" with 100+ items doesn't flood
       // the backend.
-      const { ok, failed } = await bulkMutate(targets, (n) =>
-        apiClient.PATCH(
-          `/api/v1/notifications/{notification_id}/${read ? "read" : "unread"}` as
-            | "/api/v1/notifications/{notification_id}/read"
-            | "/api/v1/notifications/{notification_id}/unread",
-          { params: { path: { notification_id: n.id! } } },
-        ),
-      );
+      const { ok, failed } = await bulkMutate(targets, async (n) => {
+        await (read ? markNotificationAsRead(n.id) : markNotificationAsUnread(n.id));
+      });
       if (ok > 0) {
         toast.success(`${ok} marked as ${read ? "read" : "unread"}`);
       }
@@ -111,7 +127,7 @@ export default function NotificationsPage() {
                 {n.message}
               </span>
               <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                {n.timestamp ? new Date(n.timestamp).toLocaleString() : "—"}
+                {new Date(n.timestamp).toLocaleString()}
               </span>
             </div>
           ),
@@ -124,7 +140,7 @@ export default function NotificationsPage() {
               {n.message}
             </span>
             <span className="truncate text-xs text-muted-foreground tabular-nums">
-              {n.timestamp ? new Date(n.timestamp).toLocaleString() : "—"}
+              {new Date(n.timestamp).toLocaleString()}
             </span>
           </div>
         ),
@@ -194,7 +210,7 @@ export default function NotificationsPage() {
           size="icon"
           className="h-7 w-7 text-muted-foreground"
           title="Mark as unread"
-          onClick={() => void markAsUnread(n.id ?? "")}
+          onClick={() => void setRead(n.id, false)}
         >
           <Undo2 className="h-3.5 w-3.5" />
         </Button>
@@ -204,7 +220,7 @@ export default function NotificationsPage() {
           size="icon"
           className="h-7 w-7 text-muted-foreground"
           title="Mark as read"
-          onClick={() => void markAsRead(n.id ?? "")}
+          onClick={() => void setRead(n.id, true)}
         >
           <Check className="h-3.5 w-3.5" />
         </Button>
@@ -240,18 +256,20 @@ export default function NotificationsPage() {
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Notifications" }]}
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
+        {allQuery.isError && hasRows && readError}
         <DataList<Notification>
           data={notifications}
-          getId={(n) => n.id!}
+          getId={(n) => n.id}
           columns={columns}
           searchPlaceholder="Search or filter notifications…"
-          searchMatch={(n, q) => (n.message ?? "").toLowerCase().includes(q)}
+          searchMatch={(n, q) => n.message.toLowerCase().includes(q)}
           facets={facets}
           groupings={groupings}
           defaultGroupId="state"
           collapseStorageKey="notifications"
           bulkActions={bulkActions}
-          loading={allQuery.isLoading}
+          loading={allQuery.isLoading || (allQuery.isError && allQuery.isFetching && !hasRows)}
+          errorContent={readErrorInBody ? readError : undefined}
           emptyIcon={<Bell />}
           emptyTitle="All caught up"
           emptyDescription="No notifications."

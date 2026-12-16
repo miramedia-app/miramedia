@@ -1,9 +1,9 @@
 import { pLimit } from "@/lib/p-limit";
 
 /**
- * Runs a bulk mutation with bounded concurrency and counts HTTP failures —
- * openapi-fetch resolves with `{ error }` instead of throwing on 4xx/5xx, so a
- * plain `Promise.all` would report success for a failed batch.
+ * Runs a bulk mutation with bounded concurrency and counts failures per item.
+ * An item fails when its op throws (the generated client throws `ApiError` on
+ * 4xx/5xx). One failed item never stops or hides the others.
  */
 export interface BulkMutateResult<T> {
   ok: number;
@@ -19,15 +19,22 @@ export function isAlreadyGone(response: { ok: boolean; status: number }) {
 
 export async function bulkMutate<T>(
   items: T[],
-  op: (item: T, index: number) => Promise<{ error?: unknown }>,
+  op: (item: T, index: number) => Promise<unknown>,
   concurrency = 8,
 ): Promise<BulkMutateResult<T>> {
-  const results = await pLimit(concurrency, items, op);
+  const succeeded = await pLimit(concurrency, items, async (item, index) => {
+    try {
+      await op(item, index);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   const okItems: T[] = [];
   const failedItems: T[] = [];
-  results.forEach((result, i) => {
-    if (result?.error) failedItems.push(items[i]!);
-    else okItems.push(items[i]!);
+  succeeded.forEach((ok, i) => {
+    if (ok) okItems.push(items[i]!);
+    else failedItems.push(items[i]!);
   });
   return { ok: okItems.length, failed: failedItems.length, okItems, failedItems };
 }

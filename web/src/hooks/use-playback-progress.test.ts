@@ -1,20 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  put: vi.fn(),
-  delete: vi.fn(),
-}));
-
-vi.mock("@/lib/api/client", () => ({
-  default: {
-    GET: mocks.get,
-    PUT: mocks.put,
-    DELETE: mocks.delete,
-  },
-}));
-
-import { createProgressReporter, REPORT_INTERVAL_MS } from "@/hooks/use-playback-progress";
+import {
+  createProgressReporter,
+  flushThen,
+  REPORT_INTERVAL_MS,
+} from "@/hooks/use-playback-progress";
 
 function deferred() {
   let resolve!: (value?: unknown) => void;
@@ -38,7 +28,7 @@ function makeReporter(
     position_ms: number;
     duration_ms: number;
   }) => void | Promise<unknown>,
-  clear: () => Promise<{ error?: unknown }> = async () => ({}),
+  clear: () => Promise<unknown> = async () => undefined,
   onTerminalPut?: () => void,
 ) {
   return createProgressReporter({
@@ -50,16 +40,58 @@ function makeReporter(
   });
 }
 
+/** Saved position plus one held PUT. Later PUTs commit immediately. */
+function heldSavedPosition(initial = 30_000) {
+  let positionMs: number | null = initial;
+  const events: string[] = [];
+  let gate: ReturnType<typeof deferred> | null = null;
+  const put = vi.fn(
+    (body: {
+      file_id: string;
+      media_kind: "movie" | "episode";
+      position_ms: number;
+      duration_ms: number;
+    }) => {
+      const write = () => {
+        positionMs = body.position_ms;
+        events.push(`put:${body.position_ms}`);
+      };
+      if (gate == null) {
+        gate = deferred();
+        return gate.promise.then(write);
+      }
+      write();
+      return Promise.resolve();
+    },
+  );
+  const clearSaved = vi.fn(async () => {
+    positionMs = null;
+    events.push("delete");
+    return {};
+  });
+  return {
+    put,
+    clearSaved,
+    events,
+    position: () => positionMs,
+    remove: () => {
+      positionMs = null;
+    },
+    release: () => {
+      gate?.resolve();
+    },
+    releaseRejected: () => {
+      gate?.reject(new Error("network down"));
+    },
+  };
+}
+
 describe("createProgressReporter", () => {
   const fileId = "file-1";
   const mediaKind = "movie" as const;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    mocks.put.mockReset();
-    mocks.put.mockResolvedValue({ data: null, error: undefined });
-    mocks.delete.mockReset();
-    mocks.delete.mockResolvedValue({ data: undefined, error: undefined });
   });
 
   afterEach(() => {
@@ -438,7 +470,7 @@ describe("createProgressReporter", () => {
 
   it("clearProgress DELETEs and returns true on success", async () => {
     const put = vi.fn().mockResolvedValue(undefined);
-    const clear = vi.fn().mockResolvedValue({ error: undefined });
+    const clear = vi.fn().mockResolvedValue(undefined);
     const reporter = makeReporter(put, clear);
 
     await expect(reporter.clearProgress()).resolves.toBe(true);
@@ -447,10 +479,10 @@ describe("createProgressReporter", () => {
     reporter.dispose();
   });
 
-  it("clearProgress returns false when DELETE returns error and keeps lastSent", async () => {
+  it("clearProgress returns false when DELETE fails and keeps lastSent", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const put = vi.fn().mockResolvedValue(undefined);
-    const clear = vi.fn().mockResolvedValue({ error: { message: "boom" } });
+    const clear = vi.fn().mockRejectedValue(new Error("boom"));
     const reporter = makeReporter(put, clear);
 
     reporter.report(30_000, 60_000);
@@ -669,5 +701,314 @@ describe("createProgressReporter", () => {
 
     warn.mockRestore();
     reporter.dispose();
+  });
+
+  describe("clear serialized with writes", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("keeps the saved position absent when clear overlaps an open PUT", async () => {
+      const saved = heldSavedPosition();
+      const reporter = makeReporter(saved.put, saved.clearSaved);
+
+      reporter.report(30_000, 60_000);
+      const clearing = reporter.clearProgress();
+      await flushMicrotasks();
+      expect(saved.events).toEqual([]);
+      expect(saved.position()).toBe(30_000);
+
+      saved.release();
+      await expect(clearing).resolves.toBe(true);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["put:30000", "delete"]);
+
+      reporter.dispose();
+    });
+
+    it("does not write a queued sample after clear", async () => {
+      const saved = heldSavedPosition();
+      const reporter = makeReporter(saved.put, saved.clearSaved);
+
+      reporter.report(30_000, 60_000);
+      reporter.report(45_000, 60_000);
+      reporter.flush("pause");
+      const clearing = reporter.clearProgress();
+      await flushMicrotasks();
+      expect(saved.events).toEqual([]);
+      expect(saved.position()).toBe(30_000);
+
+      saved.release();
+      await expect(clearing).resolves.toBe(true);
+      expect(saved.put).toHaveBeenCalledTimes(1);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["put:30000", "delete"]);
+
+      vi.advanceTimersByTime(REPORT_INTERVAL_MS * 2);
+      await flushMicrotasks();
+      expect(saved.events).toEqual(["put:30000", "delete"]);
+
+      reporter.dispose();
+    });
+
+    it("does not write a sample reported during clear", async () => {
+      const saved = heldSavedPosition();
+      const reporter = makeReporter(saved.put, saved.clearSaved);
+
+      reporter.report(30_000, 60_000);
+      const clearing = reporter.clearProgress();
+      await flushMicrotasks();
+      expect(saved.events).toEqual([]);
+      expect(saved.position()).toBe(30_000);
+
+      reporter.report(50_000, 60_000);
+      saved.release();
+      await expect(clearing).resolves.toBe(true);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["put:30000", "delete"]);
+
+      reporter.dispose();
+    });
+
+    it("sends a fresh sample after a clear that waited for an open PUT", async () => {
+      const saved = heldSavedPosition();
+      const reporter = makeReporter(saved.put, saved.clearSaved);
+
+      reporter.report(30_000, 60_000);
+      const clearing = reporter.clearProgress();
+      await flushMicrotasks();
+      expect(saved.events).toEqual([]);
+
+      saved.release();
+      await expect(clearing).resolves.toBe(true);
+      expect(saved.position()).toBeNull();
+
+      reporter.report(8_000, 60_000);
+      await flushMicrotasks();
+      expect(saved.position()).toBe(8_000);
+      expect(saved.events).toEqual(["put:30000", "delete", "put:8000"]);
+
+      reporter.dispose();
+    });
+
+    it("does not write a rejected PUT sample after DELETE", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const saved = heldSavedPosition();
+      const reporter = makeReporter(saved.put, saved.clearSaved);
+
+      reporter.report(30_000, 60_000);
+      const clearing = reporter.clearProgress();
+      await flushMicrotasks();
+      expect(saved.events).toEqual([]);
+      expect(saved.position()).toBe(30_000);
+
+      saved.releaseRejected();
+      await expect(clearing).resolves.toBe(true);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["delete"]);
+
+      reporter.flush("close");
+      await flushMicrotasks();
+      vi.advanceTimersByTime(REPORT_INTERVAL_MS * 3);
+      await flushMicrotasks();
+      expect(saved.put).toHaveBeenCalledTimes(1);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["delete"]);
+      expect(warn).toHaveBeenCalled();
+
+      reporter.dispose();
+    });
+
+    it("returns false when DELETE fails and a second clear can remove the position", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const saved = heldSavedPosition();
+      let attempts = 0;
+      const clear = vi.fn(async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          saved.events.push("delete-error");
+          throw new Error("boom");
+        }
+        saved.remove();
+        saved.events.push("delete");
+        return {};
+      });
+      const reporter = makeReporter(saved.put, clear);
+
+      reporter.report(30_000, 60_000);
+      const first = reporter.clearProgress();
+      await flushMicrotasks();
+      expect(saved.events).toEqual([]);
+      expect(saved.position()).toBe(30_000);
+
+      saved.release();
+      await expect(first).resolves.toBe(false);
+      expect(saved.position()).toBe(30_000);
+      expect(saved.events).toEqual(["put:30000", "delete-error"]);
+
+      reporter.flush("close");
+      await flushMicrotasks();
+      expect(saved.put).toHaveBeenCalledTimes(1);
+      expect(saved.position()).toBe(30_000);
+
+      await expect(reporter.clearProgress()).resolves.toBe(true);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["put:30000", "delete-error", "delete"]);
+      expect(warn).toHaveBeenCalled();
+
+      reporter.dispose();
+    });
+
+    it("uses one DELETE when clear overlaps itself", async () => {
+      const saved = heldSavedPosition();
+      const reporter = makeReporter(saved.put, saved.clearSaved);
+
+      reporter.report(30_000, 60_000);
+      const first = reporter.clearProgress();
+      const second = reporter.clearProgress();
+      expect(first).toBe(second);
+      await flushMicrotasks();
+      expect(saved.events).toEqual([]);
+      expect(saved.position()).toBe(30_000);
+
+      saved.release();
+      await expect(first).resolves.toBe(true);
+      await expect(second).resolves.toBe(true);
+      expect(saved.clearSaved).toHaveBeenCalledTimes(1);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["put:30000", "delete"]);
+
+      reporter.dispose();
+    });
+
+    it("does not send a new sample when dispose runs during clear", async () => {
+      const saved = heldSavedPosition();
+      const reporter = makeReporter(saved.put, saved.clearSaved);
+
+      reporter.report(30_000, 60_000);
+      reporter.report(45_000, 60_000);
+      const clearing = reporter.clearProgress();
+      await flushMicrotasks();
+      expect(saved.events).toEqual([]);
+      expect(saved.position()).toBe(30_000);
+
+      reporter.dispose();
+      vi.advanceTimersByTime(REPORT_INTERVAL_MS * 3);
+      await flushMicrotasks();
+      expect(saved.put).toHaveBeenCalledTimes(1);
+
+      saved.release();
+      await expect(clearing).resolves.toBe(true);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["put:30000", "delete"]);
+
+      reporter.report(12_000, 60_000);
+      reporter.flush("close");
+      await flushMicrotasks();
+      expect(saved.put).toHaveBeenCalledTimes(1);
+      expect(saved.position()).toBeNull();
+      expect(saved.events).toEqual(["put:30000", "delete"]);
+    });
+  });
+});
+
+describe("flush settlement", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  afterEach(() => vi.restoreAllMocks());
+  it("waits for both the in-flight and queued PUT", async () => {
+    const gates = [deferred(), deferred()];
+    let writes = 0;
+    const reporter = makeReporter(() => gates[writes++].promise);
+    reporter.report(1_000, 60_000);
+    reporter.report(5_000, 60_000);
+    let settled = false;
+    const done = reporter.flush("close").then(() => {
+      settled = true;
+    });
+    await flushMicrotasks();
+    expect(writes).toBe(1);
+    expect(settled).toBe(false);
+    gates[0].resolve();
+    await flushMicrotasks();
+    expect(writes).toBe(2);
+    expect(settled).toBe(false);
+    gates[1].resolve();
+    await done;
+    expect(settled).toBe(true);
+    reporter.dispose();
+  });
+  it("resolves when a PUT fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const gate = deferred();
+    const reporter = makeReporter(() => gate.promise);
+    reporter.report(1_000, 60_000);
+    const done = reporter.flush("close");
+    gate.reject(new Error("failed write"));
+    await expect(done).resolves.toBeUndefined();
+    reporter.dispose();
+  });
+  it("resolves with nothing to send", async () => {
+    let writes = 0;
+    const reporter = makeReporter(() => {
+      writes++;
+    });
+    await expect(reporter.flush("close")).resolves.toBeUndefined();
+    expect(writes).toBe(0);
+    reporter.dispose();
+  });
+  it("resolves after disposal", async () => {
+    const reporter = makeReporter(() => {});
+    reporter.dispose();
+    await expect(reporter.flush("close")).resolves.toBeUndefined();
+  });
+  it("resolves when disposal occurs during a write", async () => {
+    const gate = deferred();
+    const reporter = makeReporter(() => gate.promise);
+    reporter.report(1_000, 60_000);
+    const done = reporter.flush("unmount");
+    reporter.dispose();
+    gate.resolve();
+    await expect(done).resolves.toBeUndefined();
+  });
+});
+
+describe("flushThen", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("runs after only once all writes settle", async () => {
+    const gate = deferred();
+    const reporter = makeReporter(() => gate.promise);
+    reporter.report(1_000, 60_000);
+    let refreshes = 0;
+    const done = flushThen(reporter, "close", () => {
+      refreshes++;
+    });
+    await flushMicrotasks();
+    expect(refreshes).toBe(0);
+    gate.resolve();
+    await done;
+    expect(refreshes).toBe(1);
+    reporter.dispose();
+  });
+  it("refreshes server truth after a failed write", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const gate = deferred();
+    const reporter = makeReporter(() => gate.promise);
+    reporter.report(1_000, 60_000);
+    let refreshed = false;
+    const done = flushThen(reporter, "close", () => {
+      refreshed = true;
+    });
+    gate.reject(new Error("write failed"));
+    await done;
+    expect(refreshed).toBe(true);
+    reporter.dispose();
+  });
+  it("refreshes when there is no active reporter", async () => {
+    let refreshed = false;
+    await flushThen(null, "close", () => {
+      refreshed = true;
+    });
+    expect(refreshed).toBe(true);
   });
 });

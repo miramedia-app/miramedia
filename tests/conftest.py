@@ -28,6 +28,48 @@ def _reset_settings_mutation_isolation() -> Generator[None]:
     reset_settings_mutation_state_for_tests()
 
 
+@pytest.fixture(autouse=True)
+def _isolate_notification_delivery_health() -> Generator[None]:
+    from miramedia.notifications.delivery_health import (
+        swap_delivery_health_mailbox_for_tests,
+    )
+    from miramedia.notifications.provider_snapshot import (
+        swap_provider_snapshot_for_tests,
+    )
+
+    prior_snapshot = swap_provider_snapshot_for_tests(None)
+    prior_mailbox = swap_delivery_health_mailbox_for_tests(None)
+    yield
+    swap_provider_snapshot_for_tests(prior_snapshot)
+    leftover = swap_delivery_health_mailbox_for_tests(prior_mailbox)
+    if leftover is not None and leftover.has_live_drain():
+        pytest.fail("test left a live notification delivery health drain")
+
+
+@pytest.fixture(autouse=True)
+def task_queue_calls(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[str, tuple, dict]]:
+    """Keep unit tests off Postgres: record enqueued tasks instead of storing them.
+
+    Tests marked ``postgresql`` or ``integration`` use the real task runtime.
+    """
+    calls: list[tuple[str, tuple, dict]] = []
+    if request.node.get_closest_marker("postgresql") or request.node.get_closest_marker(
+        "integration"
+    ):
+        return calls
+    import miramedia.task_runtime as task_runtime
+
+    async def _record(name: str, _lane: str, *args: object, **kwargs: object) -> str:
+        calls.append((name, args, kwargs))
+        return f"test-job-{len(calls)}"
+
+    monkeypatch.setattr(task_runtime, "ensure_task_schema", lambda: None)
+    monkeypatch.setattr(task_runtime, "enqueue_task", _record)
+    return calls
+
+
 @pytest.fixture
 def override_dependency() -> Generator[Callable[[Callable, object], None]]:
     """Override FastAPI dependencies with guaranteed restore.

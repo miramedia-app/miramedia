@@ -96,10 +96,12 @@ def _run_alembic_upgrade(sync_url: str) -> None:
 
 def _write_credentials(path: Path, email: str, password: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"email": email, "password": password}),
-        encoding="utf-8",
-    )
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(json.dumps({"email": email, "password": password}))
+    except FileExistsError:
+        msg = f"Smoke credentials file already exists (remove stale file): {path}"
+        raise SystemExit(msg) from None
     path.chmod(0o600)
 
 
@@ -109,9 +111,8 @@ def _build_uvicorn_command(port: int) -> list[str]:
         "run",
         "--python",
         "3.13",
-        "fastapi",
-        "run",
-        "miramedia/main.py",
+        "uvicorn",
+        "miramedia.main:app",
         "--host",
         "127.0.0.1",
         "--port",
@@ -173,85 +174,16 @@ def main(argv: list[str] | None = None) -> int:
     from miramedia.smoke.health import wait_for_smoke_stack_ready
 
     parent = make_url(parent_url)
-    dbname = smoke_database_name()
-    smoke_url = create_smoke_database(parent_url, dbname)
-    sync_url = alembic_sync_url(smoke_url)
 
-    temp_root = Path(tempfile.mkdtemp(prefix="miramedia-smoke-"))
-    config_dir = temp_root / "config"
-    data_root = temp_root / "data"
-    token_secret = secrets.token_hex(32)
-
-    cleanup_state = {"done": False}
-
-    def cleanup() -> None:
-        if cleanup_state["done"]:
-            return
-        cleanup_state["done"] = True
-        try:
-            drop_smoke_database(parent_url, dbname)
-        except Exception:
-            log.exception("Failed to drop smoke database %s", dbname)
-        creds_path = args.creds_file
-        if creds_path.exists():
-            creds_path.unlink()
-        shutil.rmtree(temp_root, ignore_errors=True)
-
-    os.environ.update(
-        {
-            "MIRAMEDIA_CONFIG_DIR": str(config_dir),
-            "MIRAMEDIA_CONFIG_FILE": str(config_dir / "config.toml"),
-            "MIRAMEDIA_AUTH__TOKEN_SECRET": token_secret,
-            "MIRAMEDIA_LOG_FILE": os.environ.get("MIRAMEDIA_LOG_FILE", "/dev/null"),
-            "MIRAMEDIA_SCHEDULER_DISABLED": "true",
-            "MIRAMEDIA_EVENT_BRIDGE_DISABLED": "true",
-            "MIRAMEDIA_LIBRARY_WATCHER": "false",
-            "FRONTEND_FILES_DIR": str(args.frontend_dir.resolve()),
-            "DATABASE_URL": sync_url,
-            "SMOKE_CREDS_FILE": str(args.creds_file.resolve()),
-            "SMOKE_PORT": str(port),
-        }
-    )
-
-    write_smoke_config(
-        config_dir=config_dir,
-        frontend_url=base_url,
-        database_host=parent.host or "127.0.0.1",
-        database_port=parent.port or 5432,
-        database_user=parent.username or "",
-        database_password=parent.password or "",
-        database_name=dbname,
-        data_root=data_root,
-        token_secret=token_secret,
-    )
-
-    log.info("Running migrations on disposable database %s", dbname)
-    _run_alembic_upgrade(sync_url)
-
-    from miramedia.smoke.seed import seed_disposable_admin
-
-    credentials = asyncio.run(seed_disposable_admin())
-    _write_credentials(args.creds_file, credentials.email, credentials.password)
-    log.info("Seeded disposable smoke admin at %s", credentials.email)
-
-    if args.skip_server:
-        cleanup()
-        return 0
-
-    cmd = _build_uvicorn_command(port)
-    log.info(
-        "Starting smoke stack at %s (health: %s/api/v1/health)", base_url, base_url
-    )
-    proc = subprocess.Popen(  # noqa: S603
-        cmd,
-        cwd=REPO_ROOT,
-        env=os.environ.copy(),
-    )
-
+    owned_dbname: str | None = None
+    owned_temp_root: Path | None = None
+    owned_creds_path: Path | None = None
+    proc: subprocess.Popen[bytes] | None = None
+    cleanup_finished = False
     shutdown_requested = False
 
     def _terminate_server() -> None:
-        if proc.poll() is not None:
+        if proc is None or proc.poll() is not None:
             return
         proc.terminate()
         try:
@@ -260,25 +192,118 @@ def main(argv: list[str] | None = None) -> int:
             proc.kill()
             proc.wait()
 
-    def _request_shutdown(signum: int, _frame: object) -> None:
-        nonlocal shutdown_requested
-        shutdown_requested = True
-        log.info("Smoke stack shutdown requested (signal %s)", signum)
+    def cleanup() -> None:
+        nonlocal cleanup_finished
+        if cleanup_finished:
+            return
+        cleanup_finished = True
+
         _terminate_server()
 
-    signal.signal(signal.SIGTERM, _request_shutdown)
-    signal.signal(signal.SIGINT, _request_shutdown)
+        if owned_dbname is not None:
+            try:
+                drop_smoke_database(parent_url, owned_dbname)
+            except Exception:
+                log.exception("Failed to drop smoke database %s", owned_dbname)
+
+        if owned_creds_path is not None:
+            try:
+                if owned_creds_path.exists():
+                    owned_creds_path.unlink()
+            except Exception:
+                log.exception("Failed to remove smoke credentials file")
+
+        if owned_temp_root is not None:
+            try:
+                shutil.rmtree(owned_temp_root, ignore_errors=False)
+            except Exception:
+                log.exception("Failed to remove smoke temp directory")
 
     exit_code = 0
     try:
+        dbname = smoke_database_name()
+        smoke_url = create_smoke_database(parent_url, dbname)
+        owned_dbname = dbname
+        sync_url = alembic_sync_url(smoke_url)
+
+        temp_root = Path(tempfile.mkdtemp(prefix="miramedia-smoke-"))
+        owned_temp_root = temp_root
+        config_dir = temp_root / "config"
+        data_root = temp_root / "data"
+        token_secret = secrets.token_hex(32)
+
+        os.environ.update(
+            {
+                "MIRAMEDIA_CONFIG_DIR": str(config_dir),
+                "MIRAMEDIA_CONFIG_FILE": str(config_dir / "config.toml"),
+                "MIRAMEDIA_AUTH__TOKEN_SECRET": token_secret,
+                "MIRAMEDIA_LOG_FILE": os.environ.get("MIRAMEDIA_LOG_FILE", "/dev/null"),
+                "MIRAMEDIA_SCHEDULER_DISABLED": "true",
+                "MIRAMEDIA_EVENT_BRIDGE_DISABLED": "true",
+                "MIRAMEDIA_LIBRARY_WATCHER": "false",
+                "FRONTEND_FILES_DIR": str(args.frontend_dir.resolve()),
+                "DATABASE_URL": sync_url,
+                "SMOKE_CREDS_FILE": str(args.creds_file.resolve()),
+                "SMOKE_PORT": str(port),
+            }
+        )
+
+        write_smoke_config(
+            config_dir=config_dir,
+            frontend_url=base_url,
+            database_host=parent.host or "127.0.0.1",
+            database_port=parent.port or 5432,
+            database_user=parent.username or "",
+            database_password=parent.password or "",
+            database_name=dbname,
+            data_root=data_root,
+            token_secret=token_secret,
+        )
+
+        log.info("Running migrations on disposable database %s", dbname)
+        _run_alembic_upgrade(sync_url)
+
+        from miramedia.smoke.seed import seed_disposable_admin
+
+        credentials = asyncio.run(seed_disposable_admin())
+        try:
+            _write_credentials(args.creds_file, credentials.email, credentials.password)
+            owned_creds_path = args.creds_file
+        except Exception:
+            if args.creds_file.exists() and not owned_creds_path:
+                owned_creds_path = args.creds_file
+            raise
+        log.info("Seeded disposable smoke admin at %s", credentials.email)
+
+        if args.skip_server:
+            return 0
+
+        cmd = _build_uvicorn_command(port)
+        log.info(
+            "Starting smoke stack at %s (health: %s/api/v1/health)",
+            base_url,
+            base_url,
+        )
+        proc = subprocess.Popen(  # noqa: S603
+            cmd,
+            cwd=REPO_ROOT,
+            env=os.environ.copy(),
+        )
+
+        def _request_shutdown(signum: int, _frame: object) -> None:
+            nonlocal shutdown_requested
+            shutdown_requested = True
+            log.info("Smoke stack shutdown requested (signal %s)", signum)
+            _terminate_server()
+
+        signal.signal(signal.SIGTERM, _request_shutdown)
+        signal.signal(signal.SIGINT, _request_shutdown)
+
         wait_for_smoke_stack_ready(base_url)
         log.info("Smoke stack ready")
         while proc.poll() is None and not shutdown_requested:
             time.sleep(0.25)
         exit_code = proc.returncode or 0
-    except Exception:
-        _terminate_server()
-        raise
     finally:
         cleanup()
 

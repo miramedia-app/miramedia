@@ -16,6 +16,7 @@ from miramedia.auth.runtime import (
 )
 from miramedia.auth.users import SuperuserDep, current_superuser
 from miramedia.config import MiraMediaConfig
+from miramedia.core.schemas import ResponseModel
 from miramedia.movies.cleanup import cleanup_stale_movie_preferences
 from miramedia.rate_limit import SlidingWindowLimiter
 from miramedia.settings.dependencies import settings_repository_dep
@@ -167,7 +168,7 @@ def _rate_limit_test(user_key: str) -> None:
 _ALLOWED_SECTIONS = frozenset(SETTINGS_SECTIONS)
 
 
-class SettingsSchemaEntry(BaseModel):
+class SettingsSchemaEntry(ResponseModel):
     """One leaf field in the flat settings search index."""
 
     path: list[str]
@@ -254,7 +255,7 @@ async def update_system_settings(
     # Clear per-show/movie overrides that reference now-disabled options
     await _cleanup_stale_media_preferences(repo.db)
 
-    # Re-sync interval-driven taskiq schedules so cron changes take effect now
+    # Re-sync interval-driven task schedules so cron changes take effect now
     try:
         from miramedia.scheduler import refresh_dynamic_schedules
 
@@ -290,7 +291,7 @@ async def reset_system_settings(
         log.exception("Failed to refresh dynamic schedules after settings reset")
 
 
-class SettingsExport(BaseModel):
+class SettingsExport(ResponseModel):
     """Stable snapshot format for backup/restore of settings overrides.
 
     ``schema_version`` lets us evolve the file format without breaking older clients.

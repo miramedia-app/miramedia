@@ -4,9 +4,7 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { MetaPill } from "@/components/ui/type-pill";
 import type { ColumnDef } from "@/components/data-list";
 import { getTorrentStatusString } from "@/lib/utils";
-import type { components } from "@/lib/api/api";
-
-type RichTorrent = components["schemas"]["RichTorrent"];
+import type { RichTorrent } from "@/lib/api/gen/models";
 
 export function formatSpeed(bytesPerSec: number): string {
   if (bytesPerSec <= 0) return "0 B/s";

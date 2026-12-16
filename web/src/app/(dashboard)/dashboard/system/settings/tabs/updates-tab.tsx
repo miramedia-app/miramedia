@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
-import apiClient from "@/lib/api/client";
+import { getUpdates, triggerCheck } from "@/lib/api/gen/endpoints/system/system";
 
 export function UpdatesTab({
   updates,
@@ -23,11 +23,7 @@ export function UpdatesTab({
 
   const updateInfoQuery = useQuery({
     queryKey: ["system", "updates"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/system/updates", { signal });
-      if (error) throw error;
-      return data ?? null;
-    },
+    queryFn: async ({ signal }) => (await getUpdates(undefined, { signal })) ?? null,
     retry: false,
   });
 
@@ -112,14 +108,7 @@ export function UpdatesTab({
                   variant="outline"
                   onClick={async () => {
                     try {
-                      const { error } = await apiClient.POST(
-                        "/api/v1/system/updates/check",
-                        {} as never,
-                      );
-                      if (error) {
-                        toast.error("Update check failed");
-                        return;
-                      }
+                      await triggerCheck();
                       await qc.invalidateQueries({ queryKey: ["system", "updates"] });
                       toast.success("Update check complete");
                     } catch {

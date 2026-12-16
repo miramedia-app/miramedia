@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, EllipsisVertical, Inbox, Trash2, X } from "lucide-react";
+import { Check, EllipsisVertical, Inbox, Trash2, TriangleAlert, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,7 +14,14 @@ import { DashboardHeader } from "@/components/dashboard-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { MetaPill, TypePill } from "@/components/ui/type-pill";
 import { Button } from "@/components/ui/button";
-import { DataList } from "@/components/data-list";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { DataList, DataListEmpty } from "@/components/data-list";
 import type { MobileAction } from "@/components/data-list";
 import type {
   BulkAction,
@@ -24,11 +31,19 @@ import type {
   SortOption,
 } from "@/components/data-list";
 import { useUser } from "@/components/providers/user-provider";
-import apiClient from "@/lib/api/client";
+import { apiFetchResponse } from "@/lib/api/fetch";
+import * as requestsApi from "@/lib/api/gen/endpoints/requests/requests";
+import type { MediaRequest } from "@/lib/api/gen/models";
 import { bulkMutate } from "@/lib/bulk-mutate";
-import type { components } from "@/lib/api/api";
 
-type MediaRequest = components["schemas"]["MediaRequest"];
+const ACTION_DONE = { approve: "approved", reject: "rejected", delete: "deleted" } as const;
+type RequestAction = keyof typeof ACTION_DONE;
+
+function callRequestAction(id: string, action: RequestAction): Promise<unknown> {
+  if (action === "approve") return requestsApi.approveRequest(id);
+  if (action === "reject") return requestsApi.rejectRequest(id);
+  return requestsApi.deleteRequest(id);
+}
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -58,94 +73,130 @@ const STATUS_ORDER: Record<string, number> = {
   rejected: 4,
 };
 
+const REQUEST_PAGE_SIZE = 100;
+
+const STATUS_FILTERS = [
+  { value: "all", label: "All statuses" },
+  { value: "pending", label: "Pending" },
+  { value: "approved", label: "Approved" },
+  { value: "downloading", label: "Downloading" },
+  { value: "downloaded", label: "Downloaded" },
+  { value: "rejected", label: "Rejected" },
+] as const;
+
+const TYPE_FILTERS = [
+  { value: "all", label: "All types" },
+  { value: "movie", label: "Movie" },
+  { value: "show", label: "Show" },
+] as const;
+
+type StatusFilter = (typeof STATUS_FILTERS)[number]["value"];
+type TypeFilter = (typeof TYPE_FILTERS)[number]["value"];
+
+function parseTotalCount(raw: string | null): number | null {
+  if (raw == null || raw.trim() === "") return null;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0) return null;
+  return parsed;
+}
+
+function DatasetFilter({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export default function RequestsPage() {
   const { user } = useUser();
   const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
+  const [typeFilter, setTypeFilter] = React.useState<TypeFilter>("all");
+  const [listPage, setListPage] = React.useState({ page: 1, pageSize: REQUEST_PAGE_SIZE });
+
+  const onPaginationChange = React.useCallback((next: { page: number; pageSize: number }) => {
+    setListPage((prev) =>
+      prev.page === next.page && prev.pageSize === next.pageSize ? prev : next,
+    );
+  }, []);
+
+  const setDatasetFilter = React.useCallback((kind: "status" | "type", value: string) => {
+    if (kind === "status") setStatusFilter(value as StatusFilter);
+    else setTypeFilter(value as TypeFilter);
+    setListPage((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
+  }, []);
 
   const requestsQuery = useQuery({
-    queryKey: ["requests", "list"],
+    queryKey: ["requests", "list", listPage.page, listPage.pageSize, statusFilter, typeFilter],
     queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/requests", {
-        signal,
-        params: { query: {} },
+      // The page total is in a header, so read the full response.
+      const url = requestsApi.getListRequestsUrl({
+        limit: listPage.pageSize,
+        offset: (listPage.page - 1) * listPage.pageSize,
+        ...(statusFilter === "all" ? {} : { status: statusFilter }),
+        ...(typeFilter === "all" ? {} : { media_type: typeFilter }),
       });
-      if (error) throw error;
-      return (data ?? []) as MediaRequest[];
+      const { data, headers } = await apiFetchResponse<MediaRequest[]>(url, {
+        method: "GET",
+        signal,
+      });
+      return { items: data, total: parseTotalCount(headers.get("x-total-count")) };
     },
   });
 
-  const requests = requestsQuery.data ?? [];
+  const requests = requestsQuery.data?.items ?? [];
+  const totalCount = requestsQuery.data?.total ?? undefined;
+  const loadError = requestsQuery.isError ? "Failed to load requests" : null;
+  const datasetFiltered = statusFilter !== "all" || typeFilter !== "all";
 
-  async function approveRequest(id: string) {
-    const { error } = await apiClient.PATCH("/api/v1/requests/{request_id}/approve", {
-      params: { path: { request_id: id } },
-    });
-    if (!error) {
-      toast.success("Request approved");
-      await qc.invalidateQueries({ queryKey: ["requests"] });
-    } else {
-      toast.error("Failed to approve request");
+  async function runRequestAction(id: string, action: RequestAction) {
+    try {
+      await callRequestAction(id, action);
+    } catch {
+      toast.error(`Failed to ${action} request`);
+      return;
     }
-  }
-
-  async function rejectRequest(id: string) {
-    const { error } = await apiClient.PATCH("/api/v1/requests/{request_id}/reject", {
-      params: { path: { request_id: id } },
-    });
-    if (!error) {
-      toast.success("Request rejected");
-      await qc.invalidateQueries({ queryKey: ["requests"] });
-    } else {
-      toast.error("Failed to reject request");
-    }
-  }
-
-  async function deleteRequest(id: string) {
-    const { response } = await apiClient.DELETE("/api/v1/requests/{request_id}", {
-      params: { path: { request_id: id } },
-    });
-    if (response.ok) {
-      toast.success("Request deleted");
-      await qc.invalidateQueries({ queryKey: ["requests"] });
-    } else {
-      toast.error("Failed to delete request");
-    }
+    toast.success(`Request ${ACTION_DONE[action]}`);
+    await qc.invalidateQueries({ queryKey: ["requests"] });
   }
 
   const bulkRun = React.useCallback(
-    async (items: MediaRequest[], action: "approve" | "reject" | "delete") => {
-      const ids = items.map((r) => r.id!).filter(Boolean);
+    async (items: MediaRequest[], action: RequestAction) => {
+      const ids = items.map((r) => r.id);
       if (!ids.length) return;
-      const verbLabel =
-        action === "approve" ? "approved" : action === "reject" ? "rejected" : "deleted";
-      try {
-        // Cap concurrency so "select all" doesn't flood the backend with
-        // hundreds of in-flight mutations.
-        const { ok, failed } = await bulkMutate(ids, (id) => {
-          if (action === "approve") {
-            return apiClient.PATCH("/api/v1/requests/{request_id}/approve", {
-              params: { path: { request_id: id } },
-            });
-          }
-          if (action === "reject") {
-            return apiClient.PATCH("/api/v1/requests/{request_id}/reject", {
-              params: { path: { request_id: id } },
-            });
-          }
-          return apiClient.DELETE("/api/v1/requests/{request_id}", {
-            params: { path: { request_id: id } },
-          });
-        });
-        if (ok > 0) {
-          toast.success(`${ok} request${ok !== 1 ? "s" : ""} ${verbLabel}`);
-        }
-        if (failed > 0) {
-          toast.error(`${failed} request(s) could not be ${verbLabel}`);
-        }
-        await qc.invalidateQueries({ queryKey: ["requests"] });
-      } catch {
-        toast.error("Failed to apply bulk action.");
+      const verbLabel = ACTION_DONE[action];
+      // Cap concurrency so "select all" doesn't flood the backend with
+      // hundreds of in-flight mutations.
+      const { ok, failed } = await bulkMutate(ids, async (id) => {
+        await callRequestAction(id, action);
+      });
+      if (ok > 0) {
+        toast.success(`${ok} request${ok !== 1 ? "s" : ""} ${verbLabel}`);
       }
+      if (failed > 0) {
+        toast.error(`${failed} request(s) could not be ${verbLabel}`);
+      }
+      await qc.invalidateQueries({ queryKey: ["requests"] });
     },
     [qc],
   );
@@ -237,35 +288,8 @@ export default function RequestsPage() {
   const facets = React.useMemo<FacetDef<MediaRequest>[]>(
     () => [
       {
-        id: "type",
-        label: "Type",
-        options: [
-          { value: "show", label: "Show" },
-          { value: "movie", label: "Movie" },
-        ],
-        predicate: (r, values, op) => {
-          const hit = values.includes(r.media_type);
-          return op === "excludes" ? !hit : hit;
-        },
-      },
-      {
-        id: "status",
-        label: "Status",
-        options: [
-          { value: "pending", label: "Pending" },
-          { value: "approved", label: "Approved" },
-          { value: "downloading", label: "Downloading" },
-          { value: "downloaded", label: "Downloaded" },
-          { value: "rejected", label: "Rejected" },
-        ],
-        predicate: (r, values, op) => {
-          const hit = values.includes(r.status);
-          return op === "excludes" ? !hit : hit;
-        },
-      },
-      {
         id: "quality",
-        label: "Quality",
+        label: "Quality (this page)",
         options: [
           { value: "4K", label: "4K" },
           { value: "1080p", label: "1080p" },
@@ -286,18 +310,24 @@ export default function RequestsPage() {
     () => [
       {
         id: "newest",
-        label: "Newest first",
-        compare: (a, b) =>
-          new Date(b.created_at ?? "").getTime() - new Date(a.created_at ?? "").getTime(),
+        label: "Newest on this page",
+        compare: (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
       },
       {
         id: "oldest",
-        label: "Oldest first",
-        compare: (a, b) =>
-          new Date(a.created_at ?? "").getTime() - new Date(b.created_at ?? "").getTime(),
+        label: "Oldest on this page",
+        compare: (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
       },
-      { id: "title-asc", label: "Title A–Z", compare: (a, b) => a.title.localeCompare(b.title) },
-      { id: "title-desc", label: "Title Z–A", compare: (a, b) => b.title.localeCompare(a.title) },
+      {
+        id: "title-asc",
+        label: "Title A–Z on this page",
+        compare: (a, b) => a.title.localeCompare(b.title),
+      },
+      {
+        id: "title-desc",
+        label: "Title Z–A on this page",
+        compare: (a, b) => b.title.localeCompare(a.title),
+      },
     ],
     [],
   );
@@ -306,7 +336,7 @@ export default function RequestsPage() {
     () => [
       {
         id: "status",
-        label: "Status",
+        label: "Status (this page)",
         getGroup: (r) => ({
           key: r.status,
           label: capitalize(r.status),
@@ -315,7 +345,7 @@ export default function RequestsPage() {
       },
       {
         id: "type",
-        label: "Type",
+        label: "Type (this page)",
         getGroup: (r) => ({
           key: r.media_type,
           label: r.media_type === "show" ? "Shows" : "Movies",
@@ -373,13 +403,13 @@ export default function RequestsPage() {
             id: "approve",
             label: "Approve",
             icon: <Check />,
-            onSelect: () => void approveRequest(r.id ?? ""),
+            onSelect: () => void runRequestAction(r.id, "approve"),
           },
           {
             id: "reject",
             label: "Reject",
             icon: <X />,
-            onSelect: () => void rejectRequest(r.id ?? ""),
+            onSelect: () => void runRequestAction(r.id, "reject"),
           },
         );
       }
@@ -388,7 +418,7 @@ export default function RequestsPage() {
         label: "Delete",
         icon: <Trash2 />,
         destructive: true,
-        onSelect: () => void deleteRequest(r.id ?? ""),
+        onSelect: () => void runRequestAction(r.id, "delete"),
       });
       return out;
     },
@@ -407,7 +437,7 @@ export default function RequestsPage() {
                 size="icon"
                 className="h-7 w-7 text-muted-foreground hover:text-green-600"
                 title="Approve"
-                onClick={() => void approveRequest(r.id ?? "")}
+                onClick={() => void runRequestAction(r.id, "approve")}
               >
                 <Check className="h-3.5 w-3.5" />
               </Button>
@@ -416,7 +446,7 @@ export default function RequestsPage() {
                 size="icon"
                 className="h-7 w-7 text-muted-foreground hover:text-destructive"
                 title="Reject"
-                onClick={() => void rejectRequest(r.id ?? "")}
+                onClick={() => void runRequestAction(r.id, "reject")}
               >
                 <X className="h-3.5 w-3.5" />
               </Button>
@@ -433,7 +463,7 @@ export default function RequestsPage() {
             <DropdownMenuContent align="end">
               <DropdownMenuItem
                 className="text-destructive"
-                onClick={() => void deleteRequest(r.id ?? "")}
+                onClick={() => void runRequestAction(r.id, "delete")}
               >
                 <Trash2 className="mr-2 h-4 w-4" />
                 Delete
@@ -452,27 +482,66 @@ export default function RequestsPage() {
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Requests" }]}
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
-        <DataList<MediaRequest>
-          data={requests}
-          getId={(r) => r.id!}
-          columns={columns}
-          searchPlaceholder="Search or filter requests…"
-          searchMatch={(r, q) => r.title.toLowerCase().includes(q)}
-          facets={facets}
-          sortOptions={sortOptions}
-          defaultSort="newest"
-          groupings={groupings}
-          defaultGroupId="status"
-          collapseStorageKey="requests"
-          bulkActions={bulkActions}
-          loading={requestsQuery.isLoading}
-          emptyIcon={<Inbox />}
-          emptyTitle="No requests yet"
-          emptyDescription="Requests will appear here when users submit them."
-          rowActions={renderRowActions}
-          mobileActions={mobileActions}
-          mobileActionsTitle={(r) => r.title}
-        />
+        {loadError ? (
+          <DataListEmpty
+            icon={<TriangleAlert />}
+            title={loadError}
+            description="Check that the backend is reachable, then retry."
+            action={
+              <Button variant="outline" size="sm" onClick={() => void requestsQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : (
+          <DataList<MediaRequest>
+            key={`${statusFilter}:${typeFilter}`}
+            data={requests}
+            getId={(r) => r.id}
+            columns={columns}
+            searchPlaceholder="Search titles on this page"
+            searchMatch={(r, q) => r.title.toLowerCase().includes(q)}
+            facets={facets}
+            sortOptions={sortOptions}
+            defaultSort="newest"
+            groupings={groupings}
+            defaultGroupId="status"
+            collapseStorageKey="requests"
+            bulkActions={bulkActions}
+            pageSize={listPage.pageSize}
+            pageSizeOptions={[20, 50, 100, 200]}
+            totalCount={totalCount}
+            onPaginationChange={onPaginationChange}
+            urlSync={false}
+            toolbarLeading={
+              <div className="flex items-center gap-2">
+                <DatasetFilter
+                  label="Status for the full list"
+                  value={statusFilter}
+                  options={STATUS_FILTERS}
+                  onChange={(value) => setDatasetFilter("status", value)}
+                />
+                <DatasetFilter
+                  label="Type for the full list"
+                  value={typeFilter}
+                  options={TYPE_FILTERS}
+                  onChange={(value) => setDatasetFilter("type", value)}
+                />
+              </div>
+            }
+            loading={requestsQuery.isLoading}
+            emptyIcon={<Inbox />}
+            emptyTitle={datasetFiltered ? "No matching requests" : "No requests yet"}
+            emptyDescription={
+              datasetFiltered
+                ? "No requests match this status and type."
+                : "Requests will appear here when users submit them."
+            }
+            rowActions={renderRowActions}
+            mobileActions={mobileActions}
+            mobileActionsTitle={(r) => r.title}
+          />
+        )}
       </main>
     </>
   );

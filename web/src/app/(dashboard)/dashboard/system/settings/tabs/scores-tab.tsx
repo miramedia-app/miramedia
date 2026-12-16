@@ -8,6 +8,13 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { ScoringPreview } from "@/components/system/scoring-preview";
+import {
+  renameRuleInRulesets,
+  referencedRuleNames,
+  definedRuleNames,
+  selectableRuleNames,
+  isOrphanedRule,
+} from "@/lib/indexers";
 import { csvToArray, newRowKey, type AnyObj, type Keyed, type SetPath } from "../_shared";
 
 type Opt = {
@@ -78,18 +85,13 @@ export function ScoresTab({
   const rulesets = (ind.scoring_rule_sets as Ruleset[]) ?? [];
   // A rule only fires when a ruleset lists it by name — an unreferenced rule
   // saves fine but never touches a real search.
-  const referencedRuleNames = new Set(rulesets.flatMap((rs) => rs.rule_names ?? []));
-  const definedRuleNames = [
-    ...((ind.title_scoring_rules as Keyed<Rule>[]) ?? []),
-    ...((ind.indexer_flag_scoring_rules as Keyed<Rule>[]) ?? []),
-  ]
-    .map((r) => r.name ?? "")
-    .filter(Boolean);
+  const referenced = referencedRuleNames(rulesets);
+  const defined = definedRuleNames(
+    ind.title_scoring_rules as Keyed<Rule>[] | undefined,
+    ind.indexer_flag_scoring_rules as Keyed<Rule>[] | undefined,
+  );
   // Stale references (rule deleted, ruleset still lists it) stay selectable so
   // they remain visible and removable instead of disappearing silently.
-  const selectableRuleNames = (rs: Ruleset) => [
-    ...new Set([...definedRuleNames, ...(rs.rule_names ?? [])]),
-  ];
   return (
     <div className="space-y-8">
       <section className="space-y-4">
@@ -408,9 +410,26 @@ export function ScoresTab({
                           <Input
                             value={rule.name ?? ""}
                             onChange={(e) => {
+                              const oldName = rule.name ?? "";
+                              const newName = e.target.value;
                               const next = [...rules];
-                              next[i] = { ...next[i], name: e.target.value };
+                              next[i] = { ...next[i], name: newName };
                               setIndexersPath([key], next);
+                              const otherKey =
+                                key === "title_scoring_rules"
+                                  ? "indexer_flag_scoring_rules"
+                                  : "title_scoring_rules";
+                              const nameSharedElsewhere =
+                                rules.some((r, j) => j !== i && (r.name ?? "") === oldName) ||
+                                ((ind[otherKey] as Keyed<Rule>[]) ?? []).some(
+                                  (r) => (r.name ?? "") === oldName,
+                                );
+                              if (oldName && !nameSharedElsewhere) {
+                                setIndexersPath(
+                                  ["scoring_rule_sets"],
+                                  renameRuleInRulesets(rulesets, oldName, newName),
+                                );
+                              }
                             }}
                             placeholder="Rule name"
                           />
@@ -465,7 +484,7 @@ export function ScoresTab({
                           </div>
                         </div>
                       </div>
-                      {rule.name && !referencedRuleNames.has(rule.name) ? (
+                      {isOrphanedRule(rule, referenced) ? (
                         <p className="text-xs text-amber-500">
                           Not in any ruleset — this rule has no effect on searches. Add it under
                           Score Rulesets below.
@@ -558,7 +577,7 @@ export function ScoresTab({
                       Rules (only selected rules are applied to searches)
                     </Label>
                     <div className="flex flex-wrap gap-1.5">
-                      {selectableRuleNames(rs).map((name) => {
+                      {selectableRuleNames(defined, rs).map((name) => {
                         const selected = (rs.rule_names ?? []).includes(name);
                         return (
                           <Button
@@ -583,7 +602,7 @@ export function ScoresTab({
                           </Button>
                         );
                       })}
-                      {selectableRuleNames(rs).length === 0 ? (
+                      {selectableRuleNames(defined, rs).length === 0 ? (
                         <p className="text-xs text-muted-foreground">No named rules defined yet.</p>
                       ) : null}
                     </div>

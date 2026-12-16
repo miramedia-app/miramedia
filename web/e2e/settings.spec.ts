@@ -199,3 +199,26 @@ test("settings: malformed import does not mutate", async ({ page }) => {
 
   expect(mock.unhandled).toEqual([]);
 });
+
+test("settings: timezone picker selects by keyboard and closes", async ({ page }) => {
+  const state = createSettingsMockState();
+  const mock = await installApiMock(page, settingsApiRoutes(state));
+  await gotoSettingsReady(page);
+
+  const trigger = page.getByRole("combobox").filter({ hasText: "Server Default" });
+  await trigger.click();
+  const search = page.getByPlaceholder("Search timezone...");
+  await expect(search).toBeFocused();
+  await search.fill("europe/lond");
+  await expect(page.getByRole("option", { name: "Europe/London" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Europe/London" })).toHaveAttribute(
+    "data-highlighted",
+    "",
+  );
+  await search.press("Enter");
+
+  await expect(search).toBeHidden();
+  await expect(page.getByRole("combobox").filter({ hasText: "Europe/London" })).toBeVisible();
+  await expect(page.getByText(/unsaved section/)).toBeVisible();
+  expect(mock.find("PUT /api/v1/system/settings")).toBeUndefined();
+});

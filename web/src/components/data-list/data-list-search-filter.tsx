@@ -1,20 +1,19 @@
 "use client";
-// Unified search + filter combobox.
+// Unified search + filter field.
+//
+// The free-text input is a Base UI Autocomplete (free-form text, suggestions optional) whose list
+// is rendered inline inside the Popover popup; the Popover owns open/close and positioning. The
+// value picker is a multi-select Base UI Combobox, also inline, with its input inside the popup.
 
 import * as React from "react";
+import { Autocomplete } from "@base-ui/react/autocomplete";
+import { Combobox } from "@base-ui/react/combobox";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { CheckIcon, ChevronLeftIcon, SearchIcon, XIcon } from "lucide-react";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from "@/components/ui/command";
+import { ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
+import { POPUP_MOTION } from "@/components/ui/popup-motion";
 import { cn } from "@/lib/utils";
-import type { ActiveFilter, FacetDef, FilterOperator } from "./types";
+import type { ActiveFilter, FacetDef, FacetOption, FilterOperator } from "./types";
 
 export interface DataListSearchFilterProps<T> {
   search: string;
@@ -23,8 +22,16 @@ export interface DataListSearchFilterProps<T> {
   filters: ActiveFilter[];
   onFiltersChange: (next: ActiveFilter[]) => void;
   placeholder?: string;
+  /** Maximum search length in Unicode code points (HTML `maxLength` counts UTF-16 units). */
+  maxLength?: number;
   inputRef?: React.RefObject<HTMLInputElement | null>;
   className?: string;
+}
+
+function clampCodePoints(value: string, max: number | undefined): string {
+  if (max === undefined) return value;
+  const codePoints = Array.from(value);
+  return codePoints.length > max ? codePoints.slice(0, max).join("") : value;
 }
 
 const OPERATOR_LABEL: Record<FilterOperator, string> = {
@@ -41,6 +48,7 @@ export function DataListSearchFilter<T>({
   filters,
   onFiltersChange,
   placeholder = "Search or filter…",
+  maxLength,
   inputRef,
   className,
 }: DataListSearchFilterProps<T>) {
@@ -49,6 +57,7 @@ export function DataListSearchFilter<T>({
   const innerRef = React.useRef<HTMLInputElement>(null);
   const ref = inputRef ?? innerRef;
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const clearSearchOnApply = React.useRef(false);
 
   function upsertFilter(facetId: string, operator: FilterOperator, values: string[]) {
     if (values.length === 0) {
@@ -132,134 +141,180 @@ export function DataListSearchFilter<T>({
   }, [facets]);
 
   const editingFacet = editingFacetId ? (facetMaps.byId.get(editingFacetId) ?? null) : null;
+  const suggestionGroups = React.useMemo(
+    () => buildSuggestionGroups(facets ?? [], search),
+    [facets, search],
+  );
+  // Typed text that matches no filter is a plain text search, which applies on
+  // its own: the popup has nothing to offer and would only cover the toolbar.
+  const popupOpen =
+    open && (editingFacet != null || suggestionGroups.length > 0 || search.trim() === "");
+
+  function pick(item: SuggestionItem) {
+    if (item.kind === "facet") {
+      // The typed text only located the facet: drop it with the Apply (one request) so the next
+      // Backspace removes the new chip instead of editing leftover text.
+      clearSearchOnApply.current = search !== "";
+      setEditingFacetId(item.facet.id);
+      return;
+    }
+    const { facet, option } = item;
+    const op = facet.defaultOperator ?? "includes";
+    const existing = filters.find((f) => f.facetId === facet.id);
+    const next = existing
+      ? Array.from(new Set([...existing.values, option.value]))
+      : [option.value];
+    // Clear the typed text first so the filter change commits
+    // without it (one request, not one with the text and one without).
+    onSearchChange("");
+    upsertFilter(facet.id, op, next);
+  }
 
   return (
-    <PopoverPrimitive.Root
-      open={open}
-      onOpenChange={(o, details) => {
-        // Ignore close events triggered by clicking the field itself —
-        // we want the popover to stay open while interacting with chips/input.
-        if (!o && details.reason === "trigger-press") return;
-        setOpen(o);
-        if (!o) setEditingFacetId(null);
+    <Autocomplete.Root
+      // Free text lives in `search`; suggestions are filtered below, so Base UI neither filters nor
+      // rewrites the input when an item is highlighted or pressed.
+      inline
+      open={popupOpen && !editingFacet}
+      items={suggestionGroups}
+      itemToStringValue={(item: SuggestionItem) => item.key}
+      mode="none"
+      filter={null}
+      value={search}
+      onValueChange={(next, details) => {
+        if (details.reason === "input-change" || details.reason === "input-clear") {
+          onSearchChange(clampCodePoints(next, maxLength));
+        }
       }}
     >
-      <PopoverPrimitive.Trigger
-        nativeButton={false}
-        render={
-          <div
-            ref={containerRef}
-            className={cn(
-              "flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-sm shadow-xs transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50 coarse:min-h-11",
-              className,
-            )}
-            onMouseDown={handleContainerMouseDown}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) ref.current?.focus();
-            }}
-          />
-        }
+      <PopoverPrimitive.Root
+        open={popupOpen}
+        onOpenChange={(o, details) => {
+          // Ignore close events triggered by clicking the field itself —
+          // we want the popover to stay open while interacting with chips/input.
+          if (!o && details.reason === "trigger-press") return;
+          setOpen(o);
+          if (!o) setEditingFacetId(null);
+        }}
       >
-        <SearchIcon
-          className="h-3.5 w-3.5 shrink-0 cursor-text text-muted-foreground"
-          onMouseDown={(e) => {
-            e.preventDefault();
-            ref.current?.focus();
-          }}
-        />
-        {filters.map((f) => {
-          const facet = facetMaps.byId.get(f.facetId);
-          if (!facet) return null;
-          const optionLabels = facetMaps.optionLabelByFacet.get(f.facetId);
-          const labels = f.values.slice(0, 3).map((v) => optionLabels?.get(v) ?? v);
-          const overflow = f.values.length - labels.length;
-          return (
-            <span
-              key={f.facetId}
-              className="inline-flex h-6 items-center gap-1 rounded bg-muted pr-0.5 pl-1.5 text-xs"
-              onMouseDown={(e) => e.stopPropagation()}
-            >
-              <span className="font-medium">{facet.label}</span>
-              <button
-                type="button"
-                className="rounded px-1 text-muted-foreground hover:bg-background hover:text-foreground"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleOperator(f.facetId);
-                }}
-              >
-                {OPERATOR_LABEL[f.operator]}
-              </button>
-              <button
-                type="button"
-                className="rounded px-1 hover:bg-background"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditingFacetId(f.facetId);
-                  setOpen(true);
-                }}
-              >
-                {labels.join(", ")}
-                {overflow > 0 && <span className="text-muted-foreground"> +{overflow}</span>}
-              </button>
-              <button
-                type="button"
-                className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeFilter(f.facetId);
-                }}
-                aria-label={`Remove ${facet.label} filter`}
-              >
-                <XIcon className="h-3 w-3" />
-              </button>
-            </span>
-          );
-        })}
-        <input
-          ref={ref}
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-          onFocus={openPopover}
-          onMouseDown={(e) => {
-            // Don't let the container intercept; just open + focus naturally.
-            e.stopPropagation();
-            openPopover();
-          }}
-          onKeyDown={handleKeyDown}
-          placeholder={filters.length === 0 ? placeholder : ""}
-          className="min-w-[80px] flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground sm:text-sm"
-        />
-        {(search.length > 0 || filters.length > 0) && (
-          <button
-            type="button"
-            className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSearchChange("");
-              onFiltersChange([]);
+        <PopoverPrimitive.Trigger
+          nativeButton={false}
+          render={
+            <div
+              ref={containerRef}
+              className={cn(
+                "flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-sm shadow-xs transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50 coarse:min-h-11",
+                className,
+              )}
+              onMouseDown={handleContainerMouseDown}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) ref.current?.focus();
+              }}
+            />
+          }
+        >
+          <SearchIcon
+            className="h-3.5 w-3.5 shrink-0 cursor-text text-muted-foreground"
+            onMouseDown={(e) => {
+              e.preventDefault();
               ref.current?.focus();
             }}
-            aria-label="Clear"
-          >
-            <XIcon className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </PopoverPrimitive.Trigger>
+          />
+          {filters.map((f) => {
+            const facet = facetMaps.byId.get(f.facetId);
+            if (!facet) return null;
+            const optionLabels = facetMaps.optionLabelByFacet.get(f.facetId);
+            const labels = f.values.slice(0, 3).map((v) => optionLabels?.get(v) ?? v);
+            const overflow = f.values.length - labels.length;
+            return (
+              <span
+                key={f.facetId}
+                className="inline-flex h-6 items-center gap-1 rounded bg-muted pr-0.5 pl-1.5 text-xs"
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <span className="font-medium">{facet.label}</span>
+                <button
+                  type="button"
+                  className="rounded px-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleOperator(f.facetId);
+                  }}
+                >
+                  {OPERATOR_LABEL[f.operator]}
+                </button>
+                <button
+                  type="button"
+                  className="rounded px-1 hover:bg-background"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clearSearchOnApply.current = false;
+                    setEditingFacetId(f.facetId);
+                    setOpen(true);
+                  }}
+                >
+                  {labels.join(", ")}
+                  {overflow > 0 && <span className="text-muted-foreground"> +{overflow}</span>}
+                </button>
+                <button
+                  type="button"
+                  className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeFilter(f.facetId);
+                  }}
+                  aria-label={`Remove ${facet.label} filter`}
+                >
+                  <XIcon className="h-3 w-3" />
+                </button>
+              </span>
+            );
+          })}
+          <Autocomplete.Input
+            ref={ref}
+            onFocus={openPopover}
+            onMouseDown={(e) => {
+              // Don't let the container intercept; just open + focus naturally.
+              e.stopPropagation();
+              openPopover();
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder={filters.length === 0 ? placeholder : ""}
+            className="min-w-[80px] flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground sm:text-sm"
+          />
+          {(search.length > 0 || filters.length > 0) && (
+            <button
+              type="button"
+              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSearchChange("");
+                onFiltersChange([]);
+                ref.current?.focus();
+              }}
+              aria-label="Clear"
+            >
+              <XIcon className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </PopoverPrimitive.Trigger>
 
-      <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Positioner
-          side="bottom"
-          align="start"
-          sideOffset={6}
-          className="isolate z-50"
-        >
-          <PopoverPrimitive.Popup
-            initialFocus={false}
-            finalFocus={false}
-            className="z-50 w-[min(var(--anchor-width),calc(100vw-2rem))] min-w-[min(280px,calc(100vw-2rem))] origin-(--transform-origin) rounded-lg bg-popover p-0 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+        <PopoverPrimitive.Portal>
+          <PopoverPrimitive.Positioner
+            side="bottom"
+            align="start"
+            sideOffset={6}
+            className="isolate z-50"
           >
-            <Command shouldFilter={!editingFacet}>
+            <PopoverPrimitive.Popup
+              initialFocus={false}
+              finalFocus={false}
+              data-slot="data-list-search-filter-content"
+              className={cn(
+                POPUP_MOTION,
+                "z-50 w-[min(var(--anchor-width),calc(100vw-2rem))] min-w-[min(280px,calc(100vw-2rem))] rounded-lg bg-popover p-0 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden",
+              )}
+            >
               {editingFacet ? (
                 <FacetValuePicker
                   key={editingFacet.id}
@@ -268,115 +323,125 @@ export function DataListSearchFilter<T>({
                   onBack={() => setEditingFacetId(null)}
                   onApply={(values) => {
                     const op = editingFacet.defaultOperator ?? "includes";
+                    if (clearSearchOnApply.current) onSearchChange("");
+                    clearSearchOnApply.current = false;
                     upsertFilter(editingFacet.id, op, values);
                     setEditingFacetId(null);
                   }}
                 />
               ) : (
-                <FacetSuggestions
-                  facets={facets ?? []}
-                  filters={filters}
-                  query={search}
-                  onPickFacet={(facetId) => setEditingFacetId(facetId)}
-                  onPickValue={(facetId, value) => {
-                    const facet = facets?.find((f) => f.id === facetId);
-                    if (!facet) return;
-                    const op = facet.defaultOperator ?? "includes";
-                    const existing = filters.find((f) => f.facetId === facetId);
-                    const next = existing
-                      ? Array.from(new Set([...existing.values, value]))
-                      : [value];
-                    upsertFilter(facetId, op, next);
-                    onSearchChange("");
-                  }}
-                />
+                <FacetSuggestions filters={filters} onPick={pick} />
               )}
-            </Command>
-          </PopoverPrimitive.Popup>
-        </PopoverPrimitive.Positioner>
-      </PopoverPrimitive.Portal>
-    </PopoverPrimitive.Root>
+            </PopoverPrimitive.Popup>
+          </PopoverPrimitive.Positioner>
+        </PopoverPrimitive.Portal>
+      </PopoverPrimitive.Root>
+    </Autocomplete.Root>
   );
 }
 
-function FacetSuggestions<T>({
-  facets,
-  filters,
-  query,
-  onPickFacet,
-  onPickValue,
-}: {
-  facets: FacetDef<T>[];
-  filters: ActiveFilter[];
-  query: string;
-  onPickFacet: (facetId: string) => void;
-  onPickValue: (facetId: string, value: string) => void;
-}) {
+type SuggestionItem<T = unknown> =
+  | { kind: "facet"; key: string; facet: FacetDef<T> }
+  | { kind: "value"; key: string; facet: FacetDef<T>; option: FacetOption };
+
+type SuggestionGroup = { value: string; items: SuggestionItem[] };
+
+function buildSuggestionGroups<T>(facets: FacetDef<T>[], query: string): SuggestionGroup[] {
   const q = query.trim().toLowerCase();
   const hasQuery = q.length > 0;
-
-  const matchedFacets = !hasQuery
-    ? facets
-    : facets.filter((f) => f.label.toLowerCase().includes(q));
-
-  const matchedValues = !hasQuery
+  const facetItems: SuggestionItem[] = (
+    hasQuery ? facets.filter((f) => f.label.toLowerCase().includes(q)) : facets
+  ).map((facet) => ({ kind: "facet", key: `facet:${facet.id}`, facet }) as SuggestionItem);
+  const valueItems: SuggestionItem[] = !hasQuery
     ? []
-    : facets.flatMap((f) =>
-        f.options
-          .filter(
-            (o) =>
-              o.label.toLowerCase().includes(q) ||
-              (o.keywords ?? []).some((k) => k.toLowerCase().includes(q)),
-          )
-          .map((o) => ({ facet: f, option: o })),
-      );
+    : facets
+        .flatMap((f) =>
+          f.options
+            .filter(
+              (o) =>
+                o.label.toLowerCase().includes(q) ||
+                (o.keywords ?? []).some((k) => k.toLowerCase().includes(q)),
+            )
+            .map(
+              (option) =>
+                ({
+                  kind: "value",
+                  key: `value:${f.id}:${option.value}`,
+                  facet: f,
+                  option,
+                }) as SuggestionItem,
+            ),
+        )
+        .slice(0, 8);
+  const groups: SuggestionGroup[] = [];
+  if (facetItems.length > 0) groups.push({ value: "Filter by", items: facetItems });
+  if (valueItems.length > 0) groups.push({ value: "Values", items: valueItems });
+  return groups;
+}
 
+function FacetSuggestions({
+  filters,
+  onPick,
+}: {
+  filters: ActiveFilter[];
+  onPick: (item: SuggestionItem) => void;
+}) {
   return (
-    <CommandList className="max-h-80">
-      {hasQuery ? (
-        <CommandEmpty>No filter match. Press Enter to search by text.</CommandEmpty>
-      ) : (
-        <CommandEmpty>No filters available</CommandEmpty>
-      )}
+    <>
+      <Autocomplete.Empty className="py-6 text-center text-sm text-muted-foreground empty:hidden">
+        No filters available
+      </Autocomplete.Empty>
+      <Autocomplete.List className="no-scrollbar max-h-80 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none">
+        {(group: SuggestionGroup) => (
+          <Autocomplete.Group
+            key={group.value}
+            items={group.items}
+            className="p-1 not-first:border-t not-first:pt-1"
+          >
+            <Autocomplete.GroupLabel className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+              {group.value}
+            </Autocomplete.GroupLabel>
+            <Autocomplete.Collection>
+              {(item: SuggestionItem) => (
+                <Autocomplete.Item
+                  key={item.key}
+                  value={item}
+                  onClick={() => onPick(item)}
+                  className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-highlighted:bg-muted data-highlighted:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                >
+                  {item.kind === "facet" ? (
+                    <>
+                      {item.facet.icon}
+                      <span>{item.facet.label}</span>
+                      {filters.some((f) => f.facetId === item.facet.id) && (
+                        <CheckIcon className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {item.option.icon}
+                      <span className="truncate text-xs text-muted-foreground">
+                        {item.facet.label}
+                      </span>
+                      <span className="truncate">{item.option.label}</span>
+                    </>
+                  )}
+                </Autocomplete.Item>
+              )}
+            </Autocomplete.Collection>
+          </Autocomplete.Group>
+        )}
+      </Autocomplete.List>
+    </>
+  );
+}
 
-      {matchedFacets.length > 0 && (
-        <CommandGroup heading="Filter by">
-          {matchedFacets.map((facet) => {
-            const active = filters.some((f) => f.facetId === facet.id);
-            return (
-              <CommandItem
-                key={facet.id}
-                value={`facet-${facet.id} ${facet.label}`}
-                onSelect={() => onPickFacet(facet.id)}
-              >
-                {facet.icon}
-                <span>{facet.label}</span>
-                {active && <CheckIcon className="ml-auto h-3.5 w-3.5 text-muted-foreground" />}
-              </CommandItem>
-            );
-          })}
-        </CommandGroup>
-      )}
-
-      {matchedValues.length > 0 && (
-        <>
-          <CommandSeparator />
-          <CommandGroup heading="Values">
-            {matchedValues.slice(0, 8).map(({ facet, option }) => (
-              <CommandItem
-                key={`${facet.id}:${option.value}`}
-                value={`value-${facet.id}-${option.value} ${option.label} ${(option.keywords ?? []).join(" ")}`}
-                onSelect={() => onPickValue(facet.id, option.value)}
-              >
-                {option.icon}
-                <span className="truncate text-xs text-muted-foreground">{facet.label}</span>
-                <span className="truncate">{option.label}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        </>
-      )}
-    </CommandList>
+function matchesOption(option: FacetOption, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return (
+    option.label.toLowerCase().includes(q) ||
+    (option.keywords ?? []).some((k) => k.toLowerCase().includes(q))
   );
 }
 
@@ -391,16 +456,34 @@ function FacetValuePicker<T>({
   onBack: () => void;
   onApply: (values: string[]) => void;
 }) {
+  // Click order is kept so the chip lists values the way they were picked.
   const [staged, setStaged] = React.useState<string[]>(active);
-
-  function toggle(value: string) {
-    setStaged((prev) =>
-      prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value],
-    );
-  }
+  const selected = staged.flatMap((v) => facet.options.filter((o) => o.value === v));
 
   return (
-    <>
+    <Combobox.Root
+      multiple
+      inline
+      open
+      autoHighlight
+      items={facet.options}
+      value={selected}
+      onValueChange={(next: FacetOption[]) => {
+        const values = next.map((o) => o.value);
+        setStaged((prev) => [
+          ...prev.filter((v) => values.includes(v)),
+          ...values.filter((v) => !prev.includes(v)),
+        ]);
+      }}
+      // Keep the typed query after toggling so several results can be picked from one search.
+      onInputValueChange={(_, details) => {
+        if (details.isItemPress) details.cancel();
+      }}
+      isItemEqualToValue={(a: FacetOption, b: FacetOption) => a.value === b.value}
+      itemToStringLabel={(o: FacetOption) => o.label}
+      itemToStringValue={(o: FacetOption) => o.value}
+      filter={(o: FacetOption, query: string) => matchesOption(o, query)}
+    >
       <div className="flex items-center gap-1 border-b px-1 py-1">
         <button
           type="button"
@@ -418,38 +501,31 @@ function FacetValuePicker<T>({
           Apply
         </button>
       </div>
-      <CommandInput placeholder={`Filter ${facet.label.toLowerCase()}…`} autoFocus />
-      <CommandList>
-        <CommandEmpty>No matches</CommandEmpty>
-        <CommandGroup>
-          {facet.options.map((opt) => {
-            const checked = staged.includes(opt.value);
-            return (
-              <CommandItem
-                key={opt.value}
-                value={`${opt.label} ${(opt.keywords ?? []).join(" ")}`}
-                onSelect={() => toggle(opt.value)}
-              >
-                <span
-                  className={cn(
-                    "flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border",
-                    checked ? "border-primary bg-primary text-primary-foreground" : "border-input",
-                  )}
-                >
-                  {checked && <CheckIcon className="h-2.5 w-2.5" />}
-                </span>
-                {opt.icon}
-                <span className="truncate">{opt.label}</span>
-                {opt.count != null && (
-                  <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-                    {opt.count}
-                  </span>
-                )}
-              </CommandItem>
-            );
-          })}
-        </CommandGroup>
-      </CommandList>
-    </>
+      <div className="p-1 pb-0">
+        <ComboboxInput
+          showTrigger={false}
+          placeholder={`Filter ${facet.label.toLowerCase()}…`}
+          aria-label={`Filter ${facet.label.toLowerCase()}`}
+          autoFocus
+          className="h-8 rounded-lg border-input/30 bg-input/30 shadow-none"
+        />
+      </div>
+      <Combobox.Empty className="py-6 text-center text-sm text-muted-foreground empty:hidden">
+        No matches
+      </Combobox.Empty>
+      <ComboboxList className="max-h-72 p-1">
+        {(opt: FacetOption) => (
+          <ComboboxItem key={opt.value} value={opt}>
+            {opt.icon}
+            <span className="truncate">{opt.label}</span>
+            {opt.count != null && (
+              <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                {opt.count}
+              </span>
+            )}
+          </ComboboxItem>
+        )}
+      </ComboboxList>
+    </Combobox.Root>
   );
 }

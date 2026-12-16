@@ -2,11 +2,14 @@
   "openapi": "3.1.0",
   "info": {
     "title": "MiraMedia",
-    "version": "1.1.7"
+    "version": "1.2.0"
   },
   "paths": {
     "/api/v1/health": {
       "get": {
+        "tags": [
+          "core"
+        ],
         "summary": "Hello World",
         "description": "Healthcheck must never raise \u2014 partial degradation is reported via\nper-section ``.ok`` flags so the docker compose healthcheck does not flap\nwhen an optional subsystem (cache, pool) is temporarily unavailable.\n\nDB pings use a dedicated ``NullPool`` engine so a saturated request /\nbackground pool cannot stall the liveness probe. Both real pools' stats\nare reported. An ``alembic`` section flags head-mismatch (deployed app\nexpects revision X but DB is at Y) which would otherwise silently\nsurface as ``UndefinedColumn`` errors on the first hot path.\n\nAnonymous callers receive liveness plus per-section ``ok`` booleans only;\nuse ``GET /health/details`` (superuser) for the full diagnostic payload.",
         "operationId": "hello_world_api_v1_health_get",
@@ -16,9 +19,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Hello World Api V1 Health Get"
+                  "$ref": "#/components/schemas/HealthSummary"
                 }
               }
             }
@@ -28,6 +29,9 @@
     },
     "/api/v1/health/details": {
       "get": {
+        "tags": [
+          "core"
+        ],
         "summary": "Health Details",
         "description": "Full health diagnostics for operators (superuser only).",
         "operationId": "health_details_api_v1_health_details_get",
@@ -37,9 +41,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Health Details Api V1 Health Details Get"
+                  "$ref": "#/components/schemas/HealthDetails"
                 }
               }
             }
@@ -57,6 +59,9 @@
     },
     "/api/v1/features": {
       "get": {
+        "tags": [
+          "core"
+        ],
         "summary": "Get Features",
         "operationId": "get_features_api_v1_features_get",
         "responses": {
@@ -75,6 +80,9 @@
     },
     "/api/v1/dashboard/summary": {
       "get": {
+        "tags": [
+          "core"
+        ],
         "summary": "Get Dashboard Summary",
         "description": "One cheap dashboard-count read instead of several parallel requests.",
         "operationId": "get_dashboard_summary_api_v1_dashboard_summary_get",
@@ -102,6 +110,9 @@
     },
     "/api/v1/static/image/{filename}": {
       "get": {
+        "tags": [
+          "core"
+        ],
         "summary": "Serve Image",
         "operationId": "serve_image_api_v1_static_image__filename__get",
         "parameters": [
@@ -1931,8 +1942,7 @@
                       "$ref": "#/components/schemas/Show"
                     },
                     {
-                      "type": "object",
-                      "additionalProperties": true
+                      "$ref": "#/components/schemas/MediaAddQueued"
                     }
                   ],
                   "title": "Response Add A Show Api V1 Shows Post"
@@ -1958,9 +1968,9 @@
         "tags": [
           "shows"
         ],
-        "summary": "Get Available Libraries",
+        "summary": "Get Show Libraries",
         "description": "Get available show libraries from configuration.",
-        "operationId": "get_available_libraries_api_v1_shows_libraries_get",
+        "operationId": "get_show_libraries_api_v1_shows_libraries_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1971,7 +1981,7 @@
                     "$ref": "#/components/schemas/LibraryItem"
                   },
                   "type": "array",
-                  "title": "Response Get Available Libraries Api V1 Shows Libraries Get"
+                  "title": "Response Get Show Libraries Api V1 Shows Libraries Get"
                 }
               }
             }
@@ -2237,9 +2247,9 @@
         "tags": [
           "shows"
         ],
-        "summary": "Set Continuous Download",
+        "summary": "Set Show Continuous Download",
         "description": "Set continuous download for a show. True/False to override, None to use global default.",
-        "operationId": "set_continuous_download_api_v1_shows__show_id__continuous_download_post",
+        "operationId": "set_show_continuous_download_api_v1_shows__show_id__continuous_download_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -2359,14 +2369,69 @@
         }
       }
     },
+    "/api/v1/shows/{show_id}/prune-exempt": {
+      "post": {
+        "tags": [
+          "shows"
+        ],
+        "summary": "Set Show Prune Exempt",
+        "operationId": "set_show_prune_exempt_api_v1_shows__show_id__prune_exempt_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "show_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The ID of the show",
+              "title": "Show Id"
+            },
+            "description": "The ID of the show"
+          },
+          {
+            "name": "prune_exempt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean",
+              "title": "Prune Exempt"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shows/{show_id}/library": {
       "post": {
         "tags": [
           "shows"
         ],
-        "summary": "Set Library",
+        "summary": "Set Show Library",
         "description": "Set the library path for a Show.",
-        "operationId": "set_library_api_v1_shows__show_id__library_post",
+        "operationId": "set_show_library_api_v1_shows__show_id__library_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -2470,9 +2535,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Move Show Library Api V1 Shows  Show Id  Move Library Post"
+                  "$ref": "#/components/schemas/LibraryMoveResult"
                 }
               }
             }
@@ -2495,9 +2558,9 @@
         "tags": [
           "shows"
         ],
-        "summary": "Set Preferred Quality",
+        "summary": "Set Show Preferred Quality",
         "description": "Set the preferred qualities for a show.\n\n``preferred_quality`` semantics:\n  - ``None``: inherit the global default.\n  - ``[]``: explicit \"Any\" \u2014 keep all enabled-quality results without\n    adding any quality score.\n  - non-empty list of enabled option names: whitelist those options.",
-        "operationId": "set_preferred_quality_api_v1_shows__show_id__preferred_quality_post",
+        "operationId": "set_show_preferred_quality_api_v1_shows__show_id__preferred_quality_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -2559,9 +2622,9 @@
         "tags": [
           "shows"
         ],
-        "summary": "Set Preferred Codec",
+        "summary": "Set Show Preferred Codec",
         "description": "Set the preferred codecs for a show. Same semantics as preferred-quality.",
-        "operationId": "set_preferred_codec_api_v1_shows__show_id__preferred_codec_post",
+        "operationId": "set_show_preferred_codec_api_v1_shows__show_id__preferred_codec_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -2618,14 +2681,78 @@
         }
       }
     },
+    "/api/v1/shows/{show_id}/alternative-titles": {
+      "post": {
+        "tags": [
+          "shows"
+        ],
+        "summary": "Set Alternative Titles",
+        "description": "Set the user's own alternative titles for a show.\n\nEach one is searched and accepted like the show's name, for releases that\nuse another name (``Law and Order SVU``). Titles from the metadata provider\nare kept apart and not changed here. Duplicates and the show's own name are\ndropped. A title that is only the first words of the show's name is\nrefused: it would match other shows of the same franchise.",
+        "operationId": "set_alternative_titles_api_v1_shows__show_id__alternative_titles_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "show_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The ID of the show",
+              "title": "Show Id"
+            },
+            "description": "The ID of the show"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlternativeTitlesBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShow"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shows/{show_id}/subtitle-languages": {
       "post": {
         "tags": [
           "shows"
         ],
-        "summary": "Set Subtitle Languages",
+        "summary": "Set Show Subtitle Languages",
         "description": "Set the subtitle languages for a show. Pass None to use the global default.",
-        "operationId": "set_subtitle_languages_api_v1_shows__show_id__subtitle_languages_post",
+        "operationId": "set_show_subtitle_languages_api_v1_shows__show_id__subtitle_languages_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -3468,6 +3595,74 @@
         }
       }
     },
+    "/api/v1/torrents/acquisition-explanations": {
+      "post": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "Explain Movie Acquisition",
+        "description": "Explain one plain movie search. This route does not download.",
+        "operationId": "explain_movie_acquisition_api_v1_torrents_acquisition_explanations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcquisitionExplanationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionExplanationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated"
+          },
+          "403": {
+            "description": "Not a session superuser"
+          },
+          "404": {
+            "description": "Movie not found."
+          },
+          "429": {
+            "description": "explanation_in_progress"
+          },
+          "500": {
+            "description": "explanation_failed"
+          },
+          "504": {
+            "description": "explanation_timeout"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/torrents/download": {
       "post": {
         "tags": [
@@ -4092,6 +4287,84 @@
         }
       }
     },
+    "/api/v1/torrents/blocks": {
+      "get": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "List Torrent Blocks",
+        "operationId": "list_torrent_blocks_api_v1_torrents_blocks_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TorrentBlockRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Torrent Blocks Api V1 Torrents Blocks Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/torrents/blocks/{info_hash}": {
+      "delete": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "Unblock Torrent Hash",
+        "description": "Unblock a release; it becomes eligible on a later search only.",
+        "operationId": "unblock_torrent_hash_api_v1_torrents_blocks__info_hash__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "info_hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$",
+              "title": "Info Hash"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/torrents/{torrent_id}": {
       "get": {
         "tags": [
@@ -4576,9 +4849,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Lookup Movie By Imdb Api V1 Movies Lookup  Imdb Id  Get"
+                  "$ref": "#/components/schemas/MovieLookup"
                 }
               }
             }
@@ -4964,7 +5235,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Successfully created movie",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
@@ -4973,12 +5244,10 @@
                       "$ref": "#/components/schemas/Movie"
                     },
                     {
-                      "type": "object",
-                      "additionalProperties": true
+                      "$ref": "#/components/schemas/MediaAddQueued"
                     }
                   ],
-                  "title": "Response Add A Movie Api V1 Movies Post",
-                  "$ref": "#/components/schemas/Movie"
+                  "title": "Response Add A Movie Api V1 Movies Post"
                 }
               }
             }
@@ -5001,9 +5270,9 @@
         "tags": [
           "movies"
         ],
-        "summary": "Get Available Libraries",
+        "summary": "Get Movie Libraries",
         "description": "Get available Movie libraries from configuration.",
-        "operationId": "get_available_libraries_api_v1_movies_libraries_get",
+        "operationId": "get_movie_libraries_api_v1_movies_libraries_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5014,7 +5283,7 @@
                     "$ref": "#/components/schemas/LibraryItem"
                   },
                   "type": "array",
-                  "title": "Response Get Available Libraries Api V1 Movies Libraries Get"
+                  "title": "Response Get Movie Libraries Api V1 Movies Libraries Get"
                 }
               }
             }
@@ -5226,9 +5495,9 @@
         "tags": [
           "movies"
         ],
-        "summary": "Set Library",
+        "summary": "Set Movie Library",
         "description": "Set the library path for a Movie.",
-        "operationId": "set_library_api_v1_movies__movie_id__library_post",
+        "operationId": "set_movie_library_api_v1_movies__movie_id__library_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -5332,9 +5601,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Move Movie Library Api V1 Movies  Movie Id  Move Library Post"
+                  "$ref": "#/components/schemas/LibraryMoveResult"
                 }
               }
             }
@@ -5357,9 +5624,9 @@
         "tags": [
           "movies"
         ],
-        "summary": "Set Preferred Quality",
+        "summary": "Set Movie Preferred Quality",
         "description": "Set the preferred qualities for a movie.\n\n``preferred_quality`` semantics:\n  - ``None``: inherit the global default.\n  - ``[]``: explicit \"Any\" \u2014 keep all enabled-quality results without\n    adding any quality score.\n  - non-empty list of enabled option names: whitelist those options.",
-        "operationId": "set_preferred_quality_api_v1_movies__movie_id__preferred_quality_post",
+        "operationId": "set_movie_preferred_quality_api_v1_movies__movie_id__preferred_quality_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -5421,9 +5688,9 @@
         "tags": [
           "movies"
         ],
-        "summary": "Set Preferred Codec",
+        "summary": "Set Movie Preferred Codec",
         "description": "Set the preferred codecs for a movie. Same semantics as preferred-quality.",
-        "operationId": "set_preferred_codec_api_v1_movies__movie_id__preferred_codec_post",
+        "operationId": "set_movie_preferred_codec_api_v1_movies__movie_id__preferred_codec_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -5485,9 +5752,9 @@
         "tags": [
           "movies"
         ],
-        "summary": "Set Subtitle Languages",
+        "summary": "Set Movie Subtitle Languages",
         "description": "Set the subtitle languages for a movie. Pass None to use the global default.",
-        "operationId": "set_subtitle_languages_api_v1_movies__movie_id__subtitle_languages_post",
+        "operationId": "set_movie_subtitle_languages_api_v1_movies__movie_id__subtitle_languages_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -5558,9 +5825,9 @@
         "tags": [
           "movies"
         ],
-        "summary": "Set Continuous Download",
+        "summary": "Set Movie Continuous Download",
         "description": "Set continuous download for a movie. True/False to override, None to use global default.",
-        "operationId": "set_continuous_download_api_v1_movies__movie_id__continuous_download_post",
+        "operationId": "set_movie_continuous_download_api_v1_movies__movie_id__continuous_download_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -5927,12 +6194,68 @@
         }
       }
     },
+    "/api/v1/movies/{movie_id}/prune-exempt": {
+      "post": {
+        "tags": [
+          "movies"
+        ],
+        "summary": "Set Movie Prune Exempt",
+        "operationId": "set_movie_prune_exempt_api_v1_movies__movie_id__prune_exempt_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "movie_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The ID of the movie",
+              "title": "Movie Id"
+            },
+            "description": "The ID of the movie"
+          },
+          {
+            "name": "prune_exempt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean",
+              "title": "Prune Exempt"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/imports": {
       "get": {
         "tags": [
           "imports"
         ],
         "summary": "List Imports",
+        "description": "One page of the tab. ``q`` keeps rows whose name, release title or path\ncontains it as a lowercased substring; blank ``q`` lists the whole tab.",
         "operationId": "list_imports_api_v1_imports_get",
         "security": [
           {
@@ -5973,6 +6296,23 @@
               "exclusiveMinimum": 0,
               "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           }
         ],
@@ -6126,6 +6466,84 @@
             "APIKeyCookie": []
           }
         ]
+      }
+    },
+    "/api/v1/imports/ignored": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "List Ignored Paths",
+        "operationId": "list_ignored_paths_api_v1_imports_ignored_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IgnoredImportPathRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Ignored Paths Api V1 Imports Ignored Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/ignored/{ignored_id}": {
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Unignore Path",
+        "description": "Allow the folder to reappear after the next library scan.\n\nThis call does not import the folder automatically.",
+        "operationId": "unignore_path_api_v1_imports_ignored__ignored_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ignored_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ignored Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/imports/scan": {
@@ -7457,6 +7875,145 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/prune/preview": {
+      "get": {
+        "tags": [
+          "prune"
+        ],
+        "summary": "Preview Prune",
+        "operationId": "preview_prune_api_v1_prune_preview_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrunePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prune/runs": {
+      "get": {
+        "tags": [
+          "prune"
+        ],
+        "summary": "List Prune Runs",
+        "operationId": "list_prune_runs_api_v1_prune_runs_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PruneRunRead"
+                  },
+                  "title": "Response List Prune Runs Api V1 Prune Runs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prune/run": {
+      "post": {
+        "tags": [
+          "prune"
+        ],
+        "summary": "Enqueue Prune",
+        "operationId": "enqueue_prune_api_v1_prune_run_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
       }
     },
     "/api/v1/system/version": {
@@ -9876,9 +10433,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Search Movie Subtitles Api V1 Subtitles Movies  Movie Id  Search Post"
+                  "$ref": "#/components/schemas/SubtitleSearchResponse"
                 }
               }
             }
@@ -9910,9 +10465,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Scan All Subtitles Api V1 Subtitles Scan Post"
+                  "$ref": "#/components/schemas/SubtitleScanResult"
                 }
               }
             }
@@ -9934,6 +10487,7 @@
           "requests"
         ],
         "summary": "List Requests",
+        "description": "List one page of requests.\n\nThe body stays a JSON array. ``limit`` defaults to 100 (min 1, max 500)\nand ``offset`` defaults to 0. ``X-Total-Count`` is the filtered total\nbefore that page, not the global pending count.",
         "operationId": "list_requests_api_v1_requests_get",
         "security": [
           {
@@ -9985,6 +10539,29 @@
               "default": false,
               "title": "Mine"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
           }
         ],
         "responses": {
@@ -9998,6 +10575,15 @@
                     "$ref": "#/components/schemas/MediaRequest"
                   },
                   "title": "Response List Requests Api V1 Requests Get"
+                }
+              }
+            },
+            "headers": {
+              "X-Total-Count": {
+                "description": "Count of requests that match the owner, status, and media type filters, before pagination.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }
@@ -10493,7 +11079,9 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$"
                 },
                 {
                   "type": "null"
@@ -10648,10 +11236,1209 @@
           }
         ]
       }
+    },
+    "/api/v1/diagnostics/notifications": {
+      "get": {
+        "tags": [
+          "diagnostics"
+        ],
+        "summary": "Get Diagnostics Notifications",
+        "operationId": "get_diagnostics_notifications_api_v1_diagnostics_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsNotificationDelivery"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/diagnostics/encode": {
+      "get": {
+        "tags": [
+          "diagnostics"
+        ],
+        "summary": "Get Diagnostics Encode",
+        "operationId": "get_diagnostics_encode_api_v1_diagnostics_encode_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodeStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encode/jobs": {
+      "get": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "List Encode Jobs",
+        "operationId": "list_encode_jobs_api_v1_encode_jobs_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "history"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "exclusiveMinimum": 0,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodeJobList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encode/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Get Encode Job",
+        "operationId": "get_encode_job_api_v1_encode_jobs__job_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodeJobRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encode/status": {
+      "get": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Get Encode Status",
+        "operationId": "get_encode_status_api_v1_encode_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodeStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encode/scan": {
+      "post": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Scan Encode Library",
+        "operationId": "scan_encode_library_api_v1_encode_scan_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Scan Encode Library Api V1 Encode Scan Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encode/queue/pause": {
+      "post": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Pause Encode Queue",
+        "operationId": "pause_encode_queue_api_v1_encode_queue_pause_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encode/queue/resume": {
+      "post": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Resume Encode Queue",
+        "operationId": "resume_encode_queue_api_v1_encode_queue_resume_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encode/jobs/{job_id}/cancel": {
+      "post": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Cancel Encode Job",
+        "operationId": "cancel_encode_job_api_v1_encode_jobs__job_id__cancel_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encode/previews": {
+      "post": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Create Encode Preview",
+        "operationId": "create_encode_preview_api_v1_encode_previews_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncodePreviewCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodePreviewHeader"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "List Encode Previews",
+        "operationId": "list_encode_previews_api_v1_encode_previews_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodePreviewList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encode/previews/{preview_id}": {
+      "get": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Get Encode Preview",
+        "operationId": "get_encode_preview_api_v1_encode_previews__preview_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "preview_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Preview Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodePreviewHeader"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encode/previews/{preview_id}/items": {
+      "get": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "List Encode Preview Items",
+        "operationId": "list_encode_preview_items_api_v1_encode_previews__preview_id__items_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "preview_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Preview Id"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodePreviewItemsPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encode/previews/{preview_id}/cancel": {
+      "post": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Cancel Encode Preview",
+        "operationId": "cancel_encode_preview_api_v1_encode_previews__preview_id__cancel_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "preview_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Preview Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodePreviewHeader"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encode/jobs/{job_id}/retry": {
+      "post": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Retry Encode Job",
+        "operationId": "retry_encode_job_api_v1_encode_jobs__job_id__retry_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AcquisitionExplanationCandidate": {
+        "properties": {
+          "candidate_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Candidate Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Title"
+          },
+          "indexer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indexer"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "rejected"
+            ],
+            "title": "Outcome"
+          },
+          "rejection_stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GateStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "final_score": {
+            "type": "integer",
+            "title": "Final Score"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "tied_with_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tied With Count"
+          },
+          "trace_truncated": {
+            "type": "boolean",
+            "title": "Trace Truncated"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AcquisitionExplanationEvent"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Events"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "candidate_id",
+          "title",
+          "indexer",
+          "outcome",
+          "rejection_stage",
+          "final_score",
+          "rank",
+          "tied_with_count",
+          "trace_truncated",
+          "events"
+        ],
+        "title": "AcquisitionExplanationCandidate",
+        "description": "One explained input occurrence. ``candidate_id`` is not a source id."
+      },
+      "AcquisitionExplanationEvent": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "gate",
+              "ruleset",
+              "title_rule",
+              "flag_rule",
+              "quality",
+              "codec",
+              "language_rejected",
+              "language_preferred",
+              "recency",
+              "score_non_positive",
+              "accepted"
+            ],
+            "title": "Kind"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GateStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "ruleset_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ruleset Name"
+          },
+          "matched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "dropped": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dropped"
+          },
+          "skipped_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "disabled"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Reason"
+          },
+          "allow_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "default",
+                  "any",
+                  "whitelist"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Mode"
+          },
+          "seeders": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seeders"
+          },
+          "seeder_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seeder Limit"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "min_size_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Size Mb"
+          },
+          "max_size_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Size Mb"
+          },
+          "id_matched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id Matched"
+          },
+          "query_requests_special": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Requests Special"
+          },
+          "media_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Year"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "tied_with_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tied With Count"
+          },
+          "final_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "stage",
+          "name",
+          "ruleset_name",
+          "matched",
+          "delta",
+          "dropped",
+          "skipped_reason",
+          "allow_mode",
+          "seeders",
+          "seeder_limit",
+          "size_bytes",
+          "min_size_mb",
+          "max_size_mb",
+          "id_matched",
+          "query_requests_special",
+          "media_year",
+          "age",
+          "rank",
+          "tied_with_count",
+          "final_score"
+        ],
+        "title": "AcquisitionExplanationEvent",
+        "description": "One allowlisted evaluator fact. Display strings are redacted."
+      },
+      "AcquisitionExplanationRequest": {
+        "properties": {
+          "context": {
+            "type": "string",
+            "const": "movie",
+            "title": "Context"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Media Id"
+          },
+          "max_candidates": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Max Candidates",
+            "default": 50
+          },
+          "max_events": {
+            "type": "integer",
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Max Events",
+            "default": 200
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "context",
+          "media_id"
+        ],
+        "title": "AcquisitionExplanationRequest",
+        "description": "Movie-only explanation request. Other contexts are rejected."
+      },
+      "AcquisitionExplanationResponse": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "const": "1",
+            "title": "Version"
+          },
+          "scope": {
+            "type": "string",
+            "const": "evaluator_only",
+            "title": "Scope"
+          },
+          "context": {
+            "type": "string",
+            "const": "movie",
+            "title": "Context"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Media Id"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "elapsed_ms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Elapsed Ms"
+          },
+          "retrieval_cache_written": {
+            "type": "boolean",
+            "title": "Retrieval Cache Written"
+          },
+          "counts_exclude_pre_evaluator_filters": {
+            "type": "boolean",
+            "const": true,
+            "title": "Counts Exclude Pre Evaluator Filters"
+          },
+          "raw_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Raw Count"
+          },
+          "explained_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Explained Count"
+          },
+          "omitted_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Omitted Count"
+          },
+          "trace_truncated": {
+            "type": "boolean",
+            "title": "Trace Truncated"
+          },
+          "outside_scope": {
+            "items": {
+              "$ref": "#/components/schemas/OutsideScopeLabel"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Outside Scope"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/AcquisitionExplanationCandidate"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Candidates"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "scope",
+          "context",
+          "media_id",
+          "generated_at",
+          "elapsed_ms",
+          "retrieval_cache_written",
+          "counts_exclude_pre_evaluator_filters",
+          "raw_count",
+          "explained_count",
+          "omitted_count",
+          "trace_truncated",
+          "outside_scope",
+          "candidates"
+        ],
+        "title": "AcquisitionExplanationResponse",
+        "description": "Bounded movie evaluator report. It is not a source search result."
+      },
       "ActivityLogRead": {
         "properties": {
           "id": {
@@ -10706,9 +12493,27 @@
           "timestamp",
           "level",
           "module",
-          "message"
+          "message",
+          "correlation_id",
+          "extra"
         ],
         "title": "ActivityLogRead"
+      },
+      "AlternativeTitlesBody": {
+        "properties": {
+          "custom_alternative_titles": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Custom Alternative Titles"
+          }
+        },
+        "type": "object",
+        "title": "AlternativeTitlesBody"
       },
       "ApiTokenCreate": {
         "properties": {
@@ -10891,11 +12696,18 @@
             "type": "boolean",
             "title": "Allow Registration",
             "default": false
+          },
+          "password_login": {
+            "type": "boolean",
+            "title": "Password Login",
+            "default": true
           }
         },
         "type": "object",
         "required": [
-          "oauth_providers"
+          "oauth_providers",
+          "allow_registration",
+          "password_login"
         ],
         "title": "AuthMetadata"
       },
@@ -11164,6 +12976,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "format": "binary",
                 "contentMediaType": "application/octet-stream"
               },
               {
@@ -11285,11 +13098,14 @@
               "$ref": "#/components/schemas/BulkRetryImportFailure"
             },
             "type": "array",
-            "title": "Failed",
-            "default": []
+            "title": "Failed"
           }
         },
         "type": "object",
+        "required": [
+          "succeeded",
+          "failed"
+        ],
         "title": "BulkRetryImportResult"
       },
       "BulkUserUpdate": {
@@ -11763,11 +13579,15 @@
           "file_id",
           "media_kind",
           "media_id",
+          "show_id",
           "title",
           "poster_media_id",
           "position_ms",
           "duration_ms",
-          "updated_at"
+          "updated_at",
+          "year",
+          "season_number",
+          "episode_number"
         ],
         "title": "ContinueWatchingItem"
       },
@@ -11838,6 +13658,14 @@
           }
         },
         "type": "object",
+        "required": [
+          "shows",
+          "movies",
+          "torrents",
+          "requests_pending",
+          "imports_failed",
+          "imports_ambiguous"
+        ],
         "title": "DashboardSummary"
       },
       "DiagnosticsDatabase": {
@@ -11913,24 +13741,21 @@
               "$ref": "#/components/schemas/DiagnosticsDatabaseConnection"
             },
             "type": "array",
-            "title": "Connections",
-            "default": []
+            "title": "Connections"
           },
           "pools": {
             "items": {
               "$ref": "#/components/schemas/DiagnosticsDatabasePool"
             },
             "type": "array",
-            "title": "Pools",
-            "default": []
+            "title": "Pools"
           },
           "largest_tables": {
             "items": {
               "$ref": "#/components/schemas/DiagnosticsDatabaseTable"
             },
             "type": "array",
-            "title": "Largest Tables",
-            "default": []
+            "title": "Largest Tables"
           }
         },
         "type": "object",
@@ -11939,7 +13764,14 @@
           "host",
           "port",
           "name",
-          "user"
+          "user",
+          "server_version",
+          "size_bytes",
+          "max_connections",
+          "started_at",
+          "connections",
+          "pools",
+          "largest_tables"
         ],
         "title": "DiagnosticsDatabase"
       },
@@ -12008,7 +13840,11 @@
         },
         "type": "object",
         "required": [
-          "name"
+          "name",
+          "status",
+          "size",
+          "checked_out",
+          "overflow"
         ],
         "title": "DiagnosticsDatabasePool"
       },
@@ -12047,9 +13883,287 @@
           "name",
           "total_bytes",
           "table_bytes",
-          "index_bytes"
+          "index_bytes",
+          "estimated_rows"
         ],
         "title": "DiagnosticsDatabaseTable"
+      },
+      "DiagnosticsNotificationDelivery": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unknown"
+            ],
+            "title": "Status"
+          },
+          "native_inbox_records_external_delivery": {
+            "type": "boolean",
+            "const": false,
+            "title": "Native Inbox Records External Delivery"
+          },
+          "stale_after_seconds": {
+            "type": "integer",
+            "const": 900,
+            "title": "Stale After Seconds"
+          },
+          "db_now": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Db Now"
+          },
+          "settings_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settings Revision"
+          },
+          "reader_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reader Revision"
+          },
+          "reader_aligned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reader Aligned"
+          },
+          "providers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DiagnosticsNotificationProvider"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providers"
+          },
+          "suppression": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticsNotificationSuppression"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "native_inbox_records_external_delivery",
+          "stale_after_seconds",
+          "db_now",
+          "settings_revision",
+          "reader_revision",
+          "reader_aligned",
+          "providers",
+          "suppression"
+        ],
+        "title": "DiagnosticsNotificationDelivery"
+      },
+      "DiagnosticsNotificationProvider": {
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "enum": [
+              "email",
+              "gotify",
+              "ntfy",
+              "pushover"
+            ],
+            "title": "Provider Id"
+          },
+          "configuration": {
+            "type": "string",
+            "enum": [
+              "configured",
+              "disabled",
+              "enabled_unbuilt",
+              "unknown"
+            ],
+            "title": "Configuration"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "success",
+              "failure",
+              "stale",
+              "unknown"
+            ],
+            "title": "Delivery"
+          },
+          "attempted": {
+            "type": "boolean",
+            "title": "Attempted"
+          },
+          "stored_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "success",
+                  "failure"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Outcome"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "attempt_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Revision"
+          },
+          "revision_matches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Matches"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider_id",
+          "configuration",
+          "delivery",
+          "attempted",
+          "stored_outcome",
+          "observed_at",
+          "age_seconds",
+          "error_class",
+          "attempt_revision",
+          "revision_matches"
+        ],
+        "title": "DiagnosticsNotificationProvider"
+      },
+      "DiagnosticsNotificationSuppression": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "suppressed",
+              "stale",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "observed_at",
+          "age_seconds"
+        ],
+        "title": "DiagnosticsNotificationSuppression"
       },
       "DiagnosticsScheduledTask": {
         "properties": {
@@ -12120,7 +14234,11 @@
         "required": [
           "task_name",
           "display_name",
-          "broker"
+          "broker",
+          "cron",
+          "queued",
+          "schedule_created_at",
+          "schedule_updated_at"
         ],
         "title": "DiagnosticsScheduledTask"
       },
@@ -12163,15 +14281,179 @@
           "schedules_loaded": {
             "type": "boolean",
             "title": "Schedules Loaded"
+          },
+          "worker_health": {
+            "$ref": "#/components/schemas/DiagnosticsWorkerHealth"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "generated_at",
           "tasks",
-          "schedules_loaded"
+          "queue_background",
+          "queue_interactive",
+          "schedules_loaded",
+          "worker_health"
         ],
         "title": "DiagnosticsScheduler"
+      },
+      "DiagnosticsWorkerHealth": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unknown"
+            ],
+            "title": "Status"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "stale_after_seconds": {
+            "type": "integer",
+            "title": "Stale After Seconds"
+          },
+          "db_now": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Db Now"
+          },
+          "workers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DiagnosticsWorkerHealthWorker"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "published",
+          "stale_after_seconds",
+          "db_now",
+          "workers"
+        ],
+        "title": "DiagnosticsWorkerHealth"
+      },
+      "DiagnosticsWorkerHealthWorker": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "starting",
+              "stopped",
+              "failed",
+              "stale",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "owner_epoch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Epoch"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "graceful",
+                  "fail_stop",
+                  "leadership_lost",
+                  "not_started"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "state",
+          "owner_epoch",
+          "observed_at",
+          "age_seconds",
+          "error_class",
+          "stop_reason"
+        ],
+        "title": "DiagnosticsWorkerHealthWorker"
       },
       "EmailNotificationsSettingsSchema": {
         "properties": {
@@ -12204,6 +14486,838 @@
         "additionalProperties": false,
         "type": "object",
         "title": "EmailNotificationsSettingsSchema"
+      },
+      "EncodeFailure": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "error",
+          "finished_at"
+        ],
+        "title": "EncodeFailure"
+      },
+      "EncodeJobList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EncodeJobRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "title": "EncodeJobList"
+      },
+      "EncodeJobRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "File Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "executor": {
+            "type": "string",
+            "title": "Executor"
+          },
+          "progress_pct": {
+            "type": "number",
+            "title": "Progress Pct"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
+          },
+          "eta_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Seconds"
+          },
+          "source_size_bytes": {
+            "type": "integer",
+            "title": "Source Size Bytes"
+          },
+          "output_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Size Bytes"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "file_id",
+          "title",
+          "status",
+          "executor",
+          "progress_pct",
+          "fps",
+          "speed",
+          "eta_seconds",
+          "source_size_bytes",
+          "output_size_bytes",
+          "error",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "EncodeJobRead"
+      },
+      "EncodePreviewCreate": {
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "movie",
+                  "episode"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "limit_files": {
+            "type": "integer",
+            "maximum": 2000.0,
+            "minimum": 1.0,
+            "title": "Limit Files",
+            "default": 2000
+          },
+          "time_budget_seconds": {
+            "type": "number",
+            "maximum": 1800.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Time Budget Seconds",
+            "default": 1800
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EncodePreviewCreate"
+      },
+      "EncodePreviewHeader": {
+        "properties": {
+          "preview_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Preview Id"
+          },
+          "owner_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Owner User Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "movie",
+                  "episode"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "limit_files": {
+            "type": "integer",
+            "title": "Limit Files"
+          },
+          "time_budget_seconds": {
+            "type": "number",
+            "title": "Time Budget Seconds"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Queued At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "retain_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retain Until"
+          },
+          "expired_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expired At"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreflightPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wrapper_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "failed",
+                  "expired"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrapper Status"
+          },
+          "engine_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Status"
+          },
+          "cancel_state": {
+            "type": "string",
+            "enum": [
+              "none",
+              "acknowledged",
+              "terminal",
+              "too_late",
+              "lost"
+            ],
+            "title": "Cancel State"
+          },
+          "terminal": {
+            "type": "boolean",
+            "title": "Terminal"
+          },
+          "processed_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Processed Count"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PreflightCounts"
+          },
+          "counts_complete": {
+            "type": "boolean",
+            "title": "Counts Complete"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "truncation_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "file_cap",
+                  "time_cap"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truncation Reason"
+          },
+          "caveats": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "may_be_stale",
+                "embedded_subtitles_unknown",
+                "audio_channels_unknown",
+                "hardlink_not_detected",
+                "embedded_subtitles_not_preserved",
+                "filename_derived"
+              ]
+            },
+            "type": "array",
+            "title": "Caveats"
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "worker_error",
+                  "restart_exhausted",
+                  "owner_lost_during_cancel",
+                  "not_claimed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "failure_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Class"
+          },
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "preview_id",
+          "owner_user_id",
+          "kind",
+          "limit_files",
+          "time_budget_seconds",
+          "created_at",
+          "queued_at",
+          "started_at",
+          "finished_at",
+          "retain_until",
+          "expired_at",
+          "policy",
+          "wrapper_status",
+          "engine_status",
+          "cancel_state",
+          "terminal",
+          "processed_count",
+          "counts",
+          "counts_complete",
+          "truncated",
+          "truncation_reason",
+          "caveats",
+          "failure_reason",
+          "failure_class",
+          "schema_version"
+        ],
+        "title": "EncodePreviewHeader"
+      },
+      "EncodePreviewItemsPage": {
+        "properties": {
+          "preview_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Preview Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PreflightItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "preview_id",
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "title": "EncodePreviewItemsPage"
+      },
+      "EncodePreviewList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EncodePreviewHeader"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "title": "EncodePreviewList"
+      },
+      "EncodeRunningJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "File Id"
+          },
+          "progress_pct": {
+            "type": "number",
+            "title": "Progress Pct"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "file_id",
+          "progress_pct",
+          "speed"
+        ],
+        "title": "EncodeRunningJob"
+      },
+      "EncodeSettingsSchema": {
+        "properties": {
+          "target_video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Video Codec"
+          },
+          "target_audio_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Audio Codec"
+          },
+          "target_container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Container"
+          },
+          "max_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Height"
+          },
+          "reencode_hdr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reencode Hdr"
+          },
+          "max_concurrent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Concurrent"
+          },
+          "window_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Start"
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window End"
+          },
+          "scan_interval_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Interval Hours"
+          },
+          "replace_only_if_smaller": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace Only If Smaller"
+          },
+          "native": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NativeEncodeSettingsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EncodeSettingsSchema"
+      },
+      "EncodeStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          },
+          "in_window": {
+            "type": "boolean",
+            "title": "In Window"
+          },
+          "ffmpeg_available": {
+            "type": "boolean",
+            "title": "Ffmpeg Available"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
+          },
+          "running": {
+            "type": "integer",
+            "title": "Running"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending"
+          },
+          "max_concurrent": {
+            "type": "integer",
+            "title": "Max Concurrent"
+          },
+          "running_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/EncodeRunningJob"
+            },
+            "type": "array",
+            "title": "Running Jobs"
+          },
+          "failed_last": {
+            "items": {
+              "$ref": "#/components/schemas/EncodeFailure"
+            },
+            "type": "array",
+            "title": "Failed Last"
+          },
+          "bytes_reclaimed": {
+            "type": "integer",
+            "title": "Bytes Reclaimed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "paused",
+          "in_window",
+          "ffmpeg_available",
+          "backend",
+          "running",
+          "pending",
+          "max_concurrent",
+          "running_jobs",
+          "failed_last",
+          "bytes_reclaimed"
+        ],
+        "title": "EncodeStatus"
       },
       "Episode": {
         "properties": {
@@ -12270,8 +15384,14 @@
         },
         "type": "object",
         "required": [
+          "id",
           "number",
-          "title"
+          "title",
+          "overview",
+          "skipped",
+          "air_date",
+          "air_time",
+          "episode_files"
         ],
         "title": "Episode"
       },
@@ -12396,9 +15516,22 @@
         },
         "type": "object",
         "required": [
+          "id",
           "episode_id",
           "quality",
-          "torrent_id"
+          "torrent_id",
+          "source_info_hash",
+          "codec",
+          "hdr",
+          "source",
+          "variant",
+          "extra",
+          "import_status",
+          "import_error",
+          "imported_at",
+          "last_attempt_at",
+          "attempt_count",
+          "sha1"
         ],
         "title": "EpisodeFile"
       },
@@ -12471,6 +15604,10 @@
       },
       "FeatureFlags": {
         "properties": {
+          "encodes": {
+            "type": "boolean",
+            "title": "Encodes"
+          },
           "requests": {
             "type": "boolean",
             "title": "Requests"
@@ -12526,6 +15663,7 @@
         },
         "type": "object",
         "required": [
+          "encodes",
           "requests",
           "subtitles",
           "notifications",
@@ -12551,6 +15689,22 @@
           "orphaned"
         ],
         "title": "FileStatus"
+      },
+      "GateStage": {
+        "type": "string",
+        "enum": [
+          "minimum_seeders",
+          "maximum_seeders",
+          "size_limits",
+          "relevance",
+          "tv_marker_custom_query",
+          "tv_marker_movie",
+          "year_movie",
+          "quality_codec",
+          "score_non_positive"
+        ],
+        "title": "GateStage",
+        "description": "First failing evaluator gate. Later caller filters are not included."
       },
       "GotifySettingsSchema": {
         "properties": {
@@ -12605,6 +15759,295 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HealthAlembic": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "expected_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Head"
+          },
+          "current_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "HealthAlembic"
+      },
+      "HealthCache": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthMetadataCache"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "HealthCache"
+      },
+      "HealthCheck": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "HealthCheck"
+      },
+      "HealthDatabase": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "pools": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/HealthPool"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pools"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "HealthDatabase"
+      },
+      "HealthDetails": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "db": {
+            "$ref": "#/components/schemas/HealthDatabase"
+          },
+          "alembic": {
+            "$ref": "#/components/schemas/HealthAlembic"
+          },
+          "cache": {
+            "$ref": "#/components/schemas/HealthCache"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "version",
+          "message",
+          "db",
+          "alembic",
+          "cache"
+        ],
+        "title": "HealthDetails",
+        "description": "Full health diagnostics (superuser)."
+      },
+      "HealthMetadataCache": {
+        "properties": {
+          "sum_hits": {
+            "type": "integer",
+            "title": "Sum Hits"
+          },
+          "sum_misses": {
+            "type": "integer",
+            "title": "Sum Misses"
+          },
+          "hit_rate": {
+            "type": "number",
+            "title": "Hit Rate"
+          },
+          "cache_count": {
+            "type": "integer",
+            "title": "Cache Count"
+          },
+          "per_cache": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Per Cache"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sum_hits",
+          "sum_misses",
+          "hit_rate",
+          "cache_count",
+          "per_cache"
+        ],
+        "title": "HealthMetadataCache"
+      },
+      "HealthPool": {
+        "properties": {
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "checked_out": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Out"
+          },
+          "overflow": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overflow"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "title": "HealthPool"
+      },
+      "HealthSummary": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "db": {
+            "$ref": "#/components/schemas/HealthCheck"
+          },
+          "alembic": {
+            "$ref": "#/components/schemas/HealthCheck"
+          },
+          "cache": {
+            "$ref": "#/components/schemas/HealthCheck"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "db",
+          "alembic",
+          "cache"
+        ],
+        "title": "HealthSummary",
+        "description": "Anonymous liveness: overall status plus per-section ``ok`` flags."
+      },
       "IgnoreRequest": {
         "properties": {
           "kind": {
@@ -12631,6 +16074,32 @@
           "id"
         ],
         "title": "IgnoreRequest"
+      },
+      "IgnoredImportPathRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "path",
+          "created_at"
+        ],
+        "title": "IgnoredImportPathRead",
+        "description": "One library-scan path the operator chose to ignore forever."
       },
       "ImportCounts": {
         "properties": {
@@ -12666,6 +16135,14 @@
           }
         },
         "type": "object",
+        "required": [
+          "review",
+          "retry",
+          "done",
+          "all",
+          "importing",
+          "import_total"
+        ],
         "title": "ImportCounts"
       },
       "ImportFileDetail": {
@@ -12729,8 +16206,13 @@
         "type": "object",
         "required": [
           "media_label",
+          "variant",
           "quality",
-          "import_status"
+          "import_status",
+          "import_error",
+          "last_attempt_at",
+          "imported_at",
+          "attempt_count"
         ],
         "title": "ImportFileDetail",
         "description": "Per-file detail inside an import-status entry."
@@ -12799,6 +16281,15 @@
           }
         },
         "type": "object",
+        "required": [
+          "total",
+          "imported",
+          "failed",
+          "ambiguous",
+          "pending",
+          "last_error",
+          "last_attempt_at"
+        ],
         "title": "ImportProgress",
         "description": "Aggregate import status across files linked to a torrent."
       },
@@ -12847,6 +16338,8 @@
           "torrent_id",
           "torrent_title",
           "torrent_status",
+          "source_dir",
+          "media",
           "progress",
           "files"
         ],
@@ -12982,7 +16475,8 @@
           "seeders": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -13048,11 +16542,14 @@
         },
         "type": "object",
         "required": [
+          "id",
           "title",
+          "seeders",
           "flags",
           "size",
           "usenet",
           "age",
+          "score",
           "indexer",
           "quality",
           "season",
@@ -13367,16 +16864,14 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Available Urls",
-            "default": []
+            "title": "Available Urls"
           },
           "mirrors": {
             "items": {
               "$ref": "#/components/schemas/MirrorEntry"
             },
             "type": "array",
-            "title": "Mirrors",
-            "default": []
+            "title": "Mirrors"
           },
           "api_key": {
             "type": "string",
@@ -13468,6 +16963,9 @@
           "name",
           "site_type",
           "url",
+          "available_urls",
+          "mirrors",
+          "api_key",
           "supports_tv",
           "supports_movies",
           "categories_tv",
@@ -13475,6 +16973,10 @@
           "cloudflare_protected",
           "enabled",
           "is_preloaded",
+          "priority",
+          "last_success_at",
+          "last_test_status",
+          "last_test_at",
           "created_at",
           "updated_at"
         ],
@@ -13661,7 +17163,8 @@
         "type": "object",
         "required": [
           "ok",
-          "message"
+          "message",
+          "latency_ms"
         ],
         "title": "IntegrationTestResult"
       },
@@ -13674,6 +17177,9 @@
           }
         },
         "type": "object",
+        "required": [
+          "ok"
+        ],
         "title": "IntegrityActionResult"
       },
       "IntegrityImportItem": {
@@ -13694,6 +17200,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "id",
           "mismatch"
         ],
@@ -13914,6 +17421,76 @@
         ],
         "title": "LibraryItemSchema"
       },
+      "LibraryMoveResult": {
+        "properties": {
+          "moved": {
+            "type": "integer",
+            "title": "Moved"
+          },
+          "skipped": {
+            "type": "boolean",
+            "title": "Skipped",
+            "default": false
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "old_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Root"
+          },
+          "new_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Root"
+          },
+          "library_changed": {
+            "type": "boolean",
+            "title": "Library Changed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "moved",
+          "skipped",
+          "reason",
+          "errors",
+          "old_root",
+          "new_root",
+          "library_changed"
+        ],
+        "title": "LibraryMoveResult",
+        "description": "Result of moving a title's directory to another library."
+      },
       "ManualDownloadRequest": {
         "properties": {
           "download_token": {
@@ -14056,15 +17633,15 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Errors",
-            "default": []
+            "title": "Errors"
           }
         },
         "type": "object",
         "required": [
           "mapped",
           "skipped",
-          "failed"
+          "failed",
+          "errors"
         ],
         "title": "ManualMapResult"
       },
@@ -14122,7 +17699,10 @@
         "required": [
           "media_type",
           "media_id",
-          "media_name"
+          "media_name",
+          "media_year",
+          "confidence",
+          "breakdown"
         ],
         "title": "ManualParseCandidate",
         "description": "A possible media match for a manually-added torrent."
@@ -14182,8 +17762,7 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Overlap Words",
-            "default": []
+            "title": "Overlap Words"
           },
           "media_word_count": {
             "type": "integer",
@@ -14207,8 +17786,36 @@
           }
         },
         "type": "object",
+        "required": [
+          "overlap_words",
+          "media_word_count",
+          "title_word_count",
+          "base_score",
+          "year_boost"
+        ],
         "title": "MatchBreakdown",
         "description": "Why a fuzzy-match candidate scored what it did.\n\nSurfaced in the UI as a \"why this match?\" tooltip. Mirrors the dict\nreturned by ``find_candidate_media_matches``."
+      },
+      "MediaAddQueued": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "queued",
+            "title": "Status",
+            "default": "queued"
+          },
+          "external_id": {
+            "type": "string",
+            "title": "External Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "external_id"
+        ],
+        "title": "MediaAddQueued",
+        "description": "Answer to an add request for a title that is not tracked yet.\n\nThe title is added by a background task; it appears in the library list\nwhen the task finishes."
       },
       "MediaFacetOptions": {
         "properties": {
@@ -14235,6 +17842,11 @@
           }
         },
         "type": "object",
+        "required": [
+          "libraries",
+          "genres",
+          "decades"
+        ],
         "title": "MediaFacetOptions"
       },
       "MediaImportItem": {
@@ -14302,9 +17914,14 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "id",
           "media_type",
           "media_name",
+          "media_year",
+          "torrent_title",
+          "source_dir",
+          "imported_at",
           "progress",
           "files"
         ],
@@ -14499,9 +18116,27 @@
         },
         "type": "object",
         "required": [
+          "id",
           "media_type",
           "title",
-          "external_id"
+          "external_id",
+          "imdb_id",
+          "metadata_provider",
+          "movie_id",
+          "show_id",
+          "season_number",
+          "status",
+          "wanted_quality",
+          "requested_by_id",
+          "requested_by_username",
+          "decided_by_id",
+          "note",
+          "source",
+          "tmdb_id",
+          "seerr_request_id",
+          "seerr_media_id",
+          "created_at",
+          "updated_at"
         ],
         "title": "MediaRequest"
       },
@@ -14514,6 +18149,9 @@
           }
         },
         "type": "object",
+        "required": [
+          "pending"
+        ],
         "title": "MediaRequestCount"
       },
       "MediaRequestCreate": {
@@ -14779,9 +18417,15 @@
           "overview",
           "name",
           "external_id",
+          "imdb_id",
           "year",
           "metadata_provider",
-          "added"
+          "added",
+          "vote_average",
+          "original_language",
+          "id",
+          "genres",
+          "cast"
         ],
         "title": "MetaDataProviderSearchResult"
       },
@@ -15343,6 +18987,11 @@
             "title": "Skipped",
             "default": false
           },
+          "prune_exempt": {
+            "type": "boolean",
+            "title": "Prune Exempt",
+            "default": false
+          },
           "library": {
             "type": "string",
             "title": "Library",
@@ -15517,11 +19166,33 @@
         },
         "type": "object",
         "required": [
+          "id",
           "name",
           "overview",
           "year",
+          "release_date",
           "external_id",
-          "metadata_provider"
+          "metadata_provider",
+          "continuous_download",
+          "quality_upgrades",
+          "upgrade_until_quality",
+          "skipped",
+          "prune_exempt",
+          "library",
+          "original_language",
+          "imdb_id",
+          "vote_average",
+          "content_rating",
+          "runtime",
+          "genres",
+          "cast",
+          "preferred_quality",
+          "preferred_codec",
+          "subtitle_languages",
+          "last_metadata_check",
+          "metadata_failure_backoff_until",
+          "auto_download_backoff_until",
+          "downloaded"
         ],
         "title": "Movie"
       },
@@ -15547,9 +19218,56 @@
         },
         "type": "object",
         "required": [
-          "movie"
+          "movie",
+          "files",
+          "subtitles"
         ],
         "title": "MovieDetailBundle"
+      },
+      "MovieLookup": {
+        "properties": {
+          "overview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview"
+          },
+          "vote_average": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vote Average"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "type": "object",
+        "required": [
+          "overview",
+          "vote_average",
+          "year"
+        ],
+        "title": "MovieLookup",
+        "description": "Extra metadata for an IMDb id before the movie is added. Null when unknown."
       },
       "NamingSettingsSchema": {
         "properties": {
@@ -15612,6 +19330,46 @@
         "additionalProperties": false,
         "type": "object",
         "title": "NamingSettingsSchema"
+      },
+      "NativeEncodeSettingsSchema": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "crf": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crf"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "NativeEncodeSettingsSchema"
       },
       "NativeIndexerSettingsSchema": {
         "properties": {
@@ -16086,7 +19844,10 @@
         },
         "type": "object",
         "required": [
-          "message"
+          "id",
+          "read",
+          "message",
+          "timestamp"
         ],
         "title": "Notification"
       },
@@ -16266,6 +20027,56 @@
               }
             ],
             "title": "Name"
+          },
+          "extra_scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Scopes"
+          },
+          "groups_claim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups Claim"
+          },
+          "admin_groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Groups"
+          },
+          "disable_password_login": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disable Password Login"
           }
         },
         "additionalProperties": false,
@@ -16294,6 +20105,50 @@
           "pool"
         ],
         "title": "OpsSummary"
+      },
+      "OutsideScopeLabel": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "download_url_dedupe",
+              "retrieval_cache_write",
+              "season_episode_filter",
+              "special_title_overlap",
+              "option_filter",
+              "custom_query",
+              "streaming_search",
+              "synthetic_preview"
+            ],
+            "title": "Stage"
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "before_evaluator",
+              "side_effect",
+              "not_on_this_path",
+              "rejected",
+              "separate_tool"
+            ],
+            "title": "Relation"
+          },
+          "observed": {
+            "type": "boolean",
+            "const": false,
+            "title": "Observed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage",
+          "relation",
+          "observed"
+        ],
+        "title": "OutsideScopeLabel",
+        "description": "A stage this report does not explain. ``observed`` stays false."
       },
       "PaginatedImports": {
         "properties": {
@@ -16386,7 +20241,8 @@
           "items",
           "total",
           "offset",
-          "limit"
+          "limit",
+          "next_offset"
         ],
         "title": "PaginatedIntegrityMismatches",
         "description": "Bounded page of integrity-mismatch rows (shows first, then movies)."
@@ -16460,7 +20316,8 @@
           "items",
           "total",
           "offset",
-          "limit"
+          "limit",
+          "next_offset"
         ],
         "title": "PaginatedStorageHealthFiles"
       },
@@ -16595,6 +20452,347 @@
         "type": "object",
         "title": "PreferredQualityBody"
       },
+      "PreflightCounts": {
+        "properties": {
+          "matches": {
+            "type": "integer",
+            "title": "Matches",
+            "default": 0
+          },
+          "skipped_hdr": {
+            "type": "integer",
+            "title": "Skipped Hdr",
+            "default": 0
+          },
+          "would_encode": {
+            "type": "integer",
+            "title": "Would Encode",
+            "default": 0
+          },
+          "probe_failed": {
+            "type": "integer",
+            "title": "Probe Failed",
+            "default": 0
+          },
+          "source_missing": {
+            "type": "integer",
+            "title": "Source Missing",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "matches",
+          "skipped_hdr",
+          "would_encode",
+          "probe_failed",
+          "source_missing"
+        ],
+        "title": "PreflightCounts",
+        "description": "Disposition totals for the files this run evaluated."
+      },
+      "PreflightItem": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "title": "Kind"
+          },
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "File Id"
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "matches",
+              "skipped_hdr",
+              "would_encode",
+              "probe_failed",
+              "source_missing"
+            ],
+            "title": "Disposition"
+          },
+          "mismatch_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "codec",
+                  "audio",
+                  "container",
+                  "height"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mismatch Reason"
+          },
+          "source_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Size Bytes"
+          },
+          "probed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreflightProbe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "track_changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreflightTrackChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "caveats": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "may_be_stale",
+                "embedded_subtitles_unknown",
+                "audio_channels_unknown",
+                "hardlink_not_detected",
+                "embedded_subtitles_not_preserved",
+                "filename_derived"
+              ]
+            },
+            "type": "array",
+            "title": "Caveats"
+          },
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "file_id",
+          "disposition",
+          "mismatch_reason",
+          "source_size_bytes",
+          "probed",
+          "track_changes",
+          "caveats",
+          "error_class"
+        ],
+        "title": "PreflightItem",
+        "description": "One imported file considered by the preview."
+      },
+      "PreflightPolicy": {
+        "properties": {
+          "target_video_codec": {
+            "type": "string",
+            "title": "Target Video Codec"
+          },
+          "target_audio_codec": {
+            "type": "string",
+            "title": "Target Audio Codec"
+          },
+          "target_container": {
+            "type": "string",
+            "title": "Target Container"
+          },
+          "max_height": {
+            "type": "integer",
+            "title": "Max Height"
+          },
+          "reencode_hdr": {
+            "type": "boolean",
+            "title": "Reencode Hdr"
+          },
+          "max_concurrent": {
+            "type": "integer",
+            "title": "Max Concurrent"
+          },
+          "window_start": {
+            "type": "string",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "string",
+            "title": "Window End"
+          },
+          "scan_interval_hours": {
+            "type": "integer",
+            "title": "Scan Interval Hours"
+          },
+          "replace_only_if_smaller": {
+            "type": "boolean",
+            "title": "Replace Only If Smaller"
+          },
+          "crf": {
+            "type": "integer",
+            "title": "Crf"
+          },
+          "preset": {
+            "type": "string",
+            "title": "Preset"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target_video_codec",
+          "target_audio_codec",
+          "target_container",
+          "max_height",
+          "reencode_hdr",
+          "max_concurrent",
+          "window_start",
+          "window_end",
+          "scan_interval_hours",
+          "replace_only_if_smaller",
+          "crf",
+          "preset"
+        ],
+        "title": "PreflightPolicy",
+        "description": "Encode settings frozen at the start of the run."
+      },
+      "PreflightProbe": {
+        "properties": {
+          "video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Codec"
+          },
+          "audio_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Codec"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "hdr": {
+            "type": "boolean",
+            "title": "Hdr"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "mediainfo",
+              "filename",
+              "unknown"
+            ],
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "video_codec",
+          "audio_codec",
+          "container",
+          "height",
+          "hdr",
+          "source"
+        ],
+        "title": "PreflightProbe",
+        "description": "Allowlisted probe facts. Filename fallback is a real probe result."
+      },
+      "PreflightTrackChanges": {
+        "properties": {
+          "video_codec": {
+            "type": "string",
+            "title": "Video Codec"
+          },
+          "downscale": {
+            "type": "boolean",
+            "title": "Downscale"
+          },
+          "audio": {
+            "type": "string",
+            "enum": [
+              "reencode_all_mapped_audio_to_aac_stereo",
+              "copy_all_mapped_audio"
+            ],
+            "title": "Audio"
+          },
+          "container": {
+            "type": "string",
+            "title": "Container"
+          },
+          "embedded_subtitles_preserved": {
+            "type": "boolean",
+            "const": false,
+            "title": "Embedded Subtitles Preserved",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "video_codec",
+          "downscale",
+          "audio",
+          "container",
+          "embedded_subtitles_preserved"
+        ],
+        "title": "PreflightTrackChanges",
+        "description": "Known encode effects. This is not a per-file stream inventory.\n\nAudio applies to every stream selected by ``-map 0:a?``. AAC mode\nre-encodes those streams to stereo AAC at 160 kbps. Copy mode copies\nthose streams. A missing audio stream does not fail the map. Embedded\nsubtitle streams are not preserved. ``downscale`` is true only when the\nprobed height is known to exceed ``max_height``."
+      },
       "ProgressStatus": {
         "type": "string",
         "enum": [
@@ -16643,6 +20841,384 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProwlarrSettingsSchema"
+      },
+      "PrunePreview": {
+        "properties": {
+          "eligible_count": {
+            "type": "integer",
+            "title": "Eligible Count"
+          },
+          "selected": {
+            "items": {
+              "$ref": "#/components/schemas/PrunePreviewItem"
+            },
+            "type": "array",
+            "title": "Selected"
+          },
+          "volumes": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Volumes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "eligible_count",
+          "selected",
+          "volumes"
+        ],
+        "title": "PrunePreview"
+      },
+      "PrunePreviewItem": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "title": "Kind"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Media Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "media_id",
+          "title",
+          "size_bytes",
+          "reason"
+        ],
+        "title": "PrunePreviewItem"
+      },
+      "PruneRunRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "eligible_count": {
+            "type": "integer",
+            "title": "Eligible Count"
+          },
+          "selected_count": {
+            "type": "integer",
+            "title": "Selected Count"
+          },
+          "deleted_count": {
+            "type": "integer",
+            "title": "Deleted Count"
+          },
+          "freed_bytes": {
+            "type": "integer",
+            "title": "Freed Bytes"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "started_at",
+          "finished_at",
+          "dry_run",
+          "trigger",
+          "eligible_count",
+          "selected_count",
+          "deleted_count",
+          "freed_bytes",
+          "error",
+          "items"
+        ],
+        "title": "PruneRunRead"
+      },
+      "PruneSettingsSchema": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "apply": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apply"
+          },
+          "include_movies": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Movies"
+          },
+          "include_episodes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Episodes"
+          },
+          "watched_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched Days"
+          },
+          "play_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Play Count"
+          },
+          "added_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added Days"
+          },
+          "released_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released Days"
+          },
+          "watched_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "all"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched By"
+          },
+          "grace_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grace Days"
+          },
+          "expiry_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry Enabled"
+          },
+          "space_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Enabled"
+          },
+          "min_free_gb": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Free Gb"
+          },
+          "target_free_gb": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Free Gb"
+          },
+          "max_deletes_per_run": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Deletes Per Run"
+          },
+          "keep_latest_episode": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Latest Episode"
+          },
+          "protect_watchlisted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protect Watchlisted"
+          },
+          "notify": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PruneSettingsSchema"
       },
       "PublicEpisode": {
         "properties": {
@@ -16701,7 +21277,12 @@
         "required": [
           "id",
           "number",
-          "title"
+          "downloaded",
+          "skipped",
+          "status",
+          "title",
+          "overview",
+          "air_date"
         ],
         "title": "PublicEpisode"
       },
@@ -16850,9 +21431,26 @@
         },
         "type": "object",
         "required": [
+          "id",
           "episode_id",
           "quality",
-          "torrent_id"
+          "torrent_id",
+          "source_info_hash",
+          "codec",
+          "hdr",
+          "source",
+          "variant",
+          "extra",
+          "import_status",
+          "import_error",
+          "imported_at",
+          "last_attempt_at",
+          "attempt_count",
+          "sha1",
+          "downloaded",
+          "status",
+          "file_status",
+          "file_name"
         ],
         "title": "PublicEpisodeFile"
       },
@@ -16938,6 +21536,11 @@
           "skipped": {
             "type": "boolean",
             "title": "Skipped",
+            "default": false
+          },
+          "prune_exempt": {
+            "type": "boolean",
+            "title": "Prune Exempt",
             "default": false
           },
           "library": {
@@ -17120,17 +21723,40 @@
               "$ref": "#/components/schemas/RichTorrent"
             },
             "type": "array",
-            "title": "Torrents",
-            "default": []
+            "title": "Torrents"
           }
         },
         "type": "object",
         "required": [
+          "id",
           "name",
           "overview",
           "year",
+          "release_date",
           "external_id",
-          "metadata_provider"
+          "metadata_provider",
+          "continuous_download",
+          "quality_upgrades",
+          "upgrade_until_quality",
+          "skipped",
+          "prune_exempt",
+          "library",
+          "original_language",
+          "imdb_id",
+          "vote_average",
+          "content_rating",
+          "runtime",
+          "genres",
+          "cast",
+          "preferred_quality",
+          "preferred_codec",
+          "subtitle_languages",
+          "last_metadata_check",
+          "metadata_failure_backoff_until",
+          "auto_download_backoff_until",
+          "downloaded",
+          "status",
+          "torrents"
         ],
         "title": "PublicMovie"
       },
@@ -17321,6 +21947,9 @@
         "required": [
           "id",
           "number",
+          "downloaded",
+          "skipped",
+          "status",
           "episodes"
         ],
         "title": "PublicSeason"
@@ -17378,6 +22007,11 @@
           "skipped": {
             "type": "boolean",
             "title": "Skipped",
+            "default": false
+          },
+          "prune_exempt": {
+            "type": "boolean",
+            "title": "Prune Exempt",
             "default": false
           },
           "status": {
@@ -17491,6 +22125,34 @@
             ],
             "title": "Cast"
           },
+          "alternative_titles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alternative Titles"
+          },
+          "custom_alternative_titles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Alternative Titles"
+          },
           "wanted_episode_count": {
             "type": "integer",
             "title": "Wanted Episode Count",
@@ -17506,8 +22168,7 @@
               "$ref": "#/components/schemas/PublicSeason"
             },
             "type": "array",
-            "title": "Seasons",
-            "default": []
+            "title": "Seasons"
           }
         },
         "type": "object",
@@ -17518,7 +22179,25 @@
           "year",
           "external_id",
           "metadata_provider",
-          "library"
+          "ended",
+          "continuous_download",
+          "skipped",
+          "prune_exempt",
+          "status",
+          "library",
+          "preferred_quality",
+          "preferred_codec",
+          "subtitle_languages",
+          "original_language",
+          "vote_average",
+          "content_rating",
+          "genres",
+          "cast",
+          "alternative_titles",
+          "custom_alternative_titles",
+          "wanted_episode_count",
+          "downloaded_episode_count",
+          "seasons"
         ],
         "title": "PublicShow"
       },
@@ -17689,6 +22368,19 @@
         ],
         "title": "QualityOptionSchema"
       },
+      "QueuedResponse": {
+        "properties": {
+          "queued": {
+            "type": "boolean",
+            "title": "Queued"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queued"
+        ],
+        "title": "QueuedResponse"
+      },
       "RequestSource": {
         "type": "string",
         "enum": [
@@ -17847,7 +22539,8 @@
         },
         "type": "object",
         "required": [
-          "ok"
+          "ok",
+          "detail"
         ],
         "title": "ResolveResult"
       },
@@ -17935,10 +22628,19 @@
         },
         "type": "object",
         "required": [
+          "id",
           "status",
+          "progress",
+          "num_peers",
+          "num_seeds",
+          "download_speed",
           "title",
           "quality",
-          "hash"
+          "hash",
+          "usenet",
+          "variant",
+          "media",
+          "import_progress"
         ],
         "title": "RichTorrent",
         "description": "A torrent with live download status and associated media context."
@@ -18061,7 +22763,10 @@
         "required": [
           "media_type",
           "media_id",
-          "media_name"
+          "media_name",
+          "media_year",
+          "confidence",
+          "breakdown"
         ],
         "title": "ScanCandidate",
         "description": "A possible existing-library media match for a scanned directory."
@@ -18084,6 +22789,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "id",
           "result"
         ],
@@ -18172,7 +22878,13 @@
           "media_type",
           "external_id",
           "metadata_provider",
-          "name"
+          "name",
+          "year",
+          "overview",
+          "poster_path",
+          "imdb_id",
+          "confidence",
+          "breakdown"
         ],
         "title": "ScanProviderCandidate",
         "description": "A metadata-provider search hit for a scanned directory with no (strong)\nexisting-library match. Picking one creates the media in the DB, then\nimports the directory into it."
@@ -18227,24 +22939,21 @@
               "$ref": "#/components/schemas/ScanCandidate"
             },
             "type": "array",
-            "title": "Candidates",
-            "default": []
+            "title": "Candidates"
           },
           "provider_candidates": {
             "items": {
               "$ref": "#/components/schemas/ScanProviderCandidate"
             },
             "type": "array",
-            "title": "Provider Candidates",
-            "default": []
+            "title": "Provider Candidates"
           },
           "files": {
             "items": {
               "$ref": "#/components/schemas/ScanSourceFile"
             },
             "type": "array",
-            "title": "Files",
-            "default": []
+            "title": "Files"
           },
           "status": {
             "type": "string",
@@ -18299,7 +23008,19 @@
         "required": [
           "directory",
           "detected_name",
-          "library_name"
+          "detected_year",
+          "media_type_hint",
+          "library_name",
+          "size_bytes",
+          "file_count",
+          "candidates",
+          "provider_candidates",
+          "files",
+          "status",
+          "imported_name",
+          "imported_media_id",
+          "imported_media_type",
+          "import_error"
         ],
         "title": "ScanResult",
         "description": "One unimported directory found during a library scan."
@@ -18362,6 +23083,13 @@
           }
         },
         "type": "object",
+        "required": [
+          "state",
+          "started_at",
+          "finished_at",
+          "items_found",
+          "last_error"
+        ],
         "title": "ScanRunStatus"
       },
       "ScanSourceFile": {
@@ -18383,7 +23111,9 @@
         },
         "type": "object",
         "required": [
-          "relative_path"
+          "relative_path",
+          "size",
+          "is_video"
         ],
         "title": "ScanSourceFile",
         "description": "A file on disk inside a scanned directory."
@@ -18401,7 +23131,8 @@
         },
         "type": "object",
         "required": [
-          "state"
+          "state",
+          "detail"
         ],
         "title": "ScanTriggerResult"
       },
@@ -18576,7 +23307,10 @@
         },
         "type": "object",
         "required": [
+          "id",
+          "show_id",
           "number",
+          "skipped",
           "episodes"
         ],
         "title": "Season"
@@ -18633,6 +23367,10 @@
           }
         },
         "type": "object",
+        "required": [
+          "results",
+          "errors"
+        ],
         "title": "SeasonFilesBatchResponse"
       },
       "SeasonWatchStateUpdate": {
@@ -18725,6 +23463,7 @@
         },
         "type": "object",
         "required": [
+          "schema_version",
           "exported_at",
           "overrides"
         ],
@@ -18851,6 +23590,17 @@
             "title": "Skipped",
             "default": false
           },
+          "prune_exempt": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prune Exempt"
+          },
           "library": {
             "type": "string",
             "title": "Library",
@@ -18927,6 +23677,34 @@
               }
             ],
             "title": "Cast"
+          },
+          "alternative_titles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alternative Titles"
+          },
+          "custom_alternative_titles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Alternative Titles"
           },
           "preferred_quality": {
             "anyOf": [
@@ -19025,17 +23803,40 @@
               "$ref": "#/components/schemas/Season"
             },
             "type": "array",
-            "title": "Seasons",
-            "default": []
+            "title": "Seasons"
           }
         },
         "type": "object",
         "required": [
+          "id",
           "name",
           "overview",
           "year",
+          "ended",
           "external_id",
-          "metadata_provider"
+          "metadata_provider",
+          "continuous_download",
+          "skipped",
+          "prune_exempt",
+          "library",
+          "original_language",
+          "imdb_id",
+          "vote_average",
+          "content_rating",
+          "genres",
+          "cast",
+          "alternative_titles",
+          "custom_alternative_titles",
+          "preferred_quality",
+          "preferred_codec",
+          "subtitle_languages",
+          "last_metadata_check",
+          "metadata_failure_backoff_until",
+          "auto_download_backoff_until",
+          "wanted_episode_count",
+          "downloaded_episode_count",
+          "list_progress_status",
+          "seasons"
         ],
         "title": "Show"
       },
@@ -19064,7 +23865,9 @@
         },
         "type": "object",
         "required": [
-          "show"
+          "show",
+          "torrents",
+          "subtitles_by_episode"
         ],
         "title": "ShowDetailBundle"
       },
@@ -19233,7 +24036,8 @@
           "unknown",
           "corrupt",
           "orphaned",
-          "pending"
+          "pending",
+          "missing"
         ],
         "title": "StorageHealthCounts"
       },
@@ -19429,7 +24233,8 @@
           "name",
           "kind",
           "path",
-          "ok"
+          "ok",
+          "error"
         ],
         "title": "StorageHealthLibraryProbe"
       },
@@ -19548,7 +24353,11 @@
         "type": "object",
         "required": [
           "label",
-          "path"
+          "path",
+          "total_bytes",
+          "used_bytes",
+          "free_bytes",
+          "error"
         ],
         "title": "StorageVolume"
       },
@@ -19577,7 +24386,8 @@
         "type": "object",
         "required": [
           "direct_play",
-          "container"
+          "container",
+          "hls_playlist_url"
         ],
         "title": "StreamProbeResponse"
       },
@@ -19700,6 +24510,21 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SubtitleProviderSettingsSchema"
+      },
+      "SubtitleScanResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "scan complete",
+            "title": "Status",
+            "default": "scan complete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "SubtitleScanResult"
       },
       "SubtitleSearchResponse": {
         "properties": {
@@ -19878,6 +24703,16 @@
             "type": "object",
             "title": "Playback"
           },
+          "prune": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Prune"
+          },
+          "encode": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Encode"
+          },
           "overrides": {
             "additionalProperties": true,
             "type": "object",
@@ -19912,7 +24747,10 @@
           "imports",
           "streams",
           "playback",
-          "overrides"
+          "prune",
+          "encode",
+          "overrides",
+          "defaults"
         ],
         "title": "SystemSettingsRead",
         "description": "Full effective config (TOML + DB overrides merged)."
@@ -20053,6 +24891,26 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PlaybackSettingsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prune": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PruneSettingsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "encode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncodeSettingsSchema"
               },
               {
                 "type": "null"
@@ -20200,12 +25058,55 @@
         },
         "type": "object",
         "required": [
+          "id",
           "status",
+          "progress",
+          "num_peers",
+          "num_seeds",
+          "download_speed",
           "title",
           "quality",
-          "hash"
+          "hash",
+          "usenet"
         ],
         "title": "Torrent"
+      },
+      "TorrentBlockRead": {
+        "properties": {
+          "info_hash": {
+            "type": "string",
+            "title": "Info Hash"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "blocked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Blocked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "info_hash",
+          "title",
+          "reason",
+          "blocked_at"
+        ],
+        "title": "TorrentBlockRead",
+        "description": "One deny-listed release."
       },
       "TorrentFilesResponse": {
         "properties": {
@@ -20240,6 +25141,7 @@
         "required": [
           "torrent_id",
           "torrent_title",
+          "media",
           "files"
         ],
         "title": "TorrentFilesResponse",
@@ -20274,8 +25176,10 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "id",
-          "entry"
+          "entry",
+          "backoff_seconds"
         ],
         "title": "TorrentImportItem",
         "description": "Import row backed by a torrent + its per-file import progress."
@@ -20344,7 +25248,11 @@
         "required": [
           "media_type",
           "media_id",
-          "media_name"
+          "media_name",
+          "media_year",
+          "metadata_provider",
+          "seasons",
+          "episodes"
         ],
         "title": "TorrentMediaContext",
         "description": "Media context for a torrent \u2014 either a show or a movie."
@@ -20427,16 +25335,14 @@
               "type": "integer"
             },
             "type": "array",
-            "title": "Seasons",
-            "default": []
+            "title": "Seasons"
           },
           "episodes": {
             "items": {
               "type": "integer"
             },
             "type": "array",
-            "title": "Episodes",
-            "default": []
+            "title": "Episodes"
           },
           "quality": {
             "$ref": "#/components/schemas/Quality",
@@ -20472,7 +25378,12 @@
           "relative_path",
           "size",
           "is_video",
-          "is_subtitle"
+          "is_subtitle",
+          "seasons",
+          "episodes",
+          "quality",
+          "suggested_episode_id",
+          "suggested_movie_id"
         ],
         "title": "TorrentSourceFile",
         "description": "A file present on disk inside a torrent's download directory."
@@ -20850,6 +25761,7 @@
         "type": "object",
         "required": [
           "file_id",
+          "media_kind",
           "media_id",
           "show_id",
           "show_name",
@@ -20858,6 +25770,9 @@
           "episode_title",
           "title",
           "poster_media_id",
+          "watched",
+          "position_ms",
+          "duration_ms",
           "activity_at"
         ],
         "title": "UpNextItem"
@@ -20960,7 +25875,13 @@
           "id",
           "title",
           "date",
-          "poster_id"
+          "air_time",
+          "poster_id",
+          "show_id",
+          "show_name",
+          "season_number",
+          "episode_number",
+          "downloaded"
         ],
         "title": "UpcomingItem",
         "description": "One row for the Upcoming / Calendar list."
@@ -20992,8 +25913,10 @@
         },
         "type": "object",
         "required": [
+          "items",
           "window_start",
-          "window_end"
+          "window_end",
+          "truncated"
         ],
         "title": "UpcomingResponse"
       },
@@ -21298,7 +26221,11 @@
         "type": "object",
         "required": [
           "id",
-          "email"
+          "email",
+          "is_active",
+          "is_superuser",
+          "is_verified",
+          "last_login_at"
         ],
         "title": "UserRead"
       },
@@ -21493,6 +26420,11 @@
               }
             ],
             "title": "Watched At"
+          },
+          "play_count": {
+            "type": "integer",
+            "title": "Play Count",
+            "default": 0
           }
         },
         "type": "object",
@@ -21501,7 +26433,8 @@
           "media_id",
           "watched",
           "source",
-          "watched_at"
+          "watched_at",
+          "play_count"
         ],
         "title": "WatchState"
       },
@@ -21523,6 +26456,18 @@
           "watched": {
             "type": "boolean",
             "title": "Watched"
+          },
+          "clear_progress_file_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clear Progress File Id"
           }
         },
         "type": "object",
@@ -21798,7 +26743,17 @@
           "media_id",
           "title",
           "poster_media_id",
-          "watched"
+          "watched",
+          "watched_at",
+          "year",
+          "file_id",
+          "position_ms",
+          "duration_ms",
+          "show_id",
+          "season_number",
+          "episode_number",
+          "next_episode",
+          "show_status"
         ],
         "title": "WatchlistItemView"
       },
@@ -21866,7 +26821,10 @@
           "season_number",
           "episode_number",
           "episode_title",
-          "title"
+          "title",
+          "watched",
+          "position_ms",
+          "duration_ms"
         ],
         "title": "WatchlistNextEpisode"
       },
@@ -21944,6 +26902,7 @@
           "name",
           "description",
           "item_count",
+          "cover_poster_media_id",
           "created_at",
           "updated_at"
         ],

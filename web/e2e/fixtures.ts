@@ -104,6 +104,8 @@ export interface AuthEntryOptions {
   oauthProviders?: string[];
   /** When true, the signup link is shown. Defaults to false. */
   allowRegistration?: boolean;
+  /** False renders the OIDC-only login card. Defaults to true. */
+  passwordLogin?: boolean;
   /**
    * Override the authenticated `/users/me` shell baseline before first
    * navigation. Pass `unauthorizedMe` for login-entry specs that must not look
@@ -130,6 +132,7 @@ export function authEntryRoutes(options: AuthEntryOptions = {}): Record<string, 
       body: {
         oauth_providers: options.oauthProviders ?? [],
         allow_registration: options.allowRegistration ?? false,
+        password_login: options.passwordLogin ?? true,
       },
     }),
   };
@@ -142,6 +145,22 @@ export function authEntryRoutes(options: AuthEntryOptions = {}): Record<string, 
 // Baseline shell endpoints the authenticated dashboard mounts before any
 // page-specific data. A verified superuser satisfies the AuthGate; the rest
 // keep the sidebar / providers from erroring.
+/** Feature flags the shell mock reports; spread it to change one flag in a spec. */
+export const SHELL_FEATURES = {
+  requests: false,
+  subtitles: false,
+  notifications: true,
+  watchlists: true,
+  custom_lists: true,
+  watch_next: true,
+  watch_next_include_specials: false,
+  upcoming: true,
+  upcoming_default_past_days: 0,
+  upcoming_default_future_days: 30,
+  continue_watching: true,
+  streaming: true,
+};
+
 function shellRoutes(): Record<string, ApiHandler> {
   return {
     "GET /api/v1/users/me": () => ({
@@ -155,22 +174,7 @@ function shellRoutes(): Record<string, ApiHandler> {
       },
     }),
     "GET /api/v1/dashboard/summary": () => ({ body: {} }),
-    "GET /api/v1/features": () => ({
-      body: {
-        requests: false,
-        subtitles: false,
-        notifications: true,
-        watchlists: true,
-        custom_lists: true,
-        watch_next: true,
-        watch_next_include_specials: false,
-        upcoming: true,
-        upcoming_default_past_days: 0,
-        upcoming_default_future_days: 30,
-        continue_watching: true,
-        streaming: true,
-      },
-    }),
+    "GET /api/v1/features": () => ({ body: SHELL_FEATURES }),
     // Dashboard home always mounts Continue Watching.
     "GET /api/v1/playback/continue": () => ({ body: [] }),
     "GET /api/v1/playback/watch-next": () => ({ body: [] }),

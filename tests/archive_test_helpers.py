@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tarfile
 from pathlib import Path
 
 from miramedia.imports.archive_publication import (
@@ -24,6 +25,41 @@ def payload_file(destination: Path, *parts: str) -> Path:
             return candidate
     msg = f"payload file not found under {destination}: {'/'.join(parts)}"
     raise AssertionError(msg)
+
+
+def build_ustar_member_bytes(
+    name: str,
+    data: bytes = b"",
+    *,
+    is_dir: bool = False,
+) -> bytes:
+    if is_dir:
+        if not name.endswith("/"):
+            name = f"{name}/"
+        data = b""
+    header = bytearray(512)
+    name_b = name.encode("ascii")
+    header[0 : len(name_b)] = name_b
+    header[124:136] = f"{len(data):o}".encode().rjust(11, b"0") + b"\0"
+    header[156:157] = tarfile.DIRTYPE if is_dir else tarfile.REGTYPE
+    chksum, _ = tarfile.calc_chksums(header)
+    header[148:156] = f"{chksum:06o}\0 ".encode("ascii")
+    padding = (512 - (len(data) % 512)) % 512
+    return bytes(header) + data + b"\0" * padding
+
+
+def build_ustar_archive_bytes(
+    *entries: tuple[str, bytes] | tuple[str, bytes, bool],
+) -> bytes:
+    blocks: list[bytes] = []
+    for entry in entries:
+        if len(entry) == 2:
+            name, data = entry
+            is_dir = False
+        else:
+            name, data, is_dir = entry
+        blocks.append(build_ustar_member_bytes(name, data, is_dir=is_dir))
+    return b"".join(blocks) + b"\0" * 512
 
 
 def container_paths(destination: Path) -> list[Path]:

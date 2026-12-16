@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from miramedia.core.schemas import ResponseModel
 from miramedia.file_status import FileStatus, ImportOutcome
 from miramedia.media_status import MediaStatus
 from miramedia.torrents.models import Quality
@@ -13,7 +14,7 @@ from miramedia.torrents.schemas import RichTorrent, TorrentId
 MovieId = typing.NewType("MovieId", UUID)
 
 
-class Movie(BaseModel):
+class Movie(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: MovieId = Field(default_factory=lambda: MovieId(uuid.uuid4()))
@@ -28,6 +29,7 @@ class Movie(BaseModel):
     quality_upgrades: bool | None = None
     upgrade_until_quality: str | None = None
     skipped: bool = False
+    prune_exempt: bool = False
     library: str = "Default"
     original_language: str | None = None
     imdb_id: str | None = None
@@ -78,4 +80,12 @@ class PublicMovie(Movie):
     downloaded: bool = False
     status: MediaStatus = MediaStatus.wanted
     skipped: bool = False
-    torrents: list[RichTorrent] = []
+    torrents: list[RichTorrent] = Field(default_factory=list)
+
+
+class MovieLookup(ResponseModel):
+    """Extra metadata for an IMDb id before the movie is added. Null when unknown."""
+
+    overview: str | None = None
+    vote_average: float | None = None
+    year: int | None = None

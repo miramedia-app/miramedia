@@ -1,13 +1,13 @@
 """Nyaa — Public anime torrent site with HTML scraping."""
 
 import logging
-import re
 from typing import ClassVar
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.indexers.sites.base import BaseSite
+from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites.base import BaseSite, parse_size_to_bytes
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
@@ -57,7 +57,7 @@ class NyaaSite(BaseSite):
             log.exception("Nyaa search failed")
             return []
 
-        tree = HTMLParser(html)
+        tree = LexborHTMLParser(html)
         rows = tree.css("table.torrent-list tbody tr")
         if not rows:
             return []
@@ -74,7 +74,7 @@ class NyaaSite(BaseSite):
         log.info("Nyaa returned %s results for: %s", len(results), query)
         return results
 
-    def _parse_row(self, row: Node) -> IndexerQueryResult | None:
+    def _parse_row(self, row: LexborNode) -> IndexerQueryResult | None:
         cells = row.css("td")
         if len(cells) < 7:
             return None
@@ -98,13 +98,12 @@ class NyaaSite(BaseSite):
 
         # Size (column 4)
         size_text = cells[3].text(strip=True)
-        size_bytes = self._parse_size(size_text)
+        size_bytes = parse_size_to_bytes(size_text)
 
-        # Seeders (column 6)
-        seeders = 0
+        seeders: int | None = None
         try:
-            seeders = int(cells[5].text(strip=True))
-        except (ValueError, IndexError):
+            seeders = parse_seeders(cells[5].text(strip=True))
+        except IndexError:
             pass
 
         return IndexerQueryResult(
@@ -117,24 +116,3 @@ class NyaaSite(BaseSite):
             age=0,
             indexer="nyaa",
         )
-
-    @staticmethod
-    def _parse_size(size_str: str) -> int:
-        match = re.match(
-            r"([\d.]+)\s*(GiB|MiB|KiB|TiB|GB|MB|KB|TB)", size_str, re.IGNORECASE
-        )
-        if not match:
-            return 0
-        value = float(match.group(1))
-        unit = match.group(2).upper()
-        multipliers = {
-            "KIB": 1024,
-            "KB": 1024,
-            "MIB": 1024**2,
-            "MB": 1024**2,
-            "GIB": 1024**3,
-            "GB": 1024**3,
-            "TIB": 1024**4,
-            "TB": 1024**4,
-        }
-        return int(value * multipliers.get(unit, 1))

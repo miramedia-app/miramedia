@@ -67,4 +67,4 @@ async def event_stream(db: DbSessionDependency) -> EventSourceResponse:
 
     # 15s heartbeat keeps proxies (nginx default idle 60s) from severing
     # connections during long quiet periods on the bus.
-    return EventSourceResponse(gen(), ping=15000)
+    return EventSourceResponse(gen(), ping=15)

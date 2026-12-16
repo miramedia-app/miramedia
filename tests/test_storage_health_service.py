@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,7 @@ from uuid import UUID
 
 import pytest
 
-from miramedia.config import BasicConfig
+from miramedia.config import BasicConfig, LibraryItem
 from miramedia.file_status import ImportOutcome
 from miramedia.movies.schemas import MovieFile
 from miramedia.shows.schemas import EpisodeFile
@@ -142,12 +143,19 @@ class FakeStorageHealthRepository:
             if fid in self.movie_repo.movie_files
         }
 
-    async def list_title_library_names(self) -> list[str]:
-        names = {show.library for show in self.show_repo.shows.values()}
-        names.update(movie.library for movie in self.movie_repo.movies.values())
-        return sorted(
-            name for name in names if name and name.strip() and name != "Default"
-        )
+    async def list_title_library_pairs(
+        self,
+    ) -> list[tuple[str, str]]:
+        pairs: set[tuple[str, str]] = set()
+        for show in self.show_repo.shows.values():
+            name = (show.library or "").strip()
+            if name and name != "Default":
+                pairs.add(("show", name))
+        for movie in self.movie_repo.movies.values():
+            name = (movie.library or "").strip()
+            if name and name != "Default":
+                pairs.add(("movie", name))
+        return sorted(pairs)
 
 
 def _service(
@@ -156,6 +164,8 @@ def _service(
     tmp_path: Path,
     *,
     integrity_enabled: bool = False,
+    show_libraries: list[LibraryItem] | None = None,
+    movie_libraries: list[LibraryItem] | None = None,
 ) -> StorageHealthService:
     shows = tmp_path / "shows"
     movies = tmp_path / "movies"
@@ -167,6 +177,8 @@ def _service(
             movie_directory=movies,
             integrity_check_enabled=integrity_enabled,
             integrity_check_interval_hours=168,
+            show_libraries=show_libraries or [],
+            movie_libraries=movie_libraries or [],
         )
     )
     db = FakeDb()
@@ -402,6 +414,122 @@ def test_unconfigured_library_is_not_marked_missing(
     assert "NAS-unconfigured" in summary.unconfigured_library_names
 
 
+def _episode_file_setup() -> tuple[FakeShowRepository, FakeMovieRepository, uuid.UUID]:
+    show_repo = FakeShowRepository()
+    movie_repo = FakeMovieRepository()
+    show = make_show()
+    show_repo.add_show(show)
+    episode = show.seasons[0].episodes[0]
+    fid = uuid.uuid4()
+    show_repo.episode_files[fid] = EpisodeFile(
+        id=fid,
+        episode_id=episode.id,
+        quality=Quality.fullhd,
+        torrent_id=uuid.uuid4(),
+        import_status=ImportOutcome.imported,
+        sha1="abc",
+    )
+    return show_repo, movie_repo, fid
+
+
+def test_list_files_offloads_library_root_probes_after_session_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import miramedia.storage.service as storage_service
+
+    order: list[str] = []
+    sessions_released = False
+    show_repo, movie_repo, fid = _episode_file_setup()
+
+    async def _release(*_sessions: Any) -> None:
+        nonlocal sessions_released
+        sessions_released = True
+        order.append("release")
+
+    real_roots = storage_service.configured_library_roots
+
+    def _roots_sentinel(misc: BasicConfig) -> object:
+        assert threading.current_thread() is not threading.main_thread()
+        assert sessions_released
+        order.append("probe")
+        return real_roots(misc)
+
+    monkeypatch.setattr(
+        "miramedia.storage.service.release_sessions_before_external_io",
+        _release,
+    )
+    monkeypatch.setattr(storage_service, "configured_library_roots", _roots_sentinel)
+    monkeypatch.setattr(
+        "miramedia.storage.service.batch_resolve_episode_paths_async",
+        AsyncMock(return_value={fid: tmp_path / "file.mkv"}),
+    )
+    monkeypatch.setattr(
+        "miramedia.storage.service.batch_resolve_movie_paths_async",
+        AsyncMock(return_value={}),
+    )
+    svc = _service(show_repo, movie_repo, tmp_path)
+
+    with patch(
+        "miramedia.storage.service.asyncio.to_thread",
+        wraps=asyncio.to_thread,
+    ) as mock_to_thread:
+        page = _run(svc.list_files(offset=0, limit=50))
+
+    mock_to_thread.assert_called_once()
+    assert mock_to_thread.call_args.args[0] is _roots_sentinel
+    assert order == ["release", "probe"]
+    assert page.items[0].state == "healthy"
+
+
+def test_get_file_offloads_library_root_probes_after_session_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import miramedia.storage.service as storage_service
+
+    order: list[str] = []
+    sessions_released = False
+    show_repo, movie_repo, fid = _episode_file_setup()
+
+    async def _release(*_sessions: Any) -> None:
+        nonlocal sessions_released
+        sessions_released = True
+        order.append("release")
+
+    real_roots = storage_service.configured_library_roots
+
+    def _roots_sentinel(misc: BasicConfig) -> object:
+        assert threading.current_thread() is not threading.main_thread()
+        assert sessions_released
+        order.append("probe")
+        return real_roots(misc)
+
+    monkeypatch.setattr(
+        "miramedia.storage.service.release_sessions_before_external_io",
+        _release,
+    )
+    monkeypatch.setattr(storage_service, "configured_library_roots", _roots_sentinel)
+    monkeypatch.setattr(
+        "miramedia.storage.service.batch_resolve_episode_paths_async",
+        AsyncMock(return_value={fid: tmp_path / "file.mkv"}),
+    )
+    monkeypatch.setattr(
+        "miramedia.storage.service.batch_resolve_movie_paths_async",
+        AsyncMock(return_value={}),
+    )
+    svc = _service(show_repo, movie_repo, tmp_path)
+
+    with patch(
+        "miramedia.storage.service.asyncio.to_thread",
+        wraps=asyncio.to_thread,
+    ) as mock_to_thread:
+        detail = _run(svc.get_file(media_type="show", file_id=fid))
+
+    mock_to_thread.assert_called_once()
+    assert mock_to_thread.call_args.args[0] is _roots_sentinel
+    assert order == ["release", "probe"]
+    assert detail.state == "healthy"
+
+
 def test_get_summary_offloads_storage_probes_after_session_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -437,6 +565,223 @@ def test_get_summary_offloads_storage_probes_after_session_release(
     assert mock_to_thread.call_args.args[0] is _probe_sentinel
     assert order == ["release", "probe"]
     assert summary.volumes
+
+
+def test_show_nas_unconfigured_when_only_movie_nas_configured(
+    tmp_path: Path,
+) -> None:
+    show_repo = FakeShowRepository()
+    movie_repo = FakeMovieRepository()
+    show = make_show()
+    show.library = "NAS"
+    show_repo.add_show(show)
+    nas = tmp_path / "nas"
+    nas.mkdir()
+    svc = _service(
+        show_repo,
+        movie_repo,
+        tmp_path,
+        movie_libraries=[LibraryItem(name="NAS", path=str(nas))],
+    )
+    summary = _run(svc.get_summary())
+    assert "NAS" in summary.unconfigured_library_names
+
+
+def test_movie_nas_unconfigured_when_only_show_nas_configured(
+    tmp_path: Path,
+) -> None:
+    show_repo = FakeShowRepository()
+    movie_repo = FakeMovieRepository()
+    movie = make_movie()
+    movie.library = "NAS"
+    movie_repo.add_movie(movie)
+    nas = tmp_path / "nas"
+    nas.mkdir()
+    svc = _service(
+        show_repo,
+        movie_repo,
+        tmp_path,
+        show_libraries=[LibraryItem(name="NAS", path=str(nas))],
+    )
+    summary = _run(svc.get_summary())
+    assert "NAS" in summary.unconfigured_library_names
+
+
+def test_same_name_both_kinds_configured_is_not_unconfigured(
+    tmp_path: Path,
+) -> None:
+    show_repo = FakeShowRepository()
+    movie_repo = FakeMovieRepository()
+    show = make_show()
+    show.library = "NAS"
+    show_repo.add_show(show)
+    movie = make_movie()
+    movie.library = "NAS"
+    movie_repo.add_movie(movie)
+    nas = tmp_path / "nas"
+    nas.mkdir()
+    svc = _service(
+        show_repo,
+        movie_repo,
+        tmp_path,
+        show_libraries=[LibraryItem(name="NAS", path=str(nas))],
+        movie_libraries=[LibraryItem(name="NAS", path=str(nas))],
+    )
+    summary = _run(svc.get_summary())
+    assert "NAS" not in summary.unconfigured_library_names
+
+
+def test_same_name_neither_kind_configured_is_unconfigured(tmp_path: Path) -> None:
+    show_repo = FakeShowRepository()
+    movie_repo = FakeMovieRepository()
+    show = make_show()
+    show.library = "NAS"
+    show_repo.add_show(show)
+    movie = make_movie()
+    movie.library = "NAS"
+    movie_repo.add_movie(movie)
+    summary = _run(_service(show_repo, movie_repo, tmp_path).get_summary())
+    assert summary.unconfigured_library_names == ["NAS"]
+
+
+def test_default_and_blank_libraries_excluded_from_unconfigured(tmp_path: Path) -> None:
+    show_repo = FakeShowRepository()
+    movie_repo = FakeMovieRepository()
+    show = make_show()
+    show.library = ""
+    show_repo.add_show(show)
+    movie = make_movie()
+    movie.library = "Default"
+    movie_repo.add_movie(movie)
+    summary = _run(_service(show_repo, movie_repo, tmp_path).get_summary())
+    assert summary.unconfigured_library_names == []
+
+
+def test_duplicate_title_library_name_reported_once(tmp_path: Path) -> None:
+    show_repo = FakeShowRepository()
+    movie_repo = FakeMovieRepository()
+    for _ in range(2):
+        show = make_show(name="Dup")
+        show.library = "Offsite"
+        show_repo.add_show(show)
+    summary = _run(_service(show_repo, movie_repo, tmp_path).get_summary())
+    assert summary.unconfigured_library_names == ["Offsite"]
+
+
+def test_list_files_next_offset_uses_selected_key_span_not_hydrated_count(
+    tmp_path: Path,
+) -> None:
+    show_repo = FakeShowRepository()
+    movie_repo = FakeMovieRepository()
+    keys = [
+        Sha1MismatchPageKey(
+            media_type="show", file_id=uuid.UUID("00000000-0000-4000-8000-000000000001")
+        ),
+        Sha1MismatchPageKey(
+            media_type="show", file_id=uuid.UUID("00000000-0000-4000-8000-000000000002")
+        ),
+        Sha1MismatchPageKey(
+            media_type="show", file_id=uuid.UUID("00000000-0000-4000-8000-000000000003")
+        ),
+    ]
+    svc = _service(show_repo, movie_repo, tmp_path)
+    repo = svc.repository  # type: ignore[attr-defined]
+    repo.paginate_keys = AsyncMock(  # type: ignore[method-assign]
+        return_value=StorageHealthPage(keys=keys, total=7)
+    )
+    with patch.object(svc, "_hydrate_page", AsyncMock(return_value=[])):
+        page = _run(svc.list_files(offset=0, limit=3, q="alpha"))
+    assert page.next_offset == 3
+
+
+def test_list_files_hydration_stays_bounded_to_page_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import miramedia.torrents.integrity as integrity_mod
+
+    show_repo, movie_repo, fid_page = _episode_file_setup()
+    show = show_repo.shows[next(iter(show_repo.shows))]
+    episode = show.seasons[0].episodes[0]
+    fid_extra = uuid.uuid4()
+    show_repo.episode_files[fid_extra] = EpisodeFile(
+        id=fid_extra,
+        episode_id=episode.id,
+        quality=Quality.fullhd,
+        torrent_id=uuid.uuid4(),
+        import_status=ImportOutcome.imported,
+        sha1="decoy",
+    )
+    decoy_movie = make_movie(name="Decoy Movie")
+    movie_repo.add_movie(decoy_movie)
+    decoy_file = uuid.uuid4()
+    movie_repo.movie_files[decoy_file] = MovieFile(
+        id=decoy_file,
+        movie_id=decoy_movie.id,
+        quality=Quality.hd,
+        import_status=ImportOutcome.imported,
+        sha1="d" * 40,
+    )
+
+    svc = _service(show_repo, movie_repo, tmp_path)
+    repo = svc.repository  # type: ignore[attr-defined]
+    repo.paginate_keys = AsyncMock(  # type: ignore[method-assign]
+        return_value=StorageHealthPage(
+            keys=[Sha1MismatchPageKey(media_type="show", file_id=fid_page)],
+            total=1,
+        )
+    )
+
+    episode_id_batches: list[list[UUID]] = []
+    movie_id_batches: list[list[UUID]] = []
+    orig_episode = repo.get_episode_files_by_ids
+    orig_movie = repo.get_movie_files_by_ids
+
+    async def _track_episode(file_ids: list[UUID]) -> dict[UUID, EpisodeFile]:
+        episode_id_batches.append(list(file_ids))
+        return await orig_episode(file_ids)
+
+    async def _track_movie(file_ids: list[UUID]) -> dict[UUID, MovieFile]:
+        movie_id_batches.append(list(file_ids))
+        return await orig_movie(file_ids)
+
+    repo.get_episode_files_by_ids = _track_episode  # type: ignore[method-assign]
+    repo.get_movie_files_by_ids = _track_movie  # type: ignore[method-assign]
+
+    resolved_episode_rows: list[list[EpisodeFile]] = []
+
+    async def _resolve_episode(
+        rows: list[EpisodeFile], *_args: Any, **_kwargs: Any
+    ) -> dict[UUID, Path | None]:
+        resolved_episode_rows.append(list(rows))
+        return {row.id: None for row in rows}
+
+    scan_calls = {"count": 0}
+    real_scan = integrity_mod.scan_directory_for_stem_prefixes
+
+    def _counting_scan(*args: Any, **kwargs: Any) -> dict[str, Path]:
+        scan_calls["count"] += 1
+        return real_scan(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "miramedia.storage.service.batch_resolve_episode_paths_async",
+        _resolve_episode,
+    )
+    monkeypatch.setattr(
+        "miramedia.storage.service.batch_resolve_movie_paths_async",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        integrity_mod, "scan_directory_for_stem_prefixes", _counting_scan
+    )
+
+    page = _run(svc.list_files(offset=0, limit=50, q="needle"))
+    assert len(page.items) == 1
+    assert page.items[0].file_id == fid_page
+    assert episode_id_batches == [[fid_page]]
+    assert movie_id_batches == [[]]
+    assert len(resolved_episode_rows) == 1
+    assert [row.id for row in resolved_episode_rows[0]] == [fid_page]
+    assert scan_calls["count"] <= 1
 
 
 def test_summary_source_forbids_hash_and_media_walk() -> None:

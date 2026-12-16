@@ -12,14 +12,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { formatFileSuffix, saveDirectoryPreview } from "@/lib/utils";
 import { useLibraries } from "@/hooks/use-libraries";
-import type { components } from "@/lib/api/api";
+import type { Movie, PublicMovie, PublicShow, Show } from "@/lib/api/gen/models";
 
 type Quality = "uhd" | "fullhd" | "hd" | "sd" | "unknown";
-type Media =
-  | components["schemas"]["Movie"]
-  | components["schemas"]["Show"]
-  | components["schemas"]["PublicMovie"]
-  | components["schemas"]["PublicShow"];
+type Media = Movie | Show | PublicMovie | PublicShow;
 
 export function FilePathSuffixSelector({
   media,
@@ -69,7 +65,7 @@ export function FilePathSuffixSelector({
 
   // Cast media to the union expected by saveDirectoryPreview (Show/Movie)
   // Both PublicShow/PublicMovie have the required fields at runtime; saveDirectoryPreview just reads name/year/etc.
-  const previewMedia = media as components["schemas"]["Show"] | components["schemas"]["Movie"];
+  const previewMedia = media as Show | Movie;
   const previewPath = React.useMemo(
     () => saveDirectoryPreview(previewMedia, previewSuffix),
     [previewMedia, previewSuffix],

@@ -1,0 +1,118 @@
+name: Gates
+
+# Fast, deterministic gates shared by CI (every push/PR) and Release (tags).
+# Browser suites, docker-build and security-audit stay in ci.yml on purpose:
+# they are slow or can fail for reasons unrelated to the tagged commit.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    env:
+      # libtorrent ships cp313 wheels only; keep CI off newer interpreters
+      # until the wheel gap closes.
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Sync dependencies (frozen)
+        run: uv sync --frozen
+      - name: Ruff lint
+        run: uv run --python 3.13 ruff check .
+      - name: Ruff format check
+        run: uv run --python 3.13 ruff format --check .
+      - name: Type check (ty)
+        run: uv run --python 3.13 ty check miramedia
+      - name: Tests
+        run: uv run --python 3.13 pytest
+        env:
+          MIRAMEDIA_LOG_FILE: /dev/null
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.13"
+      MIRAMEDIA_TEST_DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/miramedia_integration_test
+      MIRAMEDIA_LOG_FILE: /dev/null
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: miramedia_integration_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d miramedia_integration_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Sync dependencies (frozen)
+        run: uv sync --frozen
+      - name: Migration head audit
+        run: uv run --python 3.13 python scripts/migration_head_audit.py
+      - name: Alembic upgrade head (clean database)
+        run: uv run --python 3.13 alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/miramedia_integration_test
+      - name: Verify database revision matches repository head
+        run: uv run --python 3.13 python scripts/migration_head_audit.py --verify-db
+        env:
+          DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/miramedia_integration_test
+      - name: PostgreSQL integration tests
+        run: |
+          uv run --python 3.13 pytest -m integration tests/integration
+          uv run --python 3.13 pytest -m postgresql tests/
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        # version intentionally omitted: pnpm/action-setup reads the
+        # "packageManager" field from web/package.json (pnpm 12; v6.1.0+ supports it)
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      # Turbopack build cache only; do not cache the static export.
+      - name: Restore Next build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/.next/cache
+          key: next-cache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('web/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            next-cache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('web/pnpm-lock.yaml') }}-
+      # Next route types for tsc; `typecheck:generated` below reuses them.
+      - name: Generate route types (next typegen)
+        run: pnpm run generate
+      - name: Test
+        run: pnpm test
+      - name: Lint
+        run: pnpm run lint
+      - name: Format check
+        run: pnpm run format:check
+      - name: Typecheck
+        run: pnpm run typecheck:generated
+      - name: Build
+        run: pnpm build

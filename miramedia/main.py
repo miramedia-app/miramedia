@@ -1,9 +1,7 @@
-import importlib.metadata
 import logging
 import mimetypes
 import os
 import time
-import tomllib
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -37,6 +35,13 @@ import miramedia.imports.router as imports_router
 import miramedia.movies.router as movies_router
 import miramedia.shows.router as shows_router
 import miramedia.torrents.router as torrents_router
+from miramedia.auth.account_routes import (
+    get_auth_router,
+    get_register_router,
+    get_reset_password_router,
+    get_users_router,
+    get_verify_router,
+)
 from miramedia.auth.router import (
     auth_metadata_router,
     get_openid_router,
@@ -44,14 +49,12 @@ from miramedia.auth.router import (
 from miramedia.auth.router import (
     users_router as custom_users_router,
 )
-from miramedia.auth.runtime import OAuthRuntimeMiddleware
-from miramedia.auth.schemas import UserCreate, UserRead, UserUpdate
+from miramedia.auth.runtime import OAuthRuntimeMiddleware, password_login_enabled
 from miramedia.auth.token_scopes import BindRequestMiddleware
 from miramedia.auth.users import (
     bearer_auth_backend,
     cookie_auth_backend,
     current_superuser,
-    fastapi_users,
 )
 from miramedia.config import MiraMediaConfig
 from miramedia.core.security_headers import SecurityHeadersMiddleware
@@ -64,6 +67,7 @@ from miramedia.rate_limit import (
     configured_workers,
     effective_budget,
 )
+from miramedia.version import APP_VERSION
 
 setup_logging()
 
@@ -86,17 +90,19 @@ log.info("Hello World!")
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator:
+async def lifespan(_app: FastAPI) -> AsyncGenerator:
+    from miramedia.scheduler_leadership import acquire_scheduler_leadership
     from miramedia.startup import (
         SchedulerContext,
-        acquire_scheduler_leadership,
         configure_threadpool,
         is_scheduler_disabled,
         schedule_import_queue_warmup,
         shutdown_startup,
         start_library_watcher,
         start_native_torrent_client,
+        start_notification_delivery_health,
         start_persistence,
+        start_scheduler_leadership_monitor,
         start_scheduler_workers,
         warm_cloudflare_bypass,
     )
@@ -105,6 +111,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     native_client = None
     try:
         configure_threadpool()
+        await start_notification_delivery_health()
         await start_persistence()
         start_library_watcher()
         schedule_import_queue_warmup()
@@ -113,24 +120,26 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
 
         if is_scheduler_disabled():
             log.info(
-                "MIRAMEDIA_SCHEDULER_DISABLED=true — taskiq brokers, receivers, "
-                "and scheduler loop skipped on this worker"
+                "MIRAMEDIA_SCHEDULER_DISABLED=true — task runtime and "
+                "encode workers skipped on this worker"
             )
             yield
         else:
-            (
-                scheduler_leader_conn,
-                is_scheduler_leader,
-            ) = await acquire_scheduler_leadership()
-            scheduler_ctx.scheduler_leader_conn = scheduler_leader_conn
-            if not is_scheduler_leader:
+            leadership = await acquire_scheduler_leadership()
+            scheduler_ctx.scheduler_leadership = leadership
+            scheduler_ctx.scheduler_leader_conn = leadership.connection
+            if not leadership.is_leader:
                 log.info(
                     "Another worker owns the scheduler advisory lock; "
                     "serving API only in this worker"
                 )
                 yield
                 return
-            await start_scheduler_workers(app, scheduler_ctx)
+            from miramedia.scheduler_worker_health import publish_starting_on_leadership
+
+            await publish_starting_on_leadership(leadership, scheduler_ctx)
+            await start_scheduler_workers(scheduler_ctx)
+            start_scheduler_leadership_monitor(scheduler_ctx)
             yield
     finally:
         await shutdown_startup(scheduler_ctx, native_client)
@@ -139,38 +148,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
 # Swagger UI / ReDoc are replaced by the embedded Scalar API reference in the
 # docs site (frontend /docs/api-reference). The backend only exposes the raw
 # OpenAPI schema at /openapi.json.
-def _resolve_app_version() -> str:
-    """Version shown in the OpenAPI spec / docs API reference.
-
-    Prefer ``PUBLIC_VERSION`` (injected at image build from the release tag,
-    ``dev`` in the dev stack) so the docs match the running build. Fall back to
-    the installed package metadata so a bare ``uvicorn`` run still reports the
-    real version instead of FastAPI's ``0.1.0`` default.
-    """
-    env_version = os.getenv("PUBLIC_VERSION")
-    if env_version:
-        return env_version
-    try:
-        return importlib.metadata.version("miramedia")
-    except importlib.metadata.PackageNotFoundError:
-        pass
-    # Source checkout (not pip-installed): read the version straight from
-    # pyproject.toml sitting one level above this package.
-    try:
-        pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        return data["project"]["version"]
-    except (OSError, KeyError, tomllib.TOMLDecodeError):
-        return "0.0.0"
-
-
 app = FastAPI(
     root_path=BASE_PATH,
     lifespan=lifespan,
     title="MiraMedia",
-    version=_resolve_app_version(),
+    version=APP_VERSION,
     docs_url=None,
     redoc_url=None,
+    # No OTLP exporters from ambient OTEL_* env vars; export stays opt-in.
+    telemetry={"auto_configure": False},
 )
 app.add_middleware(OAuthRuntimeMiddleware)
 
@@ -203,7 +189,7 @@ async def api_trailing_slash_redirect_middleware(
     the missing file) before Starlette ever reaches its slash-redirect logic.
 
     Rather than touch dozens of route decorators (which would change the OpenAPI
-    paths / the generated ``api.d.ts``), we restore the missing behaviour in one
+    paths / the generated API client), we restore the missing behaviour in one
     place: for any ``/api/`` path ending in ``/``, strip the slash and, *only if*
     the stripped path matches a real registered route, emit a 307 to the
     canonical no-slash form. Paths that don't map to a route (genuine 404s,
@@ -306,6 +292,17 @@ def _normalize_identifier(value: object) -> str | None:
     return normalized or None
 
 
+def _password_login_enabled(request: Request) -> None:
+    # Logout shares the router; OIDC users must still be able to log out.
+    if request.url.path.endswith("/logout"):
+        return
+    if not password_login_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Password login is disabled; sign in with OpenID Connect",
+        )
+
+
 def _registration_enabled() -> None:
     if not MiraMediaConfig().auth.allow_registration:
         raise HTTPException(
@@ -315,7 +312,7 @@ def _registration_enabled() -> None:
 
 
 async def _limit_login(request: Request) -> None:
-    # fastapi-users auth routers also expose /logout; only throttle login attempts.
+    # The auth routers also expose /logout; only throttle login attempts.
     if not request.url.path.endswith("/login"):
         return
     client_host = request.client.host if request.client else "unknown"
@@ -386,38 +383,42 @@ async def _limit_verify(request: Request) -> None:
 
 
 api_app.include_router(
-    fastapi_users.get_auth_router(bearer_auth_backend),
+    get_auth_router(bearer_auth_backend),
     prefix="/auth/jwt",
     tags=["auth"],
-    dependencies=[Depends(_limit_login)],
+    dependencies=[Depends(_limit_login), Depends(_password_login_enabled)],
 )
 api_app.include_router(
-    fastapi_users.get_auth_router(cookie_auth_backend),
+    get_auth_router(cookie_auth_backend),
     prefix="/auth/cookie",
     tags=["auth"],
-    dependencies=[Depends(_limit_login)],
+    dependencies=[Depends(_limit_login), Depends(_password_login_enabled)],
 )
 api_app.include_router(
-    fastapi_users.get_register_router(UserRead, UserCreate),
+    get_register_router(),
     prefix="/auth",
     tags=["auth"],
-    dependencies=[Depends(_registration_enabled), Depends(_limit_register)],
+    dependencies=[
+        Depends(_password_login_enabled),
+        Depends(_registration_enabled),
+        Depends(_limit_register),
+    ],
 )
 api_app.include_router(
-    fastapi_users.get_reset_password_router(),
+    get_reset_password_router(),
     prefix="/auth",
     tags=["auth"],
-    dependencies=[Depends(_limit_password_reset)],
+    dependencies=[Depends(_password_login_enabled), Depends(_limit_password_reset)],
 )
 api_app.include_router(
-    fastapi_users.get_verify_router(UserRead),
+    get_verify_router(),
     prefix="/auth",
     tags=["auth"],
     dependencies=[Depends(_limit_verify)],
 )
 api_app.include_router(custom_users_router)
 api_app.include_router(
-    fastapi_users.get_users_router(UserRead, UserUpdate),
+    get_users_router(),
     prefix="/users",
     tags=["users"],
 )
@@ -444,12 +445,14 @@ api_app.include_router(events_router)
 
 from miramedia.indexers.router import router as indexers_router  # noqa: E402
 from miramedia.logs.router import router as logs_router  # noqa: E402
+from miramedia.prune.router import router as prune_router  # noqa: E402
 from miramedia.settings.router import router as settings_router  # noqa: E402
 from miramedia.updates.router import router as updates_router  # noqa: E402
 
 api_app.include_router(indexers_router)
 api_app.include_router(logs_router)
 api_app.include_router(settings_router)
+api_app.include_router(prune_router)
 api_app.include_router(updates_router)
 
 from miramedia.playback.router import router as playback_router  # noqa: E402
@@ -479,10 +482,12 @@ from miramedia.observability.router import router as observability_router  # noq
 
 api_app.include_router(observability_router)
 from miramedia.diagnostics.router import router as diagnostics_router  # noqa: E402
+from miramedia.encode.router import router as encode_router  # noqa: E402
 from miramedia.ops.router import router as ops_router  # noqa: E402
 
 api_app.include_router(ops_router)
 api_app.include_router(diagnostics_router)
+api_app.include_router(encode_router)
 
 # Sonarr/Radarr compatibility shim for Bazarr — always mounted (like requests);
 # auth returns 401 until subtitles.bazarr.shim_api_key is configured.

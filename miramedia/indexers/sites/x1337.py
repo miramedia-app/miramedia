@@ -10,16 +10,21 @@ from datetime import UTC, datetime
 from typing import Any, ClassVar, cast
 from urllib.parse import quote_plus, urlparse
 
-import httpx
-from selectolax.parser import HTMLParser, Node
+import httpx2
+from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from miramedia.indexers.http_retry import (
     indexer_fanout_deadline_seconds,
     indexer_get,
 )
-from miramedia.indexers.mirrors import is_allowed_mirror_origin
+from miramedia.indexers.mirrors import is_allowed_mirror_origin, response_origin
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.indexers.sites.base import BaseSite, _get_http_client
+from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites.base import (
+    BaseSite,
+    _get_http_client,
+    parse_size_to_bytes,
+)
 from miramedia.indexers.utils import sanitize_search_query
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -105,7 +110,6 @@ class X1337Site(BaseSite):
         "https://x1337x.ws",
         "https://x1337x.eu",
         "https://x1337x.cc",
-        "https://1337xx.to",
     ]
     supports_tv = True
     supports_movies = True
@@ -118,18 +122,11 @@ class X1337Site(BaseSite):
     def _bypass_available(self) -> bool:
         return self.bypass is not None and self.bypass.config.enabled
 
-    @staticmethod
-    def _origin_from_response(response: httpx.Response, fallback: str) -> str:
-        parsed = urlparse(str(response.url))
-        if parsed.scheme and parsed.netloc:
-            return f"{parsed.scheme}://{parsed.netloc}"
-        return fallback.rstrip("/")
-
     def _safe_origin_from_response(
-        self, response: httpx.Response, requested: str
+        self, response: httpx2.Response, requested: str
     ) -> str:
         """Adopt the post-redirect origin only when it is an allowlisted mirror."""
-        candidate = self._origin_from_response(response, requested)
+        candidate = response_origin(response, requested)
         if is_allowed_mirror_origin(candidate, self._mirror_list()):
             return candidate
         if candidate.rstrip("/") != requested.rstrip("/"):
@@ -141,7 +138,7 @@ class X1337Site(BaseSite):
         return requested.rstrip("/")
 
     def _classify_plain_response(
-        self, response: httpx.Response, origin: str
+        self, response: httpx2.Response, origin: str
     ) -> _PageAttempt:
         from miramedia.cloudflare.bypass import is_cloudflare_challenge
 
@@ -160,7 +157,7 @@ class X1337Site(BaseSite):
             )
 
         html = response.text
-        tree = HTMLParser(html)
+        tree = LexborHTMLParser(html)
         if tree.css("table.table-list tbody tr"):
             final_origin = self._safe_origin_from_response(response, origin)
             return _PageAttempt(html=html, origin=final_origin)
@@ -181,7 +178,7 @@ class X1337Site(BaseSite):
 
         return _PageAttempt(html=None, origin=None, hard_error=True)
 
-    def _plain_get(self, url: str, *, deadline: float | None = None) -> httpx.Response:
+    def _plain_get(self, url: str, *, deadline: float | None = None) -> httpx2.Response:
         client = _get_http_client()
         return indexer_get(client, url, timeout=self.timeout, deadline=deadline)
 
@@ -302,7 +299,7 @@ class X1337Site(BaseSite):
                 hard_error = True
                 continue
 
-            tree = HTMLParser(html)
+            tree = LexborHTMLParser(html)
             if tree.css("table.table-list tbody tr"):
                 return _PageAttempt(html=html, origin=origin)
             body = tree.body
@@ -525,7 +522,7 @@ class X1337Site(BaseSite):
         origin: str | None = None,
         deadline: float | None = None,
     ) -> tuple[list[IndexerQueryResult], bool]:
-        tree = HTMLParser(html)
+        tree = LexborHTMLParser(html)
 
         rows = tree.css("table.table-list tbody tr")
         if rows:
@@ -566,7 +563,7 @@ class X1337Site(BaseSite):
 
     def _parse_rows(
         self,
-        rows: list[Node],
+        rows: list[LexborNode],
         label: str,
         *,
         origin: str,
@@ -581,35 +578,39 @@ class X1337Site(BaseSite):
             except Exception:
                 log.debug("Failed to parse 1337x row", exc_info=True)
 
+        # _fetch_magnet uses the shared plain httpx2 client, not the CF session.
+        fetched = self._map_bounded(
+            lambda meta: self._fetch_magnet(
+                meta,
+                origin=origin,
+                deadline=deadline,
+            ),
+            parsed_rows,
+        )
         results: list[IndexerQueryResult] = []
-        for meta in parsed_rows:
-            try:
-                magnet, age = self._fetch_magnet(
-                    meta,
-                    origin=origin,
-                    deadline=deadline,
-                )
-                if magnet:
-                    results.append(
-                        IndexerQueryResult(
-                            title=meta["title"],
-                            download_url=magnet,
-                            seeders=meta["seeders"],
-                            flags=[],
-                            size=meta["size"],
-                            usenet=False,
-                            age=age,
-                            indexer="1337x",
-                        )
+        for meta, item in zip(parsed_rows, fetched, strict=True):
+            if item is None:
+                continue
+            magnet, age = item
+            if magnet:
+                results.append(
+                    IndexerQueryResult(
+                        title=meta["title"],
+                        download_url=magnet,
+                        seeders=meta["seeders"],
+                        flags=[],
+                        size=meta["size"],
+                        usenet=False,
+                        age=age,
+                        indexer="1337x",
                     )
-            except Exception:
-                log.debug("Failed to fetch magnet for %s", meta["title"], exc_info=True)
+                )
 
         log.info("1337x returned %d results for: %s", len(results), label)
         return results
 
     @staticmethod
-    def _parse_row_metadata(row: Node) -> dict | None:
+    def _parse_row_metadata(row: LexborNode) -> dict | None:
         link = row.css_first('a[href*="/torrent/"]')
         if not link:
             return None
@@ -619,18 +620,15 @@ class X1337Site(BaseSite):
         if not detail_path:
             return None
 
-        seeders = 0
         seed_cell = row.css_first("td.coll-2")
-        if seed_cell:
-            try:
-                seeders = int(seed_cell.text(strip=True))
-            except ValueError:
-                pass
+        seeders = (
+            parse_seeders(seed_cell.text(strip=True)) if seed_cell is not None else None
+        )
 
         size_bytes = 0
         size_cell = row.css_first("td.coll-4")
         if size_cell:
-            size_bytes = X1337Site._parse_size(size_cell.text(strip=True))
+            size_bytes = parse_size_to_bytes(size_cell.text(strip=True))
 
         return {
             "title": title,
@@ -661,7 +659,7 @@ class X1337Site(BaseSite):
             log.warning("Failed to fetch 1337x detail page %s: %s", detail_url, exc)
             return None, UNKNOWN_AGE_DAYS
 
-        detail_tree = HTMLParser(detail_html)
+        detail_tree = LexborHTMLParser(detail_html)
         magnet_link = detail_tree.css_first("a[href^='magnet:']")
         if not magnet_link:
             log.warning(
@@ -673,13 +671,3 @@ class X1337Site(BaseSite):
         href = magnet_link.attributes.get("href") or ""
         age = parse_upload_age_days(detail_html)
         return (href or None), age
-
-    @staticmethod
-    def _parse_size(size_str: str) -> int:
-        match = re.match(r"([\d.]+)\s*(GB|MB|KB|TB)", size_str, re.IGNORECASE)
-        if not match:
-            return 0
-        value = float(match.group(1))
-        unit = match.group(2).upper()
-        multipliers = {"KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
-        return int(value * multipliers.get(unit, 1))

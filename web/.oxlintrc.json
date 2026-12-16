@@ -7,7 +7,14 @@
   "env": {
     "builtin": true
   },
-  "ignorePatterns": [".next/**", "out/**", "build/**", "next-env.d.ts", ".source/**"],
+  "ignorePatterns": [
+    ".next/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    ".source/**",
+    "src/lib/api/gen/**"
+  ],
   "rules": {
     "no-array-constructor": "error",
     "no-unused-expressions": "warn",

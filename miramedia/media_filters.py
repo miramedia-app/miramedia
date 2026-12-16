@@ -17,7 +17,7 @@ from sqlalchemy import and_, not_, or_
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import Select
 
-Statement = Select[tuple[Any, ...]]
+Statement = Select[*tuple[Any, ...]]
 
 
 def apply_list_filters(

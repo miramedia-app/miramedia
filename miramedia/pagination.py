@@ -16,13 +16,18 @@ def decode_cursor(cursor: str | None) -> dict | None:
         return None
     try:
         padded = cursor + ("=" * (-len(cursor) % 4))
-        return json.loads(base64.urlsafe_b64decode(padded.encode()))
+        decoded = json.loads(base64.urlsafe_b64decode(padded.encode()))
     except Exception:
         return None
+    if not isinstance(decoded, dict):
+        return None
+    return decoded
 
 
 def parse_datetime(value: str | None) -> datetime | None:
     if not value:
+        return None
+    if not isinstance(value, str):
         return None
     try:
         return datetime.fromisoformat(value)
@@ -32,6 +37,8 @@ def parse_datetime(value: str | None) -> datetime | None:
 
 def parse_uuid(value: str | None) -> UUID | None:
     if not value:
+        return None
+    if not isinstance(value, str):
         return None
     try:
         return UUID(value)

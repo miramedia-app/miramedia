@@ -5,15 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException, Request, status
-from httpx_oauth.clients.openid import OpenID
-from httpx_oauth.oauth2 import BaseOAuth2, OAuth2Token
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
@@ -22,6 +21,7 @@ from miramedia.auth.oauth_identity import (
     OpenIdIssuerResolutionError,
     provider_identity_from_openid_configuration,
 )
+from miramedia.auth.oidc_client import OpenID
 from miramedia.config import BasicConfig, MiraMediaConfig
 from miramedia.settings.service import build_isolated_config
 
@@ -120,6 +120,23 @@ def get_live_auth_config() -> AuthConfig:
     return MiraMediaConfig().auth
 
 
+FORCE_PASSWORD_LOGIN_ENV = "MIRAMEDIA_FORCE_PASSWORD_LOGIN"  # noqa: S105 -- env var name
+
+
+def password_login_enabled() -> bool:
+    """Return False only while OIDC is active and password login is disabled.
+
+    When the OIDC provider is disabled or its configuration does not activate,
+    password login stays available, so a broken provider cannot lock everyone
+    out. ``MIRAMEDIA_FORCE_PASSWORD_LOGIN=1`` restores it in any case.
+    """
+    if os.environ.get(FORCE_PASSWORD_LOGIN_ENV) == "1":
+        return True
+    if not get_live_auth_config().openid_connect.disable_password_login:
+        return True
+    return not auth_runtime_store.get_active().oidc_enabled
+
+
 def preview_auth_config(overrides: dict) -> AuthConfig:
     """Build prospective auth settings without mutating the live singleton."""
     return build_isolated_config(overrides).auth
@@ -127,8 +144,10 @@ def preview_auth_config(overrides: dict) -> AuthConfig:
 
 def _build_openid_client_sync(oidc: OpenIdConfig) -> OpenID:
     log.info("Configured OIDC provider: %s", oidc.name)
+    scopes = ["openid", "email", "profile"]
+    scopes += [s for s in oidc.extra_scopes if s not in scopes]
     return OpenID(
-        base_scopes=["openid", "email", "profile"],
+        base_scopes=scopes,
         client_id=oidc.client_id,
         client_secret=oidc.client_secret,
         name=oidc.name,
@@ -233,7 +252,7 @@ def current_oauth_runtime_generation() -> AuthRuntimeGeneration:
 @contextlib.asynccontextmanager
 async def bind_oauth_runtime_generation(
     generation: AuthRuntimeGeneration,
-) -> AsyncIterator[AuthRuntimeGeneration]:
+) -> AsyncGenerator[AuthRuntimeGeneration]:
     """Bind one immutable runtime generation for the current async context."""
     token = _oauth_runtime_ctx.set(generation)
     try:
@@ -243,7 +262,7 @@ async def bind_oauth_runtime_generation(
 
 
 @contextlib.asynccontextmanager
-async def oauth_runtime_request_scope() -> AsyncIterator[AuthRuntimeGeneration]:
+async def oauth_runtime_request_scope() -> AsyncGenerator[AuthRuntimeGeneration]:
     """Bind one immutable runtime generation for the current async context."""
     captured = auth_runtime_store.get_active()
     token = _oauth_runtime_ctx.set(captured)
@@ -261,17 +280,10 @@ class OAuthRuntimeMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
 
-class DynamicOAuthClient(BaseOAuth2[OAuth2Token]):
+class DynamicOAuthClient:
     """Stable OAuth boundary mounted once; delegates to the request generation."""
 
-    def __init__(self) -> None:
-        super().__init__(
-            client_id="disabled",
-            client_secret="disabled",  # noqa: S106
-            authorize_endpoint="https://disabled.invalid/authorize",
-            access_token_endpoint="https://disabled.invalid/token",  # noqa: S106
-            name=OAUTH_ROUTE_NAME,
-        )
+    name = OAUTH_ROUTE_NAME
 
     def _require_client(self) -> OpenID:
         generation = current_oauth_runtime_generation()
@@ -289,35 +301,16 @@ class DynamicOAuthClient(BaseOAuth2[OAuth2Token]):
         scope: list[str] | None = None,
         code_challenge: str | None = None,
         code_challenge_method: Literal["plain", "S256"] | None = None,
-        extras_params: OAuth2Token | None = None,
+        extras_params: dict[str, str] | None = None,
     ) -> str:
         return await self._require_client().get_authorization_url(
             redirect_uri,
             state,
             scope,
-            code_challenge,
-            code_challenge_method,
-            extras_params,
+            code_challenge=code_challenge,
+            code_challenge_method=code_challenge_method,
+            extras_params=extras_params,
         )
-
-    async def get_access_token(
-        self,
-        code: str,
-        redirect_uri: str,
-        code_verifier: str | None = None,
-    ) -> OAuth2Token:
-        return await self._require_client().get_access_token(
-            code, redirect_uri, code_verifier
-        )
-
-    async def get_id_email(self, token: str) -> tuple[str, str | None]:
-        return await self._require_client().get_id_email(token)
-
-    async def get_id_email_verified(self, token: str) -> tuple[str, str | None, bool]:
-        return await get_oauth_id_email_verified(self._require_client(), token)
-
-    async def get_profile(self, token: str) -> dict[str, object]:
-        return await self._require_client().get_profile(token)
 
 
 def email_verified_from_profile(profile: dict[str, object]) -> bool:
@@ -325,17 +318,48 @@ def email_verified_from_profile(profile: dict[str, object]) -> bool:
     return profile.get("email_verified") is True
 
 
-async def get_oauth_id_email_verified(
+class OIDCIdentityError(Exception):
+    """The userinfo response does not belong to the ID token's subject."""
+
+
+@dataclass(frozen=True, slots=True)
+class OIDCIdentity:
+    subject: str
+    email: str | None
+    email_verified: bool
+    # ID-token claims, with userinfo claims on top when the provider has userinfo.
+    claims: dict[str, Any]
+
+
+async def get_oauth_identity(
     client: OpenID,
-    token: str,
-) -> tuple[str, str | None, bool]:
-    """Load OIDC identity and whether the provider verified the email."""
-    profile = await client.get_profile(token)
-    account_id = str(profile["sub"])
-    account_email = profile.get("email")
+    access_token: str,
+    id_token_claims: dict[str, Any],
+) -> OIDCIdentity:
+    """Return the identity for a validated ID token.
+
+    The subject comes from the ID token. Userinfo claims, when the provider
+    has that endpoint, are used on top of the ID-token claims, but only if
+    userinfo names the same subject (OIDC Core 5.3.2); else they could belong
+    to another user.
+    """
+    subject = str(id_token_claims["sub"])
+    claims: dict[str, Any] = dict(id_token_claims)
+    if client.openid_configuration.get("userinfo_endpoint"):
+        profile = await client.get_profile(access_token)
+        if str(profile.get("sub")) != subject:
+            msg = "userinfo subject does not match the ID token"
+            raise OIDCIdentityError(msg)
+        claims.update(profile)
+    account_email = claims.get("email")
     if account_email is not None and not isinstance(account_email, str):
         account_email = str(account_email)
-    return account_id, account_email, email_verified_from_profile(profile)
+    return OIDCIdentity(
+        subject=subject,
+        email=account_email,
+        email_verified=email_verified_from_profile(claims),
+        claims=claims,
+    )
 
 
 dynamic_oauth_client = DynamicOAuthClient()

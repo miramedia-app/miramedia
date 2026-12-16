@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import apiClient from "@/lib/api/client";
+import { getDashboardSummary } from "@/lib/api/gen/endpoints/core/core";
+import { usersCurrentUser } from "@/lib/api/gen/endpoints/users/users";
 import { authTransition } from "@/lib/auth-generation";
-import type { components } from "@/lib/api/api";
+import type { UserRead } from "@/lib/api/gen/models";
 
-type User = components["schemas"]["UserRead"];
+type User = UserRead;
 
 type UserContextValue = {
   user: User | null;
@@ -21,11 +22,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     queryKey: ["users", "me"],
     // Pass TanStack's signal through to fetch so `cancelQueries` at an auth
     // boundary aborts the request in transport, not just in the cache.
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/users/me", { signal });
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) => usersCurrentUser({ signal }),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -33,11 +30,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // second waterfall (static export cannot forward cookies for RSC fetches).
   useQuery({
     queryKey: ["dashboard", "summary"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await apiClient.GET("/api/v1/dashboard/summary", { signal });
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) => getDashboardSummary({ signal }),
     enabled: !!query.data,
     staleTime: 30 * 1000,
   });

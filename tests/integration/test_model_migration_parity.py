@@ -16,6 +16,7 @@ from miramedia.auth.api_tokens import UserApiToken  # noqa: F401
 from miramedia.auth.db import OAuthAccount, User  # noqa: F401
 from miramedia.auth.startup_migrations import AuthStartupMigration  # noqa: F401
 from miramedia.database import Base
+from miramedia.encode.models import EncodePreviewItem, EncodePreviewRun  # noqa: F401
 from miramedia.feeds.models import FeedItem, FeedSource  # noqa: F401
 from miramedia.imports.models import (  # noqa: F401
     IgnoredImportPath,

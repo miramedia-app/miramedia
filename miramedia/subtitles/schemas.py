@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from miramedia.core.schemas import ResponseModel
 
-class SubtitleFile(BaseModel):
+
+class SubtitleFile(ResponseModel):
     language: str
     file_name: str
 
 
-class SubtitleStatus(BaseModel):
+class SubtitleStatus(ResponseModel):
     media_type: str  # "movie" or "episode"
     media_id: UUID
     desired_languages: list[str]
@@ -20,7 +23,7 @@ class SubtitleStatus(BaseModel):
     missing_languages: list[str]
 
 
-class EpisodeSubtitleStatus(BaseModel):
+class EpisodeSubtitleStatus(ResponseModel):
     episode_id: UUID
     season_id: UUID
     season_number: int
@@ -30,7 +33,7 @@ class EpisodeSubtitleStatus(BaseModel):
     status: SubtitleStatus
 
 
-class ShowSubtitleStatus(BaseModel):
+class ShowSubtitleStatus(ResponseModel):
     show_id: UUID
     desired_languages: list[str]
     episodes: list[EpisodeSubtitleStatus]
@@ -44,9 +47,13 @@ class SubtitleSearchResult(BaseModel):
     score: int = 0
 
 
-class SubtitleSearchResponse(BaseModel):
+class SubtitleSearchResponse(ResponseModel):
     downloaded: list[str]
     count: int
+
+
+class SubtitleScanResult(ResponseModel):
+    status: Literal["scan complete"] = "scan complete"
 
 
 class SubtitleRecord(BaseModel):

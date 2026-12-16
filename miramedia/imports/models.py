@@ -5,6 +5,7 @@
 * ``scan_run`` — singleton row that tracks the state of the most recent
   scan invocation (idle / running / done / error).
 * ``ignored_import_path`` — library-scan paths the user has chosen to suppress.
+* ``import_queue_bootstrap`` — singleton marker for a committed full queue build.
 """
 
 from datetime import datetime
@@ -12,7 +13,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy import CheckConstraint, DateTime, Index, Integer, String, Text, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from miramedia.database import Base
@@ -56,6 +57,27 @@ class ImportQueueItem(Base):
     )
     sort_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    # Two independently lowercased search fields (see queue/search_text.py).
+    # No default: every writer must project them together with ``payload``.
+    search_fields: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+
+
+class ImportQueueBootstrap(Base):
+    """Singleton marker row, present once a full queue rebuild has committed.
+
+    Only ``rebuild_import_queue`` writes it, in the rebuild's transaction.
+    Incremental writers can insert queue rows into a purged index, so row count
+    cannot tell whether the first full build still has to run. A migration that
+    purges ``import_queue_item`` must delete this row too.
+    """
+
+    __tablename__ = "import_queue_bootstrap"
+    __table_args__ = (
+        CheckConstraint("id = 'current'", name="import_queue_bootstrap_singleton"),
+    )
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class ScanRun(Base):

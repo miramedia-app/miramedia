@@ -1,9 +1,9 @@
 """Tests for Torznab XML parsing hardening and naive-date handling."""
 
 import pytest
-from defusedxml.common import EntitiesForbidden
 
 from miramedia.indexers.backends.torznab_mixin import TorznabMixin
+from miramedia.xml_safety import XmlEntitiesForbiddenError
 
 _MINIMAL_USENET_XML = """\
 <?xml version="1.0" encoding="UTF-8"?>
@@ -50,5 +50,5 @@ def test_naive_usenetdate_is_parsed_without_error():
 
 def test_malicious_entity_xml_raises():
     parser = _TorznabParser()
-    with pytest.raises(EntitiesForbidden):
+    with pytest.raises(XmlEntitiesForbiddenError):
         parser.process_search_result(_MALICIOUS_ENTITY_XML)

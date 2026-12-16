@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from miramedia.core.schemas import ResponseModel
 from miramedia.file_status import FileStatus, ImportOutcome
 from miramedia.media_state import ProgressStatus
 from miramedia.media_status import MediaStatus
@@ -39,7 +40,7 @@ class EpisodeAttributeChange(NamedTuple):
     air_time: time | None = None
 
 
-class Episode(BaseModel):
+class Episode(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: EpisodeId = Field(default_factory=lambda: EpisodeId(uuid.uuid4()))
@@ -54,7 +55,7 @@ class Episode(BaseModel):
     episode_files: list["EpisodeFile"] = Field(default_factory=list)
 
 
-class Season(BaseModel):
+class Season(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: SeasonId = Field(default_factory=lambda: SeasonId(uuid.uuid4()))
@@ -66,7 +67,7 @@ class Season(BaseModel):
     episodes: list[Episode]
 
 
-class Show(BaseModel):
+class Show(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: ShowId = Field(default_factory=lambda: ShowId(uuid.uuid4()))
@@ -81,6 +82,7 @@ class Show(BaseModel):
 
     continuous_download: bool | None = None
     skipped: bool = False
+    prune_exempt: bool | None = None
     library: str = "Default"
     original_language: str | None = None
 
@@ -89,6 +91,11 @@ class Show(BaseModel):
     content_rating: str | None = None
     genres: list[str] | None = None
     cast: list[str] | None = None
+    # Other names release groups use for the show (``Law and Order SVU``):
+    # searched and accepted like ``name``. The first list is refreshed from the
+    # metadata provider; the second is the user's own and never overwritten.
+    alternative_titles: list[str] | None = None
+    custom_alternative_titles: list[str] | None = None
 
     preferred_quality: list[str] | None = None
     preferred_codec: list[str] | None = None
@@ -100,10 +107,10 @@ class Show(BaseModel):
     downloaded_episode_count: int = 0
     list_progress_status: ProgressStatus = ProgressStatus.none
 
-    seasons: list[Season] = []
+    seasons: list[Season] = Field(default_factory=list)
 
 
-class EpisodeFile(BaseModel):
+class EpisodeFile(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID = Field(default_factory=uuid.uuid4)
@@ -131,7 +138,7 @@ class PublicEpisodeFile(EpisodeFile):
     file_name: str | None = None
 
 
-class PublicEpisode(BaseModel):
+class PublicEpisode(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
     id: EpisodeId
     number: EpisodeNumber
@@ -144,7 +151,7 @@ class PublicEpisode(BaseModel):
     air_date: date | None = None
 
 
-class PublicSeason(BaseModel):
+class PublicSeason(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: SeasonId
@@ -157,7 +164,7 @@ class PublicSeason(BaseModel):
     episodes: list[PublicEpisode]
 
 
-class PublicShow(BaseModel):
+class PublicShow(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: ShowId
@@ -172,6 +179,7 @@ class PublicShow(BaseModel):
     ended: bool = False
     continuous_download: bool | None = None
     skipped: bool = False
+    prune_exempt: bool = False
     status: MediaStatus = MediaStatus.wanted
     library: str
 
@@ -183,6 +191,8 @@ class PublicShow(BaseModel):
     content_rating: str | None = None
     genres: list[str] | None = None
     cast: list[str] | None = None
+    alternative_titles: list[str] | None = None
+    custom_alternative_titles: list[str] | None = None
 
     # Aggregate download progress over wanted (non-skipped) episodes. Always
     # populated. The list endpoint returns these + an EMPTY ``seasons`` so the
@@ -191,7 +201,7 @@ class PublicShow(BaseModel):
     wanted_episode_count: int = 0
     downloaded_episode_count: int = 0
 
-    seasons: list[PublicSeason] = []
+    seasons: list[PublicSeason] = Field(default_factory=list)
 
 
 # List endpoints return the same shape with ``seasons=[]``; alias for OpenAPI clarity.
@@ -205,7 +215,7 @@ class SeasonFilesBatchRequest(BaseModel):
     show_id: ShowId | None = None
 
 
-class SeasonFilesBatchResponse(BaseModel):
+class SeasonFilesBatchResponse(ResponseModel):
     results: dict[str, list[PublicEpisodeFile]] = Field(default_factory=dict)
     errors: dict[str, str] = Field(default_factory=dict)
 

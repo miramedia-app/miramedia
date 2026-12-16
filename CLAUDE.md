@@ -18,31 +18,38 @@
 | Frontend lint + format check | `make frontend-lint` |
 | Frontend bootstrap | `make frontend-bootstrap` |
 | Frontend generate (non-build paths only) | `make frontend-generate` (= `cd web && pnpm run generate`) |
-| OpenAPI regen | `make openapi` (backend must be importable; writes `web/src/lib/api/api.d.ts`) |
+| OpenAPI regen | `make openapi` (backend must be importable; writes `web/public/openapi.json` and the Orval client in `web/src/lib/api/gen/`) |
+| Set app version | `make bump VERSION=X.Y.Z` (only way to change the version; see Release commits below and the developer guide's "Versions and releases") |
 | Dev stack up | `make up` (docker-compose.dev.yaml; `make dev` for watch mode) |
 
-CI uses `UV_PYTHON=3.13` for all backend steps (see `.github/workflows/ci.yml`).
+CI uses `UV_PYTHON=3.13` for all backend steps (see `.github/workflows/ci.yml`). The backend, postgres-integration and frontend jobs live in the reusable `.github/workflows/gates.yml`; CI and the tag-triggered Release workflow both call it, and release image builds need it.
 
 ## Architecture
 
 FastAPI backend in `miramedia/` — per-domain modules: `shows`, `movies`, `torrents`, `indexers`,
-`imports`, `streams`, `subtitles`, `playback`, `watchlists`, `events`, `metadata`, `auth`,
-`notifications`, `requests`, `ops`, `logs`, `settings`, `updates`, `diagnostics`, plus non-routed
+`imports`, `streams`, `subtitles`, `playback`, `encode`, `watchlists`, `events`, `metadata`, `auth`,
+`notifications`, `requests`, `ops`, `logs`, `settings`, `updates`, `diagnostics`, `prune`, plus non-routed
 `core`, `upcoming`, `observability`, `feeds`, `storage`, `viewing_sync`, `scheduler_tasks/`, and
 `background_services.py`. Each routed module follows a router / service / repository split. API
 prefix: `/api/v1/{domain}/` (exceptions: `core` routes at `/api/v1/health`, `/api/v1/features`,
 etc.; `observability` at `/api/v1/analytics`). `diagnostics` consumes `storage` health summaries
-and does not own storage rules. Scheduled tasks in `scheduler_tasks/` compose `feeds` and
+and does not own storage rules. Diagnostics consumes encode queue snapshots and does not own
+encode rules. Scheduled tasks in `scheduler_tasks/` compose `feeds` and
 `viewing_sync`; they do not own those domain rules.
+
+`prune` owns library expiry policy, candidate selection, and native file deletion. It reads
+native `media_watch_state` only; it does not call viewing-sync or external media-server APIs.
 
 Next.js 16 static-export SPA in `web/` — React 19, Tailwind v4, shadcn/ui.
 See `web/CLAUDE.md` (→ `web/AGENTS.md`): read `node_modules/next/dist/docs/` before writing
 any Next code — this version has breaking changes from training data.
 
 Persistence: PostgreSQL 17 + SQLAlchemy ORM + Alembic migrations.
-Background jobs: taskiq scheduler with taskiq-postgresql broker — registration in
-`miramedia/scheduler.py`, task implementations in `miramedia/scheduler_tasks/`, background service
-composition in `miramedia/background_services.py`.
+Background jobs: DBOS (durable Postgres queues and cron schedules, tables in the `dbos` schema) —
+runtime in `miramedia/task_runtime.py`, task catalog and crons in `miramedia/scheduler.py`, task
+implementations in `miramedia/scheduler_tasks/`, background service composition in
+`miramedia/background_services.py`. A job interrupted by a crash runs again from the start, so
+every task must be safe to repeat.
 Config: TOML-based (`config.toml`), loaded via pydantic-settings (`miramedia/config.py`).
 
 ## Hard rules
@@ -61,36 +68,32 @@ Config: TOML-based (`config.toml`), loaded via pydantic-settings (`miramedia/con
     `Migrations / CI`, `Tooling / CI`, `Tests`). Only include sections that apply.
   - Final body line, always present:
     `Bump manifests to X.Y.Z (pyproject, uv.lock, web/package.json, openapi.json).`
-  - Bump the version string to `X.Y.Z` in all four manifests as part of the release commit:
-    `pyproject.toml` (`[project] version`), `uv.lock` (the `name = "miramedia"` entry's
-    `version`), `web/package.json` (`version`), and `web/public/openapi.json` (`info.version`).
-    Verify none still read the old version: `grep -R '<old>' pyproject.toml uv.lock web/package.json web/public/openapi.json`.
+  - Bump the version with `make bump VERSION=X.Y.Z` as part of the release commit. The source is
+    `pyproject.toml` (`[project] version`); the command also writes the copies in `uv.lock`,
+    `web/package.json`, and `web/public/openapi.json`. Never edit a copy by hand:
+    `tests/test_version.py` fails when a copy differs from `pyproject.toml`. The backend reads
+    `pyproject.toml` (`miramedia/version.py`) and the frontend reads `web/package.json`; there is
+    no version env var.
 - Tests must remain DB-free (no live Postgres required to run the suite).
 
 ## Gotchas
 
 - **libtorrent wheel**: cp313 only — CI pins `UV_PYTHON=3.13`; newer interpreters break the install.
-- **Fresh-clone frontend**: `pnpm install --frozen-lockfile` alone is not enough — pnpm 11 blocks
-  postinstall scripts, so `web/.source` (Fumadocs collections) and Next's type declarations are
-  absent. Do NOT rely on `next build` to generate them implicitly: `createMDX` kicks off `init()`
-  **without awaiting it**, so on a clean tree the write races the compile and fails with
-  `Can't resolve 'collections/server'`. Both `web/package.json` scripts therefore generate
-  explicitly first and then set `_FUMADOCS_MDX=1` (Fumadocs' own guard sentinel) to suppress that
-  un-awaited re-init:
-  - `pnpm build` = `fumadocs-mdx && _FUMADOCS_MDX=1 next build` — self-sufficient. `make
-    frontend-build` and Docker just call it; never add a generation step around them.
-  - `pnpm run generate` = `fumadocs-mdx && _FUMADOCS_MDX=1 next typegen` — for non-build paths
-    (`make frontend-generate`, `make tsc`, CI's typecheck-only job).
-
-  Each path runs MDX exactly once. In CI, the `frontend` job runs `pnpm run generate` once and then
-  `test` / `lint` / `format:check` / `typecheck:generated` / `build:generated`; `frontend-e2e` runs
-  `pnpm run generate` once before Playwright; `frontend-smoke-real` runs the self-contained
-  `pnpm build` (which generates internally) before the real smoke suite. Dockerfile and the docs
-  workflow keep calling the self-contained `pnpm build` — never prepend a generate step there.
+- **Fresh-clone frontend**: `tsc` needs Next's generated route types (`PageProps`), which only
+  `next build`, `next dev` or `next typegen` write. Run `make frontend-bootstrap` once per clone;
+  `pnpm run typecheck` (`make tsc`) runs `next typegen` itself. Fumadocs MDX 16 compiles the docs
+  collection inside the bundler (`defineDocs` from `fumadocs-mdx/macro` in `web/src/lib/source.ts`),
+  so there is no generated `.source` folder and no pre-build step: `pnpm build` is plain
+  `next build`.
 - **ty config**: lives in `pyproject.toml` under `[tool.ty]`. Don't bulk-suppress diagnostics in
   new code — fix real bugs, configure stub noise specifically.
 - **YAML folded scalars**: `#` inside a YAML folded/literal block is NOT a comment — it is literal
   text. (Bit us in compose files.)
+- **Owned work and cancellation**: work that must finish even when its caller is cancelled (file
+  deletes, DB rollback, password hashing, shutdown steps) runs in its own task and is awaited with
+  `wait_owned` / `settle_owned` from `miramedia/owned_tasks.py`. Never call `Task.uncancel()`: the
+  cancel count belongs to `asyncio.timeout`, `TaskGroup` or an AnyIO scope. Re-raise the caller's
+  original `CancelledError`, and put a deadline inside owned work that can hang.
 - **Idle-in-transaction**: never hold a DB session open across slow I/O (fan-out HTTP, SSE streams,
   file responses). Call `release_session_before_external_io(db)` before any blocking external call.
 

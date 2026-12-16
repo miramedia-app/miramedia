@@ -4,7 +4,8 @@ import * as React from "react";
 import { FlaskConical, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import apiClient from "@/lib/api/client";
+import { testIntegration } from "@/lib/api/gen/endpoints/system/system";
+import { ApiError } from "@/lib/api/fetch";
 
 type Integration =
   | "smtp"
@@ -41,15 +42,12 @@ export function TestButton({
     if (testing) return;
     setTesting(true);
     try {
-      const { data, error, response } = await apiClient.POST(
-        "/api/v1/system/settings/integrations/{integration}/test",
-        {
-          params: { path: { integration } },
-          body: { config: getConfig() },
-        },
-      );
-      if (error) {
-        if (response.status === 429) {
+      let data;
+      try {
+        data = await testIntegration(integration, { config: getConfig() });
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        if (err.status === 429) {
           toast.error("Rate limited", {
             description: "Too many test requests; try again in a minute.",
           });

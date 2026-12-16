@@ -7,6 +7,29 @@ from collections.abc import Iterable
 from urllib.parse import urlparse
 
 
+def _canonical_https_origin(value: str) -> str | None:
+    """Return a canonical bare HTTPS origin, or None for invalid input."""
+    try:
+        parsed = urlparse(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme.lower() != "https"
+        or not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+    host = f"[{hostname.lower()}]" if ":" in hostname else hostname.lower()
+    authority = host if port in (None, 443) else f"{host}:{port}"
+    return f"https://{authority}"
+
+
 def is_allowed_mirror_origin(origin: str, mirrors: Iterable[str]) -> bool:
     """True when ``origin`` is an https URL whose origin is in ``mirrors``.
 
@@ -14,11 +37,22 @@ def is_allowed_mirror_origin(origin: str, mirrors: Iterable[str]) -> bool:
     set — a malicious mirror must not be able to steer detail fetches to an
     arbitrary host.
     """
-    parsed = urlparse(origin)
-    if parsed.scheme != "https":
+    normalized = _canonical_https_origin(origin)
+    if normalized is None:
         return False
-    normalized = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
-    return normalized in {m.rstrip("/") for m in mirrors}
+    return normalized in {
+        candidate
+        for mirror in mirrors
+        if (candidate := _canonical_https_origin(mirror)) is not None
+    }
+
+
+def response_origin(response: object, fallback: str) -> str:
+    """Return the final response origin, or a slash-trimmed fallback."""
+    parsed = urlparse(str(getattr(response, "url", "")))
+    if parsed.scheme and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return fallback.rstrip("/")
 
 
 class MirrorPreference:

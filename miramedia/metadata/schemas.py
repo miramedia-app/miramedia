@@ -1,10 +1,9 @@
-from pydantic import BaseModel
-
+from miramedia.core.schemas import ResponseModel
 from miramedia.movies.schemas import MovieId
 from miramedia.shows.schemas import ShowId
 
 
-class MetaDataProviderSearchResult(BaseModel):
+class MetaDataProviderSearchResult(ResponseModel):
     poster_path: str | None
     overview: str | None
     name: str

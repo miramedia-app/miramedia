@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { LoadingBar } from "@/components/loading-bar";
-import apiClient from "@/lib/api/client";
+import { ApiError } from "@/lib/api/fetch";
+import { registerRegister } from "@/lib/api/gen/endpoints/auth/auth";
 import { useQueryClient } from "@tanstack/react-query";
 import { handleOauth } from "@/lib/auth";
 
@@ -29,16 +30,20 @@ export function SignupCard({ oauthProviderNames }: { oauthProviderNames: string[
     setErrorMessage("");
     setSuccessMessage("");
     try {
-      const { response } = await apiClient.POST("/api/v1/auth/register", {
-        body: {
+      let registered = true;
+      try {
+        await registerRegister({
           email,
           password,
           is_active: null,
           is_superuser: null,
           is_verified: null,
-        },
-      });
-      if (response.ok) {
+        });
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        registered = false;
+      }
+      if (registered) {
         const msg = "Registration successful! Please login.";
         setSuccessMessage(msg);
         toast.success(msg);

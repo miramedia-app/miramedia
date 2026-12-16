@@ -8,8 +8,9 @@ from datetime import UTC, datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+import miramedia.database as database
 from miramedia.config import MiraMediaConfig
-from miramedia.database import background_engine, get_engine
+from miramedia.database import get_engine
 from miramedia.database.config import DbConfig
 from miramedia.diagnostics.schemas import (
     DiagnosticsDatabase,
@@ -145,7 +146,7 @@ def collect_pool_snapshots() -> list[DiagnosticsDatabasePool]:
     pools: list[DiagnosticsDatabasePool] = []
     for name, eng in (
         ("request", _request_engine()),
-        ("background", background_engine),
+        ("background", database.background_engine),
     ):
         snap = _pool_snapshot(name, eng)
         if snap is not None:
