@@ -21,6 +21,8 @@ apply must be on. In the **Prune Settings** card on the Libraries tab, the
 **Automatic Prune** switch is `enabled` and **Delete files** is `apply`. The
 **Preview** section shows the current selection and the last run.
 
+![Prune preview with the size and selection reason for each movie](../../screenshots/prune.png)
+
 <Callout type="warn">
 
 When apply is on, the native prune action deletes files from disk. There is
@@ -106,7 +108,7 @@ not change this state. MiraMedia does not delete database title records.
 
 Named libraries, default movie/show directories, and naming templates are
 edited on **System → Settings → Libraries**. Their file keys remain under
-`[misc]`; Prune is its own `[prune]` section. See [Libraries](libraries).
+`[misc]`; Prune is its own `[prune]` section. See [Libraries](/docs/configuration/libraries).
 
 External Jellyfin, Plex, or Emby servers are not called by Prune. If they
 use the same folders, they can detect removed files on their next scan.

@@ -11,13 +11,15 @@ disk, whether the strongest candidate is imported automatically, and whether
 unmatched directories are augmented with metadata-provider search results.
 For the click-by-click UI, see [Imports](/docs/user-guide/importing-media).
 
+![Library scan interval, automatic import threshold, and provider matching](../../screenshots/import-settings.png)
+
 ## Automatic library scan
 
 - `auto_scan_enabled` — periodic background scan. Default `false`. Disabled
   scans still run on demand from the **Scan** button in the UI.
 - `auto_scan_interval_hours` — interval. Default `6`.
 
-The scan walks every configured [library](libraries) root, climbs above
+The scan walks every configured [library](/docs/configuration/libraries) root, climbs above
 season folders, honors `.mmignore` markers and remembered ignore paths, and
 feeds [Imports](/docs/user-guide/importing-media). It never touches the
 Movies / Shows pages.
@@ -37,7 +39,7 @@ threshold.
 ## Provider matching
 
 When a scanned directory has no strong existing-library match, MiraMedia can
-query the configured [metadata providers](metadata) by the detected
+query the configured [metadata providers](/docs/configuration/metadata) by the detected
 name/year and surface the results as pickable candidates.
 
 - `provider_search_on_scan` — enable provider matching. Default `true`.
@@ -52,7 +54,7 @@ These live in `[misc]`, not `[imports]`, but govern the same import surface:
   is at or above this value, the **Import** button on a scan row is rendered
   as the primary action; below it, Import is still available but rendered as
   secondary so you think twice. Default `0.8`. See
-  [Paths & Naming](paths-and-naming).
+  [Paths & Naming](/docs/configuration/paths-and-naming).
 - `misc.import_sweep_interval_minutes` — how often finished downloads are
   swept and imported (and due failures retried). Default `5`.
 - `misc.cleanup_after_import` — remove a torrent from the download client,

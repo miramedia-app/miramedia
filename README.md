@@ -17,6 +17,7 @@
   </p>
 </div>
 
+![MiraMedia dashboard with library counts and two rows of silent film and serial posters](web/content/screenshots/dashboard.jpg)
 
 MiraMedia is the modern, easy-to-use successor to the fragmented "Arr" stack. Manage, discover, and automate your TV and movie collection in a single, simple interface.
 
@@ -54,16 +55,93 @@ get started. Plug in external services later if you want them.
 - Optional library prune (off by default) with a preview before file deletion
 
 **Playback & extras**
+- Personal watchlists, Watch Next, an upcoming release calendar, and saved playback progress
 - In-browser streaming (original-file HTTP range playback, with WebCodecs/Mediabunny fallback when native decode fails)
 - Subtitle management via native search (subliminal + first-party subdl/subsource/yifysubtitles, vendored keyless plugins, or optional Bazarr); SRT auto-converted to WebVTT for playback
 - Optional media request system (native fulfillment and/or forward to Overseerr/Jellyseerr)
 
 **Operations**
+- System status for storage, database connections, scheduled tasks, and notification delivery
 - OAuth/OIDC + email-password auth, dashboard-managed superusers
 - Notifications: email, Pushover, Gotify, Ntfy
 - Database-backed system logs with filtering, viewable in-app
 - In-app update checks for new releases; applying updates is done on the host with Docker Compose
 - Designed to be deployed with Docker
+
+## Screenshots
+
+The demo library uses [films and artwork in the U.S. public domain](web/content/docs/screenshot-sources.mdx).
+Accounts, requests, and activity are examples.
+
+<details>
+<summary>Movie library</summary>
+
+![Movie library sorted by title with posters for four silent films](web/content/screenshots/movies.jpg)
+
+</details>
+
+<details>
+<summary>Episodes and download status</summary>
+
+![The Exploits of Elaine with six downloaded episodes and eight wanted episodes](web/content/screenshots/episodes.jpg)
+
+</details>
+
+<details>
+<summary>Watchlists</summary>
+
+![Silent film night watchlist with two movies and three serials](web/content/screenshots/watchlist.jpg)
+
+</details>
+
+<details>
+<summary>Browser playback</summary>
+
+![The browser player paused on a train scene in The Great Train Robbery](web/content/screenshots/player.jpg)
+
+</details>
+
+<details>
+<summary>Search results and scores</summary>
+
+![Four releases of The Great Train Robbery with quality, size, seeder count, and score](web/content/screenshots/search.jpg)
+
+</details>
+
+<details>
+<summary>Requests</summary>
+
+![Requests grouped by pending, approved, downloading, and downloaded status](web/content/screenshots/requests.png)
+
+</details>
+
+<details>
+<summary>Library scans and imports</summary>
+
+![Library scan results with suggested matches, confidence scores, and Import buttons](web/content/screenshots/imports.png)
+
+</details>
+
+<details>
+<summary>Encode queue</summary>
+
+![The Circus encoding with three pending episodes and two completed jobs](web/content/screenshots/encodes.png)
+
+</details>
+
+<details>
+<summary>Libraries and naming</summary>
+
+![Separate Serials and Silent cinema libraries with folder and filename templates](web/content/screenshots/libraries.png)
+
+</details>
+
+<details>
+<summary>Release scoring</summary>
+
+![Scoring filters and quality rules for 4K, 1080p, 720p, and SD releases](web/content/screenshots/scores.png)
+
+</details>
 
 ## Quick Start
 

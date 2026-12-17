@@ -62,6 +62,8 @@ simply fail to fetch.
 Solves are serialized per domain (one browser at a time). Other in-flight
 requests for the same domain wait for and reuse the cached session.
 
+![Cloudflare settings with the native solver, browser options, and timeouts](../../screenshots/cloudflare.png)
+
 ## Solver backends
 
 Set `solver` in `[cloudflare]` to pick how a fresh `cf_clearance` is earned.

@@ -37,7 +37,7 @@ At least one feed source must be enabled and reachable:
 | Prowlarr | Indexers listed by that Prowlarr instance |
 | Native Torznab | Enabled indexer **sites** whose type is `torznab` (custom Torznab endpoints, not HTML scrapers such as YTS / EZTV) |
 
-See [Indexers](indexers). Native scrapers are **not** feed sources.
+See [Indexers](/docs/configuration/indexers). Native scrapers are **not** feed sources.
 
 ## Max-age and watermarks
 
@@ -71,11 +71,13 @@ There is no operator UI for feed rows. Use:
   `feed_poll_abandoned`.
 - Prometheus (`GET /api/v1/metrics`) — `feed_items_seen`,
   `feed_items_unmatched`, `feed_would_grab`, `feed_poll_errors`. Superuser
-  by default; see [Logging](logging) and
+  by default; see [Logging](/docs/configuration/logging) and
   [Performance Tuning](/docs/advanced-features/performance#observability).
 - **System → Status → Scheduled Tasks** — the
   `observe_release_feeds_task` cron. That tab does **not** show per-item
   decisions.
+
+![Expanded feed decision with the indexer, score, and would_grab result](../../screenshots/release-feeds.png)
 
 <Callout type="info">
 

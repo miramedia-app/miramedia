@@ -10,15 +10,27 @@ Account avatar (bottom of sidebar) → **My Account**
 
 - **Change Email** — current email shown, enter a new one.
 - **Change Password** — new + confirm (mismatch is flagged).
-- One **Save Changes** button applies both.
+- Select **Save** to apply both changes.
+
+![Account settings for email, password, viewing activity, and API tokens](../../screenshots/account.png)
+
+### Viewing activity
+
+To clear watched status and playback progress, select **Delete** under
+**Viewing activity** and confirm. Your [watchlists](/docs/user-guide/watchlists)
+stay in place.
 
 ### API tokens
 
-Same page: create, list, and revoke personal API tokens. Creating a token
-requires choosing scopes. Use a token for scripting against the
-[API](/docs/api-reference) instead of your password. See
-[API tokens](/docs/configuration/authentication#api-tokens) for the
-default-deny model and the supported scopes.
+Select **Add Token** to give a script access to the [API](/docs/api-reference).
+Enter a name and select only the [scopes](/docs/configuration/authentication#scopes)
+the script needs. For example, a catalog reader needs only `library:read`.
+You can also set an expiry date.
+
+![Create API Token with only the library read scope selected for a silent film catalog](../../screenshots/api-token.png)
+
+Select **Create** and save the token in a secure place. MiraMedia shows it
+only once. Revoke the token on this page when you no longer need it.
 
 ## Notifications
 
@@ -34,6 +46,10 @@ timestamp.
 means the in-app provider is off. Configure providers in
 [Notifications](/docs/configuration/notifications).
 
+![Read and unread notifications for requests and imported movies and episodes](../../screenshots/notifications.png)
+
 ## Theme
 
-The account menu has a light/dark theme toggle ("Light Mode" / "Dark Mode").
+Open the account menu and select **Light Mode** or **Dark Mode**.
+
+![Account menu with the Light Mode option below Support](../../screenshots/account-menu.png)

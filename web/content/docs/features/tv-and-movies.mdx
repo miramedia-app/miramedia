@@ -7,13 +7,17 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 ## Tracking model
 
-TV is tracked as **Show → Season → Episode → file**. Movies are **Movie →
-file**. When you add a title, MiraMedia pulls its metadata (cast of
-seasons/episodes for TV) and figures out what's missing.
+MiraMedia tracks TV as **Show → Season → Episode → file** and movies as
+**Movie → file**. When you add a title, MiraMedia gets its metadata and
+checks which files are missing.
+
+![Shows library with episode counts for three silent serials](../../screenshots/shows.jpg)
 
 Every show and movie belongs to a [library](/docs/configuration/libraries),
 which determines its folder root and which [scoring rule
 sets](/docs/configuration/scoring) apply.
+
+![The Exploits of Elaine with six downloaded episodes and eight wanted episodes](../../screenshots/episodes.jpg)
 
 ## Continuous download
 
@@ -55,7 +59,9 @@ deletion. See [Library pruning](/docs/configuration/prune).
 From a show or movie page you can search indexers directly and pick a
 specific release, or add a magnet/.torrent file from **Torrents → Add
 Torrent** (superuser) and link it to the right media. See
-[Downloads & Imports](downloads-and-imports).
+[Downloads & Imports](/docs/features/downloads-and-imports).
+
+![The Great Train Robbery with an imported file and a Play button](../../screenshots/movie.jpg)
 
 ## Watchlists and progress
 

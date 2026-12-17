@@ -15,6 +15,8 @@ Enable at most one BitTorrent client and at most one Usenet client at a time.
 
 </Callout>
 
+![Download paths, automatic downloads, and native client speed limits](../../screenshots/download-client.png)
+
 ## Native client (`[torrents.native]`)
 
 A built-in libtorrent client. DHT and local peer discovery are enabled and
@@ -26,7 +28,7 @@ resume data is persisted, so downloads survive restarts.
 - `max_download_rate` / `max_upload_rate` — KB/s, `0` = unlimited.
 
 It downloads into `misc.incomplete_torrent_path` (if set) and moves finished
-data to the completed path. See [Paths & Naming](paths-and-naming).
+data to the completed path. See [Paths & Naming](/docs/configuration/paths-and-naming).
 
 `docker-compose.dev.yaml` intentionally publishes `6891` so the native
 client does not collide with the development-profile qBittorrent mapping.
@@ -50,7 +52,9 @@ If you change `listen_port_start`, update the published port in
 - `category_save_path` — save path for that category, as seen **from
   qBittorrent's container**. If you set this, the same directory must be
   inside `misc.torrent_directory` from MiraMedia's side. See
-  [qBittorrent Category](../advanced-features/qbittorrent-category).
+  [qBittorrent Category](/docs/advanced-features/qbittorrent-category).
+
+![qBittorrent settings with the MiraMedia category and its download directory](../../screenshots/qbittorrent.png)
 
 ## Transmission (`[torrents.transmission]`)
 
@@ -60,6 +64,8 @@ If you change `listen_port_start`, update the published port in
 - `path` — RPC path. Usually `/transmission/rpc`.
 - `https_enabled` — default `true`.
 - `username` / `password` — RPC credentials.
+
+![Transmission settings with the RPC path, port, and HTTPS switch](../../screenshots/transmission.png)
 
 ## SABnzbd (`[torrents.sabnzbd]`)
 
@@ -71,6 +77,8 @@ age rather than seeders.
 - `port` — API port. Default `8080`.
 - `api_key` — from SABnzbd → General → API Key.
 - `base_path` — API base path, usually `/api`.
+
+![SABnzbd settings with host, port, API key field, and base path](../../screenshots/sabnzbd.png)
 
 ## Example
 

@@ -39,3 +39,8 @@ manual migration step for the Docker deployment.
 The background scheduler (DBOS) stores its queue and cron tables in the
 `dbos` schema of this same database. MiraMedia creates that schema. Do not
 share it with another application.
+
+Open **System → Status → Database** to check the server, connection pools,
+and largest tables.
+
+![PostgreSQL status with database size, connections, pools, and table sizes](../../screenshots/database.png)

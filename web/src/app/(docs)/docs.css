@@ -7,6 +7,11 @@
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 
+/* Keep long configuration keys inside the heading on narrow screens. */
+article :is(h2, h3, h4) code {
+  overflow-wrap: anywhere;
+}
+
 :root {
   --color-fd-background: var(--background);
   --color-fd-foreground: var(--foreground);

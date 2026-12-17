@@ -1,13 +1,11 @@
 ---
-title: Overview
+title: Dashboard and navigation
 description: "A task-oriented tour of the dashboard — what you click to get things done."
 ---
 
-This section is the day-to-day user guide: how to navigate, add media, get
-it downloaded, recover broken imports, play files, and (for admins) run the
-system. For _why_ things work the way they do, see
-[How It Works](/docs/features); for settings, see
-[Configuration](/docs/configuration).
+Use the dashboard to find titles, resume playback, and open your library.
+See [How It Works](/docs/features) for an overview of the features and
+[Configuration](/docs/configuration) for server settings.
 
 ## Logging in
 
@@ -16,35 +14,60 @@ with email + password, or with an OIDC provider button if configured. The
 first-ever account is the bootstrap admin printed in the container log — log
 in and change the password under **My Account**.
 
+For registration, activation, or a lost password, see
+[Sign in and recover access](/docs/user-guide/sign-in).
+
 ## The dashboard layout
 
-A left **sidebar** holds navigation; the top of each page shows a breadcrumb
-and a sidebar toggle.
+![MiraMedia dashboard with library counts and two rows of silent film and serial posters](../../screenshots/dashboard.jpg)
 
-| Sidebar item                              | Who sees it                    | Purpose                                    |
-| ----------------------------------------- | ------------------------------ | ------------------------------------------ |
-| **Dashboard**                             | everyone                       | Stats, trending, import alerts             |
-| **Shows**                                 | everyone                       | Your TV library                            |
-| **Movies**                                | everyone                       | Your movie library                         |
-| **Requests**                              | everyone (if requests enabled) | Submit / review requests                   |
-| **Torrents**                              | superuser                      | All active downloads + manual add          |
-| **Imports**                               | superuser                      | Fix failed/unmatched imports, library scan |
-| **System ▸ Users/Indexers/Settings/Logs** | superuser                      | Administration                             |
+**Trending Shows** and **Trending Movies** suggest titles to add or request.
+Select **View** to open a title in your library. If you pause a video,
+[Continue Watching](/docs/configuration/playback) lets you resume it.
+
+Superusers can select a count to open the corresponding list. If an import
+needs attention, select **Review** to open [Imports](/docs/user-guide/importing-media).
+
+Use the **sidebar** to switch pages. The button beside the breadcrumb
+opens or closes the sidebar.
+
+| Sidebar item | Who sees it | Purpose |
+| --- | --- | --- |
+| **Dashboard** | Everyone | Recommendations and playback progress |
+| **Shows** and **Movies** | Everyone | [Browse and filter the library](/docs/user-guide/adding-shows-and-movies) |
+| **Watchlists** | Everyone when enabled | [Custom lists, Watch Next, and Upcoming](/docs/user-guide/watchlists) |
+| **Requests** | Everyone when enabled | [Submit or review requests](/docs/user-guide/requesting-media) |
+| **Torrents** | Superusers | [Check downloads and add torrents](/docs/user-guide/searching-and-downloading) |
+| **Imports** | Superusers | [Scan folders and resolve imports](/docs/user-guide/importing-media) |
+| **Encodes** | Superusers when enabled | [Check and control the encode queue](/docs/features/encode) |
+| **System** | Superusers | [Users, Indexers, Settings, Status, and Logs](/docs/user-guide/admin-tasks) |
 
 The **bell** icon (top of sidebar, if notifications are enabled) opens
 notifications. The **account avatar** at the bottom opens a menu: My Account,
 Documentation, Support, light/dark theme toggle, Log Out.
 
+## On a phone
+
+Use the bottom tabs for **Home**, **Shows**, and **Movies**. The fourth tab
+opens **Watchlists** or, when watchlists are off, **Torrents**. Tap **More**
+to open the sidebar. Swipe across a row of posters to see more titles.
+
+<details>
+<summary>Mobile dashboard</summary>
+
+![Mobile dashboard with the Home, Shows, Movies, Watchlists, and More tabs](../../screenshots/mobile-dashboard.jpg)
+
+</details>
+
 ## What a new install looks like
 
-With nothing added yet: the Shows/Movies lists say "No TV shows added yet.",
-the Dashboard shows trending carousels (and zeroed stat cards for admins),
-and Torrents/Imports are empty with a hint. Start by
-[adding a show or movie](adding-shows-and-movies).
+A new library has no shows or movies. The dashboard still shows
+recommendations. All four counts start at zero for administrators.
+Start by [adding a show or movie](/docs/user-guide/adding-shows-and-movies).
 
 ## Regular user vs. superuser
 
 Adding media directly, downloading, and all system pages are
 **superuser-only**. Regular users browse, play, and (if enabled)
 **Request** media for an admin to approve. See
-[Requesting media](requesting-media).
+[Requesting media](/docs/user-guide/requesting-media).

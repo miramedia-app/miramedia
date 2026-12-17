@@ -9,10 +9,12 @@ Indexers are where MiraMedia finds release candidates. It can query its
 **built-in native indexer**, Prowlarr, and Jackett — all at once — and merges
 the results. One failing provider never breaks a search.
 
-Scoring (which candidate wins) is a separate topic: see [Scoring](scoring).
+Scoring (which candidate wins) is a separate topic: see [Scoring](/docs/configuration/scoring).
 An opt-in **observe-only** poller can watch Jackett, Prowlarr, and native
 Torznab recent-search feeds without grabbing — see
-[Release feeds](release-feeds).
+[Release feeds](/docs/configuration/release-feeds).
+
+![Indexer settings for native search, Prowlarr, and Jackett](../../screenshots/indexer-settings.png)
 
 ## Shared settings (`[indexers]`)
 
@@ -22,9 +24,9 @@ Torznab recent-search feeds without grabbing — see
 - `min_size_mb` / `max_size_mb` — hard size gates in MB (`0` = no limit on
   that side). Results outside the range are dropped before scoring.
 - `preferred_languages` / `rejected_languages` — language scoring (see
-  [Scoring](scoring)).
+  [Scoring](/docs/configuration/scoring)).
 - `recency_bonus` / `recency_decay_days` — boost recent releases (see
-  [Scoring](scoring)).
+  [Scoring](/docs/configuration/scoring)).
 
 ## Native indexer (`[indexers.native]`)
 
@@ -53,7 +55,7 @@ shipped `config.example.toml`. Ships with sixteen preloaded sites:
 1337x, EXT and Uindex are Cloudflare-protected: their search pages currently
 answer plain HTTP with a Cloudflare challenge. They ship enabled, but they
 return results only when a Cloudflare solver is configured (see
-[Cloudflare Bypass](cloudflare)). Without one, disable them from
+[Cloudflare Bypass](/docs/configuration/cloudflare)). Without one, disable them from
 **System → Indexers** to skip the wasted requests.
 
 Knaben searches many public trackers at once (including The Pirate Bay,
@@ -113,6 +115,8 @@ cloudflare_protected = false
 # categories_tv = "5000"     # Torznab TV category id
 # categories_movies = "2000" # Torznab movie category id
 ```
+
+![Custom indexers with priorities, supported media types, and health indicators](../../screenshots/indexers.png)
 
 ## Prowlarr (`[indexers.prowlarr]`)
 

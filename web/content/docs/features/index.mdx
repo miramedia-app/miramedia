@@ -3,19 +3,41 @@ title: Overview
 description: "The pipelines behind MiraMedia — in plain terms, with pointers to the settings that control them."
 ---
 
-These pages explain the _behavior_: how a show goes from "added" to "on disk",
-how candidates are chosen, how broken imports recover, and how the supporting
-features fit together. For the exact knobs, each page links to the relevant
-[Configuration](/docs/configuration) reference.
+Follow a title from discovery to playback. For server settings and default
+values, see [Configuration](/docs/configuration).
 
-- **[TV & Movies](tv-and-movies)** — tracking, continuous download, libraries.
-- **[Search & Scoring](search-and-scoring)** — indexers → candidates → the
-  winner.
-- **[Downloads & Imports](downloads-and-imports)** — the download client, the
-  import pipeline, and Imports.
-- **[Streaming](streaming)** — in-browser playback and subtitles.
+![MiraMedia dashboard with library counts and two rows of silent film and serial posters](../../screenshots/dashboard.jpg)
+
+## Browse and watch
+
+- **[Dashboard](/docs/user-guide)** — recommendations, library counts, import alerts, and mobile navigation.
+- **[TV & Movies](tv-and-movies)** — track titles, [filter the library](/docs/user-guide/adding-shows-and-movies#sorting-and-finding-existing-media), and download missing episodes.
+- **[Streaming](streaming)** — play files in the browser, resume playback, and select [subtitles](/docs/configuration/subtitles).
+- **[Watchlists](/docs/user-guide/watchlists)** — private lists, Watch Next, and the release calendar.
 - **[Requests](requests)** — user requests and automatic fulfillment.
-- **[Encodes](encode)** — the native library encode queue and its status.
+
+## Manage a library
+
+- **[Libraries](/docs/configuration/libraries)** — choose storage folders, [file names](/docs/configuration/paths-and-naming), and [metadata providers](/docs/configuration/metadata).
+- **[Search & Scoring](search-and-scoring)** — search [indexers](/docs/configuration/indexers) and check why a release ranked first.
+- **[Downloads & Imports](downloads-and-imports)** — choose a [download client](/docs/configuration/download-clients), scan existing files, and recover failed imports.
+- **[Encodes](encode)** — preview conversions and manage the encode queue.
 - **[Library pruning](/docs/configuration/prune)** — age, play-count, and
   disk-space deletion. Off by default.
-- **[Users & Auth](users-and-auth)** — sessions, superusers, OIDC.
+
+## Accounts and administration
+
+- **[Users & Auth](users-and-auth)** — [sign in or recover access](/docs/user-guide/sign-in), manage users, and set up OpenID Connect.
+- **[Notifications](/docs/user-guide/account-and-notifications#notifications)** — read and manage alerts.
+- **[System status](/docs/user-guide/admin-tasks#system--status)** — storage, database, queues, and delivery checks.
+- **[System logs](/docs/user-guide/admin-tasks#system--logs)** — filter, follow, and export activity.
+- **[Updates](/docs/configuration/updates)** — check for new releases and update the server.
+
+## Optional pilots
+
+Configure these features in the server configuration file. Check **System →
+Logs** for results.
+
+- **[Quality upgrades](/docs/configuration/quality-upgrades)** — look for better movie releases and keep existing files.
+- **[Release feeds](/docs/configuration/release-feeds)** — record new releases for review without starting downloads.
+- **[Viewing sync](/docs/configuration/viewing-sync)** — compare Jellyfin viewing activity with local progress in a dry run.

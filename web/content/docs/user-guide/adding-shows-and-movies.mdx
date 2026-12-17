@@ -11,20 +11,36 @@ import { Callout } from "fumadocs-ui/components/callout";
    button. (Shortcut: hover the sidebar item and click **+**.)
 2. The add page opens with **trending** results pre-loaded. Type in
    _"Search for a show…"_ / _"Search for a movie…"_ to look something up.
-3. Each result card shows poster, year, rating, and an action:
-   - **Add** — (superuser) creates it and jumps to its detail page.
+3. Each result card shows the title, available metadata, and an action:
+   - **Add** — starts adding the title to your library (superusers only).
    - **View** — it's already in your library; opens the detail page.
-   - **Request** — (regular users, if requests enabled) submits a request
-     instead. See [Requesting media](requesting-media).
+   - **Request** — opens a request form for regular users when requests
+     are enabled. See [Requesting media](/docs/user-guide/requesting-media).
 
-After adding, you land on the [detail page](managing-a-show) where you trigger
-downloads.
+![Movie recommendations with Add for The Phantom of the Opera and View for movies already in the library](../../screenshots/add-movie.jpg)
+
+<details>
+<summary>Add a show</summary>
+
+![Show recommendations with Add for Mystery of the Double Cross and The Perils of Pauline](../../screenshots/add-show.jpg)
+
+</details>
+
+Once the title appears in your library, select **View** to open its
+[detail page](/docs/user-guide/managing-a-show) and start a download.
 
 ## Sorting and finding existing media
 
-On the Shows/Movies list: a search box ("Search shows…") filters your
-library, and a sort dropdown offers Name / Year / Rating, ascending or
-descending. Click **View** on a poster to open it.
+In **Shows** or **Movies**, select the search field. Type a title or choose
+a filter. Use **Status** to find missing movies or unfinished shows. Shows
+also have an **Airing** filter. **Genre** and **Decade** appear when the
+metadata is available. **Library** appears if you have multiple libraries.
+
+![The movie search field with the Status, Genre, and Decade filters open](../../screenshots/library-filters.jpg)
+
+Sort by name, year, or rating. Select **View** under a poster to open the title.
+
+![Movie library sorted by title with posters for four silent films](../../screenshots/movies.jpg)
 
 <Callout type="info">
 

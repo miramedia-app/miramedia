@@ -15,13 +15,15 @@ The settings page has a **left vertical tab sidebar** with fifteen sections:
 Libraries, Playback, Watchlists, Encodes, Requests, Notifications,
 Authentication**. A search box filters fields across all tabs.
 
+![General settings for the frontend address, timezone, log retention, and storage paths](../../screenshots/general.png)
+
 ### Editing flow
 
 - Each overridden field gets an **`overridden`** badge (hover for the default
   value) and a small reset icon that resets just that field.
 - Dirty tabs are marked with a coloured dot next to the tab label.
-- Toolbar: **Save Settings (N)** (N = count of dirty sections), an "N unsaved
-  section(s)" badge, **Reset All**, **Export**, **Import**.
+- The toolbar shows the number of unsaved sections. Select **Save** to
+  apply changes. You can also select **Reset All**, **Export**, or **Import**.
 - **Import** asks via a confirm dialog: **OK** = replace all overrides with
   the file, **Cancel** = merge. Toast confirms `Settings imported (replace)`
   or `(merge)`.
@@ -124,17 +126,24 @@ badge on your own row), **Role**, **Last login**, **Verified**, **Status**
 (Active / Inactive). Facets: Role (Admin / Regular), Status, Verified.
 Group-by: Role / Status / Verified.
 
-- **Invite User** — email + "Grant admin privileges" switch. Creates a
-  verified user with a random password and emails them a reset link.
+![System users grouped by role with verification and account status](../../screenshots/users.png)
+
+- **Invite** — enter an email and select **Send Invite**. This creates a
+  verified account with a random password. To send the reset link, enable
+  [password resets](/docs/configuration/authentication) and configure
+  [email delivery](/docs/configuration/notifications#smtp-notificationssmtp_config).
 - **Add User** — email, password, **Active** / **Verified** / **Admin**
-  switches; submit button **Create User**.
-- Per row: **Send password reset** (key icon), **Edit** (True/False radios
-  for Verified/Active/Admin, email, optional new password — "Keep empty to
-  not change the password"; **Save** is a red destructive button), `⋮` →
-  **Delete**.
+  switches. Select **Save**.
+- Select **Edit** to change the email or the **Active**, **Verified**, and
+  **Admin** switches. Leave **Password** empty to keep the current password.
+  Select **Save** to apply the changes.
+- Use **Send password reset** to email a reset link, or `⋮` → **Delete**
+  to remove the account.
 - Bulk: **Activate** / **Deactivate**.
 - Your own row has no action buttons and can't be selected — prevents
   self-lockout.
+
+![Edit User with the Active and Verified switches on and Admin off](../../screenshots/edit-user.png)
 
 ## System → Indexers
 
@@ -144,6 +153,8 @@ Columns: **Name** (Cloudflare-protected sites show a shield icon), **URL**
 **Priority** (numeric, default 100), **Supports** (Shows / Movies badges),
 **Health** (Healthy / Failed pill with last-test timestamp tooltip),
 **Status** (enabled / disabled).
+
+![Custom indexers with priorities, supported media types, and health indicators](../../screenshots/indexers.png)
 
 Actions: Add / edit a site, **Test** connectivity, toggle enabled, set
 priority, manage mirror URLs. Preloaded sites can be disabled or edited but
@@ -200,6 +211,8 @@ audit time."**) plus **Integrity audit on/off · interval Nh**.
 - **"Missing files are shown on title pages and in row detail when a
   directory is readable."** Missing is not a summary card.
 
+![Storage status with library space, file health counts, and imported titles](../../screenshots/storage.png)
+
 File list columns: **Title**, **Type** (Show / Movie), **State**,
 **Quality**. Search: **"Search titles…"**. Facets: **State** (Corrupt, Not
 hashed, Orphaned, Pending, Healthy) and **Type** (Show, Movie). Pagination:
@@ -226,6 +239,8 @@ Stat cards: **Database size**, **Connections** (footer: counts by state, or
 (`N checked out · overflow N`, or **"Engine not initialized"** / **—**
 when unknown).
 
+![PostgreSQL status with database size, connections, pools, and table sizes](../../screenshots/database.png)
+
 Table list columns: **Table**, **Total**, **Data**, **Indexes**, **Rows**
 (estimated; **—** when unknown). Search: **"Search tables…"**. Empty:
 **"No table sizes"** / **"Table sizes are unavailable until PostgreSQL
@@ -250,6 +265,8 @@ Stat cards: **Background queue** and **Interactive queue** (footer:
 **Waiting messages**; **—** when the depth is unknown — never coerced to
 0).
 
+![Worker health, queue counts, and schedules for automated library tasks](../../screenshots/scheduled-tasks.png)
+
 Task list columns: **Task**, **Schedule**, **Cron**, **Queued** (**—** when
 unknown), **Lane**. Search: **"Search tasks…"**. Empty: **"No scheduled
 tasks"** / **"The scheduler catalog is empty."** No pagination.
@@ -266,11 +283,15 @@ means the provider took the message. It is not a read receipt. A suppressed
 duplicate was not sent. A disabled provider shows a **Disabled** pill. A
 failed load hides any earlier report and offers **Retry**.
 
+![Notification delivery status for four providers and a suppressed duplicate](../../screenshots/notification-delivery.png)
+
 ### Encodes status
 
 The **Encodes** status tab is a read-only snapshot of queue state and
 job progress. It has no queue controls. Use the **Encodes** page for scan,
 pause/resume, cancel, and retry actions.
+
+![Read-only encoder status with one running job and three pending jobs](../../screenshots/encode-status.png)
 
 ### Blocked releases
 
@@ -280,12 +301,16 @@ payload**, and **No video files**. **Unblock** makes the release eligible
 again. It does not start a search or a download. Search: **"Search blocked
 releases…"**. Empty: **"No blocked releases."**
 
+![Blocked releases with reasons and an Unblock action for each row](../../screenshots/blocked-releases.png)
+
 ### Ignored imports
 
 Folders on this list are skipped by every library scan. **Stop ignoring**
 lets the folder appear on the Imports page after the next scan. It does not
 start a scan or an import. Search: **"Search ignored imports…"**. Empty:
 **"No ignored imports"**.
+
+![Folders excluded from library scans with a Stop ignoring action](../../screenshots/ignored-imports.png)
 
 ## Encodes
 
@@ -296,12 +321,16 @@ and **Pause** or **Resume** to control the queue. Filter by **Status**
 or on the selection. Native encoding is off by default; see
 [Library encodes](/docs/configuration/encode) before enabling it.
 
+![The Circus encoding with three pending episodes and two completed jobs](../../screenshots/encodes.png)
+
 ## System → Logs
 
 Paginated activity-log viewer over the database-backed `miramedia.*` log,
 written by a background handler — the fastest place to diagnose issues without
 shell access. Filter by **level**, **module**, **search text**, and **date
 range**, and optionally **group by** level or module.
+
+![System logs with timestamps, levels, modules, and messages](../../screenshots/logs.png)
 
 - **Follow** — toggles a 3-second auto-refresh to tail new records live.
 - **Export** — downloads the current filtered view as newline-delimited JSON.

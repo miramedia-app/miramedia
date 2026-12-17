@@ -9,6 +9,8 @@ After indexers return candidates, MiraMedia filters and scores them, then
 picks the highest scorer. This is the equivalent of Sonarr/Radarr Quality,
 Custom, and Release profiles — but as transparent additive scoring.
 
+![Scoring filters and quality rules for 4K, 1080p, 720p, and SD releases](../../screenshots/scores.png)
+
 ## The pipeline
 
 For each candidate, in order:
@@ -66,13 +68,13 @@ at `-10000` (an effective reject) and both applied by the default rule set:
 | `avoid_exe` | Droppers that advertise an executable payload in the title — `exe`, `msi`, `lnk`, `pif`, `vbs`, `vbe`, `jse`, `wsf`, `wsh`, `ps1`, `cmd`, `apk` |
 
 `avoid_exe` mirrors the release-name screen described in
-[Search & Scoring](../features/search-and-scoring). Both lists are
+[Search & Scoring](/docs/features/search-and-scoring). Both lists are
 deliberately conservative: bare `cam` and `ts` (the film *Cam*, `.ts`
 containers) and `com` / `scr` / `bat` / `jar` (site tags like `[rarbg.com]`,
 screeners, *The Bat 1959*) are left out, because a false positive here
 silently blocks a real download. See `config.example.toml` for the exact
 keyword lists. Disable or customize either from
-**System → Settings → Scoring**.
+**System → Settings → Scores**.
 
 ```toml
 [[indexers.title_scoring_rules]]
@@ -133,11 +135,11 @@ libraries = ["ALL_MOVIES"]
 rule_names = ["avoid_cam", "prefer_freeleech"]
 ```
 
-`libraries` accepts custom library names (see [Libraries](libraries)) plus the
+`libraries` accepts custom library names (see [Libraries](/docs/configuration/libraries)) plus the
 sentinels `ALL_TV` (every TV library) and `ALL_MOVIES` (every movie library).
 
 `rule_names` is the switch that makes a rule live. In
-**System → Settings → Scoring** each rule set shows every defined title/flag
+**System → Settings → Scores** each rule set shows every defined title/flag
 rule as a chip — selected chips are the rule set's `rule_names`. A chip for a
 rule you have since deleted stays selectable so you can clear it.
 
@@ -163,10 +165,12 @@ Set under `[indexers]`:
 
 ## Tuning with the scoring preview
 
-**System → Settings → Scoring** has a preview that runs a synthetic release
-title through every rule and shows the per-rule breakdown (matched / delta /
-reason) and final total — so you can tune rules without waiting for live
-searches.
+Open **System → Settings → Scores** and find **Score Preview**. Enter a
+sample release title and select **Preview score**. Check the points for
+each rule and the total. This example gives *The Master Mystery* 300 points
+for 1080p and 200 for H.264.
+
+![Score Preview for The Master Mystery with two matching rules and a total of 500](../../screenshots/score-preview.png)
 
 The preview follows the same rule-set gating as a real search: a rule no rule
 set references is listed as unmatched with the reason `not in any ruleset`,

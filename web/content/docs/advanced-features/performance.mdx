@@ -8,7 +8,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 MiraMedia runs comfortably on a single host. These knobs help you size it for
 your library and scale it out when one process is not enough. The concurrency
 and pool variables referenced here are documented in full on the
-[Environment Variables](environment-variables#performance--concurrency) page —
+[Environment Variables](/docs/advanced-features/environment-variables#performance--concurrency) page —
 this guide covers how to combine them.
 
 ## Resource sizing
@@ -64,6 +64,11 @@ waiting for a column error on a hot path.
 
 ## Observability
 
+Open **System → Status → Database** to check active connections and pool
+usage before you change the number of workers.
+
+![PostgreSQL status with database size, connections, pools, and table sizes](../../screenshots/database.png)
+
 - **Prometheus** — `GET /api/v1/metrics` (scoped under the API prefix so
   reverse-proxy ACLs can gate it). Superuser-only by default; set
   `misc.metrics_public = true` for unauthenticated scraping.
@@ -104,7 +109,7 @@ matter the backlog size.
 ## Activity logs
 
 - The nightly `cleanup_old_logs_task` prunes rows older than
-  `misc.log_retention_days` (default 30). See [Logging](../configuration/logging).
+  `misc.log_retention_days` (default 30). See [Logging](/docs/configuration/logging).
 - A BRIN index on `activity_log.timestamp` keeps time-range scans cheap.
 
 ## Streaming
@@ -118,7 +123,7 @@ matter the backlog size.
   in the web player: lazy segment fetches, no full-file download, working in
   Chrome and Firefox (where native `<video>` cannot play `.m3u8`).
 
-See [Streaming](../features/streaming) for the user-facing details.
+See [Streaming](/docs/features/streaming) for the user-facing details.
 
 ## Regenerate OpenAPI types
 

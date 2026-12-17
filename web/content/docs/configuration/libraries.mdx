@@ -7,7 +7,9 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 Custom libraries let you split media across named folders — e.g. "Live
 Action" vs "Anime" shows, or "4K" vs "Standard" movies — and then scope
-[scoring rule sets](scoring) per library.
+[scoring rule sets](/docs/configuration/scoring) per library.
+
+![Separate Serials and Silent cinema libraries with folder and filename templates](../../screenshots/libraries.png)
 
 ## Configuration
 
@@ -50,11 +52,11 @@ scoring scope.
 
 ## What libraries affect
 
-- **Scoring scope** — a [rule set](scoring) lists the libraries it applies to.
+- **Scoring scope** — a [rule set](/docs/configuration/scoring) lists the libraries it applies to.
   Sentinels `ALL_TV` and `ALL_MOVIES` target every TV / movie library.
 - **Download/import target** — when adding a torrent you can choose which
   library the media goes into.
-- **Library scan** — the [importer](../user-guide/importing-media) walks every
+- **Library scan** — the [importer](/docs/user-guide/importing-media) walks every
   configured library root.
 - **Streaming path validation** — only files under a configured root can be
   streamed.
@@ -69,5 +71,5 @@ torrent paths stay on General, and completed/incomplete download paths stay
 on Torrents.
 
 The Libraries settings tab also contains **Prune**, an opt-in way to remove
-eligible imported files. Read [Library pruning](prune) before you enable file
+eligible imported files. Read [Library pruning](/docs/configuration/prune) before you enable file
 deletion.

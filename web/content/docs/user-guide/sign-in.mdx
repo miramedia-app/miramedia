@@ -1,0 +1,45 @@
+---
+title: Sign in and recover access
+description: "Create an account, get administrator approval, or reset a password."
+---
+
+## Sign in
+
+Open your MiraMedia address. Use your email and password, or select the
+provider button if your administrator enabled OpenID Connect. If you set up
+the server, follow the [first login instructions](/docs/quick-start#4-log-in).
+
+![Login card with password and OpenID sign-in options](../../screenshots/login.png)
+
+## Create an account
+
+If the login page shows **Sign up**, enter your email and type your password
+twice. Select **Create an account**, then sign in. If **Sign up** is absent,
+ask an administrator for an invitation.
+
+![Sign Up form with email, password, and password confirmation fields](../../screenshots/sign-up.png)
+
+## Account pending activation
+
+Ask an administrator to open [System → Users](/docs/user-guide/admin-tasks#system--users)
+and select **Edit** for your account. The administrator must turn on
+**Verified** and select **Save**. After approval, sign in again.
+
+![Account Pending Activation message asking the user to contact an administrator](../../screenshots/activation.png)
+
+## Reset a password
+
+Select **Forgot your password?** on the login page. Enter your account email
+and select **Send Reset Email**.
+
+![Forgot Password form with an email field and Send Reset Email button](../../screenshots/forgot-password.png)
+
+Open the link in the email. Enter your new password twice, then select
+**Reset Password**. Sign in with the new password.
+
+![Reset Password form with the two password fields and a link to request another email](../../screenshots/reset-password.png)
+
+If the email does not arrive, check your spam folder. Ask an administrator
+to check [email resets](/docs/configuration/authentication) and
+[SMTP](/docs/configuration/notifications#smtp-notificationssmtp_config).
+For an OpenID Connect account, reset your password with the identity provider.

@@ -5,19 +5,20 @@ description: "Private lists, Watch Next, Upcoming, and per-user watched state."
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-The **Watchlists** section in the sidebar replaces the old Calendar entry. It
-has three tabs:
+Select **Watchlists** in the sidebar. Open a card to view a list, or use
+the search field to find it by name.
 
-| Tab | Purpose |
+![Watchlists with Watch Next, Upcoming, and three custom lists](../../screenshots/watchlists.jpg)
+
+| Card | Purpose |
 | --- | ------- |
 | **Watch Next** | Your personal queue of the next episode to watch for each started show |
-| **Upcoming** | Release calendar with the same date window, search, filters, and download links as before |
-| **My Lists** | Custom lists you create, rename, reorder, and delete |
+| **Upcoming** | Release calendar with date and download filters |
+| **Custom lists** | Lists you name and manage, such as **Silent film night** |
 
 <Callout type="info">
 
-Bookmarks to **Calendar** (`/dashboard/calendar`) still work — they redirect to
-**Upcoming** inside Watchlists.
+To find the former Calendar page, open **Watchlists → Upcoming**.
 
 </Callout>
 
@@ -29,13 +30,18 @@ removes their lists and viewing activity together.
 
 ## Custom lists
 
-From **My Lists**, click **Create list** (or **New list** in the tab bar) and
-give the list a name. Open a list to rename it, add a description, reorder
-items, or delete the list.
+Select **Add Watchlist**, enter a name, and select **Create**. Open a list
+to rename it, add a description, reorder items, or delete the list.
 
-Add media from any show, movie, or episode detail page with **Add to
-Watchlist**. The same title cannot be added twice to one list. Lists can hold
-movies, whole shows, or individual episodes together.
+On a show or movie page, select **Watchlists**. For an episode, open its
+menu and select **Add to Watchlist**. Choose a list and select **Add**.
+
+![Add to Watchlist dialog with Silent film night selected](../../screenshots/add-to-watchlist.png)
+
+A list can contain movies, entire shows, and individual episodes.
+You can add each item only once per list.
+
+![Silent film night watchlist with two movies and three serials](../../screenshots/watchlist.jpg)
 
 ### Show entries advance automatically
 
@@ -53,6 +59,8 @@ an episode (playback progress) or add the show to a list.
 Each row offers **Play** / **Resume** and a watched toggle for that episode.
 When the current episode is marked watched or completes during playback, the row
 advances to the next unwatched episode for that show.
+
+![Watch Next with episode progress and playback controls for three serials](../../screenshots/watch-next.jpg)
 
 <Callout type="info">
 
@@ -77,22 +85,19 @@ regardless of list membership.
 - **Watched date** — on watchlist detail rows, a watched item shows a
   **Watched \<date\>** line (e.g. "Watched Sep 4, 2026") beneath the title.
 
-Watched state does not remove items from your lists; it only affects progress
-display and what Watch Next considers "next".
+By default, watched items stay on your lists. An administrator can enable
+[automatic removal](/docs/configuration/watchlists) for watched items.
 
 ## Upcoming
 
-**Upcoming** keeps the release calendar: pick a date range, sort ascending or
-descending, search by title, filter by media type or download status, and open
-linked shows or movies. Nothing about those controls changed when Calendar moved
-under Watchlists.
+Open **Upcoming** to select a date range, sort by release date, or search by
+title. Filter by media type or download status, then select a show or movie.
+
+![Upcoming calendar for the first five chapters of The Exploits of Elaine](../../screenshots/upcoming.jpg)
 
 ## Clearing viewing activity vs deleting lists
 
 | Action | Where | Effect |
 | ------ | ----- | ------ |
-| **Clear viewing activity** | My Account | Resets watched state and playback progress; **lists are kept** |
-| **Delete list** | List detail | Removes only that list; library files and watched state stay |
-
-Use **Clear viewing activity** when you want a fresh progress slate without
-rebuilding your lists.
+| **Delete** under **Viewing activity** | [My Account](/docs/user-guide/account-and-notifications#viewing-activity) | Clears watched status and playback progress. Keeps your lists. |
+| **Delete** on a list | List detail | Removes only that list. Keeps library files and watched status. |
