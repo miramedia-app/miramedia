@@ -9,6 +9,8 @@ MiraMedia can check GitHub for new releases and notify you when a newer version
 is available. **Applying** an update is done on the host with Docker Compose —
 in-app apply is not supported.
 
+![Current and latest versions with the update schedule and notification options](../../screenshots/updates.png)
+
 ## Settings (`[updates]`)
 
 - `enabled` — run the periodic check. Default `true`.
@@ -21,7 +23,7 @@ in-app apply is not supported.
   Default `10`.
 - `notify_on_new_version` — send a notification when a newer version is
   found. Default `false`. Uses your configured
-  [notification providers](notifications).
+  [notification providers](/docs/configuration/notifications).
 - `image_repository` / `image_tag` — used for the version endpoint display.
   Default `ghcr.io/miramedia-app/miramedia` and `latest`.
 
@@ -61,7 +63,7 @@ upgrade, such as a manual download or an import.
 migration command is required for the Docker deployment. Existing user
 accounts stay in place. A fresh database still bootstraps
 `admin@example.com` / `miramedia` only when the user table is empty. See
-[Authentication](authentication#bootstrap-admin).
+[Authentication](/docs/configuration/authentication#bootstrap-admin).
 
 ## Example
 

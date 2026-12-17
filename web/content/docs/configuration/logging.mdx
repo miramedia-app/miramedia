@@ -45,6 +45,8 @@ and batches inserts (up to 1,000 records per tick) so application threads are
 never blocked. On a sustained log storm the queue is best-effort: overflowing
 records are dropped and the drop count is surfaced as a single `WARNING`.
 
+![System logs with timestamps, levels, modules, and messages](../../screenshots/logs.png)
+
 The viewer supports pagination and filtering by level, module, search text, and
 time range, plus:
 
@@ -56,7 +58,7 @@ time range, plus:
 
 - Retention is `misc.log_retention_days` (default `30`); older rows are pruned
   daily at 03:00 by a scheduled cleanup task. See
-  [Paths & Naming](paths-and-naming).
+  [Paths & Naming](/docs/configuration/paths-and-naming).
 
 ### API
 

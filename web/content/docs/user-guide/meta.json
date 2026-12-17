@@ -2,6 +2,7 @@
   "title": "Using the App",
   "pages": [
     "index",
+    "sign-in",
     "adding-shows-and-movies",
     "managing-a-show",
     "searching-and-downloading",

@@ -3,8 +3,9 @@ title: Users & Auth
 description: "Sessions, the bootstrap admin, superusers, API tokens, and OIDC."
 ---
 
-Authentication settings live in [Authentication](/docs/configuration/authentication);
-this page covers the behavior.
+See [Authentication](/docs/configuration/authentication) for server settings.
+To create an account or reset a password, see
+[Sign in and recover access](/docs/user-guide/sign-in).
 
 ## First login
 
@@ -12,10 +13,12 @@ On first start, with an empty user table, MiraMedia creates a superuser
 and prints the credentials to the container log. Log in, change the password,
 then manage everyone else from **System → Users**.
 
+![System users grouped by role with verification and account status](../../screenshots/users.png)
+
 ## Roles
 
 - **Regular users** can browse, stream, and (if enabled) submit
-  [requests](requests).
+  [requests](/docs/features/requests).
 - **Superusers** can add/remove media, manage downloads and imports, edit
   indexer sites, change settings, and manage users. Most write endpoints are
   superuser-only.
@@ -26,11 +29,15 @@ out. Superusers can also invite users and trigger password resets.
 
 ## API tokens
 
-Each user can mint personal API tokens (create / list / revoke) from their
-account settings — use these for scripting against the
-[API](/docs/api-reference).
+Use [My Account](/docs/user-guide/account-and-notifications#api-tokens) to
+create, list, or revoke personal tokens for the [API](/docs/api-reference).
+Choose the permissions for each script when you create its token.
+
+![Create API Token with only the library read scope selected for a silent film catalog](../../screenshots/api-token.png)
 
 ## OpenID Connect
+
+![Login card with password and OpenID sign-in options](../../screenshots/login.png)
 
 When OIDC is enabled, a provider button appears on the login page. A provider
 account that is already linked still signs that user in. A new provider

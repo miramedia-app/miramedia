@@ -16,8 +16,10 @@ control. Enable and tune them in [Requests](/docs/configuration/requests).
    superuser approves them.
 3. **Fulfillment** — a background job (`requests.fulfill_interval_hours`,
    default every 2 h) takes approved requests, adds the media, and downloads
-   it through the normal [search & scoring](search-and-scoring) path. The
+   it through the normal [search & scoring](/docs/features/search-and-scoring) path. The
    request is marked downloaded once a file exists.
+
+![Requests grouped by pending, approved, downloading, and downloaded status](../../screenshots/requests.png)
 
 On creation the server backfills the IMDb id (TMDB/TVDB search results omit
 it) so the native indexer can find the release later.

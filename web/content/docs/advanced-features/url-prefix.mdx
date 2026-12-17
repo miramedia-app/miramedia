@@ -32,11 +32,13 @@ services:
 
 <Callout type="info">
 
-Include the prefix in `misc.frontend_url` too (e.g.
-`https://example.com/media`). See
-[Paths & Naming](../configuration/paths-and-naming).
+Include the prefix in `misc.frontend_url` too. In **System → Settings →
+General**, set **Frontend URL** to the full address, including `/media`.
+See [Paths & Naming](/docs/configuration/paths-and-naming).
 
 </Callout>
+
+![General settings with the media path in Frontend URL and a separate CORS origin](../../screenshots/url-prefix.png)
 
 Finally, configure your reverse proxy to **pass the path through unchanged** —
 do not strip `/media` from `/media/web/`. The container healthcheck also runs

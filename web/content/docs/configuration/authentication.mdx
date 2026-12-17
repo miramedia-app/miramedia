@@ -8,6 +8,8 @@ import { Callout } from "fumadocs-ui/components/callout";
 Authentication is configured in `[auth]`. Email/password login is the
 default; OpenID Connect can be enabled alongside it.
 
+![Session lifetime, password reset, and OpenID Connect settings](../../screenshots/authentication.png)
+
 ## Settings (`[auth]`)
 
 - `token_secret` — secret key for signing sessions. Must be at least 32
@@ -28,8 +30,10 @@ default; OpenID Connect can be enabled alongside it.
   is auto: `true` when `misc.frontend_url` is `https`. Set it explicitly only
   when the browser-visible scheme differs from `frontend_url` (e.g. a
   TLS-terminating proxy in front of an `http` URL).
+- `allow_registration` — show **Sign up** when password login is available.
+  The default is `false`. See [account setup](/docs/user-guide/sign-in).
 - `email_password_resets` — enable emailed password-reset links. Default
-  `false`. Requires SMTP (see [Notifications](notifications)).
+  `false`. Requires SMTP (see [Notifications](/docs/configuration/notifications)).
 - `admin_emails` — _deprecated._ A list of emails that were auto-promoted to
   superuser **once** on the first startup after upgrade. Optional and no longer
   the recommended path — manage superusers from the UI instead. After that

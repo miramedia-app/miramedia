@@ -75,17 +75,20 @@ docker compose logs -f api
 ## 4. Log in
 
 Open `http://localhost:8000`, log in with the bootstrap credentials from the
-logs, and **change the password immediately** (top-right account menu →
-Account Settings). Manage additional users and superusers from
-**System → Users**.
+logs, and **change the password immediately**. Open the account menu at
+the bottom of the sidebar and select **My Account**. Manage additional
+users and superusers from **System → Users**.
+
+![Account settings for email, password, viewing activity, and API tokens](../screenshots/account.png)
 
 ## 5. Add your first show or movie
 
-1. Use the search bar to find a title (metadata comes from TVmaze/Cinemeta by
-   default).
-2. Add it to your library.
+1. Select **+** beside **Shows** or **Movies** in the sidebar.
+2. Find a title and select **Add**.
 3. MiraMedia searches indexers, scores the results, sends the best one to
    the download client, and imports it when it finishes.
+
+![Movie recommendations with Add for The Phantom of the Opera and View for movies already in the library](../screenshots/add-movie.jpg)
 
 ## Next steps
 

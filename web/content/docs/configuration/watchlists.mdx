@@ -10,6 +10,8 @@ surfaces are on. Day-to-day use is in the
 These keys are editable from **System → Settings → Watchlists**. Saving
 applies immediately; no restart.
 
+![Watchlist limits and switches for custom lists, Watch Next, and Upcoming](../../screenshots/watchlist-settings.png)
+
 ## Settings (`[watchlists]`)
 
 | Key | Default | Purpose |
@@ -23,7 +25,7 @@ applies immediately; no restart.
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `enabled` | `true` | Master switch. When false, the Watchlists sidebar link is hidden. |
-| `custom_lists` | `true` | User-created private lists. When false, **Create list** and **Add to Watchlist** are hidden. |
+| `custom_lists` | `true` | User-created private lists. When false, **Add Watchlist** and **Add to Watchlist** are hidden. |
 | `watch_next` | `true` | Next downloaded episode for each started show. |
 | `watch_next_include_specials` | `false` | Include season 0 in Watch Next unless a request overrides it. |
 | `upcoming` | `true` | Release schedule for tracked library items. |
@@ -31,7 +33,7 @@ applies immediately; no restart.
 | `upcoming_default_future_days` | `30` | Initial Upcoming window, days after today. |
 
 Continue Watching is not a watchlist setting. It lives in
-[Playback](playback). Older configs that stored
+[Playback](/docs/configuration/playback). Older configs that stored
 `watchlists.continue_watching` are moved there on load.
 
 ## Example
