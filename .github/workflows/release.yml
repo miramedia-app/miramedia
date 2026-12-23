@@ -195,3 +195,13 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --generate-notes \
             --verify-tag
+
+      # The install docs download these files from releases/latest/download.
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            docker-compose.yaml \
+            config.example.toml \
+            --clobber
