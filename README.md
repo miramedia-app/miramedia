@@ -71,7 +71,7 @@ get started. Plug in external services later if you want them.
 ## Screenshots
 
 The demo library uses [films and artwork in the U.S. public domain](web/content/docs/screenshot-sources.mdx).
-Accounts, requests, and activity are examples.
+Accounts, requests, and activity are examples. See [how to regenerate the screenshots](web/content/docs/contributing-to-miramedia/documentation.mdx#screenshots).
 
 <details>
 <summary>Movie library</summary>

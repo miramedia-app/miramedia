@@ -12,6 +12,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  AcquisitionExplanation,
+  type ExplanationTarget,
+} from "@/components/acquisition/acquisition-explanation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -119,6 +123,20 @@ export function DownloadMediaDialog({
       : "";
 
   const [seasonNumber, setSeasonNumber] = React.useState(initialSeasonNumber ?? 1);
+  // Diagnose explains one plain search: a movie, one season, or one episode.
+  // Specials (season 0) and multi-select searches are out of its scope.
+  const explanationTarget: ExplanationTarget | null = !media.id
+    ? null
+    : !isShow
+      ? { context: "movie", media_id: media.id }
+      : isMultiSeason || isMultiEpisode || seasonNumber < 1
+        ? null
+        : {
+            context: "show",
+            media_id: media.id,
+            season_number: seasonNumber,
+            episode_number: isSingleEpisode ? episodeNumber : null,
+          };
   const [useCustomQuery, setUseCustomQuery] = React.useState(false);
   const [queryOverride, setQueryOverride] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
@@ -445,6 +463,7 @@ export function DownloadMediaDialog({
                 ? "Search and download torrents for a specific season or season packs."
                 : "Search and download torrents for this movie."}
           </DialogDescription>
+          {explanationTarget ? <AcquisitionExplanation target={explanationTarget} /> : null}
         </DialogHeader>
 
         <div className="flex flex-col gap-4">

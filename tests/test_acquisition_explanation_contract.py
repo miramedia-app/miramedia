@@ -11,7 +11,7 @@ from miramedia.indexers.explanation import (
     AcquisitionExplanationEvent,
     AcquisitionExplanationRequest,
     AcquisitionExplanationResponse,
-    project_movie_explanation,
+    project_explanation,
     redact_display_text,
 )
 from miramedia.indexers.scoring_observer import (
@@ -77,8 +77,9 @@ def _report(**overrides: object) -> ScoringObservationReport:
 
 
 def _project(report: ScoringObservationReport) -> AcquisitionExplanationResponse:
-    return project_movie_explanation(
+    return project_explanation(
         report,
+        context="movie",
         media_id=_MEDIA_ID,
         generated_at=datetime(2026, 10, 16, 12, 0, tzinfo=UTC),
         elapsed_ms=0,
@@ -110,6 +111,34 @@ def _crossing(marker: str) -> str:
 def test_request_rejects_other_contexts(context: str) -> None:
     with pytest.raises(ValidationError):
         AcquisitionExplanationRequest.model_validate(_request(context=context))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"season_number": 1},
+        {"episode_number": 1},
+        {"context": "show"},
+        {"context": "show", "episode_number": 2},
+        {"context": "show", "season_number": 0},
+        {"context": "show", "season_number": 1, "episode_number": 0},
+        {"context": "show", "season_number": "1"},
+    ],
+)
+def test_request_rejects_bad_scope(extra: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        AcquisitionExplanationRequest.model_validate(_request(**extra))
+
+
+def test_request_accepts_show_season_and_episode() -> None:
+    season = AcquisitionExplanationRequest.model_validate(
+        _request(context="show", season_number=2)
+    )
+    episode = AcquisitionExplanationRequest.model_validate(
+        _request(context="show", season_number=2, episode_number=5)
+    )
+    assert (season.season_number, season.episode_number) == (2, None)
+    assert (episode.season_number, episode.episode_number) == (2, 5)
 
 
 @pytest.mark.parametrize(

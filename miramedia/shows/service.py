@@ -38,6 +38,7 @@ from miramedia.indexers.schemas import (
     IndexerQueryResult,
     IndexerQueryResultId,
 )
+from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
 from miramedia.indexers.utils import evaluate_indexer_query_results
 from miramedia.media_paths import (
@@ -746,6 +747,8 @@ class ShowService(MediaService[Show, ShowId]):
         season_number: int,
         show_id: ShowId,
         search_query_override: str | None = None,
+        *,
+        observer: ScoringDecisionObserver | None = None,
     ) -> list[IndexerQueryResult]:
         """
         Get all available torrents for a given season.
@@ -753,8 +756,15 @@ class ShowService(MediaService[Show, ShowId]):
         :param season_number: The number of the season.
         :param show_id: The ID of the show.
         :param search_query_override: Optional override for the search query.
+        :param observer: Evaluator trace for the plain search. A custom
+            query or a special (season 0) with an observer is rejected.
         :return: A list of indexer query results.
         """
+        if observer is not None and (
+            search_query_override is not None or season_number == 0
+        ):
+            msg = "An observer explains only the plain season or episode search"
+            raise ValueError(msg)
 
         from miramedia.database import release_session_before_external_io
 
@@ -795,6 +805,7 @@ class ShowService(MediaService[Show, ShowId]):
             media=show,
             quality_allowed=quality_allowed,
             codec_allowed=codec_allowed,
+            observer=observer,
         )
 
     async def get_all_available_torrents_for_an_episode(
@@ -803,6 +814,8 @@ class ShowService(MediaService[Show, ShowId]):
         episode_number: int,
         show_id: ShowId,
         search_query_override: str | None = None,
+        *,
+        observer: ScoringDecisionObserver | None = None,
     ) -> list[IndexerQueryResult]:
         """
         Get all available torrents for a given episode.
@@ -811,8 +824,15 @@ class ShowService(MediaService[Show, ShowId]):
         :param episode_number: The number of the episode.
         :param show_id: The ID of the show.
         :param search_query_override: Optional override for the search query.
+        :param observer: Evaluator trace for the plain search. A custom
+            query or a special (season 0) with an observer is rejected.
         :return: A list of indexer query results.
         """
+        if observer is not None and (
+            search_query_override is not None or season_number == 0
+        ):
+            msg = "An observer explains only the plain season or episode search"
+            raise ValueError(msg)
         from miramedia.database import release_session_before_external_io
 
         show = await self.show_repository.get_show_by_id(show_id=show_id)
@@ -859,6 +879,7 @@ class ShowService(MediaService[Show, ShowId]):
             media=show,
             quality_allowed=quality_allowed,
             codec_allowed=codec_allowed,
+            observer=observer,
         )
 
     async def _search_special_episode(

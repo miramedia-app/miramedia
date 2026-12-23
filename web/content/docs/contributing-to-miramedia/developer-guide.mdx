@@ -261,6 +261,7 @@ Before running `make check` or `make check-ci` on the host:
 | `tsc`                   | `pnpm typecheck`       | Frontend types                             |
 | `frontend-test`         | `vitest`               | Frontend unit tests (Node-only, no backend) |
 | `frontend-lint`         | oxlint + oxfmt format check | Frontend lint                          |
+| `screenshots-check`     | `pnpm run screenshots:check` | App route and guide coverage, image links and version checksum |
 | `migration-head-audit`  | Alembic head audit     | Divergent migration heads                  |
 
 `make check-ci` is the **slower pre-PR CI-parity gate**. Run it on the host before opening a PR when you have the prerequisites above **plus** a disposable PostgreSQL database (`MIRAMEDIA_TEST_DATABASE_URL`) and Playwright Chromium installed. It runs `make check`, then the CI jobs that `check` deliberately skips:
@@ -272,6 +273,7 @@ Before running `make check` or `make check-ci` on the host:
 | `integration-test` | `pytest -m integration` / `postgresql` | PostgreSQL-backed suites (requires `MIRAMEDIA_TEST_DATABASE_URL`) |
 | `frontend-e2e`   | `pnpm run test:e2e`    | Playwright browser smoke suite (install Chromium once: `cd web && pnpm exec playwright install --with-deps chromium`) |
 | `frontend-smoke-real` | `pnpm run test:smoke` | Real frontend→FastAPI→PostgreSQL smoke on port **43219** (`GET /api/v1/health` must report `db.ok`); needs `make frontend-build`, Chromium, and `MIRAMEDIA_TEST_DATABASE_URL` |
+| Screenshot capture | `pnpm run screenshots --verify` | Run every scene against the static export and leave the saved images unchanged |
 
 Related targets:
 
@@ -289,7 +291,10 @@ Related targets:
   **43219**, health at `/api/v1/health`). Requires `make frontend-build`,
   Chromium, and `MIRAMEDIA_TEST_DATABASE_URL`.
 - `make migration-head-audit` — checks for divergent Alembic heads.
-- `make bump VERSION=X.Y.Z` — set the app version in every file. See
+- `make screenshots` builds the app and refreshes the README and docs.
+  See [Screenshots](/docs/contributing-to-miramedia/documentation#screenshots)
+  to install Chromium and add a capture for each new feature.
+- `make bump VERSION=X.Y.Z` sets the version and refreshes the screenshots. See
   [Versions and releases](#versions-and-releases).
 - `make audit` — `pip-audit` over locked prod deps plus `pnpm audit`.
 
@@ -380,12 +385,17 @@ only sets the image label.
 
 ### Change the version
 
+Install [Playwright Chromium](/docs/contributing-to-miramedia/documentation#screenshots)
+before the first release from a new checkout.
+
 ```sh
 make bump VERSION=1.2.0
 ```
 
 The command runs `uv version` (writes `pyproject.toml` and `uv.lock`), then
-`pnpm pkg set version=…` (writes `web/package.json`), then `make openapi`.
+`pnpm pkg set version=…` (writes `web/package.json`), then `make openapi`
+and `make screenshots`. If capture fails, fix the error and run
+`make screenshots` again before you commit.
 It accepts only `X.Y.Z`. It refuses values such as `v1.2.0` or `1.2.0-rc1`:
 `uv` changes them to PEP 440 forms, but `pnpm` and the release tag keep them as
 typed, so the copies would differ.
@@ -402,8 +412,10 @@ Three checks stop a version mismatch:
 ### Make a release
 
 1. On `main`, run `make bump VERSION=X.Y.Z`.
-2. Run `make check`.
-3. Commit all changed files. Use the release commit format in `CLAUDE.md`:
+2. Check the new features against their guides. Review the regenerated
+   images and run `make check`.
+3. Commit all changed files, including `web/content/screenshots/` and
+   `web/content/screenshots.sha256`. Use the release commit format in `CLAUDE.md`:
    subject `Release X.Y.Z: <summary>`, and the last body line
    `Bump manifests to X.Y.Z (pyproject, uv.lock, web/package.json, openapi.json).`
 4. Tag the commit and push both:
@@ -413,9 +425,12 @@ Three checks stop a version mismatch:
    git push origin main vX.Y.Z
    ```
 
-The tag starts the Release workflow (`.github/workflows/release.yml`). It runs
-the CI gates, makes sure that the tag agrees with the manifests, builds and
-publishes the images, and creates the GitHub release.
+The tag starts the Release workflow (`.github/workflows/release.yml`).
+The gates check the committed screenshots and regenerate them from the
+tagged app. Each container build uses this fresh set. If a guide is missing
+an image or a capture fails, the release stops before publication. The
+workflow checks the tag against the manifests, publishes the container
+images and creates the GitHub release.
 
 ### Version in development
 

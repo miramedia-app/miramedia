@@ -5,8 +5,7 @@ description: "How this documentation is built and how to work on it locally."
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-This documentation is built with [Fumadocs](https://fumadocs.dev/) and lives
-inside the frontend app, **not** in a separate `docs/` directory.
+The frontend builds this documentation with [Fumadocs](https://fumadocs.dev/).
 
 ## Where the files are
 
@@ -54,26 +53,142 @@ the backend's `/openapi.json`. `content/docs/api-reference.mdx` is a stub that
 exists only so the sidebar shows the entry — its body never displays. To
 change the API reference, edit the Scalar route/component, not the MDX.
 
-## Local preview
+## Screenshots
 
-The docs are part of the `web` app, so run the frontend dev server:
+Use the same images in the README and the guides. The main image in the
+README is `web/content/screenshots/dashboard.jpg`. The other images are in
+the same folder.
 
-```bash
-cd web
-pnpm install
-pnpm docs:gen   # regenerate the MDX collection
-pnpm dev
+Use Node.js 24 and the version of pnpm in `web/package.json`. From the
+repository root, install the frontend and the Playwright browser once.
+Repeat the browser installation when Playwright changes.
+
+```sh
+make frontend-bootstrap
+(cd web && pnpm exec playwright install --only-shell chromium)
 ```
 
-Then open `http://localhost:3000/docs` (or the dev port shown by Next.js).
+On Linux, add `--with-deps` to the [browser installation](https://playwright.dev/docs/browsers)
+if you need the system libraries. To refresh all images without changing
+the app version, run both commands from the repository root.
+
+```sh
+make screenshots
+make screenshots-check
+```
+
+Review the dashboard, the mobile layout and each changed view. Check that
+the images show the correct data, all controls are visible and the captions
+still apply. Include the images and `web/content/screenshots.sha256` with
+the docs in the same commit.
+
+### Add a feature
+
+1. Explain what the user can do, how to start and what result to expect.
+   Give a separate workflow its own MDX page. For a control on an existing
+   screen, extend that guide. Add new pages to the folder's `meta.json`
+   and link the feature from [the overview](/docs/features).
+2. Add sample data to `web/scripts/screenshots/library.mjs` or
+   `settings.mjs`. Use the [demo library](/docs/screenshot-sources).
+   Keep real accounts, files, API keys and server addresses out of the data.
+3. Add a capture to `web/scripts/screenshots/scenes.mjs`. A scene specifies
+   the file, app route, viewport width and height, and text that appears
+   when the example is ready. For example, the movie library uses
+
+   ```js
+   shot("movies.jpg", "/dashboard/movies", 1350, 695, "The Lost World")
+   ```
+
+   Use `open` to click a control and `focus` to frame a dialog or card.
+   Use `setting` or `panel` for Settings or Status tabs. For a background
+   task, show the result in Status or Logs. Wait for the result instead of
+   using a timer. Use JPEG for posters or video and PNG for text and forms.
+4. Put the screenshot next to the steps it explains. Give it descriptive
+   alt text. From a guide in `web/content/docs/user-guide/`, use this form.
+
+   ```md
+   ![Movie library sorted by title with four silent films](../../screenshots/movies.jpg)
+   ```
+
+5. Run the two refresh commands above. A new file can be absent on the
+   first build. The capture command supplies a temporary image for the MDX
+   import and removes it after the build. Check the finished guide in the
+   [local preview](#local-preview).
 
 <Callout type="info">
 
-`pnpm build` also builds the docs as part of the static site. There is no
-separate docs build step or MkDocs container — older instructions referencing
-MkDocs are obsolete.
+The checks cover app routes, Settings and Status tabs, the README dashboard,
+and pages in `features`, `user-guide`, `configuration` and `advanced-features`.
+Every scene must appear in a guide. A new control or action inside an existing
+page can pass these checks without a new route. Review its instructions and
+screenshot as part of the feature change.
 
 </Callout>
+
+### How the images are made
+
+`make screenshots` builds the [static export](https://nextjs.org/docs/app/guides/static-exports)
+in `web/out`. The Playwright script in `web/scripts/screenshots/render.mjs`
+opens each view in a clean, offline Chromium session. It serves the real
+frontend from disk and [intercepts the API requests](https://playwright.dev/docs/network).
+It uses the browser test fixtures in `web/e2e` and sample data for accounts,
+requests, downloads and server settings. It needs no running server, database
+or login. The clock uses UTC and a fixed date. The calendar uses a date from
+the original serial release.
+
+The script loads the posters and video from `web/scripts/screenshots/media/`.
+It blocks the login background and any other unapproved media request.
+It waits for the interface, fonts, images and video frame before taking a
+[screenshot](https://playwright.dev/docs/screenshots). If a scene fails, fix
+the named route, sample response or control and run the command again.
+The script waits for all captures to succeed before it replaces any images.
+
+### Prepare the demo media
+
+The [source list](/docs/screenshot-sources) identifies each original file
+and its U.S. public-domain record. Check the record for each artwork and
+film separately before you add or replace media. Include the local file name
+in backticks and link to its source in `screenshot-sources.mdx`. Normal
+captures use the local copies and need no downloads or FFmpeg.
+
+To reproduce the small local files from the originals, run
+[FFmpeg](https://ffmpeg.org/ffmpeg.html) in a separate folder. For example,
+save the original poster for *The Master Mystery* as `poster.jpg` and the
+original film *The Great Train Robbery* as `film.webm`.
+
+```sh
+ffmpeg -i poster.jpg -vf "scale='min(520,iw)':-2:flags=lanczos" \
+  -frames:v 1 -q:v 3 -pix_fmt yuvj420p houdini.jpg
+ffmpeg -ss 00:05:09 -i film.webm -t 5 -an -map_metadata -1 \
+  -vf 'scale=896:-2:flags=lanczos' -c:v libvpx-vp9 -b:v 0 -crf 32 \
+  -threads 4 -row-mt 1 -speed 4 -pix_fmt yuv420p train.webm
+```
+
+Copy only the small output files to the media folder. The player pauses
+two seconds into the clip, at approximately 05:11 in the original film.
+
+### Release checks
+
+[`make bump`](/docs/contributing-to-miramedia/developer-guide#make-a-release)
+refreshes the images after it sets the version. The README and GitHub Pages
+use the files from the release commit. `make screenshots-check` checks the
+guide links and a SHA-256 checksum of the version, capture scripts, demo
+media and images. It runs without Chromium as part of `make check` and CI.
+
+CI and `make check-ci` run `pnpm run screenshots --verify` in `web/` to
+test all scenes against the new build without writing any images.
+For a release tag, the Release workflow runs `pnpm run screenshots --from-build`
+to capture all views once and send that set to every
+container build. This keeps the bundled guides consistent across platforms.
+Font rendering can differ between operating systems. CI checks the saved
+checksum before capture and does not compare pixels across systems.
+
+## Local preview
+
+After `make frontend-bootstrap`, run `cd web && pnpm dev`. Open `/docs`
+at the address that Next.js prints. For a static preview, run
+`make frontend-build` from the repository root **after** you take the
+screenshots. The build used for capture still contains the previous images.
 
 ## Style
 

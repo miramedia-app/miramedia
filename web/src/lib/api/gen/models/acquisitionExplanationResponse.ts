@@ -5,15 +5,16 @@
  * OpenAPI spec version: 1.2.0
  */
 import type { AcquisitionExplanationCandidate } from './acquisitionExplanationCandidate';
+import type { AcquisitionExplanationResponseContext } from './acquisitionExplanationResponseContext';
 import type { OutsideScopeLabel } from './outsideScopeLabel';
 
 /**
- * Bounded movie evaluator report. It is not a source search result.
+ * Bounded evaluator report. It is not a source search result.
  */
 export interface AcquisitionExplanationResponse {
   version: '1';
   scope: 'evaluator_only';
-  context: 'movie';
+  context: AcquisitionExplanationResponseContext;
   media_id: string;
   generated_at: string;
   /** @minimum 0 */

@@ -4,13 +4,19 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
+import type { AcquisitionExplanationRequestContext } from './acquisitionExplanationRequestContext';
 
 /**
- * Movie-only explanation request. Other contexts are rejected.
+ * Movie, show-season or show-episode explanation request.
+ *
+ * A show request names a season (1 or higher), and optionally one episode.
+ * Specials (season 0) use a title search that the evaluator does not trace.
  */
 export interface AcquisitionExplanationRequest {
-  context: 'movie';
+  context: AcquisitionExplanationRequestContext;
   media_id: string;
+  season_number?: number | null;
+  episode_number?: number | null;
   /**
      * @minimum 1
      * @maximum 50

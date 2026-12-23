@@ -150,7 +150,7 @@ export const searchTorrents = async (params: SearchTorrentsParams, options?: Par
 );}
 
 
-export const getExplainMovieAcquisitionUrl = () => {
+export const getExplainAcquisitionUrl = () => {
 
 
 
@@ -159,12 +159,12 @@ export const getExplainMovieAcquisitionUrl = () => {
 }
 
 /**
- * Explain one plain movie search. This route does not download.
- * @summary Explain Movie Acquisition
+ * Explain one plain movie, season or episode search. It does not download.
+ * @summary Explain Acquisition
  */
-export const explainMovieAcquisition = async (acquisitionExplanationRequest: AcquisitionExplanationRequest, options?: Parameters<typeof apiFetch>[1]): Promise<AcquisitionExplanationResponse> => {
+export const explainAcquisition = async (acquisitionExplanationRequest: AcquisitionExplanationRequest, options?: Parameters<typeof apiFetch>[1]): Promise<AcquisitionExplanationResponse> => {
 
-  return apiFetch<AcquisitionExplanationResponse>(getExplainMovieAcquisitionUrl(),
+  return apiFetch<AcquisitionExplanationResponse>(getExplainAcquisitionUrl(),
   {
     ...options,
     ...jsonRequestOptions('POST', acquisitionExplanationRequest, options?.headers)

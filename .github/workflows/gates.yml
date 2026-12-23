@@ -5,6 +5,10 @@ name: Gates
 # they are slow or can fail for reasons unrelated to the tagged commit.
 on:
   workflow_call:
+    inputs:
+      release_screenshots:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -95,6 +99,8 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile
+      - name: Check illustrated guides and versioned screenshots
+        run: pnpm run screenshots:check
       # Turbopack build cache only; do not cache the static export.
       - name: Restore Next build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -116,3 +122,21 @@ jobs:
         run: pnpm run typecheck:generated
       - name: Build
         run: pnpm build
+      # CI exercises the same capture in its browser job. On tags, pass a single
+      # fresh set to all release builds without writing to the tagged commit.
+      - name: Install Chromium for release screenshots
+        if: inputs.release_screenshots
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Capture release screenshots
+        if: inputs.release_screenshots
+        run: pnpm run screenshots --from-build
+      - name: Share screenshots with release builds
+        if: inputs.release_screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-screenshots
+          path: |
+            web/content/screenshots/
+            web/content/screenshots.sha256
+          if-no-files-found: error
+          retention-days: 1

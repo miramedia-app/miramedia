@@ -42,6 +42,8 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile
+      - name: Check illustrated guides and versioned screenshots
+        run: pnpm run screenshots:check
       - name: Build static export
         run: pnpm build
       - name: Land root on the docs
