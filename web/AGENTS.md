@@ -41,3 +41,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   (`e2e/mobile-layout.spec.ts`, no-horizontal-overflow guard on every dashboard route; the
   fixture state boots logged-out, so set `state.session.loggedOut = false`).
 
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
