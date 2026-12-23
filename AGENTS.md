@@ -11,6 +11,9 @@ Canonical guide: CLAUDE.md — this file mirrors only the must-not-break rules f
   never edit the copies in `uv.lock`, `web/package.json`, or `web/public/openapi.json` by hand
   (`tests/test_version.py` fails on a mismatch). There is no version env var.
 - Run `make openapi` after any API change that affects request/response shapes.
+- Document every new feature with a screenshot in the same change. Follow the
+  [screenshot guide](web/content/docs/contributing-to-miramedia/documentation.mdx#screenshots).
+  Run `make screenshots` (automatic during `make bump`) and include the images and checksum.
 - New SQLAlchemy models must be imported in `alembic/env.py` for autogenerate to see them.
 - Tests must remain DB-free (no live Postgres required to run the suite).
 - Keep personal dev CORS origins in ignored `.env` (`MIRAMEDIA_CORS_URLS`), not in the committed

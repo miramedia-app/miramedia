@@ -14,7 +14,7 @@ FRONTEND_SVC ?= web
 
 .PHONY: help up up-all dev down logs ps restart app frontend openapi openapi-json bump \
 	lint format format-check ty test coverage integration-test migration-head-audit check check-ci audit vendored-check \
-	frontend-bootstrap frontend-generate \
+	frontend-bootstrap frontend-generate screenshots screenshots-check \
 	tsc frontend-build frontend-test frontend-e2e frontend-smoke-real frontend-lint plans-link
 
 help:
@@ -36,13 +36,15 @@ help:
 	@echo "  make coverage               # Backend coverage report (informational, not part of make check)"
 	@echo "  make integration-test       # PostgreSQL integration suite (requires MIRAMEDIA_TEST_DATABASE_URL)"
 	@echo "  make lint | format | format-check | ty  # Backend lint, format, format check, typecheck"
-	@echo "  make check                  # Fast local gate (lint, format-check, ty, test, tsc, frontend-test, frontend-lint, migration-head-audit)"
+	@echo "  make check                  # Fast local gate (lint, format-check, ty, test, tsc, frontend-test, frontend-lint, screenshots-check, migration-head-audit)"
 	@echo "  make check-ci               # Pre-PR CI parity: check + build + OpenAPI drift + integration + Playwright + real smoke (needs MIRAMEDIA_TEST_DATABASE_URL and Chromium)"
 	@echo "  make audit                  # Dependency vulnerability scan (pip-audit on locked prod deps + pnpm audit; mirrors the CI security-audit job)"
 	@echo "  make vendored-check         # Compare vendored subtitle plugins with upstream (weekly in CI)"
 	@echo "  make frontend-bootstrap     # Fresh-clone web setup (install + generate)"
 	@echo "  make frontend-generate      # Generate web build prerequisites (web 'generate' script)"
 	@echo "  make frontend-build         # Generate prerequisites, then build the static export"
+	@echo "  make screenshots            # Build and capture the README and docs with Playwright Chromium"
+	@echo "  make screenshots-check      # Verify screenshot coverage and version without a browser"
 	@echo "  make tsc                    # Type-check the Next.js frontend"
 	@echo "  make frontend-test          # Run the frontend unit tests (vitest, no backend/browser)"
 	@echo "  make frontend-e2e           # Playwright browser smoke tests (install Chromium first; see developer guide)"
@@ -50,7 +52,7 @@ help:
 	@echo "  make frontend-lint          # Frontend lint + format check (oxlint, oxfmt --check)"
 	@echo "  make openapi                # Regenerate web/public/openapi.json and the API client (web/src/lib/api/gen)"
 	@echo "  make openapi-json           # Write web/public/openapi.json (bundled into static export)"
-	@echo "  make bump VERSION=X.Y.Z     # Set the app version in pyproject, uv.lock, package.json, openapi"
+	@echo "  make bump VERSION=X.Y.Z     # Set the app version, regenerate OpenAPI and capture screenshots"
 	@echo "  make plans-link             # Symlink the shared (untracked) plans/ dir into this worktree"
 
 # Core lifecycle
@@ -96,6 +98,7 @@ bump:
 	@uv version --python 3.13 "$(VERSION)"
 	@cd web && pnpm pkg set version="$(VERSION)"
 	@$(MAKE) openapi
+	@$(MAKE) screenshots
 
 # Regenerate the frontend API client (Orval fetch functions and types in
 # web/src/lib/api/gen/) from web/public/openapi.json, without running the server.
@@ -135,7 +138,7 @@ audit:
 
 # Fast local gate — run often. Omits the production frontend build, OpenAPI drift
 # checks, and PostgreSQL integration suites (see check-ci).
-check: lint format-check ty test tsc frontend-test frontend-lint migration-head-audit
+check: lint format-check ty test tsc frontend-test frontend-lint screenshots-check migration-head-audit
 
 # Slower CI-parity gate before opening a PR. Requires MIRAMEDIA_TEST_DATABASE_URL
 # for integration-test and a Playwright Chromium install for frontend-e2e.
@@ -148,6 +151,7 @@ check-ci: check frontend-build
 	@$(MAKE) integration-test
 	@$(MAKE) frontend-e2e
 	@$(MAKE) frontend-smoke-real
+	@cd web && pnpm run screenshots --verify
 
 # Type-check the Next.js frontend. `pnpm run typecheck` runs `next typegen`
 # first; use `pnpm run typecheck:generated` in a path that already ran it.
@@ -156,6 +160,12 @@ tsc:
 
 frontend-build:
 	@cd web && pnpm build
+
+screenshots:
+	@cd web && pnpm run screenshots
+
+screenshots-check:
+	@cd web && pnpm run screenshots:check
 
 # Frontend unit tests: pure helpers in Node (vitest). No backend, browser or
 # generated artifacts required — safe on a bare `pnpm install`.

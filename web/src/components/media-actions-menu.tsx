@@ -36,7 +36,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { MovieAcquisitionExplanation } from "@/components/acquisition/movie-acquisition-explanation";
 import { DownloadMediaDialog } from "@/components/download-dialogs/download-media-dialog";
 import { SubtitleSearchDialog } from "@/components/subtitle-search-dialog";
 import { useUser } from "@/components/providers/user-provider";
@@ -174,9 +173,6 @@ export function MediaActionsMenu({
               media={media}
             />
           )}
-          {mediaType === "movie" && media.id ? (
-            <MovieAcquisitionExplanation movieId={media.id} />
-          ) : null}
 
           {subtitlesEnabled &&
             (mediaType === "show" ? (

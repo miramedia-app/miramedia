@@ -14,6 +14,8 @@ jobs:
   # not publish images or move :latest.
   gates:
     uses: ./.github/workflows/gates.yml
+    with:
+      release_screenshots: true
 
   # One job per (target, arch) on its NATIVE runner — no QEMU. Emulated
   # linux/arm64 builds of the chromium `app-cf` variant + `pnpm install` were
@@ -40,6 +42,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use freshly captured screenshots in the bundled docs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-screenshots
+          path: web/content
 
       - name: Prepare platform slug
         id: prep

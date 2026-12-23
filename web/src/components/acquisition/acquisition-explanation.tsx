@@ -11,8 +11,11 @@ import {
   ResponsiveDialogHeader as DialogHeader,
   ResponsiveDialogTitle as DialogTitle,
 } from "@/components/ui/responsive-dialog";
-import { explainMovieAcquisition } from "@/lib/api/gen/endpoints/torrents/torrents";
-import type { AcquisitionExplanationResponse } from "@/lib/api/gen/models";
+import { explainAcquisition } from "@/lib/api/gen/endpoints/torrents/torrents";
+import type {
+  AcquisitionExplanationRequest,
+  AcquisitionExplanationResponse,
+} from "@/lib/api/gen/models";
 import { ApiError } from "@/lib/api/fetch";
 import { apiErrorDetail } from "@/lib/api/error-detail";
 
@@ -33,7 +36,7 @@ function errorDetail(status: number, error: unknown): string {
   if (status === 422) return "This search cannot be explained";
   const detail = apiErrorDetail(error, "");
   if (detail) return detail;
-  if (status === 404) return "Movie not found.";
+  if (status === 404) return "Not found.";
   if (status === 429) return "explanation_in_progress";
   if (status === 504) return "explanation_timeout";
   return "explanation_failed";
@@ -46,7 +49,13 @@ function reportLabel(report: Report): "empty" | "partial_or_truncated" | "reject
   return "accepted";
 }
 
-export function MovieAcquisitionExplanation({ movieId }: { movieId: string }) {
+/** The search to explain: a movie, a show season, or one show episode. */
+export type ExplanationTarget = Pick<
+  AcquisitionExplanationRequest,
+  "context" | "media_id" | "season_number" | "episode_number"
+>;
+
+export function AcquisitionExplanation({ target }: { target: ExplanationTarget }) {
   const [open, setOpen] = React.useState(false);
   const [panel, setPanel] = React.useState<Panel>({ kind: "idle" });
   const runId = React.useRef(0);
@@ -72,10 +81,9 @@ export function MovieAcquisitionExplanation({ movieId }: { movieId: string }) {
     const generation = ++runId.current;
     setPanel({ kind: "loading" });
     try {
-      const report = await explainMovieAcquisition(
+      const report = await explainAcquisition(
         {
-          context: "movie",
-          media_id: movieId,
+          ...target,
           max_candidates: 50,
           max_events: 200,
         },
@@ -125,20 +133,21 @@ export function MovieAcquisitionExplanation({ movieId }: { movieId: string }) {
   return (
     <>
       <Button
-        variant="outline"
+        variant="link"
         size="sm"
+        className="self-start px-0 text-xs text-muted-foreground"
         disabled={loading}
         onClick={() => {
           setOpen(true);
           void start();
         }}
       >
-        Explain search
+        Diagnose
       </Button>
       <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
         <DialogContent className="max-w-[95vw] sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Explain search</DialogTitle>
+            <DialogTitle>Diagnose</DialogTitle>
             <DialogDescription>
               This report is this request. It is not the Search dialog. This action does not
               download.

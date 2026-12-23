@@ -11,6 +11,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "screenshots": "node --experimental-strip-types scripts/screenshots/cli.mjs",
+    "screenshots:check": "node --test scripts/screenshots/coverage.test.mjs && node scripts/screenshots/cli.mjs --check",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:smoke": "playwright test --config playwright.smoke.config.ts",

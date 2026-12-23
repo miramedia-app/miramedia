@@ -257,9 +257,9 @@ def _crossing_title() -> str:
 
 
 def test_route_is_session_scoped() -> None:
-    from miramedia.torrents.router import explain_movie_acquisition
+    from miramedia.torrents.router import explain_acquisition
 
-    assert explain_movie_acquisition.token_scope == TOKEN_SCOPE_SESSION
+    assert explain_acquisition.token_scope == TOKEN_SCOPE_SESSION
 
 
 def test_custom_query_with_observer_does_not_search() -> None:
@@ -938,3 +938,150 @@ def test_timeout_disconnect_and_failure_release_the_slot(
         assert recovered.status_code == 200
 
     assert try_acquire_explanation_slot(user.id) is True
+
+
+class _ShowRepo:
+    def __init__(self) -> None:
+        self.db = object()
+        self.show = object()
+
+    async def get_show_by_id(self, show_id: object) -> object:  # noqa: ARG002
+        return self.show
+
+
+class _ShowIndexers:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def search(self, **_kwargs: object) -> list[IndexerQueryResult]:
+        self.calls.append("search")
+        return []
+
+    async def search_season(self, **_kwargs: object) -> list[IndexerQueryResult]:
+        self.calls.append("season")
+        return []
+
+    async def search_episode(self, **_kwargs: object) -> list[IndexerQueryResult]:
+        self.calls.append("episode")
+        return []
+
+
+def _show_service() -> tuple[Any, _ShowIndexers]:
+    from miramedia.shows.service import ShowService
+
+    indexers = _ShowIndexers()
+    service = ShowService(
+        _ShowRepo(),  # type: ignore[arg-type]
+        _NoMutation(),  # type: ignore[arg-type]
+        indexers,  # type: ignore[arg-type]
+        _NoMutation(),  # type: ignore[arg-type]
+    )
+    service._get_effective_preferences = lambda _show: (None, None)  # type: ignore[method-assign]
+    return service, indexers
+
+
+def test_show_observer_is_forwarded_on_plain_season_and_episode_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, indexers = _show_service()
+    captured: list[dict[str, object]] = []
+
+    def _evaluate(**kwargs: object) -> list[IndexerQueryResult]:
+        captured.append(kwargs)
+        return []
+
+    _install_release(monkeypatch)
+    monkeypatch.setattr(
+        "miramedia.shows.service.evaluate_indexer_query_results", _evaluate
+    )
+    observer = ScoringDecisionObserver()
+    show_id = uuid.uuid4()
+
+    asyncio.run(
+        service.get_all_available_torrents_for_a_season(1, show_id, observer=observer)
+    )
+    asyncio.run(
+        service.get_all_available_torrents_for_an_episode(
+            1, 2, show_id, observer=observer
+        )
+    )
+
+    assert indexers.calls == ["season", "episode"]
+    assert [call["observer"] for call in captured] == [observer, observer]
+
+
+def test_show_observer_rejects_custom_query_and_specials() -> None:
+    service, indexers = _show_service()
+    observer = ScoringDecisionObserver()
+    show_id = uuid.uuid4()
+    calls = [
+        service.get_all_available_torrents_for_a_season(
+            1, show_id, "custom", observer=observer
+        ),
+        service.get_all_available_torrents_for_an_episode(
+            1, 2, show_id, "custom", observer=observer
+        ),
+        service.get_all_available_torrents_for_an_episode(
+            0, 2, show_id, observer=observer
+        ),
+    ]
+    for call in calls:
+        with pytest.raises(ValueError, match="observer"):
+            asyncio.run(call)
+    assert indexers.calls == []
+
+
+class _FakeShows:
+    def __init__(self, show_id: uuid.UUID) -> None:
+        self.show_id = show_id
+        self.calls: list[tuple[str, tuple[object, ...], object]] = []
+
+    async def get_show_by_id(self, show_id: object) -> object:
+        if show_id != self.show_id:
+            raise NotFoundError
+        return object()
+
+    async def get_all_available_torrents_for_a_season(
+        self, *args: object, observer: object
+    ) -> list[IndexerQueryResult]:
+        self.calls.append(("season", args, observer))
+        return []
+
+    async def get_all_available_torrents_for_an_episode(
+        self, *args: object, observer: object
+    ) -> list[IndexerQueryResult]:
+        self.calls.append(("episode", args, observer))
+        return []
+
+
+def test_show_route_runs_the_season_or_episode_search(
+    override_dependency: Callable[[Callable, object], None],
+) -> None:
+    from miramedia.shows.dependencies import get_show_service
+
+    show_id = uuid.uuid4()
+    shows = _FakeShows(show_id)
+    movie = make_movie(name="Some Movie", year=2024)
+    service, movies, _indexers = _service(movie, [])
+    override_dependency(get_show_service, lambda: shows)
+    with _http(override_dependency, service) as client:
+        season = client.post(PATH, json=_body(show_id, context="show", season_number=2))
+        episode = client.post(
+            PATH,
+            json=_body(show_id, context="show", season_number=2, episode_number=3),
+        )
+        missing = client.post(
+            PATH, json=_body(uuid.uuid4(), context="show", season_number=1)
+        )
+
+    assert season.status_code == 200
+    assert season.json()["context"] == "show"
+    assert episode.status_code == 200
+    assert [(kind, args) for kind, args, _ in shows.calls] == [
+        ("season", (2, show_id)),
+        ("episode", (2, 3, show_id)),
+    ]
+    assert all(isinstance(obs, ScoringDecisionObserver) for _, _, obs in shows.calls)
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Show not found."
+    assert movies.lookups == 0

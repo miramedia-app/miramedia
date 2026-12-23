@@ -1,4 +1,4 @@
-"""Safe movie acquisition explanation models and display projection.
+"""Safe acquisition explanation models and display projection.
 
 The HTTP body is built only from allowlisted fields. ``extra=forbid`` rejects
 unknown fields. It does not hide source fields with ``Field(exclude=True)``.
@@ -16,7 +16,14 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    model_validator,
+)
 
 from miramedia.core.schemas import ResponseModel
 from miramedia.indexers.scoring_observer import (
@@ -52,16 +59,33 @@ class ExplanationDisconnectedError(Exception):
 
 
 class AcquisitionExplanationRequest(BaseModel):
-    """Movie-only explanation request. Other contexts are rejected."""
+    """Movie, show-season or show-episode explanation request.
+
+    A show request names a season (1 or higher), and optionally one episode.
+    Specials (season 0) use a title search that the evaluator does not trace.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    context: Literal["movie"]
+    context: Literal["movie", "show"]
     media_id: UUID
+    season_number: StrictInt | None = Field(default=None, ge=1)
+    episode_number: StrictInt | None = Field(default=None, ge=1)
     max_candidates: StrictInt = Field(
         default=HARD_MAX_CANDIDATES, ge=1, le=HARD_MAX_CANDIDATES
     )
     max_events: StrictInt = Field(default=HARD_MAX_EVENTS, ge=1, le=HARD_MAX_EVENTS)
+
+    @model_validator(mode="after")
+    def _check_scope(self) -> AcquisitionExplanationRequest:
+        if self.context == "movie":
+            if self.season_number is not None or self.episode_number is not None:
+                msg = "A movie request takes no season or episode"
+                raise ValueError(msg)
+        elif self.season_number is None:
+            msg = "A show request needs a season_number"
+            raise ValueError(msg)
+        return self
 
 
 class OutsideScopeLabel(ResponseModel):
@@ -147,13 +171,13 @@ class AcquisitionExplanationCandidate(ResponseModel):
 
 
 class AcquisitionExplanationResponse(ResponseModel):
-    """Bounded movie evaluator report. It is not a source search result."""
+    """Bounded evaluator report. It is not a source search result."""
 
     model_config = ConfigDict(extra="forbid")
 
     version: Literal["1"]
     scope: Literal["evaluator_only"]
-    context: Literal["movie"]
+    context: Literal["movie", "show"]
     media_id: UUID
     generated_at: AwareDatetime
     elapsed_ms: int = Field(ge=0)
@@ -242,9 +266,10 @@ def _project_candidate(row: CandidateObservation) -> AcquisitionExplanationCandi
     )
 
 
-def project_movie_explanation(
+def project_explanation(
     report: ScoringObservationReport,
     *,
+    context: Literal["movie", "show"],
     media_id: UUID,
     generated_at: datetime,
     elapsed_ms: int,
@@ -254,7 +279,7 @@ def project_movie_explanation(
     return AcquisitionExplanationResponse(
         version="1",
         scope="evaluator_only",
-        context="movie",
+        context=context,
         media_id=media_id,
         generated_at=generated_at,
         elapsed_ms=elapsed_ms,

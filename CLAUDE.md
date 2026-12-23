@@ -17,6 +17,7 @@
 | Real frontend smoke | `make frontend-smoke-real` (= `cd web && pnpm run test:smoke`; needs Postgres + static export) |
 | Frontend lint + format check | `make frontend-lint` |
 | Frontend bootstrap | `make frontend-bootstrap` |
+| README and documentation screenshots | `make screenshots` (requires Playwright Chromium), `make screenshots-check` (no browser) |
 | Frontend generate (non-build paths only) | `make frontend-generate` (= `cd web && pnpm run generate`) |
 | OpenAPI regen | `make openapi` (backend must be importable; writes `web/public/openapi.json` and the Orval client in `web/src/lib/api/gen/`) |
 | Set app version | `make bump VERSION=X.Y.Z` (only way to change the version; see Release commits below and the developer guide's "Versions and releases") |
@@ -57,6 +58,9 @@ Config: TOML-based (`config.toml`), loaded via pydantic-settings (`miramedia/con
 - Always pass `--python 3.13` to `uv run` (libtorrent cp313 wheel-only).
 - New SQLAlchemy models must be imported in `alembic/env.py` for autogenerate to see them.
 - Run `make openapi` after any API change that affects request/response shapes.
+- Document every new feature in the same change. Add an illustrated guide or update the relevant
+  guide, including for features on existing screens. Use only the local public-domain demo library.
+  Follow [the screenshot guide](web/content/docs/contributing-to-miramedia/documentation.mdx#screenshots).
 - Never edit `config.toml` (the live instance config); use `config.example.toml` for examples.
 - Keep machine-specific dev CORS origins in the ignored `.env` as `MIRAMEDIA_CORS_URLS`; do not
   add personal LAN/Tailscale URLs directly to `docker-compose.dev.yaml`.
@@ -73,7 +77,8 @@ Config: TOML-based (`config.toml`), loaded via pydantic-settings (`miramedia/con
     `web/package.json`, and `web/public/openapi.json`. Never edit a copy by hand:
     `tests/test_version.py` fails when a copy differs from `pyproject.toml`. The backend reads
     `pyproject.toml` (`miramedia/version.py`) and the frontend reads `web/package.json`; there is
-    no version env var.
+    no version env var. The command also runs `make screenshots`. Review the images and include
+    `web/content/screenshots/` and `web/content/screenshots.sha256` in the release commit.
 - Tests must remain DB-free (no live Postgres required to run the suite).
 
 ## Gotchas

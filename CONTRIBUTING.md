@@ -16,6 +16,9 @@ There we can discuss its scope and implementation.
 
 - Install `uv`, Python 3.13, and `pnpm`. Always pass `--python 3.13` to `uv run`.
 - On a fresh clone, run `make frontend-bootstrap` once.
+- Include a guide and a screenshot for each new feature, including changes to an existing screen.
+  Follow the [screenshot guide](web/content/docs/contributing-to-miramedia/documentation.mdx#screenshots).
+  Run `make screenshots` and include the changed images and `web/content/screenshots.sha256`.
 - Run `make check` before every push. Run `make check-ci` when PostgreSQL and Chromium are available.
 - Keep the default test suite DB-free. PostgreSQL tests run through `make integration-test`.
 - After an API request or response shape change, run `make openapi` and commit the generated files.

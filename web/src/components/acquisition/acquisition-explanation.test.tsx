@@ -9,7 +9,7 @@ vi.mock("@/hooks/use-mobile", () => ({
 }));
 
 import { stubApiFetch, type ApiReply } from "@/test-utils/api-fetch";
-import { MovieAcquisitionExplanation } from "./movie-acquisition-explanation";
+import { AcquisitionExplanation } from "./acquisition-explanation";
 
 const ROUTE = "POST /api/v1/torrents/acquisition-explanations";
 
@@ -68,7 +68,7 @@ function isDisabled(button: HTMLButtonElement) {
 
 function explainButton() {
   return screen.getByRole("button", {
-    name: "Explain search",
+    name: "Diagnose",
     hidden: true,
   }) as HTMLButtonElement;
 }
@@ -89,7 +89,7 @@ it("drops a late report after cancel and starts a clear new run", async () => {
   const api = stubApiFetch();
   const replies = [first, second];
   api.routes[ROUTE] = () => replies.shift()!.promise;
-  render(<MovieAcquisitionExplanation movieId={MOVIE_ID} />);
+  render(<AcquisitionExplanation target={{ context: "movie", media_id: MOVIE_ID }} />);
 
   fireEvent.click(explainButton());
   expect(await screen.findByText("Loading. The limit is 180 seconds.")).toBeTruthy();
@@ -134,7 +134,7 @@ it("restores the controls after an HTTP error and a transport error", async () =
     },
   ];
   api.routes[ROUTE] = () => replies.shift()!();
-  render(<MovieAcquisitionExplanation movieId={MOVIE_ID} />);
+  render(<AcquisitionExplanation target={{ context: "movie", media_id: MOVIE_ID }} />);
 
   fireEvent.click(explainButton());
   expect(await screen.findByText("Error 504. explanation_timeout")).toBeTruthy();
@@ -157,7 +157,7 @@ it("shows a rejected report and ignores a late body after close", async () => {
     () => pending.promise,
   ];
   api.routes[ROUTE] = () => replies.shift()!();
-  render(<MovieAcquisitionExplanation movieId={MOVIE_ID} />);
+  render(<AcquisitionExplanation target={{ context: "movie", media_id: MOVIE_ID }} />);
 
   fireEvent.click(explainButton());
   expect(await screen.findByText("Rejected relevance. Score 4.")).toBeTruthy();

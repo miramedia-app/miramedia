@@ -3600,9 +3600,9 @@
         "tags": [
           "torrents"
         ],
-        "summary": "Explain Movie Acquisition",
-        "description": "Explain one plain movie search. This route does not download.",
-        "operationId": "explain_movie_acquisition_api_v1_torrents_acquisition_explanations_post",
+        "summary": "Explain Acquisition",
+        "description": "Explain one plain movie, season or episode search. It does not download.",
+        "operationId": "explain_acquisition_api_v1_torrents_acquisition_explanations_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3631,7 +3631,7 @@
             "description": "Not a session superuser"
           },
           "404": {
-            "description": "Movie not found."
+            "description": "Movie not found. / Show not found."
           },
           "429": {
             "description": "explanation_in_progress"
@@ -12309,13 +12309,40 @@
         "properties": {
           "context": {
             "type": "string",
-            "const": "movie",
+            "enum": [
+              "movie",
+              "show"
+            ],
             "title": "Context"
           },
           "media_id": {
             "type": "string",
             "format": "uuid",
             "title": "Media Id"
+          },
+          "season_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Number"
+          },
+          "episode_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Number"
           },
           "max_candidates": {
             "type": "integer",
@@ -12339,7 +12366,7 @@
           "media_id"
         ],
         "title": "AcquisitionExplanationRequest",
-        "description": "Movie-only explanation request. Other contexts are rejected."
+        "description": "Movie, show-season or show-episode explanation request.\n\nA show request names a season (1 or higher), and optionally one episode.\nSpecials (season 0) use a title search that the evaluator does not trace."
       },
       "AcquisitionExplanationResponse": {
         "properties": {
@@ -12355,7 +12382,10 @@
           },
           "context": {
             "type": "string",
-            "const": "movie",
+            "enum": [
+              "movie",
+              "show"
+            ],
             "title": "Context"
           },
           "media_id": {
@@ -12437,7 +12467,7 @@
           "candidates"
         ],
         "title": "AcquisitionExplanationResponse",
-        "description": "Bounded movie evaluator report. It is not a source search result."
+        "description": "Bounded evaluator report. It is not a source search result."
       },
       "ActivityLogRead": {
         "properties": {
