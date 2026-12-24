@@ -1,0 +1,391 @@
+# Release feeds
+
+| | |
+|---|---|
+| Status | Shipped, off by default. The domain only observes. It never starts a download. |
+| Code | `miramedia/feeds/`, `miramedia/scheduler_tasks/feeds.py` |
+| API prefix | None. The domain has no routes. |
+| Baseline | Version 1.2.0 |
+
+## Purpose
+
+Release feeds read the newest releases from the configured indexers. MiraMedia compares each release with the library and records what it would do. The records show if feeds could find releases earlier than the scheduled searches. The domain is a pilot. It changes nothing in the library or in a download client.
+
+## Scope and ownership
+
+This domain owns:
+
+- The poller, the parser, the match with the library, and the decision gates in `miramedia/feeds/`.
+- The tables `feed_source` and `feed_item`.
+- The task `observe_release_feeds_task`.
+
+This domain does not own:
+
+| Part | Owner |
+|---|---|
+| Indexer configuration, Torznab parsing helpers, and scoring | [Indexers](indexers.md) |
+| Blocked releases, destination checks, and all downloads | [Downloads](downloads.md) |
+| Shows, movies, skip flags, and continuous download | [Library](library.md) |
+| The task runtime | [Background jobs](../background-jobs.md) |
+| The metrics endpoint and the log page | [System](system.md) |
+
+No feed page exists. No Settings tab for feeds exists. No automatic grab exists.
+
+## Concepts
+
+| Term | Meaning |
+|---|---|
+| Feed source | One indexer endpoint that the poller reads. |
+| Backend | The type of a source: `jackett`, `prowlarr`, or `torznab`. |
+| Feed item | One stored observation of a release. |
+| Observation | The match, the score, and the decision for one release. |
+| Bind | The match of a release with exactly one show or movie. |
+| Gate | One check that can end the evaluation with a decision. |
+| Decision | The recorded result, for example `would_grab`. |
+| Lease | A time-limited claim of one worker on one source. |
+| Watermark | The newest publication date and the last GUID that a source returned. |
+| Hold | A failed poll. The source waits before the next try. |
+| Would grab | All gates passed. A download would be allowed if the domain did more than observe. |
+
+## Data model
+
+The models are in `miramedia/feeds/models.py`.
+
+### Table `feed_source`
+
+| Column | Type | Meaning | Constraints |
+|---|---|---|---|
+| `id` | UUID | Identifier | Primary key |
+| `backend` | string, 32 | `jackett`, `prowlarr`, or `torznab` | Not null, unique with `indexer_key` (`uq_feed_source_backend_indexer`) |
+| `indexer_key` | string, 128 | Jackett indexer name, Prowlarr indexer ID, or `indexer_site` ID | Not null |
+| `protocol` | string, 16 | `torznab` or `newznab` | Not null, default `torznab` |
+| `enabled` | boolean | The poller can claim the source | Default true |
+| `watermark_pub_date` | timestamp with time zone | Newest publication date that the source returned | Nullable |
+| `watermark_guid` | string, 512 | Last GUID that the source returned | Nullable |
+| `lease_owner` | string, 64 | Process ID and a random part of the worker | Nullable |
+| `lease_until` | timestamp with time zone | End of the lease | Nullable, index `ix_feed_source_lease_until` |
+| `consecutive_failures` | integer | Failed polls since the last success | Default 0 |
+| `last_success_at` | timestamp with time zone | Last successful poll | Nullable |
+| `next_poll_at` | timestamp with time zone | Earliest time of the next poll | Nullable |
+| `last_error` | text | Reason of the last hold, at most 500 characters | Nullable |
+| `created_at` | timestamp with time zone | Time of the row | Default now |
+| `updated_at` | timestamp with time zone | Last change | Default now |
+
+The table has no state column. The state comes from the other columns:
+
+| State | Condition | Allowed next states | Who changes it |
+|---|---|---|---|
+| Disabled | `enabled` is false | Due | The source sync |
+| Due | Enabled, no active lease, `next_poll_at` is null or in the past | Leased, disabled | The poll result |
+| Leased | `lease_until` is in the future | Due, holding | The claim |
+| Holding | `next_poll_at` is in the future | Due, disabled | A failed poll |
+
+### Table `feed_item`
+
+| Column | Type | Meaning | Constraints |
+|---|---|---|---|
+| `id` | UUID | Identifier | Primary key |
+| `source_id` | UUID | The feed source | Foreign key to `feed_source`, `ON DELETE CASCADE` |
+| `provider_guid` | string, 512 | GUID from the provider | Nullable, partial unique index with `source_id` |
+| `info_hash` | string, 64 | Info-hash | Nullable, partial unique index with `source_id` |
+| `download_url_redacted` | text | Download URL after redaction | Nullable |
+| `title` | text | Release title | Not null |
+| `size` | big integer | Size in bytes | Not null |
+| `indexer` | string, 128 | Indexer name | Nullable |
+| `usenet` | boolean | The release is a Usenet release | Default false |
+| `seeders` | integer | Number of seeders | Nullable |
+| `age` | integer | Age of a Usenet release in seconds | Default 0 |
+| `imdb_id`, `tmdb_id`, `tvdb_id` | string, 32 | External IDs from the feed | Nullable |
+| `bound_media_type` | string, 16 | `show` or `movie` | Nullable |
+| `bound_media_id` | UUID | The matched title | Nullable, no foreign key |
+| `decision` | string, 32 | See the next table | Not null |
+| `score` | integer | Score from the evaluator | Nullable |
+| `first_seen_at` | timestamp with time zone | Time of the first observation | Default now, index with `source_id` |
+| `decided_at` | timestamp with time zone | Time of the decision | Default now |
+| `attempt_count` | integer | Always 1. No code increases it. | Default 1 |
+
+A decision is final. The service writes it once and never changes it.
+
+| Decision | Meaning |
+|---|---|
+| `unmatched` | The release matches no title, or more than one |
+| `error` | The matched title or its service was not available |
+| `not_wanted` | The movie is not released yet. The gate also checks the skip flag and continuous download, but the catalog removes these titles first, so they give `unmatched`. |
+| `drop_score` | The evaluator rejected the release |
+| `already_have` | The movie or the episode is on disk |
+| `active_download` | A torrent is linked to the movie, or to any episode of the show |
+| `deny_listed` | The release has a magnet link with a blocked info-hash, or its title shows an executable file |
+| `skipped_destination` | All targets of the release have a skip flag |
+| `would_grab` | All gates passed |
+| `seen` | Defined in `miramedia/feeds/schemas.py`. No code writes it. |
+
+## Behavior
+
+### Observe-only contract
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-001 | The domain must never start a download. It must not call `download_and_link`. |
+| REQ-FEED-002 | The domain must never fetch the download URL of a release. |
+| REQ-FEED-003 | The domain must not change a show, a movie, a file row, or a torrent. |
+| REQ-FEED-004 | The domain must not send a notification. |
+| REQ-FEED-005 | The task must return without work when `[misc] release_feeds_enabled` is false. |
+
+### Source sync
+
+Each run first updates the list of sources from the indexer configuration.
+
+| Backend | Sources |
+|---|---|
+| `jackett` | Each name in `[indexers.jackett] indexers`, without `all` |
+| `prowlarr` | Each indexer that the Prowlarr API lists |
+| `torznab` | Each enabled `indexer_site` row with the site type `torznab`, when the native indexer is on |
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-006 | The sync must create a source for each current indexer, and enable it again when it exists. |
+| REQ-FEED-007 | The sync must disable each source that is not in the current source list of its backend. It must not delete it. A failed read of the Prowlarr list counts as an empty list. See "Known gaps". |
+| REQ-FEED-008 | The sync must disable all sources of a backend that is off. |
+| REQ-FEED-009 | The sync must not change `next_poll_at`, so that a source in a hold stays in the hold. |
+| REQ-FEED-010 | A native site that is not a Torznab site must not become a source. |
+
+### Claim and lease
+
+A run claims one source. The claim is a database lease, so two workers do not read the same source.
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-011 | One run must poll at most one source. |
+| REQ-FEED-012 | A claim must select only an enabled source without an active lease, whose `next_poll_at` is null or in the past. |
+| REQ-FEED-013 | A claim must take the source with the oldest `next_poll_at` first, then the oldest `last_success_at`, then the lowest ID. Null values come first. |
+| REQ-FEED-014 | A claim must skip a row that another transaction holds. |
+| REQ-FEED-015 | A lease must last 120 seconds. |
+| REQ-FEED-016 | The service must commit the lease before it sends the feed request. The request for the Prowlarr indexer list runs before the claim. |
+| REQ-FEED-017 | The service must renew the lease after a successful fetch. When another worker took the source, it must stop and write no item. A failed fetch puts the source in a hold without a renewal. |
+| REQ-FEED-018 | Only the owner of the lease can write the result of a poll to the `feed_source` row. The insert of items does not check the owner again. See "Known gaps". |
+
+### Fetch
+
+The poller asks each source for its recent releases with an empty search.
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-019 | The request must use `t=search`, `extended=1`, and `limit=500`. |
+| REQ-FEED-020 | The request must use the categories `2000,5000`. A `torznab` source must use the movie and TV categories of its site. |
+| REQ-FEED-021 | The request must use the timeout `[indexers] timeout_seconds`. |
+| REQ-FEED-022 | The service must release the database session before the feed request, and run the request in a worker thread. |
+| REQ-FEED-023 | The parser must reject XML with entity declarations. |
+| REQ-FEED-024 | The parser must skip an item that has no enclosure with a `url` attribute, or no `size` element with an integer, and continue with the next item. An empty `url` value and a size of 0 must pass. |
+| REQ-FEED-025 | The parser must treat an item as a Usenet release when the enclosure type is not `application/x-bittorrent`. |
+| REQ-FEED-026 | The parser must replace a publication date in the future with the current time. |
+
+### Failures and backoff
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-027 | A status other than 200, a network error, or an XML error must put the source in a hold. |
+| REQ-FEED-028 | The hold after the first failure must be 60 seconds. Each further failure must double it, up to 3600 seconds. |
+| REQ-FEED-029 | A hold must add 1 to `consecutive_failures`, save the reason, and clear the lease. |
+| REQ-FEED-030 | An exception during a poll must roll back the observations. The service must then put the source in a hold, if the rollback works and the worker still owns the lease. A cancelled poll writes no hold, so the lease must expire first. |
+| REQ-FEED-031 | A success must set `consecutive_failures` to 0, clear `last_error` and the lease, and set `next_poll_at` to the current time. |
+
+### Age filter
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-032 | The filter must drop an item whose publication date is older than `[misc] release_feeds_maxage_days`, also when it has a GUID. |
+| REQ-FEED-033 | The filter must keep an item without a publication date. |
+| REQ-FEED-034 | A value of 0 or less must turn off the filter. |
+| REQ-FEED-035 | A late item inside the age window must pass, also when it is older than the watermark. |
+
+The watermark is a record of progress. It does not remove items, because the age limit is always the stricter bound.
+
+### Identity and duplicates
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-036 | The identity of an item in a source must be its GUID. Without a GUID it must be the info-hash. Without both it must be the redacted download URL. |
+| REQ-FEED-037 | The service must not store an item whose identity exists for the source. |
+| REQ-FEED-038 | The first item must win when one page has the same identity twice. |
+| REQ-FEED-039 | The service must look up existing identities in groups of at most 500. |
+
+The unique index on `source_id` and `info_hash` is a second limit. When an item has a new GUID but an info-hash that exists for the source, the service evaluates the item and the insert drops it. The counters still include it.
+
+### Bind
+
+The service builds one catalog for each poll. The catalog has only titles without a skip flag and with continuous download on. The value on the title wins over `[misc] continuous_download`.
+
+The service tries these keys in order and stops at the first result:
+
+1. The IMDb ID, in movies and then in shows.
+2. The TMDB ID, in movies and then in shows.
+3. The TVDB ID, in shows.
+4. The title of a show, when the release looks like TV and names a season.
+5. The title and the year of a movie, when the release does not look like TV.
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-040 | An external ID that matches exactly one movie must select that movie, also when shows match. An external ID that matches more than one movie, or no movie and more than one show, must give `unmatched`. A title that matches more than one title must also give `unmatched`. |
+| REQ-FEED-041 | A release that looks like TV must not match a movie by title. |
+| REQ-FEED-042 | A movie match by title must reject a release whose title has years, when none of them is the year of the movie. A release without a year must pass, unless it matches only the part of the movie name before a colon. A movie without a year accepts each year. |
+| REQ-FEED-043 | A title that is skipped, or that has continuous download off, must not match. |
+
+### Gates
+
+A matched release goes through these checks in order. The first check that fails gives the decision.
+
+1. Is the title wanted, and is the movie released? `not_wanted`
+2. Does the evaluator keep the release with the quality and codec preferences of the title? `drop_score`
+3. Is the episode or the movie on disk? `already_have`. For a show, the check uses only the first season and the first episode of the release. A season pack never gets this decision.
+4. Is a torrent linked to the movie, or to any episode of the show? `active_download`
+5. Is the release blocked, or does its title show an executable file? `deny_listed`. The block check reads the info-hash from a magnet link only. A blocked release with a `.torrent` URL passes this gate.
+6. Is at least one target without a skip flag? `skipped_destination`
+7. All checks passed. `would_grab`
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-044 | The gates must use the same evaluator as a normal search. |
+| REQ-FEED-045 | A show release that passes checks 1 to 3 must get `active_download` when any episode of the show has a linked torrent. This applies to a season pack and to a single episode. |
+| REQ-FEED-046 | The `drop_score` decision must store the score 0. |
+| REQ-FEED-047 | The service must store the decision and the score for each new item, except an item whose info-hash exists for the source under another GUID. The score must be empty for `unmatched`, `error`, and `not_wanted`. |
+
+### Retention
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-048 | After a successful poll with at least one item that passed the age filter, the service must delete the items of that source that it first saw more than 14 days ago. Items without a date and duplicates also count for this condition. |
+| REQ-FEED-049 | The service must then keep at most the 5,000 newest items of that source. |
+
+## API
+
+None. `miramedia/feeds/` has no router. No route reads `feed_source` or `feed_item`.
+
+## Background tasks
+
+| Task | Lane | Schedule | Purpose | Safe to repeat because |
+|---|---|---|---|---|
+| `observe_release_feeds_task` | background | `*/N * * * *`, N is `[misc] release_feeds_poll_interval_minutes`, at least 1. For 60 or more the schedule is `0 */H * * *`, H is N divided by 60, rounded down. | Sync the sources and poll one source | The identity of an item is unique in its source, and an expired lease frees the source |
+
+The task exists in the schedule also when the domain is off. It then returns at once.
+
+## Configuration
+
+| Key | Default | Effect |
+|---|---|---|
+| `[misc] release_feeds_enabled` | `false` | Turns the task on |
+| `[misc] release_feeds_poll_interval_minutes` | `15` | Minutes between two runs. The minimum is 1. |
+| `[misc] release_feeds_maxage_days` | `2` | Age limit for items with a date. 0 or less turns it off. |
+
+The domain also reads these keys of other domains: `[misc] continuous_download`, `[indexers] timeout_seconds`, and the sections `[indexers.jackett]`, `[indexers.prowlarr]`, and `[indexers.native]`. See [Configuration](../configuration.md).
+
+The settings model in `miramedia/settings/schemas.py` knows the three feed keys. The dashboard has no control for them. The guide tells the operator to edit `config.toml` and restart.
+
+## User interface
+
+None. An operator can read the results in these places:
+
+- The log page shows the entries `feed_decision`, `feed_poll_ok`, `feed_poll_hold`, `feed_poll_abandoned`, and `feed_poll_recovery_rollback_failed`.
+- `GET /api/v1/metrics` has the counters `feed_items_seen`, `feed_items_unmatched`, `feed_would_grab`, and `feed_poll_errors`.
+- The Status page shows the run of `observe_release_feeds_task`. It does not show decisions.
+- The database holds the rows in `feed_source` and `feed_item`.
+
+The guide is `web/content/docs/configuration/release-feeds.mdx`.
+
+## Failure handling and invariants
+
+These rules must stay true:
+
+- The domain only observes. A change of this rule needs a decision of the owner.
+- A lease is saved before the feed request, and no database transaction stays open during the feed request.
+- A worker that lost its lease cannot change the `feed_source` row.
+- The service redacts each download URL before it stores the item.
+
+| Event | Result |
+|---|---|
+| A source answers with an error or bad XML | The source goes into a hold. The next run polls another source. |
+| An `indexer_site` row is gone | The source goes into a hold with the reason `site missing`. |
+| A worker crashes after the claim | The lease ends after 120 seconds. Another run can claim the source. |
+| The fetch takes longer than the lease and another worker claims the source | The first worker stops with `feed_poll_abandoned`. |
+| One item cannot be parsed | The parser logs it and continues. |
+| The evaluation raises an exception | No item of the page is stored. The source goes into a hold. |
+| The task fails | `observe_release_feeds` rolls back and logs the error. The next scheduled run starts again. |
+
+## Security
+
+- `redact_download_url` in `miramedia/feeds/redact.py` runs before a URL is stored.
+- It removes the user information and the fragment. It replaces the values of known secret query keys with `<redacted>`. The comparison ignores case.
+- It reduces a magnet link to its info-hash. It replaces a URL with another scheme, or without a host, with `<redacted>`.
+- A network error stores only the exception class. An HTTP error stores only the status code.
+- The Prowlarr key goes in the header `X-Api-Key`.
+- The XML parser comes from `miramedia/xml_safety.py`. See [Security](../security.md).
+- The feed URLs come from the configuration of a superuser. A local Jackett or Prowlarr is a normal setup.
+
+| ID | Requirement |
+|---|---|
+| REQ-FEED-050 | The service must redact the download URL before it stores the item. |
+| REQ-FEED-051 | A network error must store the exception class only. |
+
+## Tests
+
+| Topic | Files |
+|---|---|
+| Bind | `tests/test_feed_bind.py` |
+| Watermark and age filter | `tests/test_feed_cursor.py` |
+| Parser and redaction | `tests/test_feed_envelope.py` |
+| Claims, backoff, identities, and inserts | `tests/test_feed_repository.py`, `tests/integration/test_feeds_repository.py` |
+| Source sync, poll flow, holds, and duplicates | `tests/test_feed_service.py` |
+| Schedule and default | `tests/test_feed_scheduler.py` |
+| Migration of `next_poll_at` | `tests/test_feed_retry_migration.py` |
+
+Gaps in the tests:
+
+- No test file covers `evaluate_observe_gates` on its own. `tests/test_feed_service.py` covers `unmatched` and `would_grab`.
+- No test covers the deletion of old rows against a database.
+- No test covers an outage of the Prowlarr indexer list.
+
+## Known gaps
+
+This list comes from a reading of the code. The defects were not reproduced in a running application.
+
+### Conflicts between the docs and the code
+
+- The guide says that the purge keeps "at least 5,000 newest rows". The code deletes every row older than 14 days, whatever the count is. It then keeps at most 5,000 rows. The function is `purge_stale_items` in `miramedia/feeds/repository.py`.
+- The guide says that old rows stay "until the usual retention purge" after the domain is turned off. The purge runs only in a successful poll. No purge runs when the domain is off.
+- The guide calls the interval the "poll cadence". One run polls one source. With N sources, each source is polled about every N intervals.
+
+### Defects
+
+- A failed read of the Prowlarr indexer list returns an empty list. The sync then disables all Prowlarr sources until a later read works. The function is `prowlarr_feed_indexer_ids` in `miramedia/feeds/poller.py`.
+- The same function sends a blocking HTTP request on the event loop, while the database session is open. The caller is `sync_sources` in `miramedia/feeds/service.py`.
+- The TMDB lookup tries movies before shows. TMDB uses separate number ranges for the two. A show release can match a movie with the same number. The function is `bind_feed_envelope_indexed` in `miramedia/feeds/bind.py`.
+- A GUID longer than 512 characters does not fit the column. The insert of the whole page then fails.
+- The parser reads only attributes in the `torznab` namespace. It ignores attributes in the `newznab` namespace.
+- Only a hold with a returned error adds to `feed_poll_errors`. An exception in the poll does not.
+- An item without a GUID and an info-hash has no unique index in the database. Only the lookup before the insert prevents a duplicate.
+- A database integrity error during the insert drops the items of that batch, but the poll still ends as a success. The items are lost when the source no longer lists them. The function is `bulk_insert_observations` in `miramedia/feeds/repository.py`.
+- The lease is not renewed during the gates. When a large page takes longer than 120 seconds, another worker can claim the source. The first worker still stores its items, because `_poll_source` does not check the result of the final write.
+
+### Limits
+
+- Built-in sites that are not Torznab sites are not feed sources.
+- The poller reads one page of at most 500 items. It does not read older pages after a gap.
+- A decision is never evaluated again when the library changes.
+- No metric compares `would_grab` with later downloads.
+- `miramedia/feeds/bind.py` imports private functions of the indexer module.
+
+## Future direction
+
+| ID | Item | Status | Source |
+|---|---|---|---|
+| FUT-FEED-01 | A read-only view of the sources and the observations for a superuser. It shows the source health, the decision, the score, and the matched title. It has no download action. | Planned | Design 385 and plan 471 (local plans) |
+| FUT-FEED-02 | A metric that compares each `would_grab` item with the later downloads of the scheduled searches. It measures the accuracy of the pilot. | Candidate | Design 385 (local plan) |
+| FUT-FEED-03 | Latest lists of native sites that have a JSON API, as new feed sources. They only observe. | Candidate | Design 385 (local plan) |
+| FUT-FEED-04 | Documented RSS feeds as new sources. They only observe. | Candidate | Design 385 (local plan) |
+| FUT-FEED-05 | An explanation of a feed decision with the same report as Diagnose. | Candidate | Design 577 (local plan) |
+| FUT-FEED-06 | A failed read of the Prowlarr indexer list keeps the known sources enabled. | Candidate | Plans 455 and 607 (local plans) |
+| FUT-FEED-07 | Public names for the title functions that the bind step uses from the indexer module. | Candidate | Plan 551 (local plan) |
+
+Open questions:
+
+- Must feeds stay observe-only? The current policy of the owner says yes. Design 385 (local plan) describes a later stage in which a `would_grab` item starts a download. It asks for proof first: at least 7 days or 500 items, and a scheduled search that later downloads 90 percent of the `would_grab` items. The owner must decide before anyone builds that stage. It is not planned work.
+- Do the three feed keys get controls in Settings, or do they stay in the configuration file while the domain is a pilot?
