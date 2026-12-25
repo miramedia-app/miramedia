@@ -62,7 +62,9 @@ export function buildIndexerColumns({
       render: (s) => (
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-medium">{s.name}</span>
-          {s.cloudflare_protected && <Shield className="h-3.5 w-3.5 shrink-0 text-orange-500" />}
+          {s.cloudflare_protected && (
+            <Shield className="h-3.5 w-3.5 shrink-0 text-orange-700 dark:text-orange-400" />
+          )}
         </div>
       ),
     },

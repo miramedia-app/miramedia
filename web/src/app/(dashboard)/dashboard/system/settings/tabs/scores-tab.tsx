@@ -485,7 +485,7 @@ export function ScoresTab({
                         </div>
                       </div>
                       {isOrphanedRule(rule, referenced) ? (
-                        <p className="text-xs text-amber-500">
+                        <p className="text-xs text-yellow-800 dark:text-yellow-400">
                           Not in any ruleset — this rule has no effect on searches. Add it under
                           Score Rulesets below.
                         </p>

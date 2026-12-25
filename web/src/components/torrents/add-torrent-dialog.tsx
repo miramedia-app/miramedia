@@ -488,7 +488,7 @@ export function AddTorrentDialog() {
             )}
 
             {downloadError && (
-              <div className="text-center text-sm text-red-500">{downloadError}</div>
+              <div className="text-center text-sm text-destructive">{downloadError}</div>
             )}
 
             <div className="flex justify-between gap-2">

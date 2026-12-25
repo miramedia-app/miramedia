@@ -271,7 +271,7 @@ function showDetailBundle() {
       skipped: false,
       status: "downloaded",
       library: "Default",
-      wanted_episode_count: 0,
+      wanted_episode_count: 2,
       downloaded_episode_count: 2,
       seasons: [
         {

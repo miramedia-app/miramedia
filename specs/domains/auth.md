@@ -645,7 +645,7 @@ Notes on the screens:
 - A failed token list keeps the last loaded tokens and shows **Retry**. A create or revoke request that does not finish tells the user to check the list first.
 - The user list groups by role by default. The own row has no actions and cannot be selected.
 - The user editor always sends the three flags. It locks the draft while a save runs.
-- A non-superuser sees "Admin access required." on the users page.
+- A non-superuser sees "Admin access required" and a button to the dashboard on every System page (`web/src/app/(dashboard)/dashboard/system/layout.tsx`).
 - **System**, **Settings** has the provider fields, the session lifetime, and the email reset switch. It has no switch for `allow_registration` or `cookie_secure`.
 
 Session handling in the browser:

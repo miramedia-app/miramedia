@@ -69,6 +69,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toastError } 
 
 import { qk } from "@/lib/query-keys";
 
+import SystemLayout from "../layout";
 import StatusPage from "./page";
 import { StatusSchedulerPanel } from "./scheduler-panel";
 
@@ -228,7 +229,9 @@ function renderPage() {
   });
   return render(
     <QueryClientProvider client={qc}>
-      <StatusPage />
+      <SystemLayout>
+        <StatusPage />
+      </SystemLayout>
     </QueryClientProvider>,
   );
 }
@@ -274,7 +277,7 @@ describe("StatusPage", () => {
   it("denies non-superusers without a tab list", () => {
     userState.is_superuser = false;
     renderPage();
-    expect(screen.getByText("Admin access required.")).toBeTruthy();
+    expect(screen.getByText("Admin access required")).toBeTruthy();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("tab", { name: "Storage" })).toBeNull();
     expect(callsTo("/api/v1/diagnostics/database")).toHaveLength(0);
@@ -668,7 +671,7 @@ describe("blocked release safety", () => {
     view.unmount();
     userState.is_superuser = false;
     renderBlocked();
-    expect(screen.getByText("Admin access required.")).toBeTruthy();
+    expect(screen.getByText("Admin access required")).toBeTruthy();
     expect(callsTo("/api/v1/torrents/blocks")).toHaveLength(0);
   });
 
@@ -773,7 +776,7 @@ describe("ignored import safety", () => {
     view.unmount();
     userState.is_superuser = false;
     renderIgnored();
-    expect(screen.getByText("Admin access required.")).toBeTruthy();
+    expect(screen.getByText("Admin access required")).toBeTruthy();
     expect(callsTo("/api/v1/imports/ignored")).toHaveLength(0);
   });
 

@@ -435,7 +435,7 @@ export default function RequestsPage() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 text-muted-foreground hover:text-green-600"
+                className="h-7 w-7 text-muted-foreground hover:text-green-800 dark:hover:text-green-400"
                 title="Approve"
                 onClick={() => void runRequestAction(r.id, "approve")}
               >

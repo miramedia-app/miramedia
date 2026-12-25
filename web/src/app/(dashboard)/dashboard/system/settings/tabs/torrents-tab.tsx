@@ -103,7 +103,7 @@ export function TorrentsTab({
               {completedOutOfBase && (
                 <>
                   {" "}
-                  <span className="text-amber-600">
+                  <span className="text-yellow-800 dark:text-yellow-400">
                     Current value is outside the base; clear it to reset.
                   </span>
                 </>
@@ -134,7 +134,7 @@ export function TorrentsTab({
               {incompleteOutOfBase && (
                 <>
                   {" "}
-                  <span className="text-amber-600">
+                  <span className="text-yellow-800 dark:text-yellow-400">
                     Current value is outside the base; clear it to reset.
                   </span>
                 </>

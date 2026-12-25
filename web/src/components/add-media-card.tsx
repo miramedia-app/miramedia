@@ -130,7 +130,7 @@ export function AddMediaCard({
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {year != null && <span>{year}</span>}
           {voteAverage != null && (
-            <span className="ml-auto flex items-center font-medium text-yellow-600">
+            <span className="ml-auto flex items-center font-medium text-yellow-800 dark:text-yellow-400">
               <svg
                 className="mr-1 h-3.5 w-3.5 text-yellow-400"
                 fill="currentColor"

@@ -16,7 +16,12 @@ export function MatchConfidencePill({
 }) {
   const c = confidence ?? 0;
   const pct = Math.round(c * 100);
-  const colorClass = c >= 0.8 ? "text-green-600" : c >= 0.5 ? "text-yellow-600" : "text-red-600";
+  const colorClass =
+    c >= 0.8
+      ? "text-green-800 dark:text-green-400"
+      : c >= 0.5
+        ? "text-yellow-800 dark:text-yellow-400"
+        : "text-red-800 dark:text-red-300";
 
   const pill = (
     <span className={cn("inline-flex items-center gap-1 text-xs font-medium", colorClass)}>

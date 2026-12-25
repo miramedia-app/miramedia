@@ -552,23 +552,6 @@ export default function UsersPage() {
     [currentUser?.id, openEditUser],
   );
 
-  if (!currentUser?.is_superuser) {
-    return (
-      <>
-        <DashboardHeader
-          crumbs={[
-            { label: "Dashboard", href: "/dashboard" },
-            { label: "System", href: "/dashboard/system/users" },
-            { label: "Users" },
-          ]}
-        />
-        <main className="flex w-full flex-col gap-4 p-4 pt-0">
-          <p className="text-sm text-muted-foreground">Admin access required.</p>
-        </main>
-      </>
-    );
-  }
-
   return (
     <>
       <DashboardHeader
@@ -912,10 +895,7 @@ export default function UsersPage() {
             >
               Cancel
             </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => void deleteUser()}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
+            <AlertDialogAction onClick={() => void deleteUser()} variant="destructive">
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

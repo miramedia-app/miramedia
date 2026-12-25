@@ -12,6 +12,7 @@ import {
   ScanLine,
   TriangleAlert,
 } from "lucide-react";
+import { AdminAccessRequired } from "@/components/admin-access-required";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { useUser } from "@/components/providers/user-provider";
 import {
@@ -151,7 +152,7 @@ export default function EncodesPage() {
         <EncodeQueue />
       ) : (
         <main className="p-4 pt-0">
-          <p className="text-sm text-muted-foreground">Admin access required.</p>
+          <AdminAccessRequired />
         </main>
       )}
     </>

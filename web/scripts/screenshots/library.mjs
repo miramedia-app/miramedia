@@ -49,7 +49,7 @@ export const media = titles.map(([key, name, year, imdbNumber, episodeCount], i)
   continuous_download: null,
   list_progress_status: i === 4 ? "partial" : "complete",
   downloaded_episode_count: i === 4 ? 6 : episodeCount,
-  wanted_episode_count: i === 4 ? 8 : 0,
+  wanted_episode_count: i === 4 ? 8 : episodeCount,
   seasons: [],
 }));
 const [houdini, cross, raider, pauline, elaine, general, phantom, circus, world, train] = media;

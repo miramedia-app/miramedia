@@ -462,7 +462,7 @@ export function ImportExpandedContent({ item: it }: { item: ImportItem }): React
           <MetaPill title="Detected">{new Date(m.detected_at).toLocaleDateString()}</MetaPill>
         ) : null}
         {m.import_error ? (
-          <span className="ml-auto truncate text-red-500" title={m.import_error}>
+          <span className="ml-auto truncate text-destructive" title={m.import_error}>
             {m.import_error}
           </span>
         ) : null}
@@ -490,7 +490,7 @@ export function ImportExpandedContent({ item: it }: { item: ImportItem }): React
                 <span className="shrink-0 font-mono text-muted-foreground">· {file.variant}</span>
               )}
               {file.import_error && (
-                <span className="ml-auto truncate text-red-500" title={file.import_error}>
+                <span className="ml-auto truncate text-destructive" title={file.import_error}>
                   {file.import_error}
                 </span>
               )}
