@@ -11,30 +11,22 @@ import libtorrent
 
 from miramedia import xml_safety
 from miramedia.feeds.schemas import FeedEnvelope
-from miramedia.indexers.backends.torznab_mixin import TorznabMixin
-from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.backends.torznab_mixin import (
+    parse_torznab_item,
+    torznab_attrs,
+)
 
 log = logging.getLogger(__name__)
 
-_XMLNS = {
-    "torznab": "http://torznab.com/schemas/2015/feed",
-    "atom": "http://www.w3.org/2005/Atom",
-}
 
-
-def _parse_pub_date(item: Element) -> datetime | None:
-    pub = item.find("pubDate")
-    if pub is not None and pub.text:
-        try:
-            dt = parsedate_to_datetime(pub.text)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=UTC)
-        except (TypeError, ValueError):
-            return None
-        else:
-            return dt
-    return None
+def _parse_date(text: str | None) -> datetime | None:
+    if not text:
+        return None
+    try:
+        published = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    return published if published.tzinfo else published.replace(tzinfo=UTC)
 
 
 def _clamp_future_pub_date(pub_date: datetime | None) -> datetime | None:
@@ -46,23 +38,6 @@ def _clamp_future_pub_date(pub_date: datetime | None) -> datetime | None:
     return pub_date
 
 
-def _attr_map(item: Element, is_usenet: bool) -> dict[str, str]:
-    attrs: dict[str, str] = {}
-    for attribute in item.findall("torznab:attr", _XMLNS):
-        name = attribute.attrib.get("name", "").lower()
-        value = attribute.attrib.get("value", "")
-        attrs[name] = value
-        if is_usenet and name == "usenetdate" and "pub_date" not in attrs:
-            try:
-                posted = parsedate_to_datetime(value)
-                if posted.tzinfo is None:
-                    posted = posted.replace(tzinfo=UTC)
-                attrs["pub_date"] = posted.isoformat()
-            except (TypeError, ValueError):
-                pass
-    return attrs
-
-
 def _info_hash_from_magnet(url: str) -> str | None:
     if not url.startswith("magnet:"):
         return None
@@ -72,8 +47,8 @@ def _info_hash_from_magnet(url: str) -> str | None:
         return None
 
 
-class FeedTorznabParser(TorznabMixin):
-    """Extends TorznabMixin to preserve GUID/IDs for feed observation."""
+class FeedTorznabParser:
+    """Reads Torznab items and keeps the GUID and IDs for feed observation."""
 
     def process_feed_search_result(self, xml: str | bytes) -> list[FeedEnvelope]:
         envelopes: list[FeedEnvelope] = []
@@ -88,99 +63,20 @@ class FeedTorznabParser(TorznabMixin):
         return envelopes
 
     def _parse_feed_item(self, item: Element) -> FeedEnvelope | None:
-        flags: list[str] = []
-        seeders: int | None = None
-        age = 0
-        indexer_name = "unknown"
-
-        jackett = item.find("jackettindexer")
-        if jackett is not None and jackett.text:
-            indexer_name = jackett.text
-        prowlarr = item.find("prowlarrindexer")
-        if prowlarr is not None and prowlarr.text:
-            indexer_name = prowlarr.text
-
-        enclosure = item.find("enclosure")
-        if enclosure is None or enclosure.attrib.get("url") is None:
-            log.warning("Torznab feed item missing enclosure, skipping")
+        attrs = torznab_attrs(item)
+        result = parse_torznab_item(item, attrs)
+        if result is None:
             return None
 
-        is_usenet = enclosure.attrib.get("type") != "application/x-bittorrent"
-        attrs = _attr_map(item, is_usenet)
-
-        if is_usenet:
-            if "usenetdate" in attrs:
-                try:
-                    posted_date = parsedate_to_datetime(attrs["usenetdate"])
-                    if posted_date.tzinfo is None:
-                        posted_date = posted_date.replace(tzinfo=UTC)
-                    age = int((datetime.now(UTC) - posted_date).total_seconds())
-                except (TypeError, ValueError):
-                    pass
-        else:
-            if "seeders" in attrs:
-                seeders = parse_seeders(attrs["seeders"])
-            download_volume_factor = attrs.get("downloadvolumefactor")
-            if download_volume_factor is not None:
-                dvf = float(download_volume_factor)
-                if dvf == 0:
-                    flags.append("freeleech")
-                elif dvf == 0.5:
-                    flags.append("halfleech")
-                elif dvf == 0.75:
-                    flags.append("freeleech75")
-                elif dvf == 0.25:
-                    flags.append("freeleech25")
-            upload_volume_factor = attrs.get("uploadvolumefactor")
-            if upload_volume_factor is not None:
-                try:
-                    if int(upload_volume_factor) == 2:
-                        flags.append("doubleupload")
-                except ValueError:
-                    pass
-
-        title_el = item.find("title")
-        title = title_el.text if title_el is not None else "unknown"
-        size_str = item.find("size")
-        if size_str is None or size_str.text is None:
-            log.warning("Torznab feed item %s has no size, skipping", title)
-            return None
-        try:
-            size = int(size_str.text or "0")
-        except ValueError:
-            log.warning("Torznab feed item %s has invalid size, skipping", title)
-            return None
-
-        download_url = str(enclosure.attrib["url"])
-        result = IndexerQueryResult(
-            title=title or "unknown",
-            download_url=download_url,
-            seeders=seeders,
-            flags=flags,
-            size=size,
-            usenet=is_usenet,
-            age=age,
-            indexer=indexer_name,
-        )
-
-        guid_el = item.find("guid")
-        provider_guid = guid_el.text if guid_el is not None and guid_el.text else None
-
-        pub_date = _parse_pub_date(item)
-        if pub_date is None and attrs.get("pub_date"):
-            try:
-                pub_date = datetime.fromisoformat(attrs["pub_date"])
-                if pub_date.tzinfo is None:
-                    pub_date = pub_date.replace(tzinfo=UTC)
-            except ValueError:
-                pub_date = None
-        pub_date = _clamp_future_pub_date(pub_date)
+        pub_date = _parse_date(item.findtext("pubDate"))
+        if pub_date is None and result.usenet:
+            pub_date = _parse_date(attrs.get("usenetdate"))
 
         info_hash = attrs.get("infohash") or attrs.get("info_hash")
         if info_hash:
             info_hash = info_hash.lower()
         else:
-            info_hash = _info_hash_from_magnet(download_url)
+            info_hash = _info_hash_from_magnet(result.download_url)
 
         categories = [cat.text for cat in item.findall("category") if cat.text]
         if attrs.get("category"):
@@ -192,8 +88,8 @@ class FeedTorznabParser(TorznabMixin):
 
         return FeedEnvelope(
             result=result,
-            provider_guid=provider_guid,
-            pub_date=pub_date,
+            provider_guid=item.findtext("guid") or None,
+            pub_date=_clamp_future_pub_date(pub_date),
             info_hash=info_hash,
             imdb_id=imdb_id,
             tmdb_id=tmdb_id,

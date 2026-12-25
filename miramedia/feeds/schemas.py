@@ -60,7 +60,7 @@ class FeedItemRow(BaseModel):
     indexer: str | None = None
     usenet: bool = False
     seeders: int | None = None
-    age: int = 0
+    age: int | None = None
     imdb_id: str | None = None
     tmdb_id: str | None = None
     tvdb_id: str | None = None

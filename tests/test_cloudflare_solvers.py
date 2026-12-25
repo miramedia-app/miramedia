@@ -163,7 +163,7 @@ def test_get_solver_flare_family_returns_correct_endpoint_and_label(
         byparr=ByparrConfig(url="http://byparr-custom:9191"),
         flaresolverr=FlareSolverrConfig(url="http://flare-custom:8181"),
     )
-    solver = get_solver(cfg)
+    solver = get_solver(cfg, cfg.total_timeout_seconds)
     assert isinstance(solver, FlareSolverrSolver)
     assert solver.label == solver_name
     assert solver.endpoint == expected_url
@@ -175,7 +175,7 @@ def test_get_solver_browser_run() -> None:
         "browser_run",
         browser_run=BrowserRunConfig(account_id="acct", api_token="tok"),
     )
-    solver = get_solver(cfg)
+    solver = get_solver(cfg, cfg.total_timeout_seconds)
     assert isinstance(solver, BrowserRunSolver)
     assert isinstance(solver, CloudflareSolver)
     assert solver.account_id == "acct"
@@ -187,7 +187,7 @@ def test_get_solver_firecrawl() -> None:
         "firecrawl",
         firecrawl=FirecrawlConfig(api_key="key", base_url="https://fc.example"),
     )
-    solver = get_solver(cfg)
+    solver = get_solver(cfg, cfg.total_timeout_seconds)
     assert isinstance(solver, FirecrawlSolver)
     assert isinstance(solver, CloudflareSolver)
     assert solver.api_key == "key"
@@ -196,7 +196,7 @@ def test_get_solver_firecrawl() -> None:
 
 def test_get_solver_unknown_name_raises_value_error() -> None:
     with pytest.raises(ValueError, match="unknown external Cloudflare solver: 'bogus'"):
-        get_solver(_cf_config("bogus"))
+        get_solver(_cf_config("bogus"), _CUSTOM_TIMEOUT)
 
 
 # ---------------------------------------------------------------------------
@@ -602,7 +602,7 @@ def test_flare_solver_passes_timeout_to_httpx(monkeypatch: pytest.MonkeyPatch) -
     solver = FlareSolverrSolver(endpoint="http://sidecar:8191", timeout=_CUSTOM_TIMEOUT)
     solver.solve(_TEST_URL)
 
-    assert captured["timeout"] == _CUSTOM_TIMEOUT + 30
+    assert captured["timeout"] == _CUSTOM_TIMEOUT
 
 
 def test_browser_run_passes_timeout_to_httpx(monkeypatch: pytest.MonkeyPatch) -> None:

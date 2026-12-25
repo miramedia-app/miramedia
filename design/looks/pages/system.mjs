@@ -101,11 +101,11 @@ const indexers = () => [
   }),
   pager(4),
 ];
-const MIRRORS = [['archive.example.org', true, true, true], ['mirror-1.archive.example.org', false, true, true], ['mirror-2.archive.example.org', false, false, false]];
-const mirror = ([host, active, on, builtIn], i) => `<div class="mirror${on ? '' : ' is-off'}"><span class="mirror-move">${small('Move up', 'chevron-up', !i)}${small('Move down', 'chevron-down', i === MIRRORS.length - 1)}</span><button type="button" class="mirror-url${active ? ' is-active' : ''}"><span>https://${host}</span></button>${builtIn ? badge('Built-in') : ''}${active ? status('Active') : toggle(on ? 'Disable mirror' : 'Enable mirror', on)}${btn('Delete mirror', { v: 'ghost', icon: 'x', only: true, size: 'sm', off: active || builtIn })}</div>`;
+const MIRRORS = [['archive.example.org', true, true, true], ['mirror-1.archive.example.org', false, true, true, 4], ['mirror-2.archive.example.org', false, false, false]];
+const mirror = ([host, active, on, builtIn, fails], i) => `<div class="mirror${on ? '' : ' is-off'}"><span class="mirror-move">${small('Move up', 'chevron-up', !i)}${small('Move down', 'chevron-down', i === MIRRORS.length - 1)}</span><button type="button" class="mirror-url${active ? ' is-active' : ''}"><span>https://${host}</span></button>${fails ? `<span title="Last failure 10/1/2026, 5:41:00 PM">${badge(`Failing ×${fails}`, fails >= 3 ? 'danger' : 'soft', 'triangle-alert')}</span>` : ''}${builtIn ? badge('Built-in') : ''}${active ? status('Active') : toggle(on ? 'Disable mirror' : 'Enable mirror', on)}${btn('Delete mirror', { v: 'ghost', icon: 'x', only: true, size: 'sm', off: active || builtIn })}</div>`;
 const mirrors = () => dialog({
   title: 'Manage Mirrors — Archive', desc: 'Reorder, enable, or disable mirrors. Only enabled mirrors are searched, in this order. The active mirror is tried first. Built-in mirrors can be disabled but not deleted.', w: 560,
-  body: [...MIRRORS.map(mirror), `<div class="line nowrap">${input({ placeholder: 'https://mirror.example.com', label: 'New mirror' })}${btn('Add', { v: 'outline', icon: 'plus', off: true })}</div>`],
+  body: [...MIRRORS.map(mirror), `<div class="line nowrap">${input({ placeholder: 'https://mirror.example.com', label: 'New mirror' })}${btn('Add', { v: 'outline', icon: 'plus', off: true })}</div>`, '<p class="hint">After 3 failures in a row, a mirror is tried last for 5 minutes. It is never skipped. The marks show the searches since the server started.</p>'],
   foot: [btn('Cancel', { v: 'outline' }), btn('Save')],
 });
 

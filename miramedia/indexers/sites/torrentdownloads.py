@@ -98,7 +98,7 @@ class TorrentDownloadsSite(BaseSite):
                         flags=[],
                         size=meta["size"],
                         usenet=False,
-                        age=0,
+                        age=None,  # no page gives the date
                         indexer="torrentdownloads",
                     )
                 )

@@ -66,17 +66,11 @@ releases. Tokyo Toshokan, showRSS and SubsPlease publish no seeder counts.
 
 - `enabled`
 - `max_concurrent_searches` — parallel site queries. Default `5`.
-- `disabled_sites` — list of preloaded site keys to turn off, e.g.
-  `["nyaa", "limetorrents"]`. The keys are `yts`, `eztv`, `ext`,
-  `thepiratebay`, `1337x`, `limetorrents`, `nyaa`, `torrentdownloads`,
-  `knaben`, `torrentscsv`, `uindex`, `torrentdownload`, `showrss`,
-  `tokyotosho`, `nekobt`, `subsplease`.
-- `custom_torznab_sites` — additional Torznab endpoints (see below).
 
-Preloaded sites live in the database and are also manageable from the UI at
-**System → Indexers** (superuser): enable/disable, edit URLs/mirrors, set
-priority, and run a live connectivity test that streams progress in real time.
-Preloaded sites can't be deleted, only disabled — custom sites you add can be
+Sites live in the database. Manage them at **System → Indexers** (superuser):
+enable/disable, edit URLs/mirrors, set priority, and run a live connectivity
+test that streams progress in real time. The name, the media types, and the
+Cloudflare flag of a preloaded site are fixed. Preloaded sites can't be deleted, only disabled — custom sites you add can be
 deleted freely.
 
 ### Mirror failover
@@ -88,6 +82,10 @@ primary domain never breaks the site. If a mirror redirects to a domain that is
 not in the list, MiraMedia ignores the answer and tries the next mirror. The
 `www.` form of a mirror counts as the same domain. The same ordered list drives
 the connectivity probe.
+
+After 3 failures in a row, a mirror moves to the end of the order for 5 minutes.
+MiraMedia never skips it. The mirror dialog marks each mirror that fails. The
+marks cover the searches since the server started.
 
 Each mirror is tagged by source:
 
@@ -106,20 +104,9 @@ Custom Torznab URLs can have a path.
 
 ### Custom Torznab sites
 
-For private trackers or any Torznab-compatible endpoint. Add them in the UI,
-or in config:
-
-```toml
-[[indexers.native.custom_torznab_sites]]
-name = "MyPrivateTracker"
-url = "https://tracker.example.com/torznab"
-api_key = "your-api-key"
-supports_tv = true
-supports_movies = true
-cloudflare_protected = false
-# categories_tv = "5000"     # Torznab TV category id
-# categories_movies = "2000" # Torznab movie category id
-```
+For private trackers or any Torznab-compatible endpoint. Add them at
+**System → Indexers → Add**. When a site has several URLs, a search tries the
+next URL after an error.
 
 ![Custom indexers with priorities, supported media types, and health indicators](../../screenshots/indexers.png)
 
@@ -127,7 +114,9 @@ cloudflare_protected = false
 
 - `enabled` — default `false`.
 - `url` — base URL of your Prowlarr instance.
-- `api_key` — Prowlarr → Settings → General.
+- `api_key` — Prowlarr → Settings → General. MiraMedia searches only the
+  indexers that are enabled in Prowlarr. When one of them fails, the results of
+  the others stay.
 - `allow_private_network` — permit torrent files from this address when it is
   on a private network. Default `true`. See
   [Private addresses](#private-addresses).
@@ -139,6 +128,7 @@ cloudflare_protected = false
   `9117`).
 - `api_key` — from the Jackett dashboard.
 - `indexers` — list of Jackett indexer names to query, or `["all"]`.
+  This key has no field on the settings page.
 - `allow_private_network` — permit torrent files from this address when it is
   on a private network. Default `true`. See
   [Private addresses](#private-addresses).
@@ -171,7 +161,6 @@ minimum_seeders = 1
 [indexers.native]
 enabled = true
 max_concurrent_searches = 5
-disabled_sites = []
 
 [indexers.prowlarr]
 enabled = false

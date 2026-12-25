@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from email.utils import format_datetime
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, unquote, urlparse
@@ -11,7 +9,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import pytest
 
 from miramedia.indexers.sites.base import build_magnet
-from miramedia.indexers.sites.showrss import ShowRssSite, _age_days
+from miramedia.indexers.sites.showrss import ShowRssSite
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "indexer_sites"
 
@@ -112,13 +110,3 @@ class TestShowRssParsing:
         fetch.assert_called_once()
         assert fetch.call_args.args == ("https://showrss.info/other/all.rss",)
         assert fetch.call_args.kwargs["params"] is None
-
-
-class TestShowRssAge:
-    def test_age_from_pub_date(self) -> None:
-        three_days_ago = datetime.now(UTC) - timedelta(days=3, hours=1)
-        assert _age_days(format_datetime(three_days_ago)) == 3
-
-    def test_unknown_age_is_zero(self) -> None:
-        assert _age_days(None) == 0
-        assert _age_days("not a date") == 0

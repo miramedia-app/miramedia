@@ -8,6 +8,7 @@ import type {
   IndexerSiteCreate,
   IndexerSiteRead,
   IndexerSiteUpdate,
+  MirrorHealthRead,
   ScoringPreviewRequest,
   ScoringPreviewResponse
 } from '../../models';
@@ -151,6 +152,30 @@ export const deleteIndexerSite = async (siteId: string, options?: Parameters<typ
   {
     ...options,
     method: 'DELETE'
+
+
+  }
+);}
+
+
+export const getGetMirrorHealthUrl = (siteId: string,) => {
+
+
+
+
+  return `/api/v1/indexers/sites/${siteId}/mirrors/health`
+}
+
+/**
+ * Search results of each mirror since this API process started.
+ * @summary Get Mirror Health
+ */
+export const getMirrorHealth = async (siteId: string, options?: Parameters<typeof apiFetch>[1]): Promise<MirrorHealthRead[]> => {
+
+  return apiFetch<MirrorHealthRead[]>(getGetMirrorHealthUrl(siteId),
+  {
+    ...options,
+    method: 'GET'
 
 
   }

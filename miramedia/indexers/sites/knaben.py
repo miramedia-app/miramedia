@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import UTC, datetime
 from typing import cast
 
+from miramedia.indexers.age import age_from_iso
 from miramedia.indexers.http_retry import IndexerDeadlineError, indexer_fanout_deadline
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
@@ -133,7 +133,7 @@ class KnabenSite(BaseSite):
             flags=[],
             size=_non_negative_int(hit.get("bytes")),
             usenet=False,
-            age=_age_days(hit.get("date")),
+            age=age_from_iso(hit.get("date")),
             indexer="knaben",
         )
 
@@ -144,15 +144,3 @@ def _non_negative_int(value: object) -> int:
     if isinstance(value, int | float):
         return max(0, int(value))
     return 0
-
-
-def _age_days(value: object) -> int:
-    if not isinstance(value, str) or not value.strip():
-        return 0
-    try:
-        created = datetime.fromisoformat(value)
-    except ValueError:
-        return 0
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=UTC)
-    return max(0, (datetime.now(UTC) - created).days)

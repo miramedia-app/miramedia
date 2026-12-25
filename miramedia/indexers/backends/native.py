@@ -15,12 +15,11 @@ from concurrent.futures import ThreadPoolExecutor
 from miramedia.cloudflare import get_cloudflare_bypass
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.backends.generic import GenericIndexer
-from miramedia.indexers.config import TorznabSiteConfig
 from miramedia.indexers.metrics import inc_site_search
 from miramedia.indexers.schemas import IndexerQueryResult, IndexerSiteRead
 from miramedia.indexers.sites import get_preloaded_sites
 from miramedia.indexers.sites.base import BaseSite
-from miramedia.indexers.sites.torznab_site import TorznabSite
+from miramedia.indexers.sites.torznab_site import TorznabSite, TorznabSiteConfig
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
@@ -30,13 +29,40 @@ log = logging.getLogger(__name__)
 OnSiteResult = Callable[[str, list[IndexerQueryResult]], None]
 
 _cached_indexer: "NativeIndexer | None" = None
+_cached_key = ""
+
+
+def _build_key(db_sites: list[IndexerSiteRead]) -> str:
+    """Everything that the backend copies from the site table and the settings.
+
+    A changed key means that a user changed a site or a setting, in this process
+    or in a different one. Search and test times are not part of it.
+    """
+    config = MiraMediaConfig()
+    sites = [
+        site.model_dump_json(
+            exclude={"last_success_at", "last_test_status", "last_test_at"}
+            | {"created_at", "updated_at"}
+        )
+        for site in db_sites
+    ]
+    return repr(
+        (
+            config.indexers.native,
+            config.indexers.timeout_seconds,
+            config.cloudflare,
+            sites,
+        )
+    )
 
 
 def get_native_indexer(db_sites: list[IndexerSiteRead]) -> "NativeIndexer":
-    """Return the cached NativeIndexer singleton, creating it if needed."""
-    global _cached_indexer
-    if _cached_indexer is None:
+    """Return the cached NativeIndexer, or a new one after a change."""
+    global _cached_indexer, _cached_key
+    key = _build_key(db_sites)
+    if _cached_indexer is None or key != _cached_key:
         _cached_indexer = NativeIndexer(db_sites=db_sites)
+        _cached_key = key
     try:
         _cached_indexer._loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -121,6 +147,7 @@ class NativeIndexer(GenericIndexer):
                     config=TorznabSiteConfig(
                         name=site_record.name,
                         url=site_record.url,
+                        mirror_urls=tuple(site_record.available_urls),
                         api_key=site_record.api_key,
                         supports_tv=site_record.supports_tv,
                         supports_movies=site_record.supports_movies,

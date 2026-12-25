@@ -38,6 +38,13 @@ def _no_name_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _forget_mirror_health() -> None:
+    from miramedia.indexers.mirrors import mirror_health
+
+    mirror_health.clear()
+
+
+@pytest.fixture(autouse=True)
 def _reset_settings_mutation_isolation() -> Generator[None]:
     from miramedia.auth.runtime import reset_auth_runtime_for_tests
     from miramedia.settings.mutation import reset_settings_mutation_state_for_tests

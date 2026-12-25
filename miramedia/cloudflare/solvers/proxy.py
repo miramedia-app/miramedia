@@ -61,8 +61,6 @@ class FlareSolverrSolver:
     ) -> None:
         self.endpoint = endpoint.rstrip("/")
         self.proxy = proxy
-        # The solver does its own internal timeout; give the HTTP call headroom
-        # over it so we read the result rather than cutting the connection.
         self.timeout = timeout
         self.label = label
 
@@ -70,7 +68,8 @@ class FlareSolverrSolver:
         payload: dict[str, object] = {
             "cmd": "request.get",
             "url": url,
-            "maxTimeout": int(self.timeout * 1000),
+            # The sidecar stops a little earlier, so its answer still arrives.
+            "maxTimeout": int(max(self.timeout - 10, self.timeout * 0.8) * 1000),
         }
         # FlareSolverr/Byparr accept a per-request proxy for their OWN egress.
         if self.proxy:
@@ -81,7 +80,7 @@ class FlareSolverrSolver:
             resp = httpx2.post(
                 f"{self.endpoint}/v1",
                 json=payload,
-                timeout=self.timeout + 30,
+                timeout=self.timeout,
             )
             resp.raise_for_status()
             data = resp.json()

@@ -31,7 +31,7 @@ def _names_release(candidate_title: str, candidate_name: str) -> bool:
     return bool(_RELEASE_MARKERS.match(next_token))
 
 
-def _is_title_relevant(
+def is_title_relevant(
     title: str,
     norm_variants: list[str],
     media_year: int | None = None,
@@ -145,7 +145,7 @@ _TV_MARKER = re.compile(
 )
 
 
-def _looks_like_episode(title: str) -> bool:
+def looks_like_episode(title: str) -> bool:
     """True when a release title carries TV season/episode markers.
 
     Used to keep an episode/season pack (``Supergirl S05E12 ...``) from being
@@ -154,7 +154,7 @@ def _looks_like_episode(title: str) -> bool:
     return bool(_TV_MARKER.search(title))
 
 
-def _is_year_relevant(title: str, media_year: int | None) -> bool:
+def is_year_relevant(title: str, media_year: int | None) -> bool:
     """Reject a release whose title carries a year that excludes ``media_year``.
 
     Tolerant by design: a title with no year is kept (many legit releases omit

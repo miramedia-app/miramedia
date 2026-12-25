@@ -4,10 +4,11 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
+import type { IndexerSiteCreateSiteType } from './indexerSiteCreateSiteType';
 
 export interface IndexerSiteCreate {
   name: string;
-  site_type?: string;
+  site_type?: IndexerSiteCreateSiteType;
   url: string;
   available_urls?: string[];
   api_key?: string;

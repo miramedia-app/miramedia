@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from typing import ClassVar
 from xml.etree.ElementTree import Element
 
 from miramedia import xml_safety
+from miramedia.indexers.age import age_from_rfc822
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.sites.base import BaseSite, build_magnet, parse_size_to_bytes
 from miramedia.movies.schemas import Movie
@@ -31,18 +30,6 @@ _VIDEO_FILTER = "1,7,8,10,11"
 _MIN_QUERY_LEN = 2
 _BTIH_IN_MAGNET_RE = re.compile(r"magnet:\?xt=urn:btih:([A-Za-z0-9]+)")
 _SIZE_RE = re.compile(r"Size:\s*([\d.,]+\s*[KMGT]i?B)", re.IGNORECASE)
-
-
-def _age_days(pub_date: str | None) -> int:
-    if not pub_date:
-        return 0
-    try:
-        published = parsedate_to_datetime(pub_date)
-    except (TypeError, ValueError):
-        return 0
-    if published.tzinfo is None:
-        published = published.replace(tzinfo=UTC)
-    return max(0, (datetime.now(UTC) - published).days)
 
 
 class TokyoToshoSite(BaseSite):
@@ -130,6 +117,6 @@ class TokyoToshoSite(BaseSite):
             flags=[],
             size=size,
             usenet=False,
-            age=_age_days(item.findtext("pubDate")),
+            age=age_from_rfc822(item.findtext("pubDate")),
             indexer="tokyotosho",
         )

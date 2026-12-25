@@ -7,12 +7,14 @@ from typing import Literal
 from uuid import UUID
 
 from miramedia.feeds.schemas import FeedEnvelope
-from miramedia.indexers.utils import (
-    _is_title_relevant,
-    _is_year_relevant,
-    _looks_like_episode,
-    _normalized_name_variants,
+from miramedia.indexers.query_text import (
+    normalized_name_variants,
     sanitize_search_query,
+)
+from miramedia.indexers.relevance import (
+    is_title_relevant,
+    is_year_relevant,
+    looks_like_episode,
 )
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -130,7 +132,7 @@ def build_feed_catalog(
             movie.skipped, movie.continuous_download, global_continuous_download
         ):
             continue
-        entry = _CatalogMovie(movie, tuple(_normalized_name_variants(movie.name)))
+        entry = _CatalogMovie(movie, tuple(normalized_name_variants(movie.name)))
         eligible_movies.append(entry)
         if movie.imdb_id:
             _append_index_entry(imdb_movies, _normalize_imdb_id(movie.imdb_id), entry)
@@ -146,7 +148,7 @@ def build_feed_catalog(
             show.skipped, show.continuous_download, global_continuous_download
         ):
             continue
-        entry = _CatalogShow(show, tuple(_normalized_name_variants(show.name)))
+        entry = _CatalogShow(show, tuple(normalized_name_variants(show.name)))
         eligible_shows.append(entry)
         if show.imdb_id:
             _append_index_entry(imdb_shows, _normalize_imdb_id(show.imdb_id), entry)
@@ -254,13 +256,13 @@ def bind_feed_envelope_indexed(
         if show_bucket:
             return _bind_from_show_bucket(show_bucket)
 
-    looks_tv = _looks_like_episode(result.title) or bool(result.season)
+    looks_tv = looks_like_episode(result.title) or bool(result.season)
 
     if looks_tv and result.season:
         candidates = [
             entry.show
             for entry in _title_show_candidates(catalog, result.title)
-            if _is_title_relevant(
+            if is_title_relevant(
                 result.title, list(entry.norm_variants), entry.show.year
             )
         ]
@@ -274,10 +276,10 @@ def bind_feed_envelope_indexed(
         candidates = [
             entry.movie
             for entry in _title_movie_candidates(catalog, result.title)
-            if _is_title_relevant(
+            if is_title_relevant(
                 result.title, list(entry.norm_variants), entry.movie.year
             )
-            and _is_year_relevant(result.title, entry.movie.year)
+            and is_year_relevant(result.title, entry.movie.year)
         ]
         if len(candidates) == 1:
             movie = candidates[0]

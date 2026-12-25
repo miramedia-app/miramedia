@@ -281,7 +281,8 @@ export function DownloadMediaDialog({
       if (ds !== 0) return ds;
       if (a.usenet !== b.usenet) return a.usenet ? -1 : 1;
       if (a.usenet && b.usenet) {
-        return (b.age ?? 0) - (a.age ?? 0);
+        const age = (b.age ?? -1) - (a.age ?? -1);
+        if (age !== 0) return age;
       }
       const aSeed = a.seeders ?? 0;
       const bSeed = b.seeders ?? 0;

@@ -12,8 +12,11 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+import httpx2
+
 import miramedia.cloudflare as cf
 import miramedia.indexers.site_test as site_test
+import miramedia.indexers.sites.base as base
 from miramedia.cloudflare.solvers import SolveResult
 
 
@@ -30,11 +33,11 @@ class _FakeResponse:
         self.status_code = status_code
         self.text = text
         self.headers = headers or {}
-        self.reason = reason
+        self.reason_phrase = reason
         self.url = url
 
     @property
-    def ok(self) -> bool:
+    def is_success(self) -> bool:
         return self.status_code < 400
 
 
@@ -92,7 +95,7 @@ def _run(
         response.url = response.url or url
         return response
 
-    monkeypatch.setattr(site_test.requests, "get", fake_get)
+    monkeypatch.setattr(base, "_get_http_client", lambda: SimpleNamespace(get=fake_get))
     default_bypass = SimpleNamespace(
         config=SimpleNamespace(enabled=bypass_enabled),
         get_cached_session=lambda _domain: None,
@@ -151,8 +154,6 @@ def test_primary_succeeds_without_touching_mirrors(monkeypatch):
 def test_connection_error_log_never_contains_api_key(monkeypatch, caplog):
     import logging
 
-    import requests as _requests
-
     secret = "sekrit-api-key-12345"
     site = SimpleNamespace(
         name="mytorznab",
@@ -168,9 +169,9 @@ def test_connection_error_log_never_contains_api_key(monkeypatch, caplog):
         params = kwargs.get("params") or {}
         query = "&".join(f"{k}={v}" for k, v in params.items())
         err_msg = f"Max retries exceeded with url: {url}?{query}"
-        raise _requests.ConnectionError(err_msg)
+        raise httpx2.ConnectError(err_msg)
 
-    monkeypatch.setattr(site_test.requests, "get", fake_get)
+    monkeypatch.setattr(base, "_get_http_client", lambda: SimpleNamespace(get=fake_get))
     monkeypatch.setattr(
         cf,
         "get_cloudflare_bypass",
@@ -265,10 +266,8 @@ def test_http_error_reports_status_line(monkeypatch):
 
 
 def test_timeout_on_every_mirror_reports_timeout(monkeypatch):
-    import requests
-
     def timeout(_url):
-        raise requests.Timeout
+        raise httpx2.ReadTimeout("")  # noqa: EM101
 
     result, calls = _run(monkeypatch, timeout, bypass_enabled=False)
 
@@ -444,3 +443,20 @@ def test_fresh_solve_is_a_success(monkeypatch):
 
     assert result.success is True
     assert result.cloudflare_solved is True
+
+
+def test_silent_custom_site_keeps_its_cloudflare_flag(monkeypatch):
+    site = SimpleNamespace(
+        name="MyTorznab",
+        site_type="torznab",
+        url="https://indexer.example.com/api",
+        api_key="",
+        cloudflare_protected=True,
+    )
+    repo = _StubRepo()
+
+    def timeout(_url):
+        raise httpx2.ReadTimeout("")  # noqa: EM101
+
+    _run(monkeypatch, timeout, bypass_enabled=False, site=site, repo=repo)
+    assert repo.updates == []

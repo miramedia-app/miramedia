@@ -4,7 +4,10 @@ from typing import Any, Self
 
 from pydantic import model_validator
 
-from miramedia.settings.normalize import migrate_indexer_scoring_rules
+from miramedia.settings.normalize import (
+    drop_removed_native_indexer_keys,
+    migrate_indexer_scoring_rules,
+)
 from miramedia.settings_base import SettingsSection
 
 log = logging.getLogger(__name__)
@@ -79,24 +82,17 @@ class ScoringRuleSet(SettingsSection):
     rule_names: list[str] = []
 
 
-class TorznabSiteConfig(SettingsSection):
-    name: str = ""
-    url: str = ""
-    api_key: str = ""
-    supports_tv: bool = True
-    supports_movies: bool = True
-    categories_tv: str = "5000"
-    categories_movies: str = "2000"
-    cloudflare_protected: bool = False
-
-
 class NativeIndexerConfig(SettingsSection):
     enabled: bool = False
     max_concurrent_searches: int = 5
     # Permit torrent files from each private address that a site names.
     allow_private_network: bool = False
-    custom_torznab_sites: list[TorznabSiteConfig] = []
-    disabled_sites: list[str] = []  # names of preloaded sites to skip
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_removed_keys(cls, data: object) -> object:
+        # Old files can have these keys. They never had an effect.
+        return drop_removed_native_indexer_keys(data)
 
 
 class IndexerConfig(SettingsSection):

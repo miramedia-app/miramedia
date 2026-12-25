@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 if TYPE_CHECKING:
+    import httpx2
     import requests as req
 
     from miramedia.cloudflare.config import CloudflareConfig
@@ -159,7 +160,7 @@ class CachedSession:
     expires_at: float
 
 
-def is_cloudflare_challenge(response: req.Response) -> bool:
+def is_cloudflare_challenge(response: req.Response | httpx2.Response) -> bool:
     """Detect whether a response is a Cloudflare challenge page."""
     if response.status_code not in (403, 503):
         return False
@@ -184,8 +185,15 @@ def is_cloudflare_challenge(response: req.Response) -> bool:
 
 
 class CloudflareBypass:
-    def __init__(self, config: CloudflareConfig) -> None:
-        self.config = config
+    def __init__(
+        self, config: CloudflareConfig | Callable[[], CloudflareConfig]
+    ) -> None:
+        """``config`` can be a function that returns the live settings section."""
+        self._read_config: Callable[[], CloudflareConfig] = (
+            config if callable(config) else lambda: config
+        )
+        # The settings that the running shared browser was started with.
+        self._browser_key: tuple[str, str, str] | None = None
         self._cache: dict[str, CachedSession] = {}
         self._lock = threading.Lock()
         self._domain_locks: dict[str, threading.Lock] = {}
@@ -249,11 +257,12 @@ class CloudflareBypass:
         self._breaker_cooldown: float = float(
             os.getenv("MIRAMEDIA_BYPASS_BREAKER_COOLDOWN", "600")
         )
-        # Lazily-built external solver (byparr/flaresolverr/browser_run/
-        # firecrawl). None for native/remote, which drive the nodriver loop.
-        self._external_solver = None
         # One-shot: log the "no chromium in this image" hint once, not per solve.
         self._missing_chromium_warned = False
+
+    @property
+    def config(self) -> CloudflareConfig:
+        return self._read_config()
 
     @staticmethod
     def _domain_of(url: str) -> str:
@@ -1147,7 +1156,7 @@ class CloudflareBypass:
 
     # Back-compat shim — keep existing call sites working via the class method too.
     @staticmethod
-    def is_cloudflare_challenge(response: req.Response) -> bool:
+    def is_cloudflare_challenge(response: req.Response | httpx2.Response) -> bool:
         return is_cloudflare_challenge(response)
 
     def solve_in_background(self, url: str) -> None:
@@ -1603,8 +1612,13 @@ class CloudflareBypass:
         # page load + challenge wait + solve. The navigate sub-cap is
         # ``page_load_timeout_seconds`` inside the locked body; the solve phase
         # is bounded by ``solve_timeout_seconds``.
+        config = self.config
+        if problem := config.solver_problem():
+            log.error("Cloudflare bypass cannot start: %s", problem)
+            _emit(progress, problem)
+            return None
         if timeout is None:
-            timeout = self.config.total_timeout_seconds
+            timeout = config.total_timeout_seconds
         domain = self._domain_of(url)
         if self._breaker_is_open(domain):
             log.debug(
@@ -1629,10 +1643,10 @@ class CloudflareBypass:
             _emit(progress, "Another solve is already running for this site")
             return None
         try:
-            if self.config.uses_external_solver:
+            if config.uses_external_solver:
                 # byparr/flaresolverr/browser_run/firecrawl: hand the fetch to
                 # the service over HTTP. No local chromium, no worker loop.
-                result = self._solve_via_external(url, progress)
+                result = self._solve_via_external(url, timeout, progress)
             else:
                 # native / remote: full nodriver solve loop on the worker loop.
                 loop = self._ensure_worker_loop()
@@ -1669,23 +1683,20 @@ class CloudflareBypass:
             self._breaker_record_failure(domain)
         return result
 
-    def _get_external_solver(self) -> CloudflareSolver:
-        """Lazily build + cache the configured external solver."""
-        if self._external_solver is None:
-            from miramedia.cloudflare.solvers import get_solver
+    def _get_external_solver(self, timeout: float) -> CloudflareSolver:
+        from miramedia.cloudflare.solvers import get_solver
 
-            self._external_solver = get_solver(self.config)
-        return self._external_solver
+        return get_solver(self.config, timeout)
 
     def _solve_via_external(
-        self, url: str, progress: ProgressCb | None
+        self, url: str, timeout: float, progress: ProgressCb | None
     ) -> SolveResult | None:
         """Run an external HTTP solver and fold its cookies into the shared
         cache so curl_cffi can ride them next time (when the backend exposes
         them). Returns the page, or None on any failure."""
         safe_url = _bypass_log_url(url)
         try:
-            solver = self._get_external_solver()
+            solver = self._get_external_solver(timeout)
         except Exception:
             log.exception("Failed to build external Cloudflare solver")
             return None
@@ -1751,6 +1762,16 @@ class CloudflareBypass:
 
     async def _ensure_shared_browser_locked(self) -> object:
         existing = self._shared_browser
+        config = self.config
+        browser_key = (
+            config.solver_name,
+            config.remote.endpoint,
+            config.browser_path,
+        )
+        if existing is not None and browser_key != self._browser_key:
+            log.info("Cloudflare bypass: the browser settings changed; restarting it")
+            await self._teardown_shared_browser()
+            existing = None
 
         with self._fetch_count_lock:
             count = self._fetch_count
@@ -1788,6 +1809,7 @@ class CloudflareBypass:
                 self._fetch_count = 0
             browser = await self._start_browser()
             self._shared_browser = browser
+            self._browser_key = browser_key
             try:
                 proc = getattr(browser, "_process", None) or getattr(
                     browser, "process", None
@@ -2041,8 +2063,12 @@ class CloudflareBypass:
 
         No-op when the bypass is disabled — chromium is never spawned.
         """
-        if not self.config.enabled:
-            log.debug("Cloudflare bypass disabled; skipping warmup")
+        problem = self.config.solver_problem()
+        if not self.config.enabled or problem:
+            if problem:
+                log.error("Cloudflare bypass cannot start: %s", problem)
+            else:
+                log.debug("Cloudflare bypass disabled; skipping warmup")
             fut: concurrent.futures.Future = concurrent.futures.Future()
             fut.set_result(None)
             return fut
@@ -2178,22 +2204,7 @@ class CloudflareBypass:
         """
         if self.config.solver_name != "remote":
             return None
-        endpoint = (self.config.remote.endpoint or "").strip()
-        if not endpoint:
-            return None
-        from urllib.parse import urlparse
-
-        parsed = urlparse(endpoint if "//" in endpoint else f"http://{endpoint}")
-        host = parsed.hostname
-        port = parsed.port
-        if not host or not port:
-            log.error(
-                "Cloudflare remote solver endpoint %r missing host/port; "
-                "expected http://host:9222",
-                endpoint,
-            )
-            return None
-        return host, port
+        return self.config.remote.address()
 
     async def _start_browser(self) -> object:
         import tempfile
@@ -2237,7 +2248,7 @@ class CloudflareBypass:
                     self._missing_chromium_warned = True
                     log.warning(
                         "Cloudflare bypass enabled but no Chromium found in this "
-                        "image. Use the 'miramedia:latest-cf' image variant, set "
+                        "image. Use the 'miramedia-cf:<version>' image, set "
                         "[cloudflare] browser_path, or switch to an external "
                         "solver (byparr/flaresolverr/remote/browser_run/firecrawl)."
                     )

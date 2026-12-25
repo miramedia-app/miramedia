@@ -51,6 +51,7 @@ export default function IndexersPage() {
     urlLoading,
     urlSite,
     urlMirrors,
+    urlHealth,
     urlActive,
     newUrl,
     setNewUrl,
@@ -191,6 +192,7 @@ export default function IndexersPage() {
         onOpenChange={setUrlOpen}
         urlSite={urlSite}
         mirrors={urlMirrors}
+        health={urlHealth}
         activeUrl={urlActive}
         newUrl={newUrl}
         setNewUrl={setNewUrl}

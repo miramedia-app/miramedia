@@ -1,8 +1,8 @@
-import concurrent
 import concurrent.futures
 import logging
 from concurrent.futures.thread import ThreadPoolExecutor
 from dataclasses import dataclass
+from xml.etree.ElementTree import Element
 
 import requests
 
@@ -30,6 +30,15 @@ class IndexerInfo:
     supports_movie_search_tmdb: bool
     supports_movie_search_imdb: bool
     supports_movie_search_tvdb: bool
+
+
+def _supported_params(element: Element | None) -> set[str] | None:
+    """The search parameters of one capability, or None when it is not available."""
+    if element is None or element.attrib.get("available") != "yes":
+        return None
+    return {
+        name.strip() for name in element.attrib.get("supportedParams", "").split(",")
+    }
 
 
 class Jackett(GenericIndexer, TorznabMixin):
@@ -63,6 +72,7 @@ class Jackett(GenericIndexer, TorznabMixin):
                 futures.append(future)
 
             responses = []
+            failed = 0
 
             for future in concurrent.futures.as_completed(futures):
                 try:
@@ -72,61 +82,46 @@ class Jackett(GenericIndexer, TorznabMixin):
                 except Exception as exc:
                     # Never log the exception itself: requests errors embed the
                     # full URL including the ``apikey`` query parameter.
+                    failed += 1
                     log.error(  # noqa: TRY400 — exception text embeds apikey URL
                         "Searching failed (%s)",
                         type(exc).__name__,
                     )
 
+        if futures and failed == len(futures):
+            msg = f"All {failed} Jackett indexers failed"
+            raise RuntimeError(msg)
         return responses
 
     def __get_search_capabilities(
         self, indexer: str, session: requests.Session
     ) -> IndexerInfo:
-        url = (
-            self.url
-            + f"/api/v2.0/indexers/{indexer}/results/torznab/api?apikey={self.api_key}&t=caps"
+        url = self.url + f"/api/v2.0/indexers/{indexer}/results/torznab/api"
+        response = session.get(
+            url,
+            params={"apikey": self.api_key, "t": "caps"},
+            timeout=self.timeout_seconds,
         )
-        response = session.get(url, timeout=self.timeout_seconds)
         if response.status_code != 200:
             msg = f"Cannot get search capabilities for Indexer {indexer}"
             log.error(msg)
             raise RuntimeError(msg)
 
-        xml = response.text
-        xml_tree = xml_safety.fromstring(xml)
-        tv_search = xml_tree.find("./*/tv-search")
-        movie_search = xml_tree.find("./*/movie-search")
-        log.debug(tv_search.attrib)
-        log.debug(movie_search.attrib)
-
-        tv_search_capabilities = []
-        movie_search_capabilities = []
-        tv_search_available = (tv_search is not None) and (
-            tv_search.attrib["available"] == "yes"
-        )
-        movie_search_available = (movie_search is not None) and (
-            movie_search.attrib["available"] == "yes"
-        )
-
-        if tv_search_available:
-            tv_search_capabilities = tv_search.attrib["supportedParams"].split(",")
-
-        if movie_search_available:
-            movie_search_capabilities = movie_search.attrib["supportedParams"].split(
-                ","
-            )
+        xml_tree = xml_safety.fromstring(response.text)
+        tv_params = _supported_params(xml_tree.find("./*/tv-search"))
+        movie_params = _supported_params(xml_tree.find("./*/movie-search"))
 
         return IndexerInfo(
-            supports_tv_search=tv_search_available,
-            supports_tv_search_imdb="tmdbid" in tv_search_capabilities,
-            supports_tv_search_tmdb="tmdbid" in tv_search_capabilities,
-            supports_tv_search_tvdb="tvdbid" in tv_search_capabilities,
-            supports_tv_search_season="season" in tv_search_capabilities,
-            supports_tv_search_episode="ep" in tv_search_capabilities,
-            supports_movie_search=movie_search_available,
-            supports_movie_search_imdb="imdbid" in movie_search_capabilities,
-            supports_movie_search_tmdb="tmdbid" in movie_search_capabilities,
-            supports_movie_search_tvdb="tvdbid" in movie_search_capabilities,
+            supports_tv_search=tv_params is not None,
+            supports_tv_search_imdb="imdbid" in (tv_params or ()),
+            supports_tv_search_tmdb="tmdbid" in (tv_params or ()),
+            supports_tv_search_tvdb="tvdbid" in (tv_params or ()),
+            supports_tv_search_season="season" in (tv_params or ()),
+            supports_tv_search_episode="ep" in (tv_params or ()),
+            supports_movie_search=movie_params is not None,
+            supports_movie_search_imdb="imdbid" in (movie_params or ()),
+            supports_movie_search_tmdb="tmdbid" in (movie_params or ()),
+            supports_movie_search_tvdb="tvdbid" in (movie_params or ()),
         )
 
     def __get_optimal_query_parameters(
@@ -159,9 +154,9 @@ class Jackett(GenericIndexer, TorznabMixin):
                 raise RuntimeError(msg)
             if search_capabilities.supports_movie_search_imdb and "imdbid" in params:
                 query_params["imdbid"] = params["imdbid"]
-            elif search_capabilities.supports_tv_search_tvdb and "tvdbid" in params:
+            elif search_capabilities.supports_movie_search_tvdb and "tvdbid" in params:
                 query_params["tvdbid"] = params["tvdbid"]
-            elif search_capabilities.supports_tv_search_tmdb and "tmdbid" in params:
+            elif search_capabilities.supports_movie_search_tmdb and "tmdbid" in params:
                 query_params["tmdbid"] = params["tmdbid"]
             else:
                 query_params["q"] = params["q"]
@@ -183,12 +178,9 @@ class Jackett(GenericIndexer, TorznabMixin):
         )
 
         if response.status_code != 200:
-            log.error(
-                "Jacket error with indexer %s, error: %s",
-                indexer,
-                response.status_code,
-            )
-            return []
+            msg = f"Jackett indexer {indexer} answered HTTP {response.status_code}"
+            log.error(msg)
+            raise RuntimeError(msg)
 
         results = self.process_search_result(response.content)
 

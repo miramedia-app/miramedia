@@ -10,6 +10,7 @@ import re
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers.age import age_from_label
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, build_magnet, parse_size_to_bytes
@@ -21,20 +22,6 @@ log = logging.getLogger(__name__)
 # ``/search`` sorts by peers; ``/searchd`` (date) and ``/searchs`` (size) exist.
 _SEARCH_PATH = "/search"
 _HASH_HREF_RE = re.compile(r"^/([0-9A-Fa-f]{40})/")
-_AGO_RE = re.compile(r"(\d+)\s*(hour|day|week|month|year)s?\s+ago", re.IGNORECASE)
-_UNIT_DAYS = {"hour": 0, "day": 1, "week": 7, "month": 30, "year": 365}
-_FIXED_AGES = {"today": 0, "yesterday": 1, "last month": 30, "1 year+": 365}
-
-
-def _age_days(text: str) -> int:
-    """Days from a label like ``3 days ago``, ``Yesterday`` or ``1 Year+``."""
-    label = " ".join(text.split()).lower()
-    if label in _FIXED_AGES:
-        return _FIXED_AGES[label]
-    match = _AGO_RE.search(label)
-    if not match:
-        return 0
-    return int(match.group(1)) * _UNIT_DAYS[match.group(2).lower()]
 
 
 def _int_or_zero(text: str) -> int:
@@ -122,6 +109,6 @@ class TorrentDownloadSite(BaseSite):
             flags=[],
             size=parse_size_to_bytes(size_text),
             usenet=False,
-            age=_age_days(age_text),
+            age=age_from_label(age_text),
             indexer="torrentdownload",
         )

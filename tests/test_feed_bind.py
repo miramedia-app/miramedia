@@ -282,7 +282,7 @@ def test_name_normalization_called_once_per_library_row_not_per_envelope():
     ]
 
     call_count = 0
-    original = build_feed_catalog.__globals__["_normalized_name_variants"]
+    original = build_feed_catalog.__globals__["normalized_name_variants"]
 
     def counting_variants(name: str) -> list[str]:
         nonlocal call_count
@@ -290,7 +290,7 @@ def test_name_normalization_called_once_per_library_row_not_per_envelope():
         return original(name)
 
     with patch(
-        "miramedia.feeds.bind._normalized_name_variants",
+        "miramedia.feeds.bind.normalized_name_variants",
         side_effect=counting_variants,
     ):
         rebuilt = build_feed_catalog(

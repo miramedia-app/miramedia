@@ -6,6 +6,7 @@ from typing import ClassVar
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers.age import age_from_label
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, build_magnet, parse_size_to_bytes
@@ -95,6 +96,8 @@ class LimeTorrentsSite(BaseSite):
             return None
 
         size_cell = row.css("td.tdnormal")
+        # The first cell reads "3 days ago - in Movies".
+        age_text = size_cell[0].text(strip=True) if size_cell else ""
         size_text = size_cell[1].text(strip=True) if len(size_cell) > 1 else ""
         size_bytes = parse_size_to_bytes(size_text)
 
@@ -110,6 +113,6 @@ class LimeTorrentsSite(BaseSite):
             flags=[],
             size=size_bytes,
             usenet=False,
-            age=0,
+            age=age_from_label(age_text.partition(" - ")[0]),
             indexer="limetorrents",
         )

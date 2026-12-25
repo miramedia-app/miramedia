@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
 
-from miramedia.indexers.sites.uindex import UindexSite, _age_days
+from miramedia.indexers.sites.uindex import UindexSite
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "indexer_sites"
 
@@ -67,18 +67,3 @@ def test_site_is_cloudflare_protected_and_enabled() -> None:
     assert UindexSite.cloudflare_protected is True
     assert UindexSite.default_enabled is True
     assert UindexSite.test_path.startswith("/search.php?")
-
-
-@pytest.mark.parametrize(
-    ("label", "days"),
-    [
-        ("6.8 hours ago", 0),
-        ("1 day ago", 1),
-        ("2.3 days ago", 2),
-        ("1.3 weeks ago", 9),
-        ("1.1 months ago", 33),
-        ("", 0),
-    ],
-)
-def test_age_labels(label: str, days: int) -> None:
-    assert _age_days(label) == days

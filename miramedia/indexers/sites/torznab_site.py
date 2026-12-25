@@ -1,15 +1,28 @@
 """Torznab site — For private trackers and custom Torznab-compatible endpoints."""
 
 import logging
+from dataclasses import dataclass
 
 from miramedia.indexers.backends.torznab_mixin import TorznabMixin
-from miramedia.indexers.config import TorznabSiteConfig
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.sites.base import BaseSite
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
 log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class TorznabSiteConfig:
+    name: str = ""
+    url: str = ""
+    mirror_urls: tuple[str, ...] = ()
+    api_key: str = ""
+    supports_tv: bool = True
+    supports_movies: bool = True
+    categories_tv: str = "5000"
+    categories_movies: str = "2000"
+    cloudflare_protected: bool = False
 
 
 class TorznabSite(BaseSite, TorznabMixin):
@@ -25,6 +38,7 @@ class TorznabSite(BaseSite, TorznabMixin):
         super().__init__(**kwargs)
         self.name = config.name or "torznab"
         self.url = config.url
+        self.mirror_urls = list(config.mirror_urls)
         self.api_key = config.api_key
         self.categories_tv = config.categories_tv
         self.categories_movies = config.categories_movies
@@ -37,17 +51,24 @@ class TorznabSite(BaseSite, TorznabMixin):
         if self.api_key:
             params["apikey"] = self.api_key
 
-        try:
-            xml = self._fetch(self.url, params=params)
-        except Exception as exc:
-            log.error(  # noqa: TRY400 — exception text embeds apikey URL
-                "Torznab search failed for %s (%s)",
-                self.name,
-                type(exc).__name__,
-            )
+        # Torznab URLs keep their exact path, so this does not use the
+        # origin-based mirror failover of the scraped sites.
+        results: list[IndexerQueryResult] | None = None
+        for url in dict.fromkeys([self.url, *self.mirror_urls]):
+            try:
+                results = self.process_search_result(
+                    xml=self._fetch(url, params=params)
+                )
+                break
+            except Exception as exc:
+                log.error(  # noqa: TRY400 — exception text embeds apikey URL
+                    "Torznab search failed for %s (%s)",
+                    self.name,
+                    type(exc).__name__,
+                )
+        if results is None:
             return []
 
-        results = self.process_search_result(xml=xml)
         # Override indexer name
         for r in results:
             r.indexer = self.name

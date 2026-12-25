@@ -7,11 +7,12 @@ from typing import ClassVar
 
 from cachetools import TTLCache
 
+from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.http_retry import indexer_fanout_deadline
+from miramedia.indexers.relevance import is_search_query_relevant
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, build_magnet
-from miramedia.indexers.utils import is_search_query_relevant
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
@@ -198,6 +199,6 @@ class EztvSite(BaseSite):
             flags=[],
             size=size_bytes,
             usenet=False,
-            age=0,
+            age=age_from_unix(t.get("date_released_unix")),
             indexer="eztv",
         )

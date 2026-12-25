@@ -41,7 +41,8 @@ async def seed_preloaded_sites(db: AsyncSession) -> None:
     Ensure every preloaded site definition exists in the database.
 
     - New sites are inserted with defaults from the code definition.
-    - Existing sites are NOT overwritten (user changes are preserved).
+    - Existing sites keep the user changes. The supported kinds and the
+      Cloudflare flag always follow the code definition.
     - If the code definition's URL isn't in the site's available_urls yet,
       it gets appended (so new mirror URLs propagate on upgrade).
     """
@@ -107,6 +108,11 @@ async def seed_preloaded_sites(db: AsyncSession) -> None:
                     ]
                 existing.url = live[0] if live else default_url
                 log.info("Moved %s off a retired mirror to %s", name, existing.url)
+            existing.supports_tv = getattr(site_cls, "supports_tv", True)
+            existing.supports_movies = getattr(site_cls, "supports_movies", True)
+            existing.cloudflare_protected = getattr(
+                site_cls, "cloudflare_protected", False
+            )
             existing.mirrors = [m.model_dump() for m in reconciled]
             existing.available_urls = derive_available_urls(reconciled)
             added = [m.url for m in reconciled if m.url not in {e.url for e in before}]

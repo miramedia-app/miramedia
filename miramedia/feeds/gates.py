@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from miramedia.config import MiraMediaConfig, configured_timezone
 from miramedia.feeds.schemas import FeedDecision, FeedEnvelope
-from miramedia.indexers.utils import evaluate_indexer_query_results
+from miramedia.indexers.scoring import evaluate_indexer_query_results
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 from miramedia.torrents.schemas import MediaType

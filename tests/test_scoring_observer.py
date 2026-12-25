@@ -496,15 +496,14 @@ def test_quality_and_codec_modes(monkeypatch) -> None:
     assert _events(row, "recency") == []
 
     kept, row, source = trace(title, quality_allowed=[], codec_allowed=[])
-    assert kept == []
+    assert kept == [source]
     assert source.score == 0
-    assert row.rejection_stage is GateStage.score_non_positive
     assert _events(row, "quality")[0].allow_mode == "any"
     assert _events(row, "quality")[0].delta == 0
     assert _events(row, "quality")[0].dropped is False
     assert _events(row, "codec")[0].allow_mode == "any"
     assert _events(row, "codec")[0].delta == 0
-    assert row.events[-1].kind == "score_non_positive"
+    assert row.events[-1].kind == "accepted"
 
     kept, row, source = trace(title, quality_allowed=["1080p (Full HD)"])
     assert kept == [source]

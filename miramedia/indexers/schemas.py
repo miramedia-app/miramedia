@@ -31,7 +31,7 @@ class IndexerQueryResult(ResponseModel):
     size: int
 
     usenet: bool
-    age: int
+    age: int | None = Field(default=None, description="Days, or null when unknown")
 
     score: int = 0
 
@@ -151,33 +151,27 @@ class IndexerQueryResult(ResponseModel):
 
         return [start]
 
-    def __gt__(self, other: "IndexerQueryResult") -> bool:
-        if self.quality.value != other.quality.value:
-            return self.quality.value < other.quality.value
-        if self.score != other.score:
-            return self.score > other.score
-        if self.usenet != other.usenet:
-            return self.usenet
-        if self.usenet and other.usenet:
-            return self.age > other.age
-        if not self.usenet and not other.usenet:
-            return (self.seeders or 0) > (other.seeders or 0)
+    @property
+    def _rank(self) -> tuple[int, int, bool, int, int]:
+        """Quality, score, usenet first, then age or seeders, then small size."""
+        availability = (
+            (-1 if self.age is None else self.age)
+            if self.usenet
+            else (self.seeders or 0)
+        )
+        return (
+            -self.quality.value,
+            self.score,
+            self.usenet,
+            availability,
+            -self.size,
+        )
 
-        return self.size < other.size
+    def __gt__(self, other: "IndexerQueryResult") -> bool:
+        return self._rank > other._rank
 
     def __lt__(self, other: "IndexerQueryResult") -> bool:
-        if self.quality.value != other.quality.value:
-            return self.quality.value > other.quality.value
-        if self.score != other.score:
-            return self.score < other.score
-        if self.usenet != other.usenet:
-            return not self.usenet
-        if self.usenet and other.usenet:
-            return self.age < other.age
-        if not self.usenet and not other.usenet:
-            return (self.seeders or 0) < (other.seeders or 0)
-
-        return self.size > other.size
+        return self._rank < other._rank
 
 
 class MirrorEntry(BaseModel):
@@ -195,7 +189,7 @@ class MirrorEntry(BaseModel):
 
 class IndexerSiteCreate(BaseModel):
     name: str
-    site_type: str = "torznab"
+    site_type: Literal["native", "torznab"] = "torznab"
     url: str
     available_urls: list[str] = []
     api_key: str = ""
@@ -262,6 +256,16 @@ def strip_indexer_api_key_sentinel(data: IndexerSiteUpdate) -> IndexerSiteUpdate
     if data.api_key == SECRET_MASK:
         return data.model_copy(update={"api_key": None})
     return data
+
+
+class MirrorHealthRead(ResponseModel):
+    """Search results of one mirror since the API process started."""
+
+    url: str
+    consecutive_failures: int
+    last_success_at: datetime | None = None
+    last_failure_at: datetime | None = None
+    demoted: bool = Field(description="Tried last until the pause ends")
 
 
 class IndexerSiteTestResult(BaseModel):

@@ -13,7 +13,8 @@ export interface IndexerQueryResult {
   flags: string[];
   size: number;
   usenet: boolean;
-  age: number;
+  /** Days, or null when unknown */
+  age: number | null;
   score: number;
   indexer: string | null;
   readonly quality: Quality;

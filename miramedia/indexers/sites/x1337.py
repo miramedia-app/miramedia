@@ -13,11 +13,13 @@ from urllib.parse import quote_plus, urlparse
 import httpx2
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers.age import age_from_date
 from miramedia.indexers.http_retry import (
     indexer_fanout_deadline_seconds,
     indexer_get,
 )
 from miramedia.indexers.mirrors import response_origin
+from miramedia.indexers.query_text import sanitize_search_query
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import (
@@ -26,13 +28,10 @@ from miramedia.indexers.sites.base import (
     _session_cookies_for,
     parse_size_to_bytes,
 )
-from miramedia.indexers.utils import sanitize_search_query
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
 log = logging.getLogger(__name__)
-
-UNKNOWN_AGE_DAYS = 36_500
 
 _MONTHS: dict[str, int] = {
     "jan": 0,
@@ -72,31 +71,28 @@ def parse_upload_age_days(
     html: str,
     *,
     now: datetime | None = None,
-) -> int:
+) -> int | None:
     """Return non-negative age in days from a 1337x detail page.
 
-    Missing or malformed upload dates return ``UNKNOWN_AGE_DAYS`` so they earn
-    no recency bonus. Small future clock skew is clamped to zero.
+    Small future clock skew is clamped to zero.
     """
     match = _UPLOAD_DATE_RE.search(html)
     if not match:
-        return UNKNOWN_AGE_DAYS
+        return None
 
     month_name = match.group(1).lower()
     month = _MONTHS.get(month_name)
     if month is None:
-        return UNKNOWN_AGE_DAYS
+        return None
 
     try:
         day = int(match.group(2))
         year = 2000 + int(match.group(3))
         uploaded = datetime(year, month + 1, day, tzinfo=UTC).date()
     except ValueError:
-        return UNKNOWN_AGE_DAYS
+        return None
 
-    reference = (now or datetime.now(UTC)).date()
-    age_days = (reference - uploaded).days
-    return max(0, age_days)
+    return age_from_date(uploaded, now=now)
 
 
 class X1337Site(BaseSite):
@@ -321,7 +317,7 @@ class X1337Site(BaseSite):
     ) -> tuple[_PageAttempt, list[str], list[str]]:
         """Try every mirror with plain HTTP, then optional bypass for CF mirrors."""
         search_paths = self._search_paths(query, category)
-        mirrors = self._get_mirror_pref().ordered()
+        mirrors = self._ordered_mirrors()
 
         challenge_mirrors: list[str] = []
         plain_tried: list[str] = []
@@ -335,13 +331,15 @@ class X1337Site(BaseSite):
                 deadline=deadline,
             )
             if attempt.success:
-                self._get_mirror_pref().mark_success(origin)
+                self._mirror_succeeded(origin)
                 return attempt, plain_tried, []
             if attempt.no_results:
-                self._get_mirror_pref().mark_success(origin)
+                self._mirror_succeeded(origin)
                 return attempt, plain_tried, []
             if attempt.challenge_confirmed:
                 challenge_mirrors.append(origin)
+            else:
+                self._mirror_failed(origin)
             hard_error = hard_error or attempt.hard_error
 
         if not challenge_mirrors or not self._bypass_available():
@@ -367,8 +365,9 @@ class X1337Site(BaseSite):
                 origin, search_paths, timeout=remaining
             )
             if attempt.success or attempt.no_results:
-                self._get_mirror_pref().mark_success(origin)
+                self._mirror_succeeded(origin)
                 return attempt, plain_tried, solver_tried
+            self._mirror_failed(origin)
             hard_error = hard_error or attempt.hard_error
 
         log.warning(
@@ -466,7 +465,7 @@ class X1337Site(BaseSite):
         trending_slug = "television" if cat_path == "tv" else cat_path
         trending_path = f"/top-100-{trending_slug}"
 
-        mirrors = self._get_mirror_pref().ordered()
+        mirrors = self._ordered_mirrors()
         html: str | None = None
         origin: str | None = None
         deadline = time.monotonic() + self._solver_deadline_seconds()
@@ -482,7 +481,7 @@ class X1337Site(BaseSite):
             if attempt.success and attempt.origin:
                 html = attempt.html
                 origin = attempt.origin
-                self._get_mirror_pref().mark_success(mirror)
+                self._mirror_succeeded(mirror)
                 break
 
         if html is None or origin is None:
@@ -572,7 +571,6 @@ class X1337Site(BaseSite):
             except Exception:
                 log.debug("Failed to parse 1337x row", exc_info=True)
 
-        # _fetch_magnet uses the shared plain httpx2 client, not the CF session.
         fetched = self._map_bounded(
             lambda meta: self._fetch_magnet(
                 meta,
@@ -631,27 +629,37 @@ class X1337Site(BaseSite):
             "size": size_bytes,
         }
 
+    def _fetch_detail_page(self, url: str, *, deadline: float | None) -> str | None:
+        """The detail page. A challenge there uses the cookies of the solve."""
+        from miramedia.cloudflare.bypass import is_cloudflare_challenge
+
+        response = self._plain_get(url, deadline=deadline)
+        if is_cloudflare_challenge(cast(Any, response)):
+            return self._fetch_via_bypass_session(url)
+        if response.status_code >= 400:
+            log.warning(
+                "Failed to fetch 1337x detail page %s: HTTP %s",
+                url,
+                response.status_code,
+            )
+            return None
+        return response.text
+
     def _fetch_magnet(
         self,
         meta: dict,
         *,
         origin: str,
         deadline: float | None = None,
-    ) -> tuple[str | None, int]:
+    ) -> tuple[str | None, int | None]:
         detail_url = f"{origin}{meta['detail_path']}"
         try:
-            response = self._plain_get(detail_url, deadline=deadline)
-            if response.status_code >= 400:
-                log.warning(
-                    "Failed to fetch 1337x detail page %s: HTTP %s",
-                    detail_url,
-                    response.status_code,
-                )
-                return None, UNKNOWN_AGE_DAYS
-            detail_html = response.text
+            detail_html = self._fetch_detail_page(detail_url, deadline=deadline)
+            if detail_html is None:
+                return None, None
         except Exception as exc:
             log.warning("Failed to fetch 1337x detail page %s: %s", detail_url, exc)
-            return None, UNKNOWN_AGE_DAYS
+            return None, None
 
         detail_tree = LexborHTMLParser(detail_html)
         magnet_link = detail_tree.css_first("a[href^='magnet:']")
@@ -660,7 +668,7 @@ class X1337Site(BaseSite):
                 "No magnet link on 1337x detail page %s (parser may need updating)",
                 detail_url,
             )
-            return None, UNKNOWN_AGE_DAYS
+            return None, None
 
         href = magnet_link.attributes.get("href") or ""
         age = parse_upload_age_days(detail_html)

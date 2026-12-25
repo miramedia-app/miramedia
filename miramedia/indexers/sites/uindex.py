@@ -7,11 +7,11 @@ magnet link, so no per-row detail fetch is needed.
 """
 
 import logging
-import re
 from urllib.parse import parse_qs, urlparse
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers.age import age_from_label
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, build_magnet, parse_size_to_bytes
@@ -23,25 +23,6 @@ log = logging.getLogger(__name__)
 _SEARCH_PATH = "/search.php"
 # ``c=0`` searches every category; downstream scoring decides TV vs movie.
 _ALL_CATEGORIES = 0
-_AGO_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(minute|hour|day|week|month|year)s?\s+ago", re.IGNORECASE
-)
-_UNIT_DAYS = {
-    "minute": 0.0,
-    "hour": 1 / 24,
-    "day": 1.0,
-    "week": 7.0,
-    "month": 30.0,
-    "year": 365.0,
-}
-
-
-def _age_days(text: str) -> int:
-    """Whole days from a label like ``2.3 days ago`` or ``1.1 months ago``."""
-    match = _AGO_RE.search(text)
-    if not match:
-        return 0
-    return int(float(match.group(1)) * _UNIT_DAYS[match.group(2).lower()])
 
 
 def _int_or_zero(text: str) -> int:
@@ -143,6 +124,6 @@ class UindexSite(BaseSite):
             flags=[],
             size=parse_size_to_bytes(size_cell.text(strip=True)) if size_cell else 0,
             usenet=False,
-            age=_age_days(age_cell.text(strip=True)) if age_cell else 0,
+            age=age_from_label(age_cell.text(strip=True)) if age_cell else None,
             indexer="uindex",
         )

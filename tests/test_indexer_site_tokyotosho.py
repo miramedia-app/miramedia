@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from email.utils import format_datetime
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from miramedia.indexers.sites.base import build_magnet
-from miramedia.indexers.sites.tokyotosho import TokyoToshoSite, _age_days
+from miramedia.indexers.sites.tokyotosho import TokyoToshoSite
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "indexer_sites"
 
@@ -96,13 +94,3 @@ class TestTokyoToshoParsing:
 
         assert len(results) == 4
         assert fetch.call_args_list[1].args == ("https://www.tokyotosho.se/rss.php",)
-
-
-class TestTokyoToshoAge:
-    def test_age_from_pub_date(self) -> None:
-        two_days_ago = datetime.now(UTC) - timedelta(days=2, hours=1)
-        assert _age_days(format_datetime(two_days_ago, usegmt=True)) == 2
-
-    def test_unknown_age_is_zero(self) -> None:
-        assert _age_days(None) == 0
-        assert _age_days("garbage") == 0

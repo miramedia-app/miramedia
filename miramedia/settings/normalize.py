@@ -77,6 +77,14 @@ def migrate_subtitles_section(data: dict) -> dict:
     return result
 
 
+def drop_removed_native_indexer_keys(data: object) -> object:
+    """Drop the site lists that moved to the site table and had no effect here."""
+    if not isinstance(data, dict):
+        return data
+    removed = ("disabled_sites", "custom_torznab_sites")
+    return {key: value for key, value in data.items() if key not in removed}
+
+
 def migrate_indexer_scoring_rules(data: dict) -> dict:
     """Map legacy scoring-rule lists onto ``quality_options`` / ``codec_options``."""
     result = copy.deepcopy(data)

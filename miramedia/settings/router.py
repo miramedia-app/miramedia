@@ -262,9 +262,8 @@ async def update_system_settings(
         raw_patch = data.model_dump(
             mode="json", exclude_unset=True, exclude={"revision"}
         )
-        prior_overrides = await repo.get_overrides()
         incoming_patch = validate_incoming_settings_update(
-            strip_masked_values(raw_patch, existing=prior_overrides)
+            strip_masked_values(raw_patch)
         )
     except ValidationError as exc:
         log.exception("Settings update validation failed")
@@ -377,8 +376,7 @@ async def import_settings(
     against the known set so a malformed file can't poison the singleton. An export has no
     credentials, so the import clears a stored credential when its address changes.
     """
-    existing_overrides = await repo.get_overrides()
-    incoming = strip_masked_values(body.overrides or {}, existing=existing_overrides)
+    incoming = strip_masked_values(body.overrides or {})
     try:
         reject_restart_only_incoming(incoming)
     except SettingsValidationError as exc:

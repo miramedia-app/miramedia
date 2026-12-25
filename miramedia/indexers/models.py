@@ -33,7 +33,7 @@ class IndexerQueryResult(Base):
     episode = mapped_column(ARRAY(Integer))
     size = mapped_column(BigInteger)
     usenet: Mapped[bool]
-    age: Mapped[int]
+    age: Mapped[int | None]  # days
     score: Mapped[int] = mapped_column(default=0)
     indexer: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(

@@ -7,9 +7,9 @@ seeders and a creation time; the server returns at most 25 rows per request.
 from __future__ import annotations
 
 import logging
-import time
 from typing import cast
 
+from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, build_magnet
@@ -19,7 +19,6 @@ from miramedia.shows.schemas import Show
 log = logging.getLogger(__name__)
 
 _SEARCH_PATH = "/service/search"
-_SECONDS_PER_DAY = 86_400
 
 
 class TorrentsCsvSite(BaseSite):
@@ -96,7 +95,7 @@ class TorrentsCsvSite(BaseSite):
             flags=[],
             size=_non_negative_int(row.get("size_bytes")),
             usenet=False,
-            age=_age_days(row.get("created_unix")),
+            age=age_from_unix(row.get("created_unix")),
             indexer="torrentscsv",
         )
 
@@ -107,10 +106,3 @@ def _non_negative_int(value: object) -> int:
     if isinstance(value, int | float):
         return max(0, int(value))
     return 0
-
-
-def _age_days(created_unix: object) -> int:
-    created = _non_negative_int(created_unix)
-    if created == 0:
-        return 0
-    return max(0, int(time.time() - created) // _SECONDS_PER_DAY)

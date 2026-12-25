@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   createIndexerSite,
   deleteIndexerSite,
+  getMirrorHealth,
   listIndexerSites,
   updateIndexerSite,
 } from "@/lib/api/gen/endpoints/indexers/indexers";
@@ -169,6 +170,13 @@ export function useIndexerSites() {
   const [urlActive, setUrlActive] = React.useState("");
   const [newUrl, setNewUrl] = React.useState("");
 
+  const healthQuery = useQuery({
+    queryKey: ["indexers", "mirror-health", urlSite?.id],
+    queryFn: ({ signal }) => getMirrorHealth(urlSite!.id, { signal }),
+    enabled: urlOpen && urlSite?.site_type === "native",
+    staleTime: 0,
+  });
+
   const openUrls = React.useCallback((site: Site) => {
     setUrlSite(site);
     setUrlMirrors(siteMirrors(site).map((m) => ({ ...m })));
@@ -268,6 +276,7 @@ export function useIndexerSites() {
     urlLoading,
     urlSite,
     urlMirrors,
+    urlHealth: healthQuery.data ?? [],
     urlActive,
     newUrl,
     setNewUrl,

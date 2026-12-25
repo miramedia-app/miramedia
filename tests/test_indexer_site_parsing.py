@@ -25,7 +25,6 @@ from miramedia.indexers.sites.limetorrents import LimeTorrentsSite
 from miramedia.indexers.sites.nyaa import NyaaSite
 from miramedia.indexers.sites.thepiratebay import ThePirateBaySite
 from miramedia.indexers.sites.x1337 import (
-    UNKNOWN_AGE_DAYS,
     X1337Site,
     parse_upload_age_days,
 )
@@ -409,7 +408,7 @@ class TestX1337MirrorFailover:
 
         with (
             patch.object(site, "_plain_get", side_effect=fake_plain_get),
-            patch.object(site, "_fetch_magnet", return_value=(None, UNKNOWN_AGE_DAYS)),
+            patch.object(site, "_fetch_magnet", return_value=(None, None)),
         ):
             results, hard_error = site._search("show", "TV")
 
@@ -442,7 +441,7 @@ class TestX1337MirrorFailover:
 
         with (
             patch.object(site, "_plain_get", side_effect=fake_plain_get),
-            patch.object(site, "_fetch_magnet", return_value=(None, UNKNOWN_AGE_DAYS)),
+            patch.object(site, "_fetch_magnet", return_value=(None, None)),
             patch.object(site, "_fetch_with_bypass") as bypass_fetch,
         ):
             results, hard_error = site._search("show", "TV")
@@ -588,7 +587,7 @@ class TestX1337MirrorFailover:
             patch.object(site, "_plain_get", side_effect=fake_plain_get),
             patch.object(site, "_fetch_via_bypass_session", return_value=None),
             patch.object(site, "_fetch_with_bypass", side_effect=fake_bypass),
-            patch.object(site, "_fetch_magnet", return_value=(None, UNKNOWN_AGE_DAYS)),
+            patch.object(site, "_fetch_magnet", return_value=(None, None)),
             patch.object(site, "_solver_deadline_seconds", return_value=100.0),
             patch(
                 "miramedia.indexers.sites.x1337.time.monotonic", side_effect=[0.0, 50.0]
@@ -660,13 +659,13 @@ class TestX1337UploadAge:
         now = datetime(2026, 8, 9, tzinfo=UTC)
         assert parse_upload_age_days(html, now=now) == 0
 
-    def test_missing_and_malformed_use_sentinel(self) -> None:
-        assert parse_upload_age_days("<html></html>") == UNKNOWN_AGE_DAYS
+    def test_missing_and_malformed_are_unknown(self) -> None:
+        assert parse_upload_age_days("<html></html>") is None
         assert (
             parse_upload_age_days(
                 "<span><strong>Date uploaded</strong></span><span>Foob. 99th '99</span>"
             )
-            == UNKNOWN_AGE_DAYS
+            is None
         )
 
 

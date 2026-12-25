@@ -114,11 +114,11 @@ def test_jackett_non_200_logs_redact_credential(
     session.get.return_value = _response(status_code=503)
 
     with caplog.at_level(logging.DEBUG, logger="miramedia.indexers.backends.jackett"):
-        results = backend.get_torrents_by_indexer(
-            _INDEXER, {"t": "movie", "q": "test"}, session
-        )
+        with pytest.raises(RuntimeError, match="HTTP 503"):
+            backend.get_torrents_by_indexer(
+                _INDEXER, {"t": "movie", "q": "test"}, session
+            )
 
-    assert results == []
     _assert_logs_safe(caplog.text)
     assert "503" in caplog.text
     assert _INDEXER in caplog.text
@@ -140,9 +140,10 @@ def test_jackett_search_exception_logs_redact_credential(
     backend.get_torrents_by_indexer = MagicMock(side_effect=_raise)  # type: ignore[method-assign]
 
     with caplog.at_level(logging.ERROR, logger="miramedia.indexers.backends.jackett"):
-        results = backend.search("test query", is_tv=False)
+        with pytest.raises(RuntimeError) as raised:
+            backend.search("test query", is_tv=False)
 
-    assert results == []
+    assert _SENTINEL_API_KEY not in str(raised.value)
     assert _SENTINEL_API_KEY not in caplog.text
     assert f"apikey={_SENTINEL_API_KEY}" not in caplog.text
     assert "apikey=" not in caplog.text

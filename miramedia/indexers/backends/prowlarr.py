@@ -53,12 +53,14 @@ class Prowlarr(GenericIndexer, TorznabMixin):
         headers = {"X-Api-Key": self.config.api_key}
         timeout = MiraMediaConfig().indexers.timeout_seconds
         with Session() as session:
-            return session.get(
+            response = session.get(
                 url=url,
                 params=parameters,
                 timeout=timeout,
                 headers=headers,
             )
+        response.raise_for_status()
+        return response
 
     def _invalidate_indexer_cache(self) -> None:
         with self._indexer_cache_lock:
@@ -84,32 +86,21 @@ class Prowlarr(GenericIndexer, TorznabMixin):
     def _parse_indexer_list(self, indexers: list[dict]) -> list[IndexerInfo]:
         indexer_info_list: list[IndexerInfo] = []
         for indexer in indexers:
-            supports_tv_search = False
-            supports_movie_search = False
-            tv_search_params = []
-            movie_search_params = []
-
-            if not indexer["capabilities"].get("tvSearchParams"):
-                supports_tv_search = False
-            else:
-                supports_tv_search = True
-                tv_search_params = indexer["capabilities"]["tvSearchParams"]
-
-            if not indexer["capabilities"].get("movieSearchParams"):
-                supports_movie_search = False
-            else:
-                supports_movie_search = True
-                movie_search_params = indexer["capabilities"]["movieSearchParams"]
+            if not indexer.get("enable", True):
+                continue
+            capabilities = indexer.get("capabilities") or {}
+            tv_search_params = capabilities.get("tvSearchParams") or []
+            movie_search_params = capabilities.get("movieSearchParams") or []
 
             indexer_info = IndexerInfo(
                 id=indexer["id"],
                 name=indexer.get("name", "unknown"),
-                supports_tv_search=supports_tv_search,
+                supports_tv_search=bool(tv_search_params),
                 supports_tv_search_tmdb="tmdbId" in tv_search_params,
                 supports_tv_search_imdb="imdbId" in tv_search_params,
                 supports_tv_search_tvdb="tvdbId" in tv_search_params,
                 supports_tv_search_season="season" in tv_search_params,
-                supports_movie_search=supports_movie_search,
+                supports_movie_search=bool(movie_search_params),
                 supports_movie_search_tmdb="tmdbId" in movie_search_params,
                 supports_movie_search_imdb="imdbId" in movie_search_params,
                 supports_movie_search_tvdb="tvdbId" in movie_search_params,
@@ -154,14 +145,26 @@ class Prowlarr(GenericIndexer, TorznabMixin):
             max_workers=max_workers, thread_name_prefix="prowlarr-search"
         ) as executor:
             futures = [
-                executor.submit(
-                    self._newznab_search, indexer=indexer, parameters=parameters
+                (
+                    indexer.name,
+                    executor.submit(
+                        self._newznab_search, indexer=indexer, parameters=parameters
+                    ),
                 )
                 for indexer, parameters in searches
             ]
-            for future in futures:
-                raw_results.extend(future.result())
-
+            failed = 0
+            for name, future in futures:
+                try:
+                    raw_results.extend(future.result())
+                except Exception as exc:
+                    failed += 1
+                    log.warning(
+                        "Prowlarr indexer %s failed (%s)", name, type(exc).__name__
+                    )
+        if failed == len(searches):
+            msg = f"All {failed} Prowlarr indexers failed"
+            raise RuntimeError(msg)
         return raw_results
 
     def search(self, query: str, is_tv: bool) -> list[IndexerQueryResult]:

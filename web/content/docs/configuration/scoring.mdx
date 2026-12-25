@@ -18,23 +18,24 @@ For each candidate, in order:
 1. **Seeder gate** — drop below `minimum_seeders` / above `maximum_seeders`
    (Usenet bypasses this).
 2. **Size gate** — drop outside `[min_size_mb, max_size_mb]`.
-3. **Title relevance** — every word of the media title must appear in the
-   release title, or it's dropped.
+3. **Title relevance** — the release title must start with the media title or
+   one of its aliases, or it's dropped. Punctuation and accents don't matter.
 4. **Scoring rule sets** — apply title/flag rules from each rule set whose
    libraries match this media. Only rules a matching rule set lists in
-   `rule_names` run at all. If a matching rule set drives the score to
-   ≤ 0, the candidate is dropped.
+   `rule_names` run at all. A rule set only changes the score. Step 7
+   drops the candidate.
 5. **Quality + codec** — the title must match an enabled quality option **and**
    an enabled codec option, or it's dropped. The matched option's
    `score_modifier` is added.
 6. **Language + recency** — rejected language ⇒ −10000, preferred language ⇒
-   +100, plus a recency bonus that decays with age.
+   +100, plus a recency bonus that decays with age. A release without a date
+   gets no recency bonus.
 7. Anything still scoring `< 0` is dropped; the rest sort by quality, then
    score, then seeders/age, then smaller size.
 
 <Callout type="info">
 
-Keywords and flags are matched case-insensitively, on word boundaries.
+Keywords and flags are matched case-insensitively. Keywords match whole words.
 
 </Callout>
 
@@ -60,7 +61,10 @@ AV1 +100. At least one must be enabled.
 ## Title rules (`[[indexers.title_scoring_rules]]`)
 
 Adjust score by keywords in the release title. Two rules ship by default, both
-at `-10000` (an effective reject) and both applied by the default rule set:
+at `-10000` (an effective reject) and both applied by the default rule set.
+`config.example.toml` names them `avoid_cam` and `avoid_exe`. Without rules in
+your file, the built-in names are `Reject cam/workprint` and
+`Reject executable payloads`:
 
 | Rule | Rejects |
 | ---- | ------- |
@@ -68,12 +72,12 @@ at `-10000` (an effective reject) and both applied by the default rule set:
 | `avoid_exe` | Droppers that advertise an executable payload in the title — `exe`, `msi`, `lnk`, `pif`, `vbs`, `vbe`, `jse`, `wsf`, `wsh`, `ps1`, `cmd`, `apk` |
 
 `avoid_exe` mirrors the release-name screen described in
-[Search & Scoring](/docs/features/search-and-scoring). Both lists are
-deliberately conservative: bare `cam` and `ts` (the film *Cam*, `.ts`
-containers) and `com` / `scr` / `bat` / `jar` (site tags like `[rarbg.com]`,
-screeners, *The Bat 1959*) are left out, because a false positive here
-silently blocks a real download. See `config.example.toml` for the exact
-keyword lists. Disable or customize either from
+[Search & Scoring](/docs/features/search-and-scoring). It leaves out `com`,
+`scr`, `bat`, and `jar` (site tags like `[rarbg.com]`, screeners, *The Bat
+1959*), because a false positive here silently blocks a real download. The
+built-in cam rule leaves out bare `cam` and `ts` for the same reason (the film
+*Cam*, `.ts` containers). The rule in `config.example.toml` includes them. See
+that file for the exact keyword lists. Disable or customize either from
 **System → Settings → Scores**.
 
 ```toml
@@ -101,7 +105,8 @@ searches"*, and the scoring preview reports it as `not in any ruleset`.
 
 ## Indexer flag rules (`[[indexers.indexer_flag_scoring_rules]]`)
 
-Adjust score by indexer-provided flags (freeleech, nuked, …).
+Adjust score by indexer-provided flags. MiraMedia sets these flags:
+`freeleech`, `freeleech75`, `halfleech`, `freeleech25`, and `doubleupload`.
 
 ```toml
 [[indexers.indexer_flag_scoring_rules]]
@@ -111,9 +116,9 @@ score_modifier = 100
 enabled = true
 
 [[indexers.indexer_flag_scoring_rules]]
-name = "reject_nuked"
-flags = ["nuked"]
-score_modifier = -10000
+name = "prefer_double_upload"
+flags = ["doubleupload"]
+score_modifier = 50
 enabled = true
 ```
 
@@ -127,7 +132,7 @@ A rule set binds named title/flag rules to one or more libraries.
 [[indexers.scoring_rule_sets]]
 name = "default"
 libraries = ["ALL_TV", "ALL_MOVIES"]
-rule_names = ["avoid_cam", "avoid_exe", "reject_nuked", "prefer_freeleech"]
+rule_names = ["avoid_cam", "avoid_exe", "prefer_freeleech"]
 
 [[indexers.scoring_rule_sets]]
 name = "strict_movies"
