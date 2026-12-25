@@ -435,6 +435,23 @@ def test_sync_sources_prowlarr_upserts_and_disables_stale():
     assert prowlarr_disable[1] == ("prowlarr", {"7", "9"})
 
 
+def test_sync_sources_keeps_prowlarr_sources_when_prowlarr_does_not_answer():
+    repo = RecordingFeedRepository()
+    svc = _service(repo)
+
+    with (
+        patch(
+            "miramedia.feeds.service.MiraMediaConfig",
+            return_value=_feed_config(prowlarr_enabled=True),
+        ),
+        patch("miramedia.feeds.service.prowlarr_feed_indexer_ids", return_value=None),
+    ):
+        _run(svc.sync_sources())
+
+    disabled = [c[1][0] for c in repo.calls if c[0] == "disable_sources_not_in"]
+    assert "prowlarr" not in disabled
+
+
 def test_sync_sources_native_torznab_upserts_and_disables_stale():
     repo = RecordingFeedRepository()
     svc = _service(repo)

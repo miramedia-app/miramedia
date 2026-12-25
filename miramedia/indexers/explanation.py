@@ -35,6 +35,7 @@ from miramedia.indexers.scoring_observer import (
     ScoringObservationReport,
     bound_display_name,
 )
+from miramedia.owned_tasks import settle_owned
 
 # search_movie returns rows only after save_results commits. A failed commit
 # raises and does not return those rows, so raw_count > 0 means the cache write
@@ -329,27 +330,6 @@ async def _watch_disconnect(is_disconnected: Callable[[], Awaitable[bool]]) -> N
         await disconnect_poll()
 
 
-async def _cancel_and_wait(task: asyncio.Task[object]) -> None:
-    """Cancel ``task`` and wait until it finishes.
-
-    A cancellation of this caller must not skip that wait. The call restores
-    the caller's cancellation afterwards.
-    https://docs.python.org/3.13/library/asyncio-task.html
-    """
-    if task.done():
-        return
-    outer = asyncio.current_task()
-    task.cancel()
-    paused = outer is not None and outer.cancelling() > 0
-    if paused and outer is not None:
-        outer.uncancel()
-    try:
-        await asyncio.wait({task})
-    finally:
-        if paused and outer is not None:
-            outer.cancel()
-
-
 async def supervise_explanation[T](
     work: Coroutine[object, object, T],
     *,
@@ -365,21 +345,25 @@ async def supervise_explanation[T](
     """
     task: asyncio.Task[T] = asyncio.create_task(work)
     watcher = asyncio.create_task(_watch_disconnect(is_disconnected))
+    cancelled: asyncio.CancelledError | None = None
     try:
-        done, _pending = await asyncio.wait(
+        await asyncio.wait(
             {task, watcher},
             timeout=deadline_seconds,
             return_when=asyncio.FIRST_COMPLETED,
         )
-        if task in done:
-            return task.result()
-        await _cancel_and_wait(task)
-        if watcher in done:
-            raise ExplanationDisconnectedError
-        raise ExplanationTimeoutError
-    finally:
-        await _cancel_and_wait(watcher)
-        await _cancel_and_wait(task)
-        outer = asyncio.current_task()
-        if outer is not None and outer.cancelling():
-            raise asyncio.CancelledError
+    except asyncio.CancelledError as exc:
+        cancelled = exc
+    finished = task.done()
+    disconnected = watcher.done()
+    for owned in (watcher, task):
+        owned.cancel()
+        interrupted = await settle_owned(owned)
+        cancelled = cancelled or interrupted
+    if cancelled is not None:
+        raise cancelled
+    if finished:
+        return task.result()
+    if disconnected:
+        raise ExplanationDisconnectedError
+    raise ExplanationTimeoutError

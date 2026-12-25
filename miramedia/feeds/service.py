@@ -79,16 +79,20 @@ class FeedObserveService:
             await self.repository.disable_sources_not_in("jackett", set())
 
         if cfg.prowlarr.enabled:
-            indexers = prowlarr_feed_indexer_ids()
-            keys = {str(iid) for iid, _ in indexers}
-            for iid, _name in indexers:
-                await self.repository.upsert_source(
-                    backend="prowlarr",
-                    indexer_key=str(iid),
-                    protocol="newznab",
-                    enabled=True,
+            await release_session_before_external_io(self.db)
+            indexers = await asyncio.to_thread(prowlarr_feed_indexer_ids)
+            # ``None`` is a failed request: keep the sources as they are.
+            if indexers is not None:
+                for iid, _name in indexers:
+                    await self.repository.upsert_source(
+                        backend="prowlarr",
+                        indexer_key=str(iid),
+                        protocol="newznab",
+                        enabled=True,
+                    )
+                await self.repository.disable_sources_not_in(
+                    "prowlarr", {str(iid) for iid, _ in indexers}
                 )
-            await self.repository.disable_sources_not_in("prowlarr", keys)
         else:
             await self.repository.disable_sources_not_in("prowlarr", set())
 

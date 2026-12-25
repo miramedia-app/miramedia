@@ -245,14 +245,6 @@ def _retained_task_pending(task: asyncio.Task[object] | None) -> bool:
     return task is not None and not (task.done() and task.cancelled())
 
 
-def _uncancel_current() -> None:
-    current = asyncio.current_task()
-    if current is None:
-        return
-    while current.cancelling():
-        current.uncancel()
-
-
 def _record_cleanup_error(exc: BaseException) -> None:
     log.error("HLS encode cleanup failed", exc_info=exc)
     if _hls_shutdown_active:
@@ -263,7 +255,7 @@ async def _shield_until_done[T](
     task: asyncio.Task[T],
     on_cancel: Callable[[], Coroutine[Any, Any, None]] | None = None,
 ) -> T:
-    """Await ``task`` without cancelling it. Uncancel the owner until it finishes."""
+    """Await ``task`` without cancelling it, also while the caller is cancelled."""
     if asyncio.current_task() is None:
         msg = "HLS ownership requires a running task"
         raise RuntimeError(msg)
@@ -278,7 +270,7 @@ async def _shield_until_done[T](
             try:
                 await asyncio.shield(cancel_action)
             except asyncio.CancelledError:
-                _uncancel_current()
+                continue
             except Exception as exc:
                 if not (
                     cancel_action.done()
@@ -299,7 +291,6 @@ async def _shield_until_done[T](
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
-            _uncancel_current()
             if on_cancel is not None and cancel_action is None:
                 cancel_action = asyncio.create_task(on_cancel())
             await _consume_cancel_action()
@@ -350,7 +341,6 @@ async def _request_process_stop(
             break
         except asyncio.CancelledError:
             process_wait.owner_cancelled = True
-            _uncancel_current()
     if proc.poll() is None:
         proc.kill()
     await _shield_until_done(wait_task, on_cancel=_note_cancel)
@@ -470,7 +460,6 @@ async def _finish_hls_drain(
     if current is not None and current.cancelling() > 0:
         publish_ok[0] = False
     if not publish_ok[0]:
-        _uncancel_current()
         return
     if code == 0:
         _complete_marker(tmp_dir).touch()
@@ -512,7 +501,7 @@ async def _cleanup_owned_hls_process(
             if await asyncio.to_thread(tmp_dir.is_dir):
                 await asyncio.to_thread(shutil.rmtree, tmp_dir)
         except asyncio.CancelledError:
-            _uncancel_current()
+            continue
         except Exception as exc:
             _record_cleanup_error(exc)
             return
@@ -572,7 +561,6 @@ async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
     try:
         proc = await _shield_until_done(spawn_task, on_cancel=_on_owner_cancel)
     except asyncio.CancelledError:
-        _uncancel_current()
         owner_cancel[0] = True
         await _cleanup_cancelled()
         raise
@@ -612,7 +600,6 @@ async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
             await _shield_until_done(drain_task, on_cancel=_on_owner_cancel)
             owner_stopped = owner_cancel[0] or process_wait.owner_cancelled
     except asyncio.CancelledError:
-        _uncancel_current()
         owner_cancel[0] = True
         await _cleanup_cancelled()
         raise
@@ -639,7 +626,7 @@ async def _settle_owned_tasks(
         try:
             _, pending = await asyncio.wait(pending)
         except asyncio.CancelledError:
-            _uncancel_current()
+            continue
     failures: list[BaseException] = []
     for task in tasks:
         if task.cancelled():

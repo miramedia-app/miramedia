@@ -464,7 +464,7 @@ class TorrentScreeningMixin:
                 "Download removed by screening",
                 f"Removed {torrent.title!r}: no real video in payload "
                 f"(reason={reason}). The release is now blocked. "
-                "Review in Diagnostics → Blocked Releases.",
+                "Review in System → Status → Blocked Releases.",
             )
         except Exception:
             log.debug("Failed to send screening notification", exc_info=True)

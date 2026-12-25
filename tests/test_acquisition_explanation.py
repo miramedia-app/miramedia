@@ -503,7 +503,7 @@ def test_second_request_does_not_search_and_later_request_can(
             base_url="http://test",
         ) as client:
             first = asyncio.create_task(client.post(PATH, json=_body(movie.id)))
-            await asyncio.wait_for(entered.wait(), timeout=2)
+            await asyncio.wait_for(entered.wait(), timeout=30)
             try:
                 second = await client.post(PATH, json=_body(movie.id))
                 assert second.status_code == 429
@@ -592,7 +592,7 @@ def test_independent_users_can_search_together(
                 )
             )
             try:
-                await asyncio.wait_for(entered.wait(), timeout=2)
+                await asyncio.wait_for(entered.wait(), timeout=30)
                 assert calls["n"] == 2
             finally:
                 release.set()

@@ -348,7 +348,7 @@ def test_prowlarr_indexer_list_does_not_send_key_to_another_origin(
         _PROWLARR_LIST_URL: (302, {"Location": "http://evil.example/list"}, b""),
         "http://evil.example/list": (200, {}, listing),
     }
-    assert poller.prowlarr_feed_indexer_ids() == []
+    assert poller.prowlarr_feed_indexer_ids() is None
     assert len(feed_server.requests) == 1
 
     feed_server.answers = {_PROWLARR_LIST_URL: (200, {}, listing)}
