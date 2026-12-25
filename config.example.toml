@@ -309,6 +309,9 @@ upcoming_default_future_days = 30
 # Download only the videos, subtitles and archives of a torrent. Samples, extras,
 # images, text files and programs stay out. SABnzbd has no such selection.
 skip_unneeded_files = false
+# 16 or more characters. A download client can then report a finished download, so
+# that the import does not wait for the check of each minute.
+webhook_secret = ""
 
 # qBittorrent settings
 [torrents.qbittorrent]

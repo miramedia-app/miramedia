@@ -21,6 +21,7 @@ import type {
   ManualParseResponse,
   MiramediaTorrentsSchemasMediaType,
   PaginatedIntegrityMismatches,
+  QueuedResponse,
   RetryImportResult,
   RichTorrent,
   SearchStreamChunk,
@@ -714,6 +715,30 @@ export const updateTorrentStatus = async (torrentId: string,
   {
     ...options,
     method: 'PATCH'
+
+
+  }
+);}
+
+
+export const getReceiveClientFinishedUrl = () => {
+
+
+
+
+  return `/api/v1/torrents/client-finished`
+}
+
+/**
+ * Look for finished downloads soon. The content of the message is not used.
+ * @summary Receive Client Finished
+ */
+export const receiveClientFinished = async ( options?: Parameters<typeof apiFetch>[1]): Promise<QueuedResponse> => {
+
+  return apiFetch<QueuedResponse>(getReceiveClientFinishedUrl(),
+  {
+    ...options,
+    method: 'POST'
 
 
   }

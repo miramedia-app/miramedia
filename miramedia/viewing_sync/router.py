@@ -1,7 +1,6 @@
 """Results and controls of viewing sync, and the message that starts a run."""
 
 import asyncio
-import hmac
 from typing import Annotated
 
 from fastapi import (
@@ -25,7 +24,7 @@ from miramedia.auth.users import current_superuser
 from miramedia.config import MiraMediaConfig
 from miramedia.core.schemas import QueuedResponse, ResponseModel
 from miramedia.database import DbSessionDependency
-from miramedia.exceptions import ConflictError, NotFoundError, UnauthorizedError
+from miramedia.exceptions import ConflictError
 from miramedia.rate_limit import SlidingWindowLimiter, effective_budget
 from miramedia.viewing_sync.config import JellyfinViewingSyncConfig
 from miramedia.viewing_sync.jellyfin.client import JellyfinError, JellyfinUser
@@ -39,6 +38,7 @@ from miramedia.viewing_sync.schemas import (
     ViewingSyncRunRead,
 )
 from miramedia.viewing_sync.service import open_client
+from miramedia.webhook_secret import require_webhook_secret
 
 router = APIRouter(
     prefix="/viewing-sync",
@@ -149,15 +149,13 @@ async def receive_viewing_sync_webhook(
     Emby cannot send a header, so the secret can also be in the address. The logs
     leave out the query of an address.
     """
-    _webhook_limiter.check(request.client.host if request.client else "unknown")
     cfg = MiraMediaConfig().viewing_sync
-    expected = cfg.jellyfin.webhook_secret
-    if not cfg.enabled or not expected:
-        msg = "The viewing sync webhook is off."
-        raise NotFoundError(msg)
-    if not hmac.compare_digest((header or secret).encode(), expected.encode()):
-        msg = "The secret is wrong."
-        raise UnauthorizedError(msg)
+    require_webhook_secret(
+        request,
+        _webhook_limiter,
+        sent=header or secret,
+        expected=cfg.jellyfin.webhook_secret if cfg.enabled else "",
+    )
     from miramedia.scheduler import jellyfin_viewing_state_dry_run_task
 
     await jellyfin_viewing_state_dry_run_task.enqueue_once(_WEBHOOK_DELAY_SECONDS)

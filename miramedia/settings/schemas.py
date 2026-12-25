@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -16,6 +16,9 @@ from miramedia.watchlists.config import (
     HARD_MAX_LISTS_PER_USER,
     MAX_UPCOMING_DEFAULT_DAYS,
 )
+
+# Short secrets are easy to guess.
+WebhookSecret = Annotated[str | None, Field(pattern=r"^(.{16,200})?$")]
 
 
 class SettingsSectionSchema(BaseModel):
@@ -229,6 +232,7 @@ class NativeTorrentSettingsSchema(SettingsSectionSchema):
 
 class TorrentSettingsSchema(SettingsSectionSchema):
     skip_unneeded_files: bool | None = None
+    webhook_secret: WebhookSecret = None
     qbittorrent: QbittorrentSettingsSchema | None = None
     transmission: TransmissionSettingsSchema | None = None
     sabnzbd: SabnzbdSettingsSchema | None = None
@@ -631,8 +635,7 @@ class JellyfinViewingSyncSettingsSchema(SettingsSectionSchema):
     server: Literal["jellyfin", "emby"] | None = None
     url: str | None = None
     api_key: str | None = None
-    # Short secrets are easy to guess.
-    webhook_secret: str | None = Field(default=None, pattern=r"^(.{16,200})?$")
+    webhook_secret: WebhookSecret = None
     allow_private_network: bool | None = None
     allow_insecure_transport: bool | None = None
     timeout_seconds: int | None = Field(default=None, ge=1, le=300)

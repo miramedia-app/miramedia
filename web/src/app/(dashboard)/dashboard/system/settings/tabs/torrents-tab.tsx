@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,8 @@ import type { AnyObj, SetPath } from "../_shared";
 
 const CLIENTS = ["qbittorrent", "transmission", "sabnzbd"] as const;
 type Client = (typeof CLIENTS)[number];
+
+const WEBHOOK_PATH = "/api/v1/torrents/client-finished";
 
 const TRAILING_SLASHES = /\/+$/;
 const LEADING_SLASHES = /^\/+/;
@@ -44,6 +47,9 @@ export function TorrentsTab({
     o.enabled !== false ? [o.name] : [],
   );
   const tor = torrents;
+  // The static export has no window, so the origin is read after the mount.
+  const [origin, setOrigin] = React.useState("");
+  React.useEffect(() => setOrigin(window.location.origin), []);
   const native = (tor.native as AnyObj | undefined) ?? {};
 
   const base = String(m.torrent_directory ?? "");
@@ -319,6 +325,26 @@ export function TorrentsTab({
               min={1}
               hint="How often finished torrents are re-checked for import in the background. Manual import is unchanged. Reschedules without a restart."
             />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="torrents-webhook">
+              Webhook secret
+              <OverrideMarker path={["torrents", "webhook_secret"]} />
+            </Label>
+            <SecretInput
+              id="torrents-webhook"
+              value={String(tor.webhook_secret ?? "")}
+              onValueChange={(v) => setTorrentsPath(["webhook_secret"], v)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Optional, 16 to 200 characters. MiraMedia looks for finished downloads each minute. An
+              external client can start this check at once with a POST request to{" "}
+              <code className="break-all">
+                {origin}
+                {WEBHOOK_PATH}
+              </code>{" "}
+              and the secret in the header X-MiraMedia-Secret.
+            </p>
           </div>
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">
