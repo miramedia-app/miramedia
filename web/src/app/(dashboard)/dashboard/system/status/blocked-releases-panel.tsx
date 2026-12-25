@@ -26,6 +26,7 @@ const REASON_LABELS: Record<string, string> = {
   user_blocked: "Blocked by user",
   no_meaningful_video: "No real video in payload",
   no_video_files: "No video files",
+  import_failed: "No file matched the title",
 };
 
 export function StatusBlockedReleasesPanel({ enabled }: { enabled: boolean }) {

@@ -54,6 +54,7 @@ class MiscSettingsSchema(SettingsSectionSchema):
     quality_upgrades: bool | None = None
     episode_quality_upgrades: bool | None = None
     quality_upgrades_codec_hdr: bool | None = None
+    replace_lost_files: bool | None = None
     upgrade_until_quality: str | None = None
     download_specials: bool | None = None
     auto_download_interval_hours: int | None = None

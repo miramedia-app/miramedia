@@ -839,6 +839,26 @@ class TorrentService(TorrentScreeningMixin):
             for torrent in ready
         ]
 
+    async def import_gave_up(self, torrent: Torrent) -> bool:
+        """Return True when no file of the download gets another automatic import."""
+        files = [
+            *await self.torrent_repository.get_episode_files_of_torrent(torrent.id),
+            *await self.torrent_repository.get_movie_files_of_torrent(torrent.id),
+        ]
+        open_files = [f for f in files if f.import_status != ImportOutcome.imported]
+        return bool(open_files) and not any(
+            can_auto_retry_import(f.import_status, f.attempt_count) for f in open_files
+        )
+
+    async def replace_failed_download(self, torrent: Torrent) -> None:
+        """Block the release and remove its download, so that a search finds another."""
+        if torrent.deny_key:
+            await self.torrent_repository.add_blocked_hash(
+                torrent.deny_key, title=torrent.title, reason="import_failed"
+            )
+        await database.release_session_before_external_io(self.torrent_repository.db)
+        await self.remove_download(torrent)
+
     async def is_due_for_retry(self, torrent: Torrent) -> bool:
         """Return True if enough time has passed to re-attempt the import.
 

@@ -181,6 +181,7 @@ def test_auto_download_movie_releases_session_before_indexer_fan_out(
                     (),
                     {
                         "quality_upgrades": False,
+                        "replace_lost_files": False,
                         "upgrade_until_quality": None,
                         "auto_download_interval_hours": 1,
                     },

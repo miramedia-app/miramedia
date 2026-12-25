@@ -21191,6 +21191,17 @@
             ],
             "title": "Quality Upgrades Codec Hdr"
           },
+          "replace_lost_files": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace Lost Files"
+          },
           "upgrade_until_quality": {
             "anyOf": [
               {

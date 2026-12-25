@@ -256,6 +256,23 @@ export function TorrentsTab({
           </div>
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">
+              <Label htmlFor="misc-replace-lost-files">
+                Replace lost files
+                <OverrideMarker path={["misc", "replace_lost_files"]} />
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Search again when an imported file is not on the disk any more. Block and replace a
+                download when no file matches after 5 import attempts. Needs continuous download.
+              </p>
+            </div>
+            <Switch
+              id="misc-replace-lost-files"
+              checked={Boolean(m.replace_lost_files)}
+              onCheckedChange={(v) => setMiscPath(["replace_lost_files"], v)}
+            />
+          </div>
+          <div className="flex items-center justify-between rounded-md border px-4 py-3">
+            <div className="space-y-0.5">
               <Label>
                 Auto-download specials
                 <OverrideMarker path={["misc", "download_specials"]} />

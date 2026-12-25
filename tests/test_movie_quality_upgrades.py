@@ -152,6 +152,7 @@ class TestMovieQualityUpgradeAutoDownload:
                         (),
                         {
                             "quality_upgrades": quality_upgrades,
+                            "replace_lost_files": False,
                             "upgrade_until_quality": None,
                             "quality_upgrades_codec_hdr": False,
                             "auto_download_interval_hours": 1,
