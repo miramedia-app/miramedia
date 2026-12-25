@@ -6834,19 +6834,93 @@
           "notifications"
         ],
         "summary": "Get All Notifications",
-        "description": "Get all notifications.",
+        "description": "List the notifications, newest first. ``X-Total-Count`` has the total.",
         "operationId": "get_all_notifications_api_v1_notifications_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unread"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Notification"
                   },
-                  "type": "array",
                   "title": "Response Get All Notifications Api V1 Notifications Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Get Unread Count",
+        "operationId": "get_unread_count_api_v1_notifications_unread_count_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCount"
                 }
               }
             }
@@ -6862,28 +6936,93 @@
         ]
       }
     },
-    "/api/v1/notifications/unread": {
+    "/api/v1/notifications/preferences": {
       "get": {
         "tags": [
           "notifications"
         ],
-        "summary": "Get Unread Notifications",
-        "description": "Get all unread notifications.",
-        "operationId": "get_unread_notifications_api_v1_notifications_unread_get",
+        "summary": "Get Notification Preferences",
+        "operationId": "get_notification_preferences_api_v1_notifications_preferences_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Notification"
-                  },
-                  "type": "array",
-                  "title": "Response Get Unread Notifications Api V1 Notifications Unread Get"
+                  "$ref": "#/components/schemas/NotificationPreferences"
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Set Notification Preferences",
+        "description": "Select the categories that do not go to the inbox of the caller.",
+        "operationId": "set_notification_preferences_api_v1_notifications_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Mark All Notifications As Read",
+        "operationId": "mark_all_notifications_as_read_api_v1_notifications_read_all_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           }
         },
         "security": [
@@ -6902,7 +7041,6 @@
           "notifications"
         ],
         "summary": "Get Notification",
-        "description": "Get a specific notification by ID.",
         "operationId": "get_notification_api_v1_notifications__notification_id__get",
         "security": [
           {
@@ -6955,7 +7093,7 @@
           "notifications"
         ],
         "summary": "Delete Notification",
-        "description": "Delete a notification.",
+        "description": "Remove a notification from the inbox of the caller.",
         "operationId": "delete_notification_api_v1_notifications__notification_id__delete",
         "security": [
           {
@@ -7003,7 +7141,6 @@
           "notifications"
         ],
         "summary": "Mark Notification As Read",
-        "description": "Mark a notification as read.",
         "operationId": "mark_notification_as_read_api_v1_notifications__notification_id__read_patch",
         "security": [
           {
@@ -7051,7 +7188,6 @@
           "notifications"
         ],
         "summary": "Mark Notification As Unread",
-        "description": "Mark a notification as unread.",
         "operationId": "mark_notification_as_unread_api_v1_notifications__notification_id__unread_patch",
         "security": [
           {
@@ -14714,7 +14850,8 @@
               "email",
               "gotify",
               "ntfy",
-              "pushover"
+              "pushover",
+              "webhook"
             ],
             "title": "Provider Id"
           },
@@ -20673,25 +20810,24 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "title": "Id",
-            "description": "Unique identifier for the notification"
+            "title": "Id"
           },
           "read": {
             "type": "boolean",
             "title": "Read",
-            "description": "Whether the notification has been read",
-            "default": false
+            "description": "Whether the caller has read the notification"
           },
           "message": {
             "type": "string",
-            "title": "Message",
-            "description": "The content of the notification"
+            "title": "Message"
           },
           "timestamp": {
             "type": "string",
             "format": "date-time",
-            "title": "Timestamp",
-            "description": "The timestamp of the notification"
+            "title": "Timestamp"
+          },
+          "category": {
+            "$ref": "#/components/schemas/NotificationCategory"
           }
         },
         "type": "object",
@@ -20699,9 +20835,36 @@
           "id",
           "read",
           "message",
-          "timestamp"
+          "timestamp",
+          "category"
         ],
         "title": "Notification"
+      },
+      "NotificationCategory": {
+        "type": "string",
+        "enum": [
+          "library",
+          "requests",
+          "system"
+        ],
+        "title": "NotificationCategory"
+      },
+      "NotificationPreferences": {
+        "properties": {
+          "muted": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationCategory"
+            },
+            "type": "array",
+            "title": "Muted",
+            "description": "The categories that do not go to the inbox of the caller"
+          }
+        },
+        "type": "object",
+        "required": [
+          "muted"
+        ],
+        "title": "NotificationPreferences"
       },
       "NotificationSettingsSchema": {
         "properties": {
@@ -20770,6 +20933,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PushoverSettingsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebhookSettingsSchema"
               },
               {
                 "type": "null"
@@ -26848,6 +27021,19 @@
         "title": "UnifiedDownloadRequest",
         "description": "Body for the unified torrent download endpoint."
       },
+      "UnreadCount": {
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unread"
+        ],
+        "title": "UnreadCount"
+      },
       "UpNextItem": {
         "properties": {
           "file_id": {
@@ -28521,6 +28707,68 @@
         "additionalProperties": false,
         "type": "object",
         "title": "WatchlistsSettingsSchema"
+      },
+      "WebhookSettingsSchema": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "signing_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Secret"
+          },
+          "allow_private_network": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Private Network"
+          },
+          "allow_insecure_transport": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Insecure Transport"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WebhookSettingsSchema"
       },
       "miramedia__requests__schemas__MediaType": {
         "type": "string",

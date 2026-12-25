@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from email.header import decode_header
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -90,6 +91,8 @@ def test_subject_prefix_applied(monkeypatch: pytest.MonkeyPatch) -> None:
 def _fake_response(status_code: int) -> MagicMock:
     response = MagicMock()
     response.status_code = status_code
+    response.ok = status_code < 400
+    response.is_redirect = False
     return response
 
 
@@ -129,7 +132,7 @@ def test_gotify_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         "message": "Gotify body",
         "title": "Gotify Title",
     }
-    assert captured["timeout"] == 60
+    assert captured["timeout"] == 20
 
     # Error status returns False
     monkeypatch.setattr(
@@ -175,7 +178,7 @@ def test_ntfy_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
     assert captured["url"] == "https://ntfy.example.test/my-topic"
     assert captured["data"] == b"Ntfy body"
     assert captured["headers"] == {"Title": "MiraMedia - Ntfy Title"}
-    assert captured["timeout"] == 60
+    assert captured["timeout"] == 20
 
     monkeypatch.setattr(
         "miramedia.notifications.service_providers.ntfy.requests.post",
@@ -218,7 +221,7 @@ def test_pushover_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         MessageNotification(title="Push Title", message="Push body"),
     )
     assert ok is True
-    assert captured["timeout"] == 60
+    assert captured["timeout"] == 20
     assert "params" not in captured
 
     prepared = requests.Request(
@@ -252,6 +255,83 @@ def test_pushover_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         is False
     )
+
+
+def _ntfy(
+    monkeypatch: pytest.MonkeyPatch, post: Any
+) -> NtfyNotificationServiceProvider:
+    monkeypatch.setattr(
+        "miramedia.notifications.service_providers.ntfy.MiraMediaConfig",
+        lambda: SimpleNamespace(
+            notifications=SimpleNamespace(
+                ntfy=SimpleNamespace(enabled=True, url="https://ntfy.example.test/t")
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        "miramedia.notifications.service_providers.ntfy.requests.post", post
+    )
+    monkeypatch.setattr("miramedia.notifications.utils.time.sleep", lambda _s: None)
+    return NtfyNotificationServiceProvider()
+
+
+def test_ntfy_title_with_other_letters_is_encoded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_post(**kwargs: Any) -> MagicMock:
+        captured.update(kwargs)
+        return _fake_response(200)
+
+    provider = _ntfy(monkeypatch, fake_post)
+    assert provider.send_notification(MessageNotification(title="Amélie", message="m"))
+    ((raw, charset),) = decode_header(captured["headers"]["Title"])
+    assert raw.decode(charset) == "MiraMedia - Amélie"
+
+
+@pytest.mark.parametrize(
+    ("answers", "delivered", "calls"),
+    [
+        ([503, 200], True, 2),
+        ([429, 429, 429], False, 3),
+        ([requests.ConnectionError("down"), 200], True, 2),
+        ([400], False, 1),
+    ],
+)
+def test_a_message_is_sent_again_after_a_temporary_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    answers: list[int | Exception],
+    delivered: bool,
+    calls: int,
+) -> None:
+    post = MagicMock(
+        side_effect=[
+            a if isinstance(a, Exception) else _fake_response(a) for a in answers
+        ]
+    )
+    provider = _ntfy(monkeypatch, post)
+    message = MessageNotification(title="t", message="m")
+    assert provider.send_notification(message) is delivered
+    assert post.call_count == calls
+
+
+def test_a_read_timeout_is_not_sent_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    post = MagicMock(side_effect=requests.ReadTimeout("slow"))
+    provider = _ntfy(monkeypatch, post)
+    with pytest.raises(requests.ReadTimeout):
+        provider.send_notification(MessageNotification(title="t", message="m"))
+    assert post.call_count == 1
+
+
+def test_an_equal_message_goes_out_again_when_nobody_got_the_first() -> None:
+    provider = _RecordingProvider(name="only", behavior="false")
+    manager = _manager_with_providers([provider])
+    manager.send_notification("Title", "Body")
+    provider.behavior = "ok"
+    manager.send_notification("Title", "Body")
+    manager.send_notification("Title", "Body")
+    assert len(provider.calls) == 2
 
 
 _MARKER_APP = "SYNTH_PUSHOVER_APP_TOKEN_645"

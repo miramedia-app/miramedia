@@ -5,26 +5,56 @@
  * OpenAPI spec version: 1.2.0
  */
 import type {
-  Notification
+  GetAllNotificationsParams,
+  Notification,
+  NotificationPreferences,
+  UnreadCount
 } from '../../models';
 
 import { apiFetch } from '../../../fetch';
 
-export const getGetAllNotificationsUrl = () => {
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
+export const getGetAllNotificationsUrl = (params?: GetAllNotificationsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
-  return `/api/v1/notifications`
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/notifications?${stringifiedParams}` : `/api/v1/notifications`
 }
 
 /**
- * Get all notifications.
+ * List the notifications, newest first. ``X-Total-Count`` has the total.
  * @summary Get All Notifications
  */
-export const getAllNotifications = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Notification[]> => {
+export const getAllNotifications = async (params?: GetAllNotificationsParams, options?: Parameters<typeof apiFetch>[1]): Promise<Notification[]> => {
 
-  return apiFetch<Notification[]>(getGetAllNotificationsUrl(),
+  return apiFetch<Notification[]>(getGetAllNotificationsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -34,24 +64,93 @@ export const getAllNotifications = async ( options?: Parameters<typeof apiFetch>
 );}
 
 
-export const getGetUnreadNotificationsUrl = () => {
+export const getGetUnreadCountUrl = () => {
 
 
 
 
-  return `/api/v1/notifications/unread`
+  return `/api/v1/notifications/unread-count`
 }
 
 /**
- * Get all unread notifications.
- * @summary Get Unread Notifications
+ * @summary Get Unread Count
  */
-export const getUnreadNotifications = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Notification[]> => {
+export const getUnreadCount = async ( options?: Parameters<typeof apiFetch>[1]): Promise<UnreadCount> => {
 
-  return apiFetch<Notification[]>(getGetUnreadNotificationsUrl(),
+  return apiFetch<UnreadCount>(getGetUnreadCountUrl(),
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+export const getGetNotificationPreferencesUrl = () => {
+
+
+
+
+  return `/api/v1/notifications/preferences`
+}
+
+/**
+ * @summary Get Notification Preferences
+ */
+export const getNotificationPreferences = async ( options?: Parameters<typeof apiFetch>[1]): Promise<NotificationPreferences> => {
+
+  return apiFetch<NotificationPreferences>(getGetNotificationPreferencesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getSetNotificationPreferencesUrl = () => {
+
+
+
+
+  return `/api/v1/notifications/preferences`
+}
+
+/**
+ * Select the categories that do not go to the inbox of the caller.
+ * @summary Set Notification Preferences
+ */
+export const setNotificationPreferences = async (notificationPreferences: NotificationPreferences, options?: Parameters<typeof apiFetch>[1]): Promise<NotificationPreferences> => {
+
+  return apiFetch<NotificationPreferences>(getSetNotificationPreferencesUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(notificationPreferences)
+  }
+);}
+
+
+export const getMarkAllNotificationsAsReadUrl = () => {
+
+
+
+
+  return `/api/v1/notifications/read-all`
+}
+
+/**
+ * @summary Mark All Notifications As Read
+ */
+export const markAllNotificationsAsRead = async ( options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getMarkAllNotificationsAsReadUrl(),
+  {
+    ...options,
+    method: 'POST'
 
 
   }
@@ -67,7 +166,6 @@ export const getGetNotificationUrl = (notificationId: string,) => {
 }
 
 /**
- * Get a specific notification by ID.
  * @summary Get Notification
  */
 export const getNotification = async (notificationId: string, options?: Parameters<typeof apiFetch>[1]): Promise<Notification> => {
@@ -91,7 +189,7 @@ export const getDeleteNotificationUrl = (notificationId: string,) => {
 }
 
 /**
- * Delete a notification.
+ * Remove a notification from the inbox of the caller.
  * @summary Delete Notification
  */
 export const deleteNotification = async (notificationId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
@@ -115,7 +213,6 @@ export const getMarkNotificationAsReadUrl = (notificationId: string,) => {
 }
 
 /**
- * Mark a notification as read.
  * @summary Mark Notification As Read
  */
 export const markNotificationAsRead = async (notificationId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
@@ -139,7 +236,6 @@ export const getMarkNotificationAsUnreadUrl = (notificationId: string,) => {
 }
 
 /**
- * Mark a notification as unread.
  * @summary Mark Notification As Unread
  */
 export const markNotificationAsUnread = async (notificationId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {

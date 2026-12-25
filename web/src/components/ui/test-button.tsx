@@ -18,6 +18,7 @@ type Integration =
   | "gotify"
   | "ntfy"
   | "pushover"
+  | "webhook"
   | "seerr"
   | "jellyfin"
   | "oidc";

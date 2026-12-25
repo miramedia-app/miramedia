@@ -162,33 +162,6 @@ const usenet = () => searchDialog({
   foot: [`<p class="pl-nzb">${btn('Upload .nzb', { v: 'outline', icon: 'upload', off: true })}<span class="tiny">An .nzb file can be up to 5 MiB. Needs SABnzbd.</span></p>`],
 });
 
-/* ---------- Notifications and webhook ---------- */
-const INBOX = [
-  ['Unread', [['Your request for The Phantom of the Opera (1925) was approved.', 'You', '10/1/2026, 4:53:00 PM'], ['The Circus (1928) is ready to watch.', 'Everyone', '10/1/2026, 5:55:00 PM'], ['Version 1.2.1 is available.', 'Admins', '10/1/2026, 4:10:00 PM']]],
-  ['Read', [['The Exploits of Elaine S01E06 was imported.', 'Everyone', '10/1/2026, 3:15:00 PM'], ['The Great Train Robbery (1903) is ready to watch.', 'Everyone', '9/30/2026, 9:38:00 PM']]],
-];
-const inbox = (unread) => (m) => ({ cls: unread ? '' : 'pl-read', cells: [`<span class="pl-msg">${unread ? '<i class="pl-dot" role="img" aria-label="Unread"></i>' : ''}${two(m[0], m[2])}</span>`, badge(m[1], m[1] === 'You' ? 'solid' : 'line')], actions: [small(unread ? 'Mark read' : 'Mark unread', unread ? 'check' : 'undo-2'), small('Delete', 'trash-2')] });
-const DESTINATIONS = [['Email', 'Adapter accepted', 'Enabled'], ['Gotify', 'Disabled in settings', 'Disabled'], ['ntfy', 'Disabled in settings', 'Disabled'], ['Pushover', 'Disabled in settings', 'Disabled']];
-const myNotifications = () => app('Notifications', '', [['Notifications']], [
-  toolbar('Search or filter notifications…', { filters: [btn('Status', { v: 'outline', icon: 'layers' })], actions: [btn('Mark all read', { v: 'secondary', icon: 'check-check' })] }),
-  tiny('Read and delete change only your own list. New messages appear without a reload.'),
-  list({ label: 'Notifications', cols: [{ label: 'Message', w: 'minmax(0,1fr)', m: 'title' }, { label: 'For', w: '110px', m: 'status' }], actionsW: '88px', groups: INBOX.map(([label, rows]) => ({ label, rows: rows.map(inbox(label === 'Unread')) })) }),
-  pager(5),
-  card({ title: 'External destinations', desc: 'An administrator sets these in Settings. Each message is sent once to a destination, whatever the number of users.', body: DESTINATIONS.map(([name, text, state]) => row(two(name, text), badge(state, state === 'Enabled' ? 'solid' : 'soft'))) }),
-]);
-
-const webhook = () => settings('Notifications', 'Settings', [
-  card({ title: 'Notification Settings', desc: 'Shared settings applied to all notification providers.', body: [T('Subject Prefix', '', 'Optional. Prepended to every external notification title. Empty = no prefix.', '[MiraMedia]')] }),
-  card({ title: 'Pushover', action: `${btn('Test connection', { v: 'outline', icon: 'flask-conical', size: 'sm' })}${toggle('Pushover')}`, body: [fields([T('API Key', '', '', 'unchanged'), T('User Key', '', '', 'unchanged')])] }),
-  card({ title: 'Webhook', desc: 'Sends each notification as a signed JSON message to one URL.', action: `${btn('Test connection', { v: 'outline', icon: 'flask-conical', size: 'sm' })}${toggle('Webhook', true)}`, body: [
-    T('URL', 'https://hooks.example.org/miramedia', 'Must be https. A user name or password in the URL is refused.'),
-    T('Signing secret', '', 'Optional. Signs each message with HMAC-SHA256. The secret is never shown again.', 'unchanged').replace('type="text"', 'type="password"'),
-    switchRow('Allow private network', 'Let the webhook reach addresses on your own network, for example Home Assistant.'),
-    switchRow('Allow insecure transport', 'Accept http:// URLs. Use only on a network that you trust.'),
-    note('The webhook answered 200 in 214 ms.', { v: 'ok', title: 'Test message sent' }),
-  ] }),
-]);
-
 /* ---------- Storage repairs and recovery ---------- */
 const FILES = [['The Great Train Robbery', 'Movie', 'Corrupt', 'sd'], ['The Exploits of Elaine S01E01', 'Show', 'Healthy', 'hd'], ['The Lightning Raider S01E01', 'Show', 'Healthy', 'hd'], ['The Circus', 'Movie', 'Healthy', 'fullhd'], ['The Master Mystery S01E01', 'Show', 'Healthy', 'fullhd']];
 const storageBody = () => [
@@ -260,8 +233,6 @@ export default {
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),
-  'my-notifications': myNotifications,
-  webhook,
   'storage-repair': () => status('Storage', storageBody(), repair()),
   recovery,
   sessions,

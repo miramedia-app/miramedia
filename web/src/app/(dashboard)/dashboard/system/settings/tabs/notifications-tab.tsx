@@ -25,6 +25,7 @@ export function NotificationsTab({
   const gotify = (not.gotify as AnyObj | undefined) ?? {};
   const ntfy = (not.ntfy as AnyObj | undefined) ?? {};
   const pushover = (not.pushover as AnyObj | undefined) ?? {};
+  const webhook = (not.webhook as AnyObj | undefined) ?? {};
   return (
     <div className="space-y-4">
       <Card>
@@ -56,8 +57,8 @@ export function NotificationsTab({
             <div>
               <CardTitle>Native Notifications</CardTitle>
               <CardDescription>
-                In-app notifications page and bell icon. Disabling hides the page and stops storing
-                internal notification records.
+                In-app notifications page and bell icon. Each user has an own inbox. Disabling hides
+                the page and stops storing messages.
               </CardDescription>
             </div>
             <Switch
@@ -278,6 +279,78 @@ export function NotificationsTab({
                 onValueChange={(v) => setNotificationsPath(["pushover", "user"], v)}
               />
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>Webhook</CardTitle>
+              <CardDescription>
+                Sends each notification as a JSON request to a URL that you select.
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <TestButton integration="webhook" getConfig={() => webhook} />
+              <Switch
+                aria-label="Send notifications to the webhook"
+                checked={Boolean(webhook.enabled)}
+                onCheckedChange={(v) => setNotificationsPath(["webhook", "enabled"], v)}
+              />
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="webhook-url">URL</Label>
+              <NullableInput
+                id="webhook-url"
+                value={webhook.url as string | null}
+                onValueChange={(v) => setNotificationsPath(["webhook", "url"], v)}
+                type="url"
+                placeholder="https://hooks.example.com/miramedia"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="webhook-secret">Signing secret</Label>
+              <SecretInput
+                id="webhook-secret"
+                value={String(webhook.signing_secret ?? "")}
+                onValueChange={(v) => setNotificationsPath(["webhook", "signing_secret"], v)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Optional. MiraMedia signs each request with it, so that the receiver can check the
+                sender.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="webhook-private"
+                checked={Boolean(webhook.allow_private_network)}
+                onCheckedChange={(v) =>
+                  setNotificationsPath(["webhook", "allow_private_network"], v)
+                }
+              />
+              <Label htmlFor="webhook-private">Allow an address in the local network</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id="webhook-insecure"
+                checked={Boolean(webhook.allow_insecure_transport)}
+                onCheckedChange={(v) =>
+                  setNotificationsPath(["webhook", "allow_insecure_transport"], v)
+                }
+              />
+              <Label htmlFor="webhook-insecure">Allow http</Label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              With http, other devices on the network can read the message and its signature.
+            </p>
           </div>
         </CardContent>
       </Card>

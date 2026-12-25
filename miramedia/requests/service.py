@@ -2,11 +2,14 @@ import asyncio
 import logging
 from uuid import UUID
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from miramedia.config import MiraMediaConfig
 from miramedia.database import release_session_before_external_io
 from miramedia.requests.backends.abstract_request_provider import (
     AbstractRequestProvider,
 )
+from miramedia.requests.notices import tell_requester
 from miramedia.requests.schemas import (
     MediaRequest,
     MediaRequestCreate,
@@ -55,8 +58,12 @@ async def _resolve_imdb_id(
         return show.imdb_id
 
 
+def _provider_session(provider: AbstractRequestProvider) -> AsyncSession | None:
+    return getattr(getattr(provider, "repository", None), "db", None)
+
+
 async def _release_provider_session(provider: AbstractRequestProvider) -> None:
-    db = getattr(getattr(provider, "repository", None), "db", None)
+    db = _provider_session(provider)
     if db is not None:
         # Blocking metadata-provider HTTP (timeout=60) must not hold the
         # request's connection idle-in-transaction.
@@ -144,6 +151,8 @@ class RequestService:
         self, request_id: MediaRequestId, decided_by_id: UUID
     ) -> MediaRequest:
         result = await self.provider.approve_request(request_id, decided_by_id)
+        if result.requested_by_id != decided_by_id:
+            await self._tell_requester(result)
         log.info("Request approved: %s (%s)", result.title, result.media_type)
         return result
 
@@ -151,6 +160,8 @@ class RequestService:
         self, request_id: MediaRequestId, decided_by_id: UUID
     ) -> MediaRequest:
         result = await self.provider.reject_request(request_id, decided_by_id)
+        if result.requested_by_id != decided_by_id:
+            await self._tell_requester(result)
         log.info("Request rejected: %s (%s)", result.title, result.media_type)
         return result
 
@@ -165,4 +176,11 @@ class RequestService:
         return await self.provider.mark_downloading(request_id)
 
     async def mark_downloaded(self, request_id: MediaRequestId) -> MediaRequest:
-        return await self.provider.mark_downloaded(request_id)
+        result = await self.provider.mark_downloaded(request_id)
+        await self._tell_requester(result)
+        return result
+
+    async def _tell_requester(self, request: MediaRequest) -> None:
+        db = _provider_session(self.provider)
+        if db is not None:
+            await tell_requester(db, request)

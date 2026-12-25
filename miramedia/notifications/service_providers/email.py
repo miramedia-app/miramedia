@@ -33,6 +33,9 @@ class EmailNotificationServiceProvider(AbstractNotificationServiceProvider):
                 </html>
                 """
 
+        if not self.config.emails:
+            log.warning("Email notifications are on, but no recipient is set")
+            return False
         ok = True
         for email in self.config.emails:
             try:

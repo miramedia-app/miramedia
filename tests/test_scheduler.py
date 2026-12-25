@@ -118,7 +118,9 @@ def test_notify_add_failure_keeps_the_item_and_hides_the_exception() -> None:
         "miramedia.notifications.manager.notification_manager.send_notification",
         side_effect=lambda title, message: calls.append((title, message)),
     ):
-        media_tasks.notify_add_failure("movie", "tt123", ValueError("boom"))
+        asyncio.run(
+            media_tasks.notify_add_failure("movie", "tt123", ValueError("boom"))
+        )
 
     assert len(calls) == 1
     title, message = calls[0]
@@ -139,7 +141,7 @@ def test_notify_update_available_uses_notification_singleton() -> None:
         "miramedia.notifications.manager.notification_manager.send_notification",
         side_effect=lambda title, message: calls.append((title, message)),
     ):
-        media_tasks.notify_update_available(info)
+        asyncio.run(media_tasks.notify_update_available(info))
 
     assert len(calls) == 1
     assert calls[0][0] == "MiraMedia update available"

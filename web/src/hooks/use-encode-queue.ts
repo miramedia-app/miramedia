@@ -54,6 +54,9 @@ export function useEncodeQueue(tab: EncodeQueueTab, page: number, pageSize: numb
         void qc.invalidateQueries({ queryKey: qk.encode.all });
       },
     },
+    onReconnect: () => {
+      void qc.invalidateQueries({ queryKey: qk.encode.all });
+    },
   });
   const action = useMutation({
     mutationFn: async ({

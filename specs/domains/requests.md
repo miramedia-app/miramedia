@@ -31,7 +31,7 @@ This domain does not own:
 | Provider lookup and the choice of a provider. | [metadata](metadata.md) |
 | Task lanes, cron schedules, and leadership. | [background jobs](../background-jobs.md) |
 | The dependency `require_can_add_media`, which blocks the direct add for regular users. | [auth](auth.md) |
-| Notifications. This domain sends none. | [notifications and events](notifications-and-events.md) |
+| The inbox and the external providers | [notifications and events](notifications-and-events.md) |
 | The settings screen logic and the integration test route. | [configuration](../configuration.md) |
 
 ## Concepts
@@ -349,7 +349,7 @@ A push sends local requests that have the source `native`, no link, and the stat
 
 ### Notifications
 
-The domain sends no notification and publishes no event on a create, an approve, a reject, or a completion. A superuser sees new requests on the dashboard and on the Requests page. The library and download domains send their own notifications for a download. See [notifications and events](notifications-and-events.md).
+The user who made a request gets a message in the own inbox after an approval, a rejection, or a completion (`miramedia/requests/notices.py`). A user who decides the own request gets no message. For a request that came from Seerr, a sync that finds a new status sends the message when the row has a MiraMedia user. The domain sends no message on a create. A superuser sees new requests on the dashboard and on the Requests page. The library and download domains send their own notifications for a download. See [notifications and events](notifications-and-events.md).
 
 ## API
 
@@ -518,7 +518,6 @@ Limits:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-RQ-01 | Discovery and request hub | Candidate | Design 312 (local plan) |
-| FUT-RQ-02 | Notifications to the requester | Candidate | Design 311 (local plan) |
 | FUT-RQ-03 | Protection against duplicate creates in Seerr | Candidate | Plan 620 (local plan) |
 | FUT-RQ-04 | Use of the preferred quality in the fulfillment | Proposal | Gap in the code |
 
@@ -553,7 +552,6 @@ Remaining work: the page, the sidebar item, the changed link, browser tests, and
 
 ### Other items
 
-- FUT-RQ-02: the user who made a request gets a notification when it is approved, rejected, or fulfilled. The design must decide what happens for a Seerr request without a MiraMedia user. See [notifications and events](notifications-and-events.md).
 - FUT-RQ-03: parallel paths must not create the same request twice in Seerr. Plan 620 left this case open. No design exists. A solution must work across the API process and the scheduler process.
 - FUT-RQ-04: the fulfillment uses `wanted_quality`, or the dialog stops asking for it. A design must decide how a preference of one user relates to the quality settings of the title.
 

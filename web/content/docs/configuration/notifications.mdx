@@ -1,13 +1,16 @@
 ---
 title: Notifications
-description: "The [notifications] section: in-app notifications plus email, Gotify, ntfy, and Pushover."
+description: "The [notifications] section: an inbox for each user plus email, Gotify, ntfy, Pushover, and a webhook."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Notifications fire on download/import milestones and missing-source errors,
-and optionally when a new release is available. There are two layers: the
-**in-app** notification center (the bell), and **external** providers.
+Notifications tell you about imports, automatic downloads, problems, and
+optionally about a new release. There are two layers: the **inbox** of each user
+(the bell), and the **external** providers.
+
+External providers belong to the administrator. They get the messages for
+administrators. They do not get the messages about the requests of a user.
 
 ![Notification prefix, inbox retention, and email settings](../../screenshots/notification-settings.png)
 
@@ -18,17 +21,23 @@ and optionally when a new release is available. There are two layers: the
 
 ## In-app (`[notifications.native]`)
 
-The bell icon and the `/dashboard/notifications` page.
+The bell icon and the `/dashboard/notifications` page. Each user has an own
+inbox. See
+[Account & Notifications](/docs/user-guide/account-and-notifications#notifications)
+for the messages that each user gets.
 
 - `enabled` — default `true`.
-- `retention_days` — read notifications older than this are pruned daily.
+- `retention_days` — a message older than this is deleted daily when no user has
+  it as unread.
   Default `30`. `0` turns the cleanup off and keeps all notifications.
 
 ## SMTP (`[notifications.smtp_config]`)
 
 Used for email notifications and emailed password resets.
 
-- `smtp_host`, `smtp_port`, `smtp_user`, `smtp_password`, `from_email`
+- `smtp_host`, `smtp_port`, `smtp_user`, `smtp_password`, `from_email`. When
+  `smtp_user` is empty, MiraMedia does not log in. Use this for a mail relay
+  that accepts mail without a login.
 - `use_tls` — default `false` (set `true` for most providers). Port `465`
   uses implicit TLS. All other ports use STARTTLS. When it is `false`, the
   connection is not encrypted, so others on the network path can read the login
@@ -86,6 +95,76 @@ If you cannot do that, set `allow_self_signed` to `true`. Then select
 - `api_key`
 - `user`
 
+## Webhook (`[notifications.webhook]`)
+
+Sends each message as a JSON `POST` request to a URL that you select, for example
+to a home automation server.
+
+- `enabled` — default `false`.
+- `url` — must be `https://`, without a user name or a password.
+- `signing_secret` — optional. MiraMedia signs each request with it.
+- `allow_private_network` — default `false`. Set `true` for a receiver in your
+  local network.
+- `allow_insecure_transport` — default `false`. Set `true` to permit `http://`.
+  Other devices on the network can then read the message.
+
+![The webhook card with a URL, a signing secret, and the two network options](../../screenshots/notification-webhook.png)
+
+The request body looks like this:
+
+```json
+{
+  "version": 1,
+  "id": "0b8f4f0e-6f0f-4c55-9a53-0a4f0f6f5d0e",
+  "type": "notification.message",
+  "time": "2026-12-24T10:15:30.123Z",
+  "source": "miramedia",
+  "data": {
+    "title": "Movie Downloaded",
+    "message": "Movie The Circus (1928) has been downloaded and imported"
+  }
+}
+```
+
+A status of 200 to 299 means that the receiver accepted the message. MiraMedia
+tries again after a network error, 408, 429, or 500 and higher, at most three
+times in total. Each attempt has the same `id`, so the receiver can drop a copy.
+
+### Check the signature
+
+With a `signing_secret`, a request has these headers:
+
+| Header | Content |
+|---|---|
+| `X-MiraMedia-Webhook-Id` | The `id` of the message |
+| `X-MiraMedia-Webhook-Timestamp` | The Unix time in seconds |
+| `X-MiraMedia-Webhook-Signature` | `v1=` and the HMAC-SHA256 of `{id}.{timestamp}.{body}` as hexadecimal text |
+
+Use the raw body for the check, before you parse the JSON:
+
+```python
+import hashlib
+import hmac
+import time
+
+
+def is_from_miramedia(secret: str, headers: dict[str, str], body: bytes) -> bool:
+    message_id = headers["X-MiraMedia-Webhook-Id"]
+    timestamp = headers["X-MiraMedia-Webhook-Timestamp"]
+    if abs(time.time() - int(timestamp)) > 300:
+        return False
+    signed = f"{message_id}.{timestamp}.".encode() + body
+    expected = "v1=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, headers["X-MiraMedia-Webhook-Signature"])
+```
+
+## Repeated messages and failures
+
+- An equal message is sent one time in 15 minutes.
+- Gotify, ntfy, Pushover, and the webhook get a message again after a network
+  error or when the server is too busy.
+- The message about a new release is sent one time for each release.
+
 ## Redirects
 
 MiraMedia does not follow a redirect from Gotify, ntfy, or Pushover. A redirect
@@ -95,9 +174,8 @@ select **Test connection** in the card of the provider.
 
 <Callout type="info">
 
-Multiple providers can be enabled at once. The in-app record is saved
-independently of external delivery, so the bell still works even if no
-external provider is configured.
+Multiple providers can be enabled at once. MiraMedia writes the inbox message
+before it calls the external providers, so the bell works without them.
 
 **System → Status → Notifications** shows read-only delivery health for
 the external providers. A saved in-app notification is not an external
@@ -142,4 +220,11 @@ url = "https://ntfy.sh/your-private-topic"
 enabled = false
 api_key = ""
 user = ""
+
+[notifications.webhook]
+enabled = false
+url = "https://hooks.example.com/miramedia"
+signing_secret = ""
+allow_private_network = false
+allow_insecure_transport = false
 ```

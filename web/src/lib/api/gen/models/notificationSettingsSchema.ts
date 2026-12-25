@@ -10,6 +10,7 @@ import type { NativeNotificationSettingsSchema } from './nativeNotificationSetti
 import type { NtfySettingsSchema } from './ntfySettingsSchema';
 import type { PushoverSettingsSchema } from './pushoverSettingsSchema';
 import type { SmtpSettingsSchema } from './smtpSettingsSchema';
+import type { WebhookSettingsSchema } from './webhookSettingsSchema';
 
 export interface NotificationSettingsSchema {
   subject_prefix?: string | null;
@@ -19,4 +20,5 @@ export interface NotificationSettingsSchema {
   gotify?: GotifySettingsSchema | null;
   ntfy?: NtfySettingsSchema | null;
   pushover?: PushoverSettingsSchema | null;
+  webhook?: WebhookSettingsSchema | null;
 }

@@ -6,6 +6,7 @@ from miramedia.notifications.schemas import MessageNotification
 from miramedia.notifications.service_providers.abstract_notification_service_provider import (
     AbstractNotificationServiceProvider,
 )
+from miramedia.notifications.utils import POST_TIMEOUT_S, post_with_retry
 
 
 class GotifyNotificationServiceProvider(AbstractNotificationServiceProvider):
@@ -19,16 +20,15 @@ class GotifyNotificationServiceProvider(AbstractNotificationServiceProvider):
     def send_notification(self, message: MessageNotification) -> bool:
         api_key = self.config.api_key or ""
         check_integration_target(self.config.url or "")
-        response = requests.post(
-            url=f"{(self.config.url or '').rstrip('/')}/message",
-            headers={"X-Gotify-Key": api_key},
-            json={
-                "message": message.message,
-                "title": message.title,
-            },
-            timeout=60,
-            allow_redirects=False,
+        return post_with_retry(
+            lambda: requests.post(
+                url=f"{(self.config.url or '').rstrip('/')}/message",
+                headers={"X-Gotify-Key": api_key},
+                json={
+                    "message": message.message,
+                    "title": message.title,
+                },
+                timeout=POST_TIMEOUT_S,
+                allow_redirects=False,
+            )
         )
-        if response.status_code not in range(200, 300):
-            return False
-        return True

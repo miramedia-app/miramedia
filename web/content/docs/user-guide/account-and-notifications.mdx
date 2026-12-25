@@ -42,22 +42,34 @@ only once. Revoke the token on this page when you no longer need it.
 
 ## Notifications
 
-The inbox is for administrators, because it is shared and its messages name the
-downloads and requests of all users.
+Each user has an own inbox. The **bell** icon at the top of the sidebar shows the
+number of unread messages. Select it to open the inbox.
 
-The **bell** icon (top of sidebar, when notifications are enabled) →
-`/dashboard/notifications`. A list of messages with an unread dot and
-timestamp.
+| Category | Messages | Who gets them |
+|---|---|---|
+| **Requests** | An administrator approved or rejected your request, or the title is ready to watch | The user who made the request |
+| **Library** | Imports, automatic downloads, removed downloads, titles that could not be added, prune results | Administrators |
+| **System** | A new release, or a problem with a metadata provider | Administrators |
 
-- Per row: **Mark as read** / **Mark as unread**.
-- Toolbar: **Mark all read**. Bulk: **Mark read / Mark unread**.
-- Filter by status, group by read/unread.
+- On a row, select **Mark as read** or **Mark as unread**.
+- Select **Mark all read** to mark each message in your inbox.
+- Select rows to mark or delete them together. This changes only your own inbox.
+- Filter by status. An administrator can also filter by category.
+- Select **Load more** at the end of the list for older messages.
 
-"Notifications disabled — Enable them in System → Settings → Notifications."
-means the in-app provider is off. Configure providers in
+"Notifications disabled" means that an administrator turned the inbox off. An
+administrator configures the inbox and the external providers in
 [Notifications](/docs/configuration/notifications).
 
 ![Read and unread notifications for requests and imported movies and episodes](../../screenshots/notifications.png)
+
+### Select the categories
+
+Open **My Account**. Under **Notifications**, turn off a category that you do not
+want. New messages of this category do not go to your inbox. The external
+providers of the administrator do not change.
+
+![Account settings with a switch for each notification category](../../screenshots/notification-preferences.png)
 
 ## Theme
 

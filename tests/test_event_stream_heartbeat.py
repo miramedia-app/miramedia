@@ -109,7 +109,7 @@ async def _drive_idle_event_stream(
     monkeypatch.setattr(_events_router, "release_session_before_external_io", release)
 
     if ping is None:
-        response = await event_stream(db=MagicMock())
+        response = await event_stream(db=MagicMock(), user=MagicMock())
     else:
         response = await _build_event_source_response(
             bus=bus, release=release, ping=ping
@@ -218,11 +218,16 @@ async def test_disconnect_unsubscribes_without_bus_events(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("busy", [False, True], ids=["idle", "busy"])
+@pytest.mark.parametrize(
+    ("busy", "superuser"),
+    [(False, False), (True, False), (True, True)],
+    ids=["idle", "busy", "busy-superuser"],
+)
 async def test_stream_ends_so_a_disabled_user_is_refused(
     monkeypatch: pytest.MonkeyPatch,
     override_dependency: Callable[[Callable, object], None],
     busy: bool,
+    superuser: bool,
 ) -> None:
     bus = EventBus()
     monkeypatch.setattr(_events_router, "get_event_bus", lambda: bus)
@@ -232,7 +237,7 @@ async def test_stream_ends_so_a_disabled_user_is_refused(
         hashed_password="",
         is_active=True,
         is_verified=True,
-        is_superuser=False,
+        is_superuser=superuser,
     )
     override_dependency(get_session, lambda: AsyncMock())
     override_dependency(
@@ -266,6 +271,7 @@ async def test_stream_ends_so_a_disabled_user_is_refused(
                 skipped += 5
                 if busy:
                     bus.publish(Event(type="torrent.refresh"))
+                    bus.publish(Event(type="notification.updated"))
                 for _ in range(20):
                     await asyncio.sleep(0)
 
@@ -274,7 +280,8 @@ async def test_stream_ends_so_a_disabled_user_is_refused(
             response = stream.result()
             assert response.status_code == 200
             assert _has_ready_event(response.text)
-            assert ("event: torrent.refresh" in response.text) is busy
+            assert ("event: notification.updated" in response.text) is busy
+            assert ("event: torrent.refresh" in response.text) is superuser
             assert not bus._subscribers
 
             reconnect = await client.get("/api/v1/events/stream")
@@ -329,7 +336,7 @@ async def test_disconnect_before_the_first_byte_leaves_no_subscription(
         await asyncio.sleep(0)
         sent.append(message)
 
-    response = await event_stream(db=AsyncMock())
+    response = await event_stream(db=AsyncMock(), user=MagicMock())
     scope = {"type": "http", "method": "GET", "asgi": {"spec_version": "2.3"}}
     await asyncio.wait_for(response(scope, receive, send), timeout=5)
 

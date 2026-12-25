@@ -14,7 +14,7 @@ from miramedia.metadata.cache import cached, metadata_cache_namespace
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.metadata.utils import ALTERNATIVE_TITLE_COUNTRIES
 from miramedia.movies.schemas import Movie
-from miramedia.notifications.manager import notification_manager
+from miramedia.notifications.service import notify_administrators_from_thread
 from miramedia.shows.schemas import Episode, EpisodeNumber, Season, SeasonNumber, Show
 
 
@@ -101,7 +101,7 @@ def _capture_tmdb_api_failure(
 def _finalize_tmdb_api_failure(failure: _TmdbApiFailure) -> NoReturn:
     log.error("TMDB API error during %s: %s", failure.operation, failure.label)
     try:
-        notification_manager.send_notification(
+        notify_administrators_from_thread(
             title="TMDB API Error",
             message=f"{failure.notification_detail} ({failure.label})",
         )

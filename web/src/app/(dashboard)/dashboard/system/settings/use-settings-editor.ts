@@ -376,7 +376,14 @@ export async function resetAllSettings(
 const EMPTY_SECTIONS: SettingsEditorSections = {
   misc: { naming: {} },
   auth: { openid_connect: {} },
-  notifications: { smtp_config: {}, email_notifications: {}, gotify: {}, ntfy: {}, pushover: {} },
+  notifications: {
+    smtp_config: {},
+    email_notifications: {},
+    gotify: {},
+    ntfy: {},
+    pushover: {},
+    webhook: {},
+  },
   torrents: { qbittorrent: {}, transmission: {}, sabnzbd: {}, native: {} },
   indexers: {
     prowlarr: {},

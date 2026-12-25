@@ -51,7 +51,11 @@ from miramedia.movies.models import Movie, MovieFile  # noqa: E402
 from miramedia.notifications.delivery_health import (  # noqa: E402, F401
     NotificationDeliveryHealth,
 )
-from miramedia.notifications.models import Notification  # noqa: E402
+from miramedia.notifications.models import (  # noqa: E402, F401
+    Notification,
+    NotificationMute,
+    NotificationReceipt,
+)
 from miramedia.playback.models import MediaWatchState, PlaybackProgress  # noqa: E402
 from miramedia.prune.models import PruneRun  # noqa: E402, F401
 from miramedia.requests.models import MediaRequest, SeerrRequestAction  # noqa: E402, F401

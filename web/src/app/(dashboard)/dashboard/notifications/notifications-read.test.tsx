@@ -15,8 +15,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
-vi.mock("@/components/dashboard-header", () => ({
-  DashboardHeader: () => <div data-testid="dashboard-header" />,
+vi.mock("@/components/providers/user-provider", () => ({
+  useUser: () => ({ user: { is_superuser: true } }),
 }));
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -30,7 +30,9 @@ import NotificationsPage from "./page";
 
 const BACKEND_DETAIL = "relation notifications does not exist";
 const LIST = "GET /api/v1/notifications";
+const UNREAD = "GET /api/v1/notifications/unread-count";
 
+let unread = 0;
 let api: ReturnType<typeof stubApiFetch>;
 
 const ok = (notes: Notification[]) => () => ({ body: notes });
@@ -40,7 +42,7 @@ const transportError = (): never => {
 };
 
 function note(id: string, message: string, read = false): Notification {
-  return { id, message, read, timestamp: "2026-10-27T12:00:00Z" };
+  return { id, message, read, category: "library", timestamp: "2026-10-27T12:00:00Z" };
 }
 
 function deferred<T>() {
@@ -91,7 +93,8 @@ beforeEach(() => {
   nav.search = "";
   features.notifications = true;
   features.isError = false;
-  api = stubApiFetch({ [LIST]: ok([]) });
+  api = stubApiFetch({ [LIST]: ok([]), [UNREAD]: () => ({ body: { unread } }) });
+  unread = 0;
   // The fetch mutator logs non-2xx responses with console.error.
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -222,5 +225,30 @@ describe("notifications read failures", () => {
     expect(screen.getByText(title)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(api.callsTo(LIST)).toHaveLength(0);
+  });
+});
+
+describe("notifications inbox", () => {
+  it("loads the next page and marks all messages as read with one request", async () => {
+    const rows = Array.from({ length: 101 }, (_, i) => note(String(i), `Message ${i}`));
+    api.routes[LIST] = (call) => {
+      const offset = Number(call.query.get("offset"));
+      return { body: rows.slice(offset, offset + 100) };
+    };
+    api.routes["POST /api/v1/notifications/read-all"] = () => ({ status: 204 });
+    unread = 101;
+    renderPage();
+    expect(await screen.findByText("Message 0")).toBeTruthy();
+
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Load more" })).toBeNull());
+    expect(api.callsTo(LIST).map((c) => c.query.get("offset"))).toEqual(["0", "100"]);
+
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    });
+    await waitFor(() => expect(api.callsTo("POST /api/v1/notifications/read-all")).toHaveLength(1));
   });
 });

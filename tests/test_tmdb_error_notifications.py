@@ -31,11 +31,11 @@ def test_tmdb_api_error_calls_send_notification_without_is_configured(
         raise AssertionError(msg)
 
     monkeypatch.setattr(
-        "miramedia.metadata.backends.tmdb.notification_manager.send_notification",
+        "miramedia.notifications.manager.notification_manager.send_notification",
         record_send,
     )
     monkeypatch.setattr(
-        "miramedia.metadata.backends.tmdb.notification_manager.is_configured",
+        "miramedia.notifications.manager.notification_manager.is_configured",
         forbid_is_configured,
     )
     monkeypatch.setattr(notification_manager, "providers", [], raising=False)

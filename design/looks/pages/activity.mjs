@@ -138,16 +138,16 @@ const encodes = () => [
 
 /* ---------- Notifications ---------- */
 const NOTES = [
-  ['Unread', [[`${title(circus)} is ready to watch.`, '10/1/2026, 5:55:00 PM'], [`${title(phantom)} was approved.`, '10/1/2026, 4:53:00 PM']]],
-  ['Read', [[`${elaine.name} S01E06 was imported.`, '10/1/2026, 3:15:00 PM'], [`${title(train)} is ready to watch.`, '9/30/2026, 9:38:00 PM']]],
+  ['Unread', [[`Request complete: ${title(circus)} is ready to watch.`, 'Requests · 10/1/2026, 5:55:00 PM'], [`Request approved: ${title(phantom)} was approved.`, 'Requests · 10/1/2026, 4:53:00 PM']]],
+  ['Read', [[`${elaine.name} S01E06 was imported.`, 'Library · 10/1/2026, 3:15:00 PM'], [`Request complete: ${title(train)} is ready to watch.`, 'Requests · 9/30/2026, 9:38:00 PM']]],
 ];
 const note = (state) => ([text, date]) => ({
   cells: [`<span class="msg${state === 'Read' ? ' is-read' : ''}"><i class="dot"></i><span class="two"><b>${text}</b><small>${date}</small></span></span>`],
   actions: [state === 'Read' ? btn('Mark as unread', { v: 'ghost', icon: 'undo-2', only: true, size: 'sm' }) : btn('Mark as read', { v: 'ghost', icon: 'check', only: true, size: 'sm' })],
 });
 const notifications = () => [
-  toolbar('Search or filter notifications…', { filters: [btn('Status', { v: 'outline', icon: 'layers' })], primary: btn('Mark all read', { icon: 'check-check' }) }),
-  bulk('Select all 4', [bulkBtn('Mark read', 'check'), bulkBtn('Mark unread', 'undo-2')]),
+  toolbar('Search or filter notifications…', { filters: [btn('Status', { v: 'outline', icon: 'layers' }), btn('Category', { v: 'outline', icon: 'layers' })], primary: btn('Mark all read', { icon: 'check-check' }) }),
+  bulk('Select all 4', [bulkBtn('Mark read', 'check'), bulkBtn('Mark unread', 'undo-2'), bulkBtn('Delete', 'trash-2')]),
   list({ label: 'Notifications', cols: [{ label: 'Message', w: 'minmax(0,1fr)', m: 'title' }], groups: NOTES.map(([label, rows]) => ({ label, rows: rows.map(note(label)) })) }),
   pager(4),
 ];

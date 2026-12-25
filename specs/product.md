@@ -94,7 +94,7 @@ Default state values:
 | Watchlists and Watch Next | Private lists and a queue of next episodes | `miramedia/watchlists/` | None | On | [watchlists](domains/watchlists.md) |
 | Requests | Users ask, superusers approve | Request queue and automatic fulfilment | Seerr (Overseerr or Jellyseerr) | On | [requests](domains/requests.md) |
 | Viewing sync | A comparison of Jellyfin watch data with local progress | Dry-run reports | Jellyfin | Off, pilot, dry run only | [viewing sync](domains/viewing-sync.md) |
-| Notifications and live events | Messages in the app, and live page updates | In-app list, server-sent events | Email, Gotify, ntfy, Pushover | In-app on, external off | [notifications and events](domains/notifications-and-events.md) |
+| Notifications and live events | Messages in the app, and live page updates | An inbox for each user, server-sent events | Email, Gotify, ntfy, Pushover, webhook | In-app on, external off | [notifications and events](domains/notifications-and-events.md) |
 | Accounts and access | Sign-in, roles, API tokens | Password login owned by MiraMedia | One OIDC provider | On. Self-registration is off. | [auth](domains/auth.md) |
 | System status, logs, and updates | Storage, database, task, and delivery health | `miramedia/diagnostics/`, `miramedia/storage/`, `miramedia/logs/` | GitHub release check, Prometheus | On. Public metrics are off. | [system](domains/system.md) |
 
@@ -515,7 +515,6 @@ All specs use these names. The names follow the UI and the docs.
 | FUT-PROD-02 | Add quality upgrades for shows. The retain-all rule for files continues to apply. | Planned | Inferred from the trend. Design 309 (local plan) names a later slice for shows. |
 | FUT-PROD-03 | Add a page to browse feed items and their recorded decisions. | Planned | Stated in the repository: `web/content/docs/configuration/release-feeds.mdx` |
 | FUT-PROD-04 | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | Stated in the repository: `miramedia/viewing_sync/config.py` |
-| FUT-PROD-05 | Add a webhook notification provider. The signed envelope, the destination policy, and the delivery client exist, and no provider calls them. | Planned | Stated in the repository: `miramedia/notifications/webhook_client.py`, `miramedia/notifications/envelope_signing.py`, `miramedia/notifications/destination_policy.py` |
 | FUT-PROD-07 | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | Stated in the repository: `pyproject.toml` |
 | FUT-PROD-08 | Reduce the validation cost of long show and movie lists. | Candidate | Stated in the repository: `PERF TODO` in `miramedia/shows/service.py` and `miramedia/movies/service.py` |
 | FUT-PROD-09 | Declare API token scopes on more routes, so that each scope has a use. | Planned | Inferred from the trend: `miramedia/auth/token_scopes.py` |

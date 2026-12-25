@@ -15,7 +15,6 @@ from miramedia.notifications.destination_policy import (
 )
 from miramedia.notifications.webhook_client import (
     _PINNED_HOST_EXTENSION,
-    MAX_RESPONSE_BYTES,
     WebhookDestination,
     _apply_pin,
     _build_request_headers,
@@ -562,18 +561,15 @@ def test_default_deny_reason_matches_policy() -> None:
     assert decision.reason == DestinationDenyReason.SCHEME
 
 
-def test_streamed_over_cap_body_stops_reading_and_completes() -> None:
+def test_the_body_of_the_answer_is_not_read() -> None:
     from httpx2._content import IteratorByteStream
 
     chunk_reads = 0
-    chunk_size = MAX_RESPONSE_BYTES // 2 + 1
 
     def chunks() -> Any:
         nonlocal chunk_reads
         chunk_reads += 1
-        yield b"x" * chunk_size
-        chunk_reads += 1
-        yield b"x" * chunk_size
+        yield b"x"
 
     class StreamingPoster:
         def post_stream(
@@ -596,7 +592,7 @@ def test_streamed_over_cap_body_stops_reading_and_completes() -> None:
         client=StreamingPoster(),  # type: ignore[arg-type]
     )
     assert ok is True
-    assert chunk_reads == 2
+    assert chunk_reads == 0
 
 
 def test_cross_host_redirect_refused_without_foreign_request() -> None:

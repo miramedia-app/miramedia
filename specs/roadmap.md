@@ -70,7 +70,6 @@ The 228 items form 14 themes. Each item belongs to exactly one theme. The order 
 | FUT-ROAD-06 | Release feed pilot | The operator can see if feeds would find releases earlier than the scheduled searches. | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction), [FUT-FEED-06](domains/feeds.md#future-direction), [FUT-FEED-07](domains/feeds.md#future-direction), [FUT-CFG-03](configuration.md#future-direction), [FUT-FE-09](frontend.md#future-direction), [FUT-PROD-03](product.md#future-direction) | FUT-ROAD-08 for the shared explanation report (FUT-DL-09). | D-01, D-08 |
 | FUT-ROAD-07 | Viewing sync pilot | The operator can configure the comparison with a media server and inspect each result. | [FUT-VS-04](domains/viewing-sync.md#future-direction), [FUT-VS-05](domains/viewing-sync.md#future-direction), [FUT-VS-06](domains/viewing-sync.md#future-direction), [FUT-VS-07](domains/viewing-sync.md#future-direction), [FUT-PROD-04](product.md#future-direction) | None on other themes. | D-02, D-06, D-07, D-08 |
 | FUT-ROAD-08 | Search sources and metadata | A failing site, indexer, or provider removes only its own results, and the user can see why. | [FUT-IDX-07](domains/indexers.md#future-direction), [FUT-IDX-08](domains/indexers.md#future-direction), [FUT-DL-09](domains/downloads.md#future-direction), [FUT-META-02](domains/metadata.md#future-direction) | None on other themes. | D-52, D-54, D-55 |
-| FUT-ROAD-09 | Notifications for each user and destination | Each user has an own inbox, gets the result of own requests, and the operator can send messages to a webhook. | [FUT-NOTIF-01](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-02](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-03](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-04](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-05](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-06](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-07](domains/notifications-and-events.md#future-direction), [FUT-RQ-02](domains/requests.md#future-direction), [FUT-CFG-10](configuration.md#future-direction), [FUT-DATA-02](data-model.md#future-direction), [FUT-FE-13](frontend.md#future-direction), [FUT-FE-14](frontend.md#future-direction), [FUT-PROD-05](product.md#future-direction), [FUT-SEC-01](security.md#future-direction), [FUT-SEC-14](security.md#future-direction), [FUT-SYS-05](domains/system.md#future-direction) | None on other themes. | D-28, D-29 |
 | FUT-ROAD-10 | Discovery, collections, and personal views | Each user finds, saves, and follows titles in one place, on any device. | [FUT-FE-01](frontend.md#future-direction), [FUT-FE-02](frontend.md#future-direction), [FUT-FE-04](frontend.md#future-direction), [FUT-FE-12](frontend.md#future-direction), [FUT-FE-20](frontend.md#future-direction), [FUT-RQ-01](domains/requests.md#future-direction), [FUT-RQ-03](domains/requests.md#future-direction), [FUT-RQ-04](domains/requests.md#future-direction), [FUT-META-03](domains/metadata.md#future-direction), [FUT-LIB-04](domains/library.md#future-direction), [FUT-DATA-01](data-model.md#future-direction), [FUT-DATA-03](data-model.md#future-direction), [FUT-WL-01](domains/watchlists.md#future-direction), [FUT-WL-02](domains/watchlists.md#future-direction), [FUT-WL-04](domains/watchlists.md#future-direction), [FUT-API-08](api.md#future-direction), [FUT-SEC-15](security.md#future-direction), [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) | None on other themes. | D-11, D-24, D-25, D-26, D-27, D-30, D-31, D-32, D-34, D-60 |
 | FUT-ROAD-11 | Playback and subtitles | Each library file can be downloaded, played, and read with the correct subtitles. | [FUT-SUB-01](domains/subtitles.md#future-direction) | None on other themes. | D-33, D-59 |
 | FUT-ROAD-12 | Library access for each user | The operator can limit which users see and play which titles. | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction), [FUT-SEC-12](security.md#future-direction), [FUT-SUB-05](domains/subtitles.md#future-direction) | FUT-ROAD-02 for the shim access rules (FUT-SUB-02). | D-23 |
@@ -284,34 +283,6 @@ Theme FUT-ROAD-08. Owner decisions: D-52, D-54, D-55.
 - The mirror health view shows the state of one process only. The page must say so.
 - A score change can change which release the automatic download selects.
 
-### Notifications for each user and destination
-
-Theme FUT-ROAD-09. Owner decisions: D-28, D-29.
-
-**Intent.** A message reaches the person who needs it.
-
-**Current state.** The in-app inbox and four providers exist: email, Gotify, ntfy, and Pushover. The webhook client, its signature, and its address policy exist, but no provider calls them. Some messages never reach the inbox. See [notifications and events](domains/notifications-and-events.md).
-
-**Designed target.**
-
-- Each notification has an audience: everyone, superusers, or one user. A receipt stores the read and deleted state for each user ([FUT-NOTIF-02](domains/notifications-and-events.md#future-direction)).
-- A requester gets a message when a request is approved, rejected, or fulfilled ([FUT-NOTIF-03](domains/notifications-and-events.md#future-direction)).
-- Inbox changes arrive over the event stream with an unread count ([FUT-NOTIF-04](domains/notifications-and-events.md#future-direction)). A later slice adds mute rules for each category ([FUT-NOTIF-05](domains/notifications-and-events.md#future-direction)).
-- The webhook becomes the fifth provider. It is off by default, and private networks need an explicit opt-in ([FUT-NOTIF-01](domains/notifications-and-events.md#future-direction)).
-
-**Constraints.** External integrations are optional and off by default, with the update check as the exception (REQ-PROD-021). The request of another user looks absent (REQ-PROD-081). Watchlists and watch state belong to one user (REQ-PROD-082). External providers send each message once.
-
-**Dependency order.**
-
-- [FUT-NOTIF-02](domains/notifications-and-events.md#future-direction) comes before [FUT-NOTIF-03](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-04](domains/notifications-and-events.md#future-direction), and [FUT-NOTIF-05](domains/notifications-and-events.md#future-direction). They need the audience and the receipt.
-- [FUT-NOTIF-01](domains/notifications-and-events.md#future-direction) is independent of the inbox work. It needs a migration, because a table constraint fixes the provider names of the health rows.
-- D-28 comes before the migration in [FUT-NOTIF-02](domains/notifications-and-events.md#future-direction).
-
-**Risks.**
-
-- The migration has two steps and must keep the current read state.
-- Webhook templates and custom headers are out of scope. A receiver must accept the fixed message format.
-
 ### Discovery, collections, and personal views
 
 Theme FUT-ROAD-10. Owner decisions: D-11, D-24, D-25, D-26, D-27, D-30, D-31, D-32, D-34, D-60.
@@ -448,11 +419,9 @@ The status comes from a check of the code at the baseline. 16 designs are implem
 | Number | Title | Domain | Status | What remains | Future items |
 |---|---|---|---|---|---|
 | 238 | Playback progress | Playback | Implemented | None | None |
-| 239 | Outbound webhook provider | Notifications | Partly implemented | Provider, config, settings form, health row, guide | [FUT-NOTIF-01](domains/notifications-and-events.md#future-direction), [FUT-CFG-10](configuration.md#future-direction), [FUT-FE-14](frontend.md#future-direction) |
 | 272 | Upcoming list | Watchlists | Implemented | None | None |
 | 309 | Quality upgrades | Downloads | Partly implemented | Settings and movie controls, shows, codec and HDR. Deletion of old files needs D-03. | [FUT-DL-01](domains/downloads.md#future-direction), [FUT-DL-02](domains/downloads.md#future-direction), [FUT-DL-03](domains/downloads.md#future-direction) |
 | 310 | Up Next and watched state | Playback | Implemented | None. Three additions were deferred. | None. [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) holds the additions. |
-| 311 | User-owned notifications | Notifications | Not started | Receipts, audiences, messages to requesters, migration | [FUT-NOTIF-02](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-03](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-04](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-05](domains/notifications-and-events.md#future-direction) |
 | 312 | Discovery and request hub | Requests | Not started | Page, sidebar item, changed link | [FUT-RQ-01](domains/requests.md#future-direction), [FUT-FE-01](frontend.md#future-direction) |
 | 313 | Smart collections | Library | Not started | Table, rules, routes, pages | [FUT-WL-01](domains/watchlists.md#future-direction), [FUT-LIB-04](domains/library.md#future-direction), [FUT-DATA-01](data-model.md#future-direction) |
 | 319 | First-class Usenet acquisition | Downloads | Partly implemented | Clear errors, capability signal, `.nzb` upload, blocks | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction) |
@@ -516,9 +485,7 @@ Each row needs an answer from the owner. The register makes no choice. The first
 | D-25 | Where are the controls for calendar links? | The links are personal credentials, but they belong to Upcoming. | A: Account settings. B: the Upcoming page. | Both: [FUT-FE-12](frontend.md#future-direction). | [watchlists](domains/watchlists.md), [frontend](frontend.md), [api](api.md) |
 | D-26 | Is the old address `/dashboard/calendar` still wanted? | An early plan listed it. It does not exist. | A: add the alias. B: drop it. | A: [FUT-FE-20](frontend.md#future-direction). B: the private watchlists plan is complete. | [watchlists](domains/watchlists.md), [frontend](frontend.md) |
 | D-27 | How does the Discover page relate to the add pages, and how do recommendations page? | The page repeats a part of the add pages. The providers do not page in the same way. | For the add pages. A: keep them. B: make them aliases. Also decide the first tab, the add button for users who can only request, and a combined search. For pages. A: show the first page only. B: complete [FUT-META-03](domains/metadata.md#future-direction) first. | The choices unblock [FUT-RQ-01](domains/requests.md#future-direction) and [FUT-FE-01](frontend.md#future-direction). Option B for pages unblocks endless recommendations. | [requests](domains/requests.md), [frontend](frontend.md), [metadata](domains/metadata.md) |
-| D-28 | Who receives each notification? | The audience is fixed when a message is stored. | Decide four points. Does a background add failure go to the starter or to all superusers? Can one person get an email and an inbox message? Do inactive users get broadcasts? Who gets a message for a request without a MiraMedia user? | All four points unblock [FUT-NOTIF-02](domains/notifications-and-events.md#future-direction) and [FUT-NOTIF-03](domains/notifications-and-events.md#future-direction). | [notifications-and-events](domains/notifications-and-events.md), [requests](domains/requests.md), [data-model](data-model.md) |
-| D-29 | What counts as a delivered notification, and is it tried again? | The health row shows only the last attempt. An email provider without recipients reports success. The Pushover adapter reads only the HTTP status. | Decide three points. Add a retry or a history, or neither. Treat no recipients as a failure or as a success. Read the JSON status of Pushover or not. | The points set the health rules of the new provider ([FUT-NOTIF-01](domains/notifications-and-events.md#future-direction)). | [notifications-and-events](domains/notifications-and-events.md) |
-| D-30 | When is a show request complete? | One episode on disk marks a show or season request as `downloaded`. The owner kept this rule on purpose. | A: keep one episode. B: ask for all released episodes. | B: a message to the requester ([FUT-NOTIF-03](domains/notifications-and-events.md#future-direction)) then means a complete season. | [requests](domains/requests.md) |
+| D-30 | When is a show request complete? | One episode on disk marks a show or season request as `downloaded`. The owner kept this rule on purpose. | A: keep one episode. B: ask for all released episodes. | B: a message to the requester then means a complete season. | [requests](domains/requests.md) |
 | D-31 | Does `[requests.native] enabled = false` stop the fulfillment of Seerr requests? | The docs describe this key as the switch. The task runs when any backend is on. | A: the key stops all fulfillment. B: the task stays independent, and the docs change. | A: an operator can use Seerr without downloads from MiraMedia. B: a correction of the docs. | [requests](domains/requests.md) |
 | D-32 | Does an add to a list also put a show in Watch Next? | The user guide says yes. The query uses only viewing activity. | A: change the query. B: change the guide. | A: a part of [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction), which names shows that the user never started. B: a correction of the guide. | [watchlists](domains/watchlists.md), [streaming-and-playback](domains/streaming-and-playback.md) |
 | D-33 | Is a title watched after its watched file is deleted? | The API says unwatched. Prune reads the stored row and sees watched. | A: keep the derived state. B: clear it with the file. | Both: one answer for the API and for prune. Without it, prune can select a new copy of the title. | [streaming-and-playback](domains/streaming-and-playback.md), [prune](domains/prune.md) |
@@ -663,7 +630,6 @@ Work that finishes a staged or partly built feature.
 | Release feeds, observe only | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction), [FUT-FEED-06](domains/feeds.md#future-direction), [FUT-CFG-03](configuration.md#future-direction), [FUT-FE-09](frontend.md#future-direction), [FUT-PROD-03](product.md#future-direction) |
 | Viewing sync | [FUT-VS-07](domains/viewing-sync.md#future-direction), [FUT-PROD-04](product.md#future-direction) |
 | Token scopes and the command-line client | [FUT-API-01](api.md#future-direction), [FUT-AUTH-01](domains/auth.md#future-direction), [FUT-SEC-09](security.md#future-direction), [FUT-CFG-09](configuration.md#future-direction), [FUT-LIB-12](domains/library.md#future-direction), [FUT-PLAY-05](domains/streaming-and-playback.md#future-direction), [FUT-PROD-09](product.md#future-direction), [FUT-SYS-06](domains/system.md#future-direction), [FUT-API-02](api.md#future-direction), [FUT-AUTH-02](domains/auth.md#future-direction) |
-| Webhook provider and screened download message | [FUT-NOTIF-01](domains/notifications-and-events.md#future-direction), [FUT-CFG-10](configuration.md#future-direction), [FUT-FE-14](frontend.md#future-direction), [FUT-PROD-05](product.md#future-direction), [FUT-SEC-14](security.md#future-direction), [FUT-NOTIF-06](domains/notifications-and-events.md#future-direction) |
 | Storage health slices | [FUT-SYS-01](domains/system.md#future-direction), [FUT-SYS-02](domains/system.md#future-direction), [FUT-SYS-03](domains/system.md#future-direction), [FUT-FE-17](frontend.md#future-direction) |
 | Encode preview facts | [FUT-ENC-01](domains/encode.md#future-direction), [FUT-ENC-02](domains/encode.md#future-direction), [FUT-FE-16](frontend.md#future-direction) |
 | Usenet clarity | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-FE-18](frontend.md#future-direction) |
@@ -676,8 +642,6 @@ New features that have a design and no code.
 
 | Work | Items |
 |---|---|
-| Notifications for each user | [FUT-NOTIF-02](domains/notifications-and-events.md#future-direction), [FUT-DATA-02](data-model.md#future-direction), [FUT-FE-13](frontend.md#future-direction), [FUT-SEC-01](security.md#future-direction) |
-| Requester messages and live inbox | [FUT-NOTIF-03](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-04](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-05](domains/notifications-and-events.md#future-direction), [FUT-RQ-02](domains/requests.md#future-direction) |
 | Discover page | [FUT-RQ-01](domains/requests.md#future-direction), [FUT-FE-01](frontend.md#future-direction), [FUT-META-03](domains/metadata.md#future-direction) |
 | Smart collections | [FUT-WL-01](domains/watchlists.md#future-direction), [FUT-LIB-04](domains/library.md#future-direction), [FUT-DATA-01](data-model.md#future-direction), [FUT-FE-02](frontend.md#future-direction) |
 | Private calendar | [FUT-WL-02](domains/watchlists.md#future-direction), [FUT-API-08](api.md#future-direction), [FUT-DATA-03](data-model.md#future-direction), [FUT-FE-12](frontend.md#future-direction), [FUT-SEC-15](security.md#future-direction) |
@@ -710,7 +674,6 @@ None of the criteria above selects these items. The owner can place each one.
 | Clear and recoverable downloads | [FUT-PROD-11](product.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-DL-15](domains/downloads.md#future-direction) |
 | Release feed pilot | [FUT-FEED-07](domains/feeds.md#future-direction) |
 | Search sources and metadata | [FUT-META-02](domains/metadata.md#future-direction), [FUT-IDX-08](domains/indexers.md#future-direction) |
-| Notifications for each user and destination | [FUT-NOTIF-07](domains/notifications-and-events.md#future-direction), [FUT-SYS-05](domains/system.md#future-direction) |
 | Discovery, collections, and personal views | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction), [FUT-WL-04](domains/watchlists.md#future-direction), [FUT-RQ-03](domains/requests.md#future-direction), [FUT-RQ-04](domains/requests.md#future-direction) |
 | Playback and subtitles | [FUT-SUB-01](domains/subtitles.md#future-direction) |
 | Disk, storage health, and recovery | [FUT-PRUNE-03](domains/prune.md#future-direction) |
@@ -729,7 +692,6 @@ Spec: [product](product.md#future-direction). Items: 11.
 | [FUT-PROD-02](product.md#future-direction) | Add quality upgrades for shows. The retain-all rule for files continues to apply. | Planned | FUT-ROAD-05 |
 | [FUT-PROD-03](product.md#future-direction) | Add a page to browse feed items and their recorded decisions. | Planned | FUT-ROAD-06 |
 | [FUT-PROD-04](product.md#future-direction) | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | FUT-ROAD-07 |
-| [FUT-PROD-05](product.md#future-direction) | Add a webhook notification provider. The signed envelope, the destination policy, and the delivery client exist, and no provider calls them. | Planned | FUT-ROAD-09 |
 | [FUT-PROD-07](product.md#future-direction) | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | FUT-ROAD-14 |
 | [FUT-PROD-08](product.md#future-direction) | Reduce the validation cost of long show and movie lists. | Candidate | FUT-ROAD-14 |
 | [FUT-PROD-09](product.md#future-direction) | Declare API token scopes on more routes, so that each scope has a use. | Planned | FUT-ROAD-02 |
@@ -756,7 +718,6 @@ Spec: [data-model](data-model.md#future-direction). Items: 10.
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-DATA-01](data-model.md#future-direction) | Add a table `smart_collection` for private saved library filters. | Candidate | FUT-ROAD-10 |
-| [FUT-DATA-02](data-model.md#future-direction) | Add a table `notification_receipt` with the read and deleted state of each user. | Candidate | FUT-ROAD-09 |
 | [FUT-DATA-03](data-model.md#future-direction) | Add a table `calendar_feed_tokens` for private calendar subscriptions. | Candidate | FUT-ROAD-10 |
 | [FUT-DATA-04](data-model.md#future-direction) | Add an access table that limits which users can stream or download which titles. | Candidate | FUT-ROAD-12 |
 | [FUT-DATA-05](data-model.md#future-direction) | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. | Candidate | FUT-ROAD-13 |
@@ -799,7 +760,6 @@ Spec: [configuration](configuration.md#future-direction). Items: 13.
 | [FUT-CFG-03](configuration.md#future-direction) | Add controls and a list view for release feeds. | Planned | FUT-ROAD-06 |
 | [FUT-CFG-08](configuration.md#future-direction) | Add a switch for open registration to the settings page. | Candidate | FUT-ROAD-01 |
 | [FUT-CFG-09](configuration.md#future-direction) | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | FUT-ROAD-02 |
-| [FUT-CFG-10](configuration.md#future-direction) | Add a configuration section for an outbound webhook provider, with a masked secret. | Planned | FUT-ROAD-09 |
 | [FUT-CFG-11](configuration.md#future-direction) | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | FUT-ROAD-13 |
 | [FUT-CFG-13](configuration.md#future-direction) | Make the keys that are read at import follow the overrides, or remove them from the editable sections. | Proposal | FUT-ROAD-14 |
 
@@ -809,13 +769,11 @@ Spec: [security](security.md#future-direction). Items: 20.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-SEC-01](security.md#future-direction) | Give each notification an audience and a state for each user. | Candidate | FUT-ROAD-09 |
 | [FUT-SEC-09](security.md#future-direction) | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | FUT-ROAD-02 |
 | [FUT-SEC-10](security.md#future-direction) | Improve the session cache. | Candidate | FUT-ROAD-14 |
 | [FUT-SEC-11](security.md#future-direction) | Add a registration switch to the Settings page. | Candidate | FUT-ROAD-01 |
 | [FUT-SEC-12](security.md#future-direction) | Add an optional access limit for libraries and streams for each user. | Candidate | FUT-ROAD-12 |
 | [FUT-SEC-13](security.md#future-direction) | Add a second login factor and a list of active sessions. | Candidate | FUT-ROAD-01 |
-| [FUT-SEC-14](security.md#future-direction) | Connect the webhook client to a webhook notification provider. | Planned | FUT-ROAD-09 |
 | [FUT-SEC-15](security.md#future-direction) | Add private calendar subscriptions with a separate token for each user. | Candidate | FUT-ROAD-10 |
 | [FUT-SEC-16](security.md#future-direction) | Let a superuser approve one release that the executable title check rejects. | Candidate | FUT-ROAD-04 |
 | [FUT-SEC-17](security.md#future-direction) | Let other clients use the Bazarr shim with a scoped token. | Candidate | FUT-ROAD-02 |
@@ -837,8 +795,6 @@ Spec: [frontend](frontend.md#future-direction). Items: 20.
 | [FUT-FE-09](frontend.md#future-direction) | Operator view for release feeds. A superuser sees feed items and the decision for each one. | Planned | FUT-ROAD-06 |
 | [FUT-FE-11](frontend.md#future-direction) | Confirmation for a flagged release title. The API rejects a release name that looks like an executable. | Candidate | FUT-ROAD-04 |
 | [FUT-FE-12](frontend.md#future-direction) | Private calendar subscriptions. A user creates, rotates, and revokes a calendar link for the upcoming list. | Candidate | FUT-ROAD-10 |
-| [FUT-FE-13](frontend.md#future-direction) | Notifications per user. Each user gets a separate read and deleted state, live updates, and an unread count. | Candidate | FUT-ROAD-09 |
-| [FUT-FE-14](frontend.md#future-direction) | Webhook settings form. The notifications tab gets a form with a hidden secret and a test action. | Planned | FUT-ROAD-09 |
 | [FUT-FE-16](frontend.md#future-direction) | CSV export of the encode preflight result. Encode owns the content. | Planned | FUT-ROAD-13 |
 | [FUT-FE-17](frontend.md#future-direction) | Storage repairs. The Storage tab in Status offers one repair at a time, with a fresh check, a confirmation, and an audit record. | Planned | FUT-ROAD-13 |
 | [FUT-FE-18](frontend.md#future-direction) | Usenet controls. The Download button is disabled for a Usenet result when no client exists. | Planned | FUT-ROAD-04 |
@@ -999,7 +955,6 @@ Spec: [requests](domains/requests.md#future-direction). Items: 4.
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-RQ-01](domains/requests.md#future-direction) | Add one Discover page to find, request, or add a title. | Candidate | FUT-ROAD-10 |
-| [FUT-RQ-02](domains/requests.md#future-direction) | Tell the requester when a request is approved, rejected, or fulfilled. | Candidate | FUT-ROAD-09 |
 | [FUT-RQ-03](domains/requests.md#future-direction) | Prevent two equal requests in Seerr when two processes send the same request. | Candidate | FUT-ROAD-10 |
 | [FUT-RQ-04](domains/requests.md#future-direction) | Use the preferred quality of a request in the fulfillment, or remove the field. | Proposal | FUT-ROAD-10 |
 
@@ -1020,13 +975,6 @@ Spec: [notifications-and-events](domains/notifications-and-events.md#future-dire
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-NOTIF-01](domains/notifications-and-events.md#future-direction) | Add the outbound webhook as a fifth provider, off by default. | Planned | FUT-ROAD-09 |
-| [FUT-NOTIF-02](domains/notifications-and-events.md#future-direction) | Give each user a separate read and deleted state. A receipt table joins a notification to a user. | Candidate | FUT-ROAD-09 |
-| [FUT-NOTIF-03](domains/notifications-and-events.md#future-direction) | Tell a requester when a request is approved, rejected, or fulfilled. | Candidate | FUT-ROAD-09 |
-| [FUT-NOTIF-04](domains/notifications-and-events.md#future-direction) | Push inbox changes over the event stream and show an unread count for each user. | Candidate | FUT-ROAD-09 |
-| [FUT-NOTIF-05](domains/notifications-and-events.md#future-direction) | Let a user mute notifications by category. | Candidate | FUT-ROAD-09 |
-| [FUT-NOTIF-06](domains/notifications-and-events.md#future-direction) | Write an inbox row for a screened download and correct the page name in its message. | Candidate | FUT-ROAD-09 |
-| [FUT-NOTIF-07](domains/notifications-and-events.md#future-direction) | Write an inbox row for a failed background add and for a new version. | Proposal | FUT-ROAD-09 |
 
 ### auth.md
 
@@ -1052,7 +1000,6 @@ Spec: [system](domains/system.md#future-direction). Items: 7.
 | [FUT-SYS-02](domains/system.md#future-direction) | Repair one file at a time from the storage detail. Each repair checks the file again, asks for a confirmation, and writes an audit record. | Planned | FUT-ROAD-13 |
 | [FUT-SYS-03](domains/system.md#future-direction) | Move the integrity rows from the Imports page to the Status page. | Planned | FUT-ROAD-13 |
 | [FUT-SYS-04](domains/system.md#future-direction) | Document and test disaster recovery: stop, dump, and restore into empty volumes. | Candidate | FUT-ROAD-13 |
-| [FUT-SYS-05](domains/system.md#future-direction) | Write delivery log records that identify the provider and the result. | Planned | FUT-ROAD-09 |
 | [FUT-SYS-06](domains/system.md#future-direction) | Let an API token with the `ops:read` scope read logs, update state, metrics, and health reports. | Planned | FUT-ROAD-02 |
 | [FUT-SYS-08](domains/system.md#future-direction) | Show a failed update check as "not known", with the time of the last good check. | Proposal | FUT-ROAD-14 |
 

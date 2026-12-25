@@ -187,7 +187,7 @@ Worker states are `healthy`, `starting`, `stopped`, `failed`, `stale`, and `unkn
 
 | ID | Requirement |
 |---|---|
-| REQ-SYS-040 | The report must show the four provider IDs and the suppression state separately. |
+| REQ-SYS-040 | The report must show the five provider IDs and the suppression state separately. |
 | REQ-SYS-041 | A failure with the current settings revision must stay `failure`, at any age. |
 | REQ-SYS-042 | The error class must appear only for the `failure` state. |
 | REQ-SYS-043 | When the settings revision of this process or of its provider snapshot is not the committed revision, `reader_aligned` must be false and every provider must be `unknown`. Exception: a change during the read gives null details (REQ-SYS-044). |
@@ -302,7 +302,7 @@ The task does not change the log file. The log file has its own rotation.
 | REQ-SYS-095 | An installation with `[misc] development = true` must not report an update. |
 | REQ-SYS-096 | A GitHub error must not fail the request. The response must have no latest version. |
 | REQ-SYS-097 | The request to GitHub must use the timeout from `[updates] request_timeout_seconds` and must ignore proxy variables. |
-| REQ-SYS-098 | The scheduled task must send an external notification for an available update only when `[updates] notify_on_new_version` is true. |
+| REQ-SYS-098 | The scheduled task must send a notification for an available update only when `[updates] notify_on_new_version` is true. It must send one notification for each release. |
 | REQ-SYS-099 | The removed keys `allow_in_app_apply`, `docker_socket_path`, and `container_name` must cause a warning and must not stop startup. |
 
 ### Report the version
@@ -372,7 +372,7 @@ The [API](../api.md) spec has the shared error format.
 | Task | Lane | Schedule | Purpose | Safe to repeat because |
 |---|---|---|---|---|
 | `cleanup_old_logs_task` | `background` | `0 3 * * *` | Delete old log rows | It deletes by age. A second run finds no more rows. |
-| `check_for_updates_task` | `background` | From `[updates] check_interval_hours`. See [background jobs](../background-jobs.md). | Refresh the update result and send the optional notification | It reads GitHub and replaces the cache. A second notification in 900 seconds in one process is suppressed. |
+| `check_for_updates_task` | `background` | From `[updates] check_interval_hours`. See [background jobs](../background-jobs.md). | Refresh the update result and send the optional notification | It reads GitHub and replaces the cache. The notification has an event key, so it is sent one time for each release. |
 
 A value of 0 or less for N becomes 1. A settings change rewrites the schedule.
 
@@ -388,7 +388,7 @@ A value of 0 or less for N becomes 1. A settings change rewrites the schedule.
 | `[updates] request_timeout_seconds` | `10` | GitHub request timeout |
 | `[updates] image_repository` | `"ghcr.io/miramedia-app/miramedia"` | Image name in the version response |
 | `[updates] image_tag` | `"latest"` | Image tag in the version response |
-| `[updates] notify_on_new_version` | `false` | Send an external notification for a new version |
+| `[updates] notify_on_new_version` | `false` | Send a notification for a new version |
 | `[misc] log_retention_days` | `30` | Age in days at which log rows are deleted. 0 or less keeps all rows. |
 | `[misc] development` | `false` | Debug logging at startup, and no update reports |
 | `[misc] metrics_public` | `false` | Open the metrics route. The process reads the config file and the environment at startup. A runtime override has no effect. |
@@ -509,7 +509,6 @@ Defects:
 - `miramedia/scheduler.py`: an interval that is not 1, 2, 3, 4, 6, 8, 12, 24, or 168 hours gives uneven gaps. The pattern starts again each day or each month. A run that the application misses during downtime does not run later.
 - `web/src/app/(dashboard)/dashboard/system/settings/tabs/updates-tab.tsx`: after a failed or disabled check, the tab still says "You are on the latest version."
 - `miramedia/updates/service.py`: the cache time is fixed when the service is built. `reconfigure` has no caller, so a change needs a restart.
-- `miramedia/scheduler_tasks/media.py`: the update notification repeats at each check while the update is available.
 - `miramedia/diagnostics/scheduler.py`: `schedule_created_at` and `schedule_updated_at` are always null.
 - `miramedia/scheduler_entrypoint.py`: the dedicated scheduler process does not connect the activity log handler and does not apply `[misc] development` to its log level. Its records reach only the console and the log file.
 - `miramedia/logging.py`: the correlation filter cuts the ID to 32 characters. A client that sends an ID with dashes gets the full ID back in the response header, but a search of the log file for that ID finds nothing.
@@ -545,7 +544,6 @@ Not verified:
 | FUT-SYS-02 | Repair one file at a time from the storage detail. Each repair checks the file again, asks for a confirmation, and writes an audit record. Bulk repair is out of scope. | Planned | Design 387 (local plan), slice C |
 | FUT-SYS-03 | Move the integrity rows from the Imports page to the Status page. | Planned | Design 387 (local plan), slice D |
 | FUT-SYS-04 | Document and test disaster recovery: stop, dump, and restore into empty volumes. Add a recovery report without secrets and with the command text. A restore must stop when the database revision does not match the application. Media files are not part of the backup. A settings export is not a backup. | Candidate | Design 321 (local plan), plan 366 |
-| FUT-SYS-05 | Write delivery log records that identify the provider and the result. The record of a sent email gives the number of recipients and the subject. | Planned | Plan 476 (local plan) |
 | FUT-SYS-06 | Let an API token with the `ops:read` scope read logs, update state, metrics, and health reports. The routes need the scope declaration. See [auth](auth.md). | Planned | Design 388 (local plan) |
 | FUT-SYS-08 | Show a failed update check as "not known", with the time of the last good check. | Proposal | `web/src/app/(dashboard)/dashboard/system/settings/tabs/updates-tab.tsx` |
 

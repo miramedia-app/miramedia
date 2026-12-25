@@ -80,8 +80,7 @@ class NotificationManager:
             self._suppressed_counts.pop(key, None)
 
     def send_notification(self, title: str, message: str) -> None:
-        # No-op silently when no external providers are configured — the in-app
-        # native notification is saved separately by NotificationService.
+        # NotificationService writes the inbox. This sends to external providers only.
         dedup_key = (title, message)
         now = monotonic()
 
@@ -121,6 +120,7 @@ class NotificationManager:
 
         notification = MessageNotification(title=title, message=message)
 
+        delivered = False
         for provider in providers:
             provider_name = provider.__class__.__name__
             provider_id = provider_id_for(provider)
@@ -141,12 +141,18 @@ class NotificationManager:
                     _record(provider_id, "failure", safe_error_class(exc), revision)
                 continue
 
+            delivered = delivered or success
             if provider_id is None:
                 continue
             if success:
                 _record(provider_id, "success", None, revision)
             else:
                 _record(provider_id, "failure", PROVIDER_RETURNED_FALSE, revision)
+
+        if not delivered:
+            # Nobody got this message, so the next equal one must go out.
+            with self._suppress_lock:
+                self._recent_sends.pop(dedup_key, None)
 
     def get_configured_providers(self) -> list[str]:
         return [provider.__class__.__name__ for provider in self._capture().providers]

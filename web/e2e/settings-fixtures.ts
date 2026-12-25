@@ -115,6 +115,7 @@ export const SETTINGS_DEFAULTS = {
     gotify: {},
     ntfy: {},
     pushover: {},
+    webhook: {},
   },
   torrents: {
     qbittorrent: {},

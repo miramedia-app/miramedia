@@ -1,4 +1,4 @@
-"""Constrained outbound webhook HTTP delivery client (Slice B; no provider wiring)."""
+"""Send a notification to a webhook, with checks of the address and a signature."""
 
 from __future__ import annotations
 
@@ -31,7 +31,6 @@ from miramedia.notifications.envelope_signing import (
 logger = logging.getLogger(__name__)
 
 CONNECT_READ_TIMEOUT_S = 10.0
-MAX_RESPONSE_BYTES = 65_536
 MAX_DELIVERY_ATTEMPTS = 3
 _RETRY_BACKOFF_S = (1.0, 2.0)
 _RETRYABLE_STATUS_CODES = frozenset({408, 429})
@@ -126,27 +125,6 @@ def _url_origin(url: str) -> tuple[str, str, int]:
     return parsed.scheme, hostname, port
 
 
-def _read_bounded_response_body(response: httpx2.Response) -> None:
-    try:
-        content_length = response.headers.get("Content-Length")
-        if content_length is not None:
-            try:
-                declared = int(content_length)
-            except ValueError:
-                declared = None
-            else:
-                if declared > MAX_RESPONSE_BYTES:
-                    return
-
-        total = 0
-        for chunk in response.iter_bytes(chunk_size=1 << 16):
-            total += len(chunk)
-            if total > MAX_RESPONSE_BYTES:
-                return
-    finally:
-        response.close()
-
-
 def _is_retryable_status(status_code: int) -> bool:
     return status_code in _RETRYABLE_STATUS_CODES or status_code >= 500
 
@@ -220,19 +198,11 @@ def _attempt_delivery(
                 headers=headers,
                 extensions={_PINNED_HOST_EXTENSION: (hostname, pinned_ip)},
             )
-        except (
-            httpx2.ConnectError,
-            httpx2.ConnectTimeout,
-            httpx2.ReadTimeout,
-            httpx2.WriteTimeout,
-            httpx2.PoolTimeout,
-            httpx2.NetworkError,
-        ):
-            return _DeliveryOutcome.RETRY
         except httpx2.TransportError:
             return _DeliveryOutcome.RETRY
 
-        _read_bounded_response_body(response)
+        # The status is the full answer. The body can be large or never end.
+        response.close()
 
         if 300 <= response.status_code < 400:
             location = response.headers.get("Location")

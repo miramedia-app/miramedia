@@ -156,11 +156,12 @@ A new container works without an external service because the example file turns
 | `notifications.gotify.url`, `.api_key` | not set | example URL, `""` |
 | `notifications.ntfy.url` | not set | example URL |
 | `notifications.pushover.api_key`, `.user` | not set | `""` |
+| `notifications.webhook.url`, `.signing_secret` | not set | example URL, `""` |
 | `viewing_sync.jellyfin.url` | `""` | `http://jellyfin:8096` |
 
 `misc.trusted_proxy_hosts` also has the private networks in the example file. All other keys in the example file have the code default. Many optional keys are in the example file as comments only, for example `misc.timezone`, `misc.csp_enforce`, and `auth.allow_registration`.
 
-The keys that follow are not in the example file: `notifications.subject_prefix`, `[notifications.native]`, `indexers.minimum_seeders`, `indexers.maximum_seeders`, `indexers.preferred_languages`, `indexers.rejected_languages`, `indexers.recency_bonus`, `indexers.recency_decay_days`, `auth.admin_emails`, `[metadata.native.tvmaze]`, `[metadata.native.cinemeta]`, and six subtitle providers.
+The keys that follow are not in the example file: `indexers.minimum_seeders`, `indexers.maximum_seeders`, `indexers.preferred_languages`, `indexers.rejected_languages`, `indexers.recency_bonus`, `indexers.recency_decay_days`, `auth.admin_emails`, `[metadata.native.tvmaze]`, `[metadata.native.cinemeta]`, and six subtitle providers.
 
 | ID | Requirement |
 |---|---|
@@ -346,7 +347,7 @@ The shipped example file has the section header only.
 
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
-| `subject_prefix` | string | `""` | Text in front of each notification title. Read at each send. | [notifications and events](domains/notifications-and-events.md) |
+| `subject_prefix` | string | `""` | Text in front of each external notification title. Read at each send. | [notifications and events](domains/notifications-and-events.md) |
 
 ### `[notifications.native]`
 
@@ -355,7 +356,7 @@ Not in the shipped example file.
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
 | `enabled` | boolean | `true` | Turns the in-app notification page and the bell on or off. | [notifications and events](domains/notifications-and-events.md) |
-| `retention_days` | integer | `30` | The nightly task deletes read notifications that are older than this. `0` or less stops the deletion. | [notifications and events](domains/notifications-and-events.md) |
+| `retention_days` | integer | `30` | The nightly task deletes notifications that are older than this and that no user has as unread. `0` or less stops the deletion. | [notifications and events](domains/notifications-and-events.md) |
 
 ### `[notifications.smtp_config]`
 
@@ -398,6 +399,16 @@ Not in the shipped example file.
 | `enabled` | boolean | `false` | Turns on the Pushover provider. | [notifications and events](domains/notifications-and-events.md) |
 | `api_key` | string, optional | not set | Pushover application token. A secret. | [notifications and events](domains/notifications-and-events.md) |
 | `user` | string, optional | not set | Pushover user key. | [notifications and events](domains/notifications-and-events.md) |
+
+### `[notifications.webhook]`
+
+| Key | Type | Code default | Effect | Owner |
+|---|---|---|---|---|
+| `enabled` | boolean | `false` | Turns on the webhook provider. | [notifications and events](domains/notifications-and-events.md) |
+| `url` | string, optional | not set | URL that receives a JSON request for each message. | [notifications and events](domains/notifications-and-events.md) |
+| `signing_secret` | string, optional | not set | Key of the HMAC signature. A secret. | [notifications and events](domains/notifications-and-events.md) |
+| `allow_private_network` | boolean | `false` | Permits loopback and private addresses. | [notifications and events](domains/notifications-and-events.md) |
+| `allow_insecure_transport` | boolean | `false` | Permits `http`. | [notifications and events](domains/notifications-and-events.md) |
 
 ### `[requests]`
 
@@ -1092,7 +1103,7 @@ All other editable keys apply at run time.
 
 | ID | Requirement |
 |---|---|
-| REQ-CFG-066 | Each stored value of a field named `password`, `api_key`, `api_token`, `client_secret`, `smtp_password`, or `shim_api_key` must be shown as `********` in the effective values, the overrides, and the defaults. The same rule applies to `notifications.pushover.user`, and to `cloudflare.proxy` when the address contains a credential. |
+| REQ-CFG-066 | Each stored value of a field named `password`, `api_key`, `api_token`, `client_secret`, `smtp_password`, `signing_secret`, or `shim_api_key` must be shown as `********` in the effective values, the overrides, and the defaults. The same rule applies to `notifications.pushover.user`, and to `cloudflare.proxy` when the address contains a credential. |
 | REQ-CFG-067 | An empty secret must not be masked, so that the page can show that no value is stored. |
 | REQ-CFG-068 | A masked value in an update must keep the stored secret. No setting has a secret in a list. |
 | REQ-CFG-110 | An update must answer 400 with the code `CREDENTIAL_REQUIRED` when it would send a stored secret to another target. This applies when a field of REQ-CFG-085 or `configuration_endpoint` changes, or when the update turns off a transport check of REQ-CFG-101, and the request has no new value for the secret. |
@@ -1136,6 +1147,7 @@ An export contains overrides only. It does not contain the TOML file, the enviro
 | `gotify` | `notifications.gotify` |
 | `ntfy` | `notifications.ntfy` |
 | `pushover` | `notifications.pushover` |
+| `webhook` | `notifications.webhook` |
 | `seerr` | `requests.seerr` |
 | `oidc` | `auth.openid_connect` |
 
@@ -1149,6 +1161,7 @@ An export contains overrides only. It does not contain the TOML file, the enviro
 | REQ-CFG-084 | A masked credential must be replaced with the stored credential for the test. |
 | REQ-CFG-085 | A test with a masked credential must be refused when a field in `CONNECTION_IDENTITY_FIELDS` differs from the stored value. The fields are `host`, `port`, `smtp_host`, `smtp_port`, `url`, `base_path`, `path`, and `https_enabled`. An omitted field counts with the default of the test. The rule looks only at the credentials that the test sends. |
 | REQ-CFG-086 | The tests of `gotify` and `ntfy` must not check a token and must not send a notification. The `gotify` test passes when `/version` answers 200. The `ntfy` test passes when a HEAD request to the topic URL answers 200 or 405. |
+| REQ-CFG-113 | The test of `webhook` must send one signed test message. A URL that the destination policy refuses must give `ok = false` with the reason. |
 | REQ-CFG-101 | A test must refuse a masked credential when the request turns off a transport check that the stored settings do not turn off. The rule covers `use_tls`, `verify_tls`, and `allow_self_signed` in each integration (`TRANSPORT_SAFE_VALUES` in `miramedia/settings/validation.py`). A missing stored value counts as the safe value. |
 | REQ-CFG-104 | The tests of `qbittorrent`, `transmission`, and `sabnzbd` must use the client libraries and the configuration classes of the real clients. A host with a protocol must be accepted when the real client accepts it. |
 | REQ-CFG-105 | The tests of `qbittorrent`, `gotify`, `ntfy`, `bazarr`, and `seerr` must not follow a redirect. The message must ask for the final address. |
@@ -1292,7 +1305,6 @@ Conflicts between the docs and the code:
 | FUT-CFG-03 | Add controls and a list view for release feeds. | Planned | Plan 471 (local plan) |
 | FUT-CFG-08 | Add a switch for open registration to the settings page. | Candidate | Plan 515 (local plan) |
 | FUT-CFG-09 | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | Plan 516 (local plan) |
-| FUT-CFG-10 | Add a configuration section for an outbound webhook provider, with a masked secret. | Planned | Design 239 and Plan 360 (local plans) |
 | FUT-CFG-11 | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | Plan 366 (local plan) |
 | FUT-CFG-13 | Make the keys that are read at import follow the overrides, or remove them from the editable sections. | Proposal | Defect in "Known gaps" |
 

@@ -207,6 +207,13 @@ admin_groups = []
 disable_password_login = false
 
 [notifications]
+subject_prefix = ""  # text before the title of each external notification
+
+# The inbox of each user (the bell icon)
+[notifications.native]
+enabled = true
+retention_days = 30  # delete read messages after this time, 0 keeps all
+
 # SMTP settings for email notifications and email password resets
 [notifications.smtp_config]
 smtp_host = "smtp.example.com"
@@ -238,6 +245,14 @@ url = "https://ntfy.sh/your-topic"
 enabled = false
 api_key = ""
 user = ""
+
+# Webhook notification settings: a signed JSON request for each notification
+[notifications.webhook]
+enabled = false
+url = "https://hooks.example.com/miramedia"
+signing_secret = ""  # optional, see the notifications guide
+allow_private_network = false  # true for a receiver in the local network
+allow_insecure_transport = false  # true permits http
 
 # Media Requests - allows users to request movies/shows for download.
 # Requests are enabled if any backend below is enabled (native OR seerr).

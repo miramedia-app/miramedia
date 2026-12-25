@@ -81,7 +81,7 @@ def tmdb_provider(monkeypatch: pytest.MonkeyPatch) -> TmdbMetadataProvider:
         send_calls.append((title, message))
 
     monkeypatch.setattr(
-        "miramedia.metadata.backends.tmdb.notification_manager.send_notification",
+        "miramedia.notifications.manager.notification_manager.send_notification",
         record_send,
     )
     monkeypatch.setattr(

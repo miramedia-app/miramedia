@@ -162,6 +162,14 @@ class PushoverSettingsSchema(SettingsSectionSchema):
     user: str | None = None
 
 
+class WebhookSettingsSchema(SettingsSectionSchema):
+    enabled: bool | None = None
+    url: str | None = None
+    signing_secret: str | None = None
+    allow_private_network: bool | None = None
+    allow_insecure_transport: bool | None = None
+
+
 class NativeNotificationSettingsSchema(SettingsSectionSchema):
     enabled: bool | None = None
     retention_days: int | None = None
@@ -175,6 +183,7 @@ class NotificationSettingsSchema(SettingsSectionSchema):
     gotify: GotifySettingsSchema | None = None
     ntfy: NtfySettingsSchema | None = None
     pushover: PushoverSettingsSchema | None = None
+    webhook: WebhookSettingsSchema | None = None
 
 
 # --- Torrents ---

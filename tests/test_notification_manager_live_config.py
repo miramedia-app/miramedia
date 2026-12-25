@@ -24,6 +24,9 @@ from miramedia.notifications.service_providers.ntfy import (
 from miramedia.notifications.service_providers.pushover import (
     PushoverNotificationServiceProvider,
 )
+from miramedia.notifications.service_providers.webhook import (
+    WebhookNotificationServiceProvider,
+)
 from miramedia.settings.reload import set_local_committed_revision
 
 
@@ -58,6 +61,10 @@ def _patch_notifications_config(
         "miramedia.notifications.service_providers.pushover.MiraMediaConfig",
         config_factory,
     )
+    monkeypatch.setattr(
+        "miramedia.notifications.service_providers.webhook.MiraMediaConfig",
+        config_factory,
+    )
 
 
 @pytest.fixture
@@ -82,6 +89,7 @@ def notifications_config(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             url="https://ntfy.example.test/my-topic",
         ),
         pushover=SimpleNamespace(enabled=False, api_key=None, user=None),
+        webhook=SimpleNamespace(enabled=False),
     )
     _patch_notifications_config(monkeypatch, notifications)
     notifications.bump_revision = bump_revision  # type: ignore[attr-defined]
@@ -125,6 +133,11 @@ def test_send_bootstraps_all_enabled_providers_without_published_snapshot(
         "send_notification",
         record("pushover"),
     )
+    monkeypatch.setattr(
+        WebhookNotificationServiceProvider,
+        "send_notification",
+        record("webhook"),
+    )
 
     notifications = SimpleNamespace(
         subject_prefix="",
@@ -143,6 +156,7 @@ def test_send_bootstraps_all_enabled_providers_without_published_snapshot(
             api_key="push-key",
             user="push-user",
         ),
+        webhook=SimpleNamespace(enabled=True),
     )
     _patch_notifications_config(monkeypatch, notifications)
 
@@ -156,10 +170,11 @@ def test_send_bootstraps_all_enabled_providers_without_published_snapshot(
         "gotify",
         "ntfy",
         "pushover",
+        "webhook",
     }
     assert all(msg.title == "Update title" for _, msg in delivered)
     assert all(msg.message == "Update body" for _, msg in delivered)
-    assert len(capture_provider_build().providers) == 4
+    assert len(capture_provider_build().providers) == 5
 
 
 def test_provider_appears_after_config_enabled(

@@ -107,7 +107,7 @@ A schedule with "from config" uses the key in [config-driven schedules](#config-
 | `cleanup_hls_cache_task` | background | `30 3 * * *` | Deletes old HLS cache directories | [streaming and playback](domains/streaming-and-playback.md) | It deletes by age and size and skips recent use |
 | `prune_empty_torrent_dirs_task` | background | `45 3 * * *` | Deletes empty download directories older than 24 hours | [downloads](domains/downloads.md) | It deletes only empty directories and protects active downloads |
 | `purge_old_indexer_query_results_task` | background | `15 3 * * *` | Deletes old search results | [indexers](domains/indexers.md) | It deletes by age |
-| `cleanup_old_notifications_task` | background | `0 3 * * *` | Deletes old notifications that are read | [notifications and events](domains/notifications-and-events.md) | It deletes by age |
+| `cleanup_old_notifications_task` | background | `0 3 * * *` | Deletes old notifications that no user has as unread | [notifications and events](domains/notifications-and-events.md) | It deletes by age |
 | `prune_task` | background | `0 4 * * *` | Finds expired titles and deletes them if deletion is enabled | [prune](domains/prune.md) | It makes a new plan for each run and locks each title |
 | `cleanup_expired_manual_parse_tokens_task` | background | `*/15 * * * *` | Deletes manual download tokens older than 30 minutes | [downloads](domains/downloads.md) | It deletes by age |
 | `save_native_resume_data_task` | background | `*/5 * * * *` | Saves the resume data of the native torrent client | [downloads](domains/downloads.md) | It replaces the same files with current data |

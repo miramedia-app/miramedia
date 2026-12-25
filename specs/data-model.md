@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 48 application tables in the `public` schema |
-| Migrations | 45 revisions. The head is `e47b1c9d5a20`. |
+| Migrations | 46 revisions. The head is `d73e4107fd34`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -209,7 +209,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | [Requests](domains/requests.md) | `media_request`, `seerr_request_action` |
 | [Encode](domains/encode.md) | `encode_job`, `encode_queue_state`, `encode_preview_run`, `encode_preview_item` |
 | [Prune](domains/prune.md) | `prune_run` |
-| [Notifications and events](domains/notifications-and-events.md) | `notification`, `notification_delivery_health` |
+| [Notifications and events](domains/notifications-and-events.md) | `notification`, `notification_receipt`, `notification_mute`, `notification_delivery_health` |
 | [Configuration](configuration.md) | `system_config_override` |
 | [System](domains/system.md) | `activity_log` |
 | [Background jobs](background-jobs.md) | `scheduler_worker_health` |
@@ -1129,7 +1129,17 @@ erDiagram
     }
     notification {
         uuid id PK
+        uuid user_id FK
+        text event_key UK
+    }
+    notification_receipt {
+        uuid user_id PK
+        uuid notification_id PK
         boolean read
+    }
+    notification_mute {
+        uuid user_id PK
+        text category PK
     }
     notification_delivery_health {
         text provider_id PK
@@ -1263,9 +1273,28 @@ An in-app notification.
 
 - Model: `Notification` in `miramedia/notifications/models.py`.
 - Primary key: `id`.
-- Foreign keys: None.
-- Indexes: `timestamp` descending, and a partial index on `timestamp` where `read` is false.
-- Columns: `message` (varchar), `read` (boolean), and `timestamp` (timestamptz).
+- Foreign keys: `user_id` to `user`, with delete cascade. Null means that the message is for superusers.
+- Indexes: `timestamp` descending, and a unique constraint on `event_key`.
+- Columns: `message` (varchar), `timestamp` (timestamptz), `category` (varchar 16, `library`, `requests`, or `system`), and `event_key` (varchar 200, null).
+
+### `notification_receipt`
+
+The state of one notification for one user. A notification without a receipt is not in the inbox of the user.
+
+- Model: `NotificationReceipt` in `miramedia/notifications/models.py`.
+- Primary key: `user_id` and `notification_id`.
+- Foreign keys: `user_id` to `user`, and `notification_id` to `notification`. Both with delete cascade.
+- Indexes: `notification_id`.
+- Columns: `read` (boolean, default false).
+
+### `notification_mute`
+
+A category that a user turned off for the own inbox.
+
+- Model: `NotificationMute` in `miramedia/notifications/models.py`.
+- Primary key: `user_id` and `category`.
+- Foreign keys: `user_id` to `user`, with delete cascade.
+- Columns: No other columns.
 
 ### `notification_delivery_health`
 
@@ -1278,7 +1307,7 @@ The last delivery result of each external notification provider.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `provider_id` | text | `email`, `gotify`, `ntfy`, `pushover`, or `suppression` |
+| `provider_id` | text | `email`, `gotify`, `ntfy`, `pushover`, `webhook`, or `suppression` |
 | `outcome` | text | `success` or `failure` for a provider. `suppressed` for `suppression`. |
 | `error_class` | text, null | Exception class name. Present only for `failure`. |
 | `attempt_revision` | integer | Settings revision of the attempt |
@@ -1393,7 +1422,7 @@ The application keeps these derived values correct. The database does not check 
 |---|---|---|
 | `activity_log` | `[misc] log_retention_days`, default 30. A value of 0 or less stops the cleanup. | [System](domains/system.md) |
 | `indexer_query_result` | `[misc] indexer_query_result_retention_days`, default 7. A value of 0 or less stops the cleanup. | [Indexers](domains/indexers.md) |
-| `notification` | Read rows older than the notification setting `retention_days`, default 30. A value of 0 or less stops the cleanup. | [Notifications and events](domains/notifications-and-events.md) |
+| `notification` | Rows that no user has as unread and that are older than the notification setting `retention_days`, default 30. A value of 0 or less stops the cleanup. | [Notifications and events](domains/notifications-and-events.md) |
 | `manual_parse_token` | 30 minutes, or first use. A download refuses an older token. | [Downloads](domains/downloads.md) |
 | `feed_item` | 14 days, and at most the newest 5000 rows for each source | [Feeds](domains/feeds.md) |
 | `viewing_sync_proposal`, `viewing_sync_quarantine` | 14 days by default, only when the table has more than 5000 rows | [Viewing sync](domains/viewing-sync.md) |
@@ -1512,7 +1541,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 42 | `b81f4c6d09e7` | Library defaults | Schema and data | Gives the library name `Default` to titles without one. Sets the progress `skipped`. Adds an index on `last_metadata_check` to `show` and `movie`. |
 | 43 | `52d2c1e81c75` | Release age | Schema and data | Lets `indexer_query_result.age` be null and changes stored ages to days. Clears the age of torrents in `feed_item`. Removes dead keys from the settings overrides. |
 | 44 | `c1f07a9e3b64` | Subtitle records | Schema and data | Drops `subtitle_record`. Removes the subtitle paths from `media_file_inventory`. |
-| 45 | `e47b1c9d5a20` | Viewing sync writes | Schema and data | Adds `viewing_sync_proposal.applied_at`. Deletes the proposals with the actions `delete_progress` and `clear_derived_watched`, and all cursors. Head. |
+| 45 | `e47b1c9d5a20` | Viewing sync writes | Schema and data | Adds `viewing_sync_proposal.applied_at`. Deletes the proposals with the actions `delete_progress` and `clear_derived_watched`, and all cursors. |
+| 46 | `d73e4107fd34` | Notification inboxes | Schema and data | Creates `notification_receipt` and `notification_mute`. Adds `category`, `user_id`, and `event_key` to `notification` and moves its `read` flag to a receipt for each active superuser. Permits `webhook` in `notification_delivery_health`. Head. |
 
 ### Downgrade
 
@@ -1618,7 +1648,6 @@ Gaps in the tests:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-DATA-01 | Add a table `smart_collection` for private saved library filters. Each row belongs to one user and stores a versioned rule tree with `schema_version` 1 and 1 to 32 rules. All rules must match. A user has at most 50 collections. The rules are validated data, never SQL text. Open: quality rules, OR groups, and sharing. | Candidate | Design 313 (local plan) |
-| FUT-DATA-02 | Add a table `notification_receipt` with the read and deleted state of each user. Each notification gets an audience: everyone, superusers, or one user. The migration has two steps and keeps the current read state. Open: the rule for inactive users and for requests without a local user. | Candidate | Design 311 (local plan) |
 | FUT-DATA-03 | Add a table `calendar_feed_tokens` for private calendar subscriptions. It stores only the hash of a secret with the prefix `mmcal_`. The user can create, rotate, and revoke a feed. | Candidate | Design 320 (local plan) |
 | FUT-DATA-04 | Add an access table that limits which users can stream or download which titles. The feature is optional and off by default. The design work did not start. Open: the unit of access, library or title, and the effect on search and lists. | Candidate | Plan 513 (local plan) |
 | FUT-DATA-05 | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. A report without secrets and a round-trip test on a disposable database support it. Media files are not included. Open: a command that wraps the steps. | Candidate | Design 321 (local plan) |
