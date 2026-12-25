@@ -40,7 +40,7 @@ def _render_template(
     effective_template = _template_or_default(template, default_template)
     try:
         rendered = effective_template.format(**context)
-    except (KeyError, IndexError, ValueError) as exc:
+    except (KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
         log.warning(
             "Invalid %s naming template %r; falling back to %r: %s",
             label,
@@ -118,24 +118,24 @@ def show_folder_name(show: Any) -> str:  # noqa: ANN401
     )
 
 
-def default_show_folder_name(show: Any) -> str:  # noqa: ANN401
-    return _render_template(
-        template=DEFAULT_SHOW_FOLDER_FORMAT,
-        default_template=DEFAULT_SHOW_FOLDER_FORMAT,
-        context=_media_context(show),
-        label="default show folder",
-    )
+def show_folder_names(show: Any) -> list[str]:  # noqa: ANN401
+    """Return each folder name that can have the files of the show, best first.
 
-
-def old_show_folder_name(show: Any) -> str:  # noqa: ANN401
+    The stored name comes first, because the files are there.
+    """
     context = _media_context(show)
-    context["provider_tag"] = _old_provider_id_tag(show)
-    return _render_template(
-        template=DEFAULT_SHOW_FOLDER_FORMAT,
-        default_template=DEFAULT_SHOW_FOLDER_FORMAT,
-        context=context,
-        label="legacy show folder",
+    old_context = {**context, "provider_tag": _old_provider_id_tag(show)}
+    default, old = (
+        _render_template(
+            template=DEFAULT_SHOW_FOLDER_FORMAT,
+            default_template=DEFAULT_SHOW_FOLDER_FORMAT,
+            context=values,
+            label="default show folder",
+        )
+        for values in (context, old_context)
     )
+    stored = [show.folder_name] if show.folder_name else []
+    return _unique([*stored, show_folder_name(show), default, old])
 
 
 def movie_folder_name(movie: Any) -> str:  # noqa: ANN401
@@ -148,24 +148,24 @@ def movie_folder_name(movie: Any) -> str:  # noqa: ANN401
     )
 
 
-def default_movie_folder_name(movie: Any) -> str:  # noqa: ANN401
-    return _render_template(
-        template=DEFAULT_MOVIE_FOLDER_FORMAT,
-        default_template=DEFAULT_MOVIE_FOLDER_FORMAT,
-        context=_media_context(movie),
-        label="default movie folder",
-    )
+def movie_folder_names(movie: Any) -> list[str]:  # noqa: ANN401
+    """Return each folder name that can have the files of the movie, best first.
 
-
-def old_movie_folder_name(movie: Any) -> str:  # noqa: ANN401
+    The stored name comes first, because the files are there.
+    """
     context = _media_context(movie)
-    context["provider_tag"] = _old_provider_id_tag(movie)
-    return _render_template(
-        template=DEFAULT_MOVIE_FOLDER_FORMAT,
-        default_template=DEFAULT_MOVIE_FOLDER_FORMAT,
-        context=context,
-        label="legacy movie folder",
+    old_context = {**context, "provider_tag": _old_provider_id_tag(movie)}
+    default, old = (
+        _render_template(
+            template=DEFAULT_MOVIE_FOLDER_FORMAT,
+            default_template=DEFAULT_MOVIE_FOLDER_FORMAT,
+            context=values,
+            label="default movie folder",
+        )
+        for values in (context, old_context)
     )
+    stored = [movie.folder_name] if movie.folder_name else []
+    return _unique([*stored, movie_folder_name(movie), default, old])
 
 
 def season_folder_name(season_number: int) -> str:

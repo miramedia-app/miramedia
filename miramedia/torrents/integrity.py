@@ -32,16 +32,12 @@ from miramedia.movies.models import MovieFile
 from miramedia.movies.schemas import Movie, MovieId
 from miramedia.movies.schemas import MovieFile as MovieFileSchema
 from miramedia.naming import (
-    default_movie_folder_name,
     default_season_folder_name,
-    default_show_folder_name,
     episode_file_stem_candidates,
     movie_file_stem_candidates,
-    movie_folder_name,
-    old_movie_folder_name,
-    old_show_folder_name,
+    movie_folder_names,
     season_folder_name,
-    show_folder_name,
+    show_folder_names,
 )
 from miramedia.shows.models import EpisodeFile
 from miramedia.shows.schemas import EpisodeFile as EpisodeFileSchema
@@ -168,31 +164,15 @@ class IntegrityPathLayout:
             if not isinstance(media, Show):
                 msg = "expected Show"
                 raise TypeError(msg)
-            dir_name = show_folder_name(media)
-            fallback_names = (
-                default_show_folder_name(media),
-                old_show_folder_name(media),
-            )
+            names = show_folder_names(media)
         else:
             if not isinstance(media, Movie):
                 msg = "expected Movie"
                 raise TypeError(msg)
-            dir_name = movie_folder_name(media)
-            fallback_names = (
-                default_movie_folder_name(media),
-                old_movie_folder_name(media),
-            )
+            names = movie_folder_names(media)
         parent = self._library_parent(media.library, for_show=for_show)
-        new_path = parent / dir_name
-        if new_path.exists():
-            return new_path
-        for fallback_name in fallback_names:
-            if fallback_name == dir_name:
-                continue
-            old_path = parent / fallback_name
-            if old_path.exists():
-                return old_path
-        return new_path
+        existing = (parent / name for name in names if (parent / name).exists())
+        return next(existing, parent / names[0])
 
     def show_root(self, show: Show) -> Path:
         return self._media_root(show, for_show=True)

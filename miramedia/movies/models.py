@@ -44,6 +44,9 @@ class Movie(Base):
     year: Mapped[int | None]
     release_date: Mapped[date | None] = mapped_column(Date, default=None, nullable=True)
     library: Mapped[str] = mapped_column(default="")
+    # The folder on disk. It is stored when the first file is there, so that new
+    # metadata or a new name template does not hide the files.
+    folder_name: Mapped[str | None] = mapped_column(default=None)
     original_language: Mapped[str | None] = mapped_column(default=None)
     imdb_id: Mapped[str | None] = mapped_column(default=None)
     continuous_download: Mapped[bool | None] = mapped_column(

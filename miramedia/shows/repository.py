@@ -5,7 +5,7 @@ from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
 
-from sqlalchemy import Row, delete, func, not_, or_, select, tuple_, update
+from sqlalchemy import Row, delete, exists, func, not_, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload, selectinload
@@ -335,18 +335,45 @@ class ShowRepository:
             log.exception("Database error while retrieving all shows")
             raise
 
-    async def get_title_folder_rows(self) -> Sequence[Row]:
-        """Return the columns that decide the library folder of every show."""
+    async def get_title_folder_rows(
+        self, *, without_folder_name: bool = False
+    ) -> Sequence[Row]:
+        """Return the columns that decide the library folder of every show.
+
+        With ``without_folder_name``, only the ones with an imported file whose
+        folder is not stored yet.
+        """
         stmt = select(
             Show.id,
             Show.name,
             Show.year,
             Show.library,
+            Show.folder_name,
             Show.metadata_provider,
             Show.external_id,
             Show.imdb_id,
         )
+        if without_folder_name:
+            stmt = stmt.where(
+                Show.folder_name.is_(None),
+                exists().where(
+                    EpisodeFile.episode_id == Episode.id,
+                    Episode.season_id == Season.id,
+                    Season.show_id == Show.id,
+                    EpisodeFile.import_status == ImportOutcome.imported,
+                ),
+            )
         return (await self.db.execute(stmt)).all()
+
+    async def set_folder_names(self, names: dict[UUID, str]) -> None:
+        """Store the folder of each title that has none."""
+        for show_id, name in names.items():
+            await self.db.execute(
+                update(Show)
+                .where(Show.id == show_id, Show.folder_name.is_(None))
+                .values(folder_name=name)
+            )
+        await self.db.commit()
 
     async def get_show_match_candidates(self) -> list[ShowMatchCandidate]:
         """Return (id, name, year) rows for fuzzy title matching without seasons."""

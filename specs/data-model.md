@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 48 application tables in the `public` schema |
-| Migrations | 40 revisions. The head is `d07c5e92a1b4`. |
+| Migrations | 41 revisions. The head is `e93a5c07b2d1`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -295,6 +295,7 @@ A TV show in the library.
 | `year` | integer, null | First year |
 | `ended` | boolean | The show has no more planned episodes. |
 | `library` | varchar | Library name. An empty string means the default library. |
+| `folder_name` | varchar, null | Folder in the library. Null until the first import is on disk |
 | `original_language` | varchar, null | Original language |
 | `continuous_download` | boolean, null | Override for automatic download of new episodes. NULL uses the global setting. |
 | `preferred_quality`, `preferred_codec` | jsonb, null | JSON array of option names. NULL uses the global setting. An empty array means "Any". |
@@ -394,7 +395,7 @@ A movie in the library.
 - Unique: (`external_id`, `metadata_provider`).
 - Indexes: `skipped`, `downloaded`, (`library`, `name`), a trigram GIN index on `name`, and the same two partial backoff indexes as `show`.
 
-`movie` has the same meaning as `show` for these columns: `external_id`, `metadata_provider`, `imdb_id`, `name`, `overview`, `year`, `library`, `original_language`, `continuous_download`, `preferred_quality`, `preferred_codec`, `subtitle_languages`, `skipped`, `prune_exempt`, `vote_average`, `content_rating`, `genres`, `cast`, `last_metadata_check`, `metadata_failure_backoff_until`, and `auto_download_backoff_until`. It has these other columns:
+`movie` has the same meaning as `show` for these columns: `external_id`, `metadata_provider`, `imdb_id`, `name`, `overview`, `year`, `library`, `folder_name`, `original_language`, `continuous_download`, `preferred_quality`, `preferred_codec`, `subtitle_languages`, `skipped`, `prune_exempt`, `vote_average`, `content_rating`, `genres`, `cast`, `last_metadata_check`, `metadata_failure_backoff_until`, and `auto_download_backoff_until`. It has these other columns:
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -1523,7 +1524,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 37 | `5e2a90c7d416` | Playback sample time | Schema | Adds `playback_progress.sampled_at`. |
 | 38 | `9d3b61f8e24a` | Encode source time | Schema | Adds `encode_job.source_mtime_ns`. |
 | 39 | `4b8e17d2c6f9` | Scan ownership | Schema | Adds `scan_run.run_token` and `scan_run.heartbeat_at`. |
-| 40 | `d07c5e92a1b4` | Import queue order | Schema | Creates `import_queue_write` and the sequence `import_queue_ticket_seq`. Adds `import_queue_bootstrap.ticket`. Head. |
+| 40 | `d07c5e92a1b4` | Import queue order | Schema | Creates `import_queue_write` and the sequence `import_queue_ticket_seq`. Adds `import_queue_bootstrap.ticket`. |
+| 41 | `e93a5c07b2d1` | Title folder name | Schema | Adds `show.folder_name` and `movie.folder_name`. Head. |
 
 ### Downgrade
 

@@ -59,8 +59,18 @@ class FakeShowRepository:
         self.get_show_by_id_calls += 1
         return self.shows.get(show_id)
 
-    async def get_title_folder_rows(self) -> list[Show]:
-        return list(self.shows.values())
+    async def get_title_folder_rows(
+        self, *, without_folder_name: bool = False
+    ) -> list[Show]:
+        return [
+            show
+            for show in self.shows.values()
+            if not (without_folder_name and show.folder_name)
+        ]
+
+    async def set_folder_names(self, names: dict[UUID, str]) -> None:
+        for show_id, name in names.items():
+            self.shows[ShowId(show_id)].folder_name = name
 
     async def delete_episode_files(self, file_ids: list[UUID]) -> None:
         for file_id in file_ids:
@@ -416,8 +426,18 @@ class FakeMovieRepository:
         self.get_movie_by_id_calls += 1
         return self.movies.get(movie_id)
 
-    async def get_title_folder_rows(self) -> list[Movie]:
-        return list(self.movies.values())
+    async def get_title_folder_rows(
+        self, *, without_folder_name: bool = False
+    ) -> list[Movie]:
+        return [
+            movie
+            for movie in self.movies.values()
+            if not (without_folder_name and movie.folder_name)
+        ]
+
+    async def set_folder_names(self, names: dict[UUID, str]) -> None:
+        for movie_id, name in names.items():
+            self.movies[MovieId(movie_id)].folder_name = name
 
     async def get_movies_by_ids(self, movie_ids: list[MovieId]) -> dict[MovieId, Movie]:
         self.get_movies_by_ids_calls = getattr(self, "get_movies_by_ids_calls", 0) + 1
