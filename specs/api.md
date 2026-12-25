@@ -42,7 +42,7 @@ The counts come from `web/public/openapi.json`. "Paths" counts each path once. "
 | `/api/v1/imports` | 9 | 9 | user, set per route | [Imports](domains/imports.md) |
 | `/api/v1/indexers` | 4 | 7 | superuser | [Indexers](domains/indexers.md) |
 | `/api/v1/movies` | 20 | 22 | user | [Library](domains/library.md) |
-| `/api/v1/notifications` | 5 | 6 | user | [Notifications and events](domains/notifications-and-events.md) |
+| `/api/v1/notifications` | 5 | 6 | superuser | [Notifications and events](domains/notifications-and-events.md) |
 | `/api/v1/ops` | 1 | 1 | superuser | [System](domains/system.md) |
 | `/api/v1/playback` | 8 | 12 | user | [Streaming and playback](domains/streaming-and-playback.md) |
 | `/api/v1/prune` | 3 | 3 | superuser | [Prune](domains/prune.md) |

@@ -1,9 +1,30 @@
 import { ApiError } from "@/lib/api/fetch";
 
+/** Text for the account error codes that a user can act on. */
+const CODE_TEXT: Record<string, string> = {
+  LAST_SUPERUSER: "At least one active administrator must stay.",
+  UPDATE_USER_INVALID_CURRENT_PASSWORD: "The current password is not correct.",
+  UPDATE_USER_EMAIL_ALREADY_EXISTS: "Another user has this email address.",
+};
+
+/** Text for an error that the user can correct. Undefined for each other error. */
+export function knownErrorText(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("detail" in error)) return undefined;
+  const { detail } = error as { detail: unknown };
+  if (typeof detail === "string") return CODE_TEXT[detail];
+  // Password rules answer with { code, reason }.
+  if (typeof detail === "object" && detail !== null && "reason" in detail) {
+    return String(detail.reason);
+  }
+  return undefined;
+}
+
 /** Pull a FastAPI string `detail` out of an error (`ApiError` or `{ detail }`). */
 export function apiErrorDetail(error: unknown, fallback: string): string {
+  const known = knownErrorText(error);
+  if (known !== undefined) return known;
   if (typeof error === "object" && error !== null && "detail" in error) {
-    const detail = (error as { detail: unknown }).detail;
+    const { detail } = error as { detail: unknown };
     if (typeof detail === "string" && detail.trim()) return detail;
   }
   return fallback;

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from miramedia.imports.models import IgnoredImportPath
 from miramedia.imports.repository import ImportsRepository
+from tests.fakes.auth import MemoryUserDatabase
 
 PREFIX = "/api/v1/imports/ignored"
 
@@ -99,6 +100,8 @@ def ignored_client(
             )
 
             class _UserManager:
+                user_db = MemoryUserDatabase()
+
                 def parse_id(self, raw_id: str) -> uuid.UUID:
                     return uuid.UUID(raw_id)
 

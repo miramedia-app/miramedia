@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
+from datetime import datetime
 from typing import Any
 
 from miramedia.auth.db import OAuthAccount, User
@@ -19,6 +21,7 @@ class MemoryUserDatabase:
 
     def __init__(self) -> None:
         self.users: dict[uuid.UUID, User] = {}
+        self.revoked_sessions: set[str] = set()
         # The real UserDatabase exposes its AsyncSession; nothing reads it here.
         self.session: object = None
 
@@ -36,6 +39,18 @@ class MemoryUserDatabase:
         return sorted(
             u.email for u in self.users.values() if u.is_superuser and u.is_active
         )
+
+    async def has_other_active_superuser(self, user_ids: Collection[uuid.UUID]) -> bool:
+        return any(
+            u.is_superuser and u.is_active and u.id not in user_ids
+            for u in self.users.values()
+        )
+
+    async def is_session_revoked(self, token_hash: str) -> bool:
+        return token_hash in self.revoked_sessions
+
+    async def revoke_session(self, token_hash: str, expires_at: datetime) -> None:  # noqa: ARG002
+        self.revoked_sessions.add(token_hash)
 
     async def get_by_oauth_account(self, oauth: str, account_id: str) -> User | None:
         for user in self.users.values():
@@ -115,7 +130,6 @@ class MemoryUserDatabase:
         oauth_name: str,
         account_id: str,
         account_email: str,
-        access_token: str = "old-token",  # noqa: S107
     ) -> OAuthAccount:
         account = OAuthAccount()
         account.id = uuid.uuid4()
@@ -123,8 +137,5 @@ class MemoryUserDatabase:
         account.oauth_name = oauth_name
         account.account_id = account_id
         account.account_email = account_email
-        account.access_token = access_token
-        account.expires_at = None
-        account.refresh_token = None
         user.oauth_accounts.append(account)
         return account

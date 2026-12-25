@@ -230,15 +230,15 @@ def get_dynamic_oauth_router(
                 state_data = decode_jwt(
                     state, state_secret, [OAUTH_STATE_TOKEN_AUDIENCE]
                 )
-            except jwt.DecodeError:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=ErrorCode.ACCESS_TOKEN_DECODE_ERROR,
-                ) from None
             except jwt.ExpiredSignatureError:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=ErrorCode.ACCESS_TOKEN_ALREADY_EXPIRED,
+                ) from None
+            except jwt.PyJWTError:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=ErrorCode.ACCESS_TOKEN_DECODE_ERROR,
                 ) from None
 
             snapshot_token = request.cookies.get(oauth_snapshot_cookie_name)
@@ -350,11 +350,8 @@ def get_dynamic_oauth_router(
                 try:
                     user = await user_manager.oauth_callback(
                         str(provider_name),
-                        token["access_token"],
                         account_id,
                         account_email,
-                        token.get("expires_at"),
-                        token.get("refresh_token"),
                         associate_by_email=effective_associate_by_email,
                         is_verified_by_default=effective_is_verified_by_default,
                         is_admin=is_admin_group_member(identity.claims, oidc_config),

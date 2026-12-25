@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useUser } from "@/components/providers/user-provider";
 import { useClearViewingActivity } from "@/hooks/use-watched-state";
+import { knownErrorText } from "@/lib/api/error-detail";
 import { usersPatchCurrentUser } from "@/lib/api/gen/endpoints/users/users";
 
 export function UserSettings() {
@@ -29,32 +30,36 @@ export function UserSettings() {
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [newEmail, setNewEmail] = React.useState("");
+  const [currentPassword, setCurrentPassword] = React.useState("");
   const [clearOpen, setClearOpen] = React.useState(false);
   const [isPending, startTransition] = React.useTransition();
 
   const passwordMismatch = confirmPassword !== "" && newPassword !== confirmPassword;
   const passwordConfirmed = newPassword === "" || newPassword === confirmPassword;
-  const canSave = (newEmail !== "" || newPassword !== "") && passwordConfirmed && !isPending;
+  const hasChange = newEmail !== "" || newPassword !== "";
+  const canSave = hasChange && currentPassword !== "" && passwordConfirmed && !isPending;
 
   function saveUser() {
     if (!canSave) return;
     startTransition(async () => {
-      let failed = false;
+      let failure: string | undefined;
       try {
         await usersPatchCurrentUser({
+          current_password: currentPassword,
           ...(newPassword !== "" && { password: newPassword }),
           ...(newEmail !== "" && { email: newEmail }),
         });
-      } catch {
-        failed = true;
+      } catch (error) {
+        failure = knownErrorText(error) ?? "Failed to update account";
       }
-      if (failed) {
-        toast.error("Failed to update account");
+      if (failure !== undefined) {
+        toast.error(failure);
       } else {
         toast.success("Account updated successfully.");
         setNewPassword("");
         setConfirmPassword("");
         setNewEmail("");
+        setCurrentPassword("");
       }
       try {
         await qc.invalidateQueries({ queryKey: ["users", "me"] });
@@ -130,6 +135,27 @@ export function UserSettings() {
                 <p className="text-xs text-destructive">Passwords do not match</p>
               )}
             </div>
+          </div>
+        </div>
+
+        <div className="space-y-4 rounded-lg border p-4">
+          <div>
+            <h3 className="text-sm font-medium">Confirm the change</h3>
+            <p className="text-sm text-muted-foreground">
+              A new email or password needs your current password.
+            </p>
+          </div>
+          <div className="space-y-2 md:max-w-[calc(50%-0.5rem)]">
+            <Label htmlFor="current-password">Current Password</Label>
+            <Input
+              id="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Enter current password"
+              type="password"
+              autoComplete="current-password"
+              disabled={isPending}
+            />
           </div>
         </div>
 

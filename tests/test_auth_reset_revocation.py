@@ -27,6 +27,7 @@ from miramedia.auth.users import (
     UserManager,
     invalidate_auth_cache,
 )
+from tests.fakes.auth import MemoryUserDatabase
 
 
 @pytest.fixture(autouse=True)
@@ -55,6 +56,7 @@ def _make_user_manager(user: User) -> UserManager:
     manager = MagicMock(spec=UserManager)
     manager.parse_id = lambda user_id: uuid.UUID(str(user_id))
     manager.get = AsyncMock(return_value=user)
+    manager.user_db = MemoryUserDatabase()
     return manager
 
 

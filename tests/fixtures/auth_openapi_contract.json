@@ -966,7 +966,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserUpdate"
+                "$ref": "#/components/schemas/OwnUserUpdate"
               }
             }
           },
@@ -991,6 +991,12 @@
                     "summary": "A user with this email already exists.",
                     "value": {
                       "detail": "UPDATE_USER_EMAIL_ALREADY_EXISTS"
+                    }
+                  },
+                  "UPDATE_USER_INVALID_CURRENT_PASSWORD": {
+                    "summary": "A new email or password needs the current password.",
+                    "value": {
+                      "detail": "UPDATE_USER_INVALID_CURRENT_PASSWORD"
                     }
                   },
                   "UPDATE_USER_INVALID_PASSWORD": {
@@ -1189,6 +1195,16 @@
           "404": {
             "description": "The user does not exist."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "The change would leave no active administrator."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1339,6 +1355,16 @@
           },
           "404": {
             "description": "The user does not exist."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "The change would leave no active administrator."
           },
           "422": {
             "content": {
@@ -1967,6 +1993,80 @@
         "authorization_url"
       ],
       "title": "OAuth2AuthorizeResponse",
+      "type": "object"
+    },
+    "OwnUserUpdate": {
+      "description": "``PATCH /users/me``: a new email or password needs the current password.",
+      "properties": {
+        "current_password": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Current Password"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "format": "email",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Email"
+        },
+        "is_active": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Active"
+        },
+        "is_superuser": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Superuser"
+        },
+        "is_verified": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Verified"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Password"
+        }
+      },
+      "title": "OwnUserUpdate",
       "type": "object"
     },
     "SetupRequest": {

@@ -24,6 +24,7 @@ from miramedia.auth.users import (
 from miramedia.database import get_session
 from miramedia.events.bus import Event, EventBus
 from miramedia.main import app
+from tests.fakes.auth import MemoryUserDatabase
 
 _events_router = sys.modules["miramedia.events.router"]
 event_stream = _events_router.event_stream
@@ -235,7 +236,10 @@ async def test_stream_ends_so_a_disabled_user_is_refused(
     )
     override_dependency(get_session, lambda: AsyncMock())
     override_dependency(
-        get_user_manager, lambda: MagicMock(get=AsyncMock(return_value=user))
+        get_user_manager,
+        lambda: MagicMock(
+            get=AsyncMock(return_value=user), user_db=MemoryUserDatabase()
+        ),
     )
     token = await get_jwt_strategy().write_token(user)
 

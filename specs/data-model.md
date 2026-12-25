@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 47 application tables in the `public` schema |
-| Migrations | 34 revisions. The head is `f5a6b7c8d9e0`. |
+| Migrations | 35 revisions. The head is `9e3d71c4ab52`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -205,7 +205,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | [Watchlists](domains/watchlists.md) | `watchlist`, `watchlist_item` |
 | [Viewing sync](domains/viewing-sync.md) | `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine` |
 | [Subtitles](domains/subtitles.md) | `subtitle_record`, `arr_id_map` |
-| [Auth](domains/auth.md) | `user`, `oauth_account`, `user_api_tokens`, `auth_startup_migration` |
+| [Auth](domains/auth.md) | `user`, `oauth_account`, `revoked_session`, `user_api_tokens`, `auth_startup_migration` |
 | [Requests](domains/requests.md) | `media_request`, `seerr_request_action` |
 | [Encode](domains/encode.md) | `encode_job`, `encode_queue_state`, `encode_preview_run`, `encode_preview_item` |
 | [Prune](domains/prune.md) | `prune_run` |
@@ -980,7 +980,7 @@ A local account.
 - Model: `User` in `miramedia/auth/db.py`.
 - Primary key: `id`.
 - Foreign keys: None.
-- Unique: `email`. `UserDatabase.get_by_email` compares without case.
+- Unique: `email`, and `uq_user_email_lower` on `lower(email)`. Two accounts cannot have addresses that differ only in case.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -1006,9 +1006,22 @@ A link between a user and an external identity.
 |---|---|---|
 | `oauth_name` | varchar(100) | Provider key |
 | `account_id`, `account_email` | varchar(320) | Identity at the provider |
-| `access_token` | varchar(4096) | Provider token |
-| `refresh_token` | varchar(4096), null | Provider refresh token |
-| `expires_at` | integer, null | Token expiry as Unix time |
+
+The database does not hold provider tokens.
+
+### `revoked_session`
+
+A session that a logout ended before its expiry time.
+
+- Model: `RevokedSession` in `miramedia/auth/db.py`.
+- Primary key: `token_hash`.
+- Foreign keys: None.
+- Indexes: `expires_at`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `token_hash` | varchar(64) | SHA-256 of the session token. The database never holds the token itself. |
+| `expires_at` | timestamptz | The end of the session. A later logout deletes expired rows. |
 
 ### `user_api_tokens`
 
@@ -1486,7 +1499,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 31 | `e2f3a4b5c6d7` | Notification delivery health | Schema | Creates `notification_delivery_health`. |
 | 32 | `f4a5b6c7d8e9` | Import queue bootstrap | Schema | Creates `import_queue_bootstrap`, empty. |
 | 33 | `d1e2f3a4b5c6` | Replace taskiq with DBOS | Schema, data | Drops three taskiq tables. Replaces three old worker roles with `tasks`. Queued taskiq jobs are lost. |
-| 34 | `f5a6b7c8d9e0` | Nullable seeders | Schema | Makes `indexer_query_result.seeders` nullable and rebuilds the sort index with NULL last. Head. |
+| 34 | `f5a6b7c8d9e0` | Nullable seeders | Schema | Makes `indexer_query_result.seeders` nullable and rebuilds the sort index with NULL last. |
+| 35 | `9e3d71c4ab52` | Account security | Schema | Stops when two accounts have the same email address in different case. Adds `uq_user_email_lower` and `revoked_session`. Drops the provider token columns of `oauth_account`. Head. |
 
 ### Downgrade
 

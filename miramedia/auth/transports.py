@@ -143,5 +143,4 @@ class AuthenticationBackend:
         return await self.transport.get_login_response(token)
 
     async def logout(self) -> Response:
-        # Session JWTs stay valid until they expire; logout clears the cookie.
         return await self.transport.get_logout_response()

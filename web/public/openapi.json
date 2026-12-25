@@ -1138,7 +1138,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserUpdate"
+                "$ref": "#/components/schemas/OwnUserUpdate"
               }
             }
           },
@@ -1179,6 +1179,12 @@
                         "code": "UPDATE_USER_INVALID_PASSWORD",
                         "reason": "Password should beat least 3 characters"
                       }
+                    }
+                  },
+                  "UPDATE_USER_INVALID_CURRENT_PASSWORD": {
+                    "summary": "A new email or password needs the current password.",
+                    "value": {
+                      "detail": "UPDATE_USER_INVALID_CURRENT_PASSWORD"
                     }
                   }
                 }
@@ -1346,6 +1352,16 @@
             },
             "description": "Bad Request"
           },
+          "409": {
+            "description": "The change would leave no active administrator.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1395,6 +1411,16 @@
           },
           "404": {
             "description": "The user does not exist."
+          },
+          "409": {
+            "description": "The change would leave no active administrator.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -7009,7 +7035,7 @@
           "events"
         ],
         "summary": "Event Stream",
-        "description": "Long-lived SSE channel for dashboard state updates.\n\nEach client gets its own subscriber queue from the bus. We immediately\nemit a ``ready`` event so the browser knows the channel is live (and\nwe can wire up react-query invalidations on connection rather than\nwaiting for the first state change). ``ping`` keeps reverse proxies\nfrom closing the connection as idle.\n\n``db`` is the request-scoped session shared (FastAPI dependency cache)\nwith the ``current_active_user`` auth lookup. On an auth cache-miss that\nlookup leaves the connection ``idle in transaction``; held for the\nmulti-minute SSE lifetime it gets reaped by Postgres\n``idle_in_transaction_session_timeout`` and the ``get_session`` finalizer\ncommit then dies on a closed connection. We don't touch the DB while\nstreaming, so release the connection up front; the finalizer commit\nbecomes a clean no-op.",
+        "description": "Long-lived SSE channel for dashboard state updates.\n\nEach client gets its own subscriber queue from the bus. We immediately\nemit a ``ready`` event so the browser knows the channel is live (and\nwe can wire up react-query invalidations on connection rather than\nwaiting for the first state change). ``ping`` keeps reverse proxies\nfrom closing the connection as idle.\n\nThe stream ends after ``_MAX_STREAM_SECONDS``. The client connects again\nand passes the normal login check with its current credentials.\n\n``db`` is the request-scoped session shared (FastAPI dependency cache)\nwith the ``current_active_user`` auth lookup. On an auth cache-miss that\nlookup leaves the connection ``idle in transaction``; held for the\nmulti-minute SSE lifetime it gets reaped by Postgres\n``idle_in_transaction_session_timeout`` and the ``get_session`` finalizer\ncommit then dies on a closed connection. We don't touch the DB while\nstreaming, so release the connection up front; the finalizer commit\nbecomes a clean no-op.",
         "operationId": "event_stream_api_v1_events_stream_get",
         "responses": {
           "200": {
@@ -20290,6 +20316,80 @@
         "title": "OutsideScopeLabel",
         "description": "A stage this report does not explain. ``observed`` stays false."
       },
+      "OwnUserUpdate": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "email"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "is_superuser": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Superuser"
+          },
+          "is_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Verified"
+          },
+          "current_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Password"
+          }
+        },
+        "type": "object",
+        "title": "OwnUserUpdate",
+        "description": "``PATCH /users/me``: a new email or password needs the current password."
+      },
       "PaginatedImports": {
         "properties": {
           "items": {
@@ -24570,7 +24670,8 @@
         "required": [
           "direct_play",
           "container",
-          "hls_playlist_url"
+          "hls_playlist_url",
+          "transcode_busy"
         ],
         "title": "StreamProbeResponse"
       },

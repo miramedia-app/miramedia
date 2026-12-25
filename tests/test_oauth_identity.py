@@ -196,19 +196,13 @@ def test_reconcile_leaves_unprovable_legacy_when_display_renamed() -> None:
         id=uuid.uuid4(),
         account_id="sub-x",
         oauth_name=KEY_A,
-        access_token="token",
         account_email="user@example.com",
-        expires_at=None,
-        refresh_token=None,
     )
     legacy = SimpleNamespace(
         id=uuid.uuid4(),
         account_id="sub-x",
         oauth_name="OldDisplay",
-        access_token="token",
         account_email="user@example.com",
-        expires_at=None,
-        refresh_token=None,
     )
     user = SimpleNamespace(id=user_id, oauth_accounts=[canonical, legacy])
     user_db = AsyncMock()

@@ -71,10 +71,7 @@ import {
   usersPatchUser,
 } from "@/lib/api/gen/endpoints/users/users";
 import type { UserRead } from "@/lib/api/gen/models";
-
-function errorDetail(err: ApiError, fallback: string): string {
-  return typeof err.detail === "string" ? err.detail : fallback;
-}
+import { apiErrorDetail, conflictReason } from "@/lib/api/error-detail";
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return "Never";
@@ -125,7 +122,7 @@ export default function UsersPage() {
           });
         } catch (err) {
           if (!(err instanceof ApiError)) throw err;
-          toast.error(`Failed to create user: ${errorDetail(err, "Unknown error")}`);
+          toast.error(`Failed to create user: ${apiErrorDetail(err, "Unknown error")}`);
           return;
         }
         toast.success(`User ${newEmail} created successfully`);
@@ -186,6 +183,7 @@ export default function UsersPage() {
     const owns = () => editOpRef.current === op && editSessionRef.current === op.sessionId;
     const target = selectedUser;
     let saved = false;
+    let conflict: string | undefined;
     try {
       try {
         await usersPatchUser(target.id, {
@@ -196,11 +194,12 @@ export default function UsersPage() {
           ...(editEmail !== "" && { email: editEmail }),
         });
         saved = true;
-      } catch {
-        // HTTP or transport failure: reported below without exposing the error or the draft.
+      } catch (err) {
+        // Reported below without the raw error or the draft.
+        conflict = conflictReason(err);
       }
       if (!saved) {
-        if (owns()) toast.error(`Failed to update user ${target.email}`);
+        if (owns()) toast.error(`Failed to update user ${target.email}`, { description: conflict });
         return;
       }
       if (owns()) toast.success(`User ${target.email} updated successfully.`);
@@ -230,7 +229,9 @@ export default function UsersPage() {
       setUserToDelete(null);
     } catch (err) {
       if (!(err instanceof ApiError)) throw err;
-      toast.error(`Failed to delete user ${userToDelete.email}`);
+      toast.error(`Failed to delete user ${userToDelete.email}`, {
+        description: conflictReason(err),
+      });
     }
     await qc.invalidateQueries({ queryKey: ["users", "all"] });
   }
@@ -255,7 +256,7 @@ export default function UsersPage() {
         });
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
-        toast.error(`Invite failed: ${errorDetail(err, "")}`);
+        toast.error(`Invite failed: ${apiErrorDetail(err, "Unknown error")}`);
         return;
       }
       if (data.invite_email_sent) {

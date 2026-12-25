@@ -340,7 +340,7 @@ def test_known_provider_account_logs_in_without_joining_other_email(
         is_verified=True,
         is_superuser=True,
     )
-    account = user_db.attach_oauth_account(
+    user_db.attach_oauth_account(
         linked,
         oauth_name=KEY_DEFAULT,
         account_id="known-account",
@@ -356,7 +356,6 @@ def test_known_provider_account_logs_in_without_joining_other_email(
         )
 
     assert callback.status_code == 302
-    assert account.access_token == "access-token"
     assert len(linked.oauth_accounts) == 1
     assert linked.email == "linked@example.com"
     assert linked.is_verified is False

@@ -40,6 +40,7 @@ class _FakeUserManager:
     def __init__(self, user: User) -> None:
         self.user = user
         self.get_calls = 0
+        self.user_db = MemoryUserDatabase()
 
     def parse_id(self, user_id: str) -> uuid.UUID:
         return uuid.UUID(user_id)
@@ -139,7 +140,7 @@ def _session_token(*, user_id: uuid.UUID, iat: int, secret: str) -> str:
 def test_delete_user_invalidates_cached_session_tokens() -> None:
     db = _DeletingUserDatabase()
     target = db.add_local_user(email="delete-me@example.com")
-    other = db.add_local_user(email="other@example.com")
+    other = db.add_local_user(email="other@example.com", is_superuser=True)
     manager = UserManager(db)
     strategy = CachedJWTStrategy(secret=_TEST_SECRET, lifetime_seconds=3600)
 

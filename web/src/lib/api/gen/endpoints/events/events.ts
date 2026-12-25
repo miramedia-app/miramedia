@@ -23,6 +23,9 @@ export const getEventStreamUrl = () => {
  * waiting for the first state change). ``ping`` keeps reverse proxies
  * from closing the connection as idle.
  *
+ * The stream ends after ``_MAX_STREAM_SECONDS``. The client connects again
+ * and passes the normal login check with its current credentials.
+ *
  * ``db`` is the request-scoped session shared (FastAPI dependency cache)
  * with the ``current_active_user`` auth lookup. On an auth cache-miss that
  * lookup leaves the connection ``idle in transaction``; held for the

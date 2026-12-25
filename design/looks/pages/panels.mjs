@@ -57,6 +57,7 @@ const account = () => {
   return [card({ title: 'Account', desc: 'Update your account email and password', action: btn('Save', { v: 'secondary', icon: 'check', off: true }), body: [
     box('Email', 'Update your account email address', `<div class="fields" style="--n:2">${field('Current Email', input({ value: 'demo@film.test', off: true, label: 'Current Email' }))}${field('New Email', input({ placeholder: 'Leave empty to keep current email' }))}</div>`),
     box('Password', 'Update your account password', `<div class="fields" style="--n:2">${field('New Password', input({ placeholder: 'Enter new password', type: 'password' }))}${field('Confirm Password', input({ placeholder: 'Confirm new password', type: 'password' }))}</div>`),
+    box('Confirm the change', 'A new email or password needs your current password.', `<div class="fields" style="--n:2">${field('Current Password', input({ placeholder: 'Enter current password', type: 'password' }))}</div>`),
     box('Viewing activity', 'Clear watched status and playback progress. Your custom watchlists are not removed.', `<p>${btn('Delete', { v: 'danger', icon: 'trash-2', size: 'sm' })}</p>`),
   ] }),
   card({ title: 'API Tokens', desc: 'Personal access tokens for headless API use. Send as <code>Authorization: Bearer mm_…</code>. Choose scopes at creation — existing tokens without scopes no longer work after upgrade.', action: btn('Add Token', { v: 'outline', icon: 'plus', size: 'sm' }), body: [empty('No API tokens yet.')] })];

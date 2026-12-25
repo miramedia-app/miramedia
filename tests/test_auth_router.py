@@ -20,6 +20,7 @@ from miramedia.auth.token_scopes import (
     enforce_api_token_scopes,
     get_current_request,
 )
+from tests.fakes.auth import MemoryUserDatabase
 
 CREATE_TOKEN_PATH = "/api/v1/users/me/tokens"
 USERS_ME_PATH = "/api/v1/users/me"
@@ -155,6 +156,7 @@ def test_create_token_accepts_jwt_bearer() -> None:
         yield session
 
     manager = MagicMock(spec=UserManager)
+    manager.user_db = MemoryUserDatabase()
     manager.parse_id = lambda user_id: uuid.UUID(str(user_id))
     manager.get = AsyncMock(return_value=user)
 

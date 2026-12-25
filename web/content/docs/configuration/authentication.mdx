@@ -83,7 +83,16 @@ older version still has the default password `miramedia`, change it now under
 **My Account**.
 
 A password change or reset ends every session of that user and deletes the
-user's API tokens. Log in again with the new password.
+user's API tokens. Log in again with the new password. To change the own email
+or password, a user must enter the current password.
+
+MiraMedia does not store the access token or the refresh token of your OpenID
+Connect provider. An update deletes the tokens that an earlier version stored.
+
+Two accounts cannot have the same email address in different case. If an earlier
+version made such accounts, the update stops before it changes data. The log
+gives the addresses. Start the previous version, delete or change the extra
+accounts in **System → Users**, and update again.
 
 ## API tokens
 

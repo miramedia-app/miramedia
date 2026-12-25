@@ -55,6 +55,7 @@ def _sync(
     user = db.add_local_user(
         email="u@example.com", is_verified=True, is_superuser=is_superuser
     )
+    db.add_local_user(email="other-admin@example.com", is_superuser=True)
     oidc = OpenIdConfig(admin_groups=admin_groups)
     result = asyncio.run(
         sync_superuser_from_groups(UserManager(db), user, claims, oidc)
