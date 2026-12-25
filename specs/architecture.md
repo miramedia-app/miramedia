@@ -68,7 +68,7 @@ The browser speaks HTTP to the API process only. The API process sends live upda
 | Dedicated scheduler | `scripts/startup.sh` with role `scheduler` | The same workers as the embedded scheduler, with no HTTP server |
 | PostgreSQL | `postgres:17-alpine` image | Application tables and the `dbos` schema |
 
-`MIRAMEDIA_WEB_WORKERS` sets the number of API workers. The default is 1. When there is more than one worker, a PostgreSQL advisory lock lets only one of them run the scheduler. `MIRAMEDIA_SCHEDULER_DISABLED=true` stops the embedded scheduler in every API worker. Use it with the dedicated scheduler. See [background jobs](background-jobs.md#leadership).
+`MIRAMEDIA_WEB_WORKERS` sets the number of API workers. The default is 1, and 1 is the only supported number, because each worker starts its own native torrent session and login cache. The startup script writes a warning for a higher number. When there is more than one worker, a PostgreSQL advisory lock lets only one of them run the scheduler. `MIRAMEDIA_SCHEDULER_DISABLED=true` stops the embedded scheduler in every API worker. Use it with the dedicated scheduler. See [background jobs](background-jobs.md#leadership).
 
 ### Containers
 
@@ -513,7 +513,6 @@ Stale text:
 - `web/content/docs/advanced-features/url-prefix.mdx` says that the container health check uses the prefix. `Dockerfile` calls the path without the prefix.
 - `docker-compose.yaml` names `MIRAMEDIA_MEM_LIMIT` in a comment, but the limit is a fixed value.
 - `.env.example` names `/metrics`. The code serves `/api/v1/metrics`.
-- `scripts/startup.sh` warns that tasks run once for each API worker. The leadership lock prevents this.
 - `Dockerfile` and `web/content/docs/contributing-to-miramedia/developer-guide.mdx` describe a generated documentation folder that the build no longer writes.
 
 Missing tests:

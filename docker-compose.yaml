@@ -77,17 +77,15 @@ services:
       db:
         condition: service_healthy
 
-  # OPTIONAL — dedicated scheduler service for multi-worker API.
+  # OPTIONAL — dedicated scheduler service.
   #
-  # Single-host NAS deployments should stay on MIRAMEDIA_WEB_WORKERS=1
-  # with the scheduler running in-process (the default). This sidecar is
-  # only needed on bigger hosts where you want N uvicorn workers handling
-  # HTTP traffic.
+  # The scheduler runs inside the API by default, and most installs should
+  # keep that. This second container keeps long jobs out of the API process.
+  # Keep MIRAMEDIA_WEB_WORKERS=1 in both.
   #
   # To enable:
   #   1. Add to the api service environment:
-  #        - MIRAMEDIA_WEB_WORKERS=4               # tune to nproc / 2
-  #        - MIRAMEDIA_SCHEDULER_DISABLED=true     # API workers don't own the broker
+  #        - MIRAMEDIA_SCHEDULER_DISABLED=true
   #   2. Uncomment the block below. It uses the same image via startup.sh
   #      scheduler (config prep, permissions, unprivileged entrypoint). No HTTP
   #      server and no port 8000 — the API service still terminates HTTP.

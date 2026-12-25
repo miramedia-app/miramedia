@@ -27,6 +27,12 @@ class MediaAddQueued(ResponseModel):
     external_id: str
 
 
+class MediaLibrary(ResponseModel):
+    """A configured library, without its path on the server."""
+
+    name: str
+
+
 class LibraryMoveResult(ResponseModel):
     """Result of moving a title's directory to another library."""
 

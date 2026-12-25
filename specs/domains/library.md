@@ -601,7 +601,7 @@ The API returns status 404 for an unknown title, season, or episode, unless this
 | GET | `/api/v1/shows` | User | List shows with filters, sort, and pages. |
 | POST | `/api/v1/shows` | Add rule | Add a show. Returns status 202. |
 | GET | `/api/v1/shows/facets` | User | Get filter values. |
-| GET | `/api/v1/shows/libraries` | User | Get the show libraries. |
+| GET | `/api/v1/shows/libraries` | User | Get the names of the show libraries. |
 | GET | `/api/v1/shows/recommended` | User | Get recommended shows. |
 | GET | `/api/v1/shows/search` | User | Search the metadata providers. |
 | GET | `/api/v1/shows/{show_id}` | User | Get one show with seasons and episodes. |
@@ -639,7 +639,7 @@ The API returns status 404 for an unknown title, season, or episode, unless this
 | GET | `/api/v1/movies` | User, or an API token with `library:read` | List movies with filters, sort, and pages. |
 | POST | `/api/v1/movies` | Add rule | Add a movie. Returns status 201. |
 | GET | `/api/v1/movies/facets` | User | Get filter values. |
-| GET | `/api/v1/movies/libraries` | User | Get the movie libraries. |
+| GET | `/api/v1/movies/libraries` | User | Get the names of the movie libraries. |
 | GET | `/api/v1/movies/lookup/{imdb_id}` | User | Get the overview, rating, and year for a search result. |
 | GET | `/api/v1/movies/recommended` | User | Get recommended movies. |
 | GET | `/api/v1/movies/search` | User | Search the metadata providers. |

@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import ARRAY, Text
 from sqlalchemy.dialects import postgresql
@@ -207,7 +208,7 @@ def test_page_rows_map_in_statement_order() -> None:
 def imports_client(
     override_dependency: Callable[[Callable, object], None],
 ) -> Callable[..., tuple[TestClient, list[_RecordingSession]]]:
-    from miramedia.auth.users import current_active_user
+    from miramedia.auth.users import current_active_user, current_superuser
     from miramedia.imports.dependencies import get_imports_service
     from miramedia.main import app
 
@@ -229,7 +230,13 @@ def imports_client(
                 movie_service=MagicMock(),
             )
 
+        async def superuser_only() -> Any:
+            if not superuser:
+                raise HTTPException(status_code=403)
+            return await user()
+
         override_dependency(current_active_user, user)
+        override_dependency(current_superuser, superuser_only)
         override_dependency(get_imports_service, service)
         return TestClient(app, raise_server_exceptions=False), sessions
 
@@ -278,7 +285,7 @@ def test_route_validates_raw_query_length(
     status: int,
     needle: str | None,
 ) -> None:
-    client, sessions = imports_client(superuser=False)
+    client, sessions = imports_client(superuser=True)
     params = {"tab": "all"} if q is None else {"tab": "all", "q": q}
     response = client.get("/api/v1/imports", params=params)
     client.close()
@@ -296,21 +303,14 @@ def test_route_validates_raw_query_length(
         assert params_bound["strpos_1"] == needle
 
 
-@pytest.mark.parametrize("superuser", [False, True])
-def test_route_derives_integrity_visibility_from_role_only(
+def test_list_is_for_superusers_only(
     imports_client: Callable[..., tuple[TestClient, list[_RecordingSession]]],
-    superuser: bool,
 ) -> None:
-    client, sessions = imports_client(superuser=superuser)
-    response = client.get(
-        "/api/v1/imports",
-        params={"tab": "review", "q": "x", "include_integrity": "true"},
-    )
+    client, sessions = imports_client(superuser=False)
+    response = client.get("/api/v1/imports")
     client.close()
-    assert response.status_code == 200
-    (db,) = sessions
-    sql, _ = _compiled(db)
-    assert ("kind !=" in sql) is not superuser
+    assert response.status_code == 403
+    assert all(not db.statements for db in sessions)
 
 
 # ---- migration ---------------------------------------------------------------

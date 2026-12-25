@@ -947,7 +947,7 @@ Column "Example" shows whether the variable is in `.env.example`.
 | `DATABASE_URL` | not set | Database URL for migrations and for `scripts/migration_head_audit.py`. The running app uses `[database]`. | No |
 | `MIRAMEDIA_LOG_LEVEL` | `INFO` | Log level of the app. | Yes |
 | `MIRAMEDIA_LOG_FILE` | `/app/config/miramedia.log` | Path of the log file. | Yes |
-| `MIRAMEDIA_WEB_WORKERS` | `1` | Number of web worker processes. The limits for login, password reset, registration, and verification are divided by it. | Yes |
+| `MIRAMEDIA_WEB_WORKERS` | `1` | Number of web worker processes. Only 1 is supported. The limits for login, password reset, registration, and verification are divided by it. | Yes |
 | `MIRAMEDIA_SCHEDULER_DISABLED` | `false` | `true` stops the scheduler in this process. Use it with a separate scheduler container. | Yes |
 | `MIRAMEDIA_EVENT_BRIDGE_DISABLED` | `false` | `true` stops the PostgreSQL event bridge between processes. | Yes |
 

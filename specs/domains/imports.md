@@ -650,7 +650,7 @@ All routes are in `miramedia/imports/router.py`. "User" is any active user. "Sup
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/imports` | User | One page of a tab |
+| GET | `/api/v1/imports` | Superuser | One page of a tab |
 | GET | `/api/v1/imports/counts` | User | Counts for the tabs and the import progress |
 | POST | `/api/v1/imports/resolve` | Superuser | Queue an import or a retry. Returns 202. |
 | POST | `/api/v1/imports/ignore` | Superuser | Remove a torrent or ignore a folder |
@@ -815,8 +815,8 @@ The shared rules are in [security](../security.md).
 - Discovery refuses links and paths outside the source folder. This stops a release from importing a file of the host.
 - A scan import accepts a path from the client. The server resolves the path and compares it with the library roots of the media type. The job repeats the check, because the path can change after the request.
 - The claim token comes from the server. The public API never accepts it.
-- All changes need a superuser. The list, the counts, and the scan state need an active user.
-- Integrity rows are visible only to superusers. The filter is in the SQL query, so the totals do not show them to other users.
+- All changes and the list need a superuser, because the rows contain folder paths of the server. The counts and the scan state need an active user.
+- The counts for other users do not include integrity rows. The filter is in the SQL query.
 - The media probe in `miramedia/torrents/mediainfo.py` gives the path to `ffprobe` with the `file:` prefix.
 
 ## Tests

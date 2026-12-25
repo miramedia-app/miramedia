@@ -1,6 +1,6 @@
 ---
 title: Performance Tuning
-description: "Sizing, multi-worker deployments, observability, and the indexes that keep large libraries fast."
+description: "Sizing, the dedicated scheduler, observability, and the indexes that keep large libraries fast."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -22,29 +22,32 @@ small NAS, raise it on bigger hardware.
 | 500–5k       | 4 GB       | 30                       | 6                                 | 8                                   |
 | 5k+          | 8 GB+      | 40                       | 4                                 | 6                                   |
 
-## Multi-worker API
+## Number of API workers
 
-A single Uvicorn worker is the default and is right for most installs. To run
-several worker processes:
+One API worker is the supported mode. Keep `MIRAMEDIA_WEB_WORKERS=1`, which is
+the default. The workers of one API do not share all state:
 
-1. Set `MIRAMEDIA_WEB_WORKERS=N` on the API service.
-2. Set `MIRAMEDIA_SCHEDULER_DISABLED=true` on the API workers so they do not
-   each run the scheduler.
-3. Run the scheduler in a dedicated sidecar with the same image:
-   `/app/startup.sh scheduler` (see the commented `miramedia-scheduler` block in
-   `docker-compose.yaml`). The API runs migrations; start the scheduler only
-   after the API healthcheck passes. On upgrades, stop the old scheduler first,
-   upgrade the API and wait for health, then start the scheduler at the same
-   version.
-4. The Postgres event bridge powers SSE across workers and is enabled by
-   default — leave `MIRAMEDIA_EVENT_BRIDGE_DISABLED` unset.
+- Each worker starts its own native torrent client. The clients use the same
+  port and the same resume folder.
+- Each worker keeps recent logins for a short time. A session that you revoke in
+  one worker can stay valid in another worker for that time.
+- Each worker needs its own memory and database connections.
 
-<Callout type="warn">
+The concurrency settings above are the correct way to get more speed.
 
-On a NAS keep `MIRAMEDIA_WEB_WORKERS=1`. Extra workers multiply memory and DB
-connections; the concurrency tunables get you further on small hardware.
+## Dedicated scheduler
 
-</Callout>
+You can move the background jobs to a second container with the same image. This
+keeps long jobs out of the API process.
+
+1. Set `MIRAMEDIA_SCHEDULER_DISABLED=true` on the API service.
+2. Run the scheduler with `/app/startup.sh scheduler` (see the commented
+   `miramedia-scheduler` block in `docker-compose.yaml`).
+3. The API runs the migrations. Start the scheduler only after the API health
+   check passes. On an upgrade, stop the old scheduler first, upgrade the API and
+   wait for its health, then start the scheduler at the same version.
+4. The PostgreSQL event bridge sends events between the two processes. Do not set
+   `MIRAMEDIA_EVENT_BRIDGE_DISABLED`.
 
 ## Migrations
 
@@ -65,7 +68,7 @@ waiting for a column error on a hot path.
 ## Observability
 
 Open **System → Status → Database** to check active connections and pool
-usage before you change the number of workers.
+usage before you change the pool size or the concurrency settings.
 
 ![PostgreSQL status with database size, connections, pools, and table sizes](../../screenshots/database.png)
 
