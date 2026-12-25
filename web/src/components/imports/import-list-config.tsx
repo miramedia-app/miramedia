@@ -6,7 +6,7 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { MetaPill, TypePill } from "@/components/ui/type-pill";
 import { MatchConfidencePill } from "@/components/match-confidence-pill";
 import type { ColumnDef, FacetDef, GroupByDef, MobileAction } from "@/components/data-list";
-import { cn, getTorrentStatusString, qualityToString } from "@/lib/utils";
+import { cn, getTorrentStatusString } from "@/lib/utils";
 import {
   BUCKET_ORDER,
   KIND_LABELS,

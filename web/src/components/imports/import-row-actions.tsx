@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, EllipsisVertical, LoaderCircle, Pencil, RotateCcw, Trash2, X } from "lucide-react";
+import { EllipsisVertical, LoaderCircle, Pencil, RotateCcw, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
