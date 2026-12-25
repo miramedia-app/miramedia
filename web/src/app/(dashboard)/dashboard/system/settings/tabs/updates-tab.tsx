@@ -11,6 +11,19 @@ import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 import { getUpdates, triggerCheck } from "@/lib/api/gen/endpoints/system/system";
 
+/** Only a check that found a release can say that this version is the latest. */
+export function updateStatusText(info: AnyObj): string {
+  if (!info.enabled) return "Update checks are off.";
+  if (!info.latest_version) {
+    const found = info.last_success_at as string | null;
+    const last = found
+      ? `The last successful check was at ${new Date(found).toLocaleString()}.`
+      : "No check was successful since the last start.";
+    return `It is not known if an update is available. ${last} See the log for the cause.`;
+  }
+  return "You are on the latest version.";
+}
+
 export function UpdatesTab({
   updates,
   setUpdatesPath,
@@ -101,16 +114,17 @@ export function UpdatesTab({
                   </p>
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">You are on the latest version.</p>
+                <p className="text-xs text-muted-foreground">{updateStatusText(info)}</p>
               )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
                   onClick={async () => {
                     try {
-                      await triggerCheck();
+                      const checked = await triggerCheck();
                       await qc.invalidateQueries({ queryKey: ["system", "updates"] });
-                      toast.success("Update check complete");
+                      if (checked.latest_version) toast.success("Update check complete");
+                      else toast.error(updateStatusText({ ...checked }));
                     } catch {
                       toast.error("Update check failed");
                     }

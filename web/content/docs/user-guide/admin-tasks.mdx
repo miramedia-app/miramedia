@@ -243,7 +243,7 @@ audit time."**) plus **Integrity audit on/off · interval Nh**.
 ![Storage status with library space, file health counts, and imported titles](../../screenshots/storage.png)
 
 File list columns: **Title**, **Type** (Show / Movie), **State**,
-**Quality**. Search: **"Search titles…"**. Facets: **State** (Corrupt, Not
+**Quality**. Search: **"Search titles or episodes…"**. Facets: **State** (Corrupt, Not
 hashed, Orphaned, Pending, Healthy) and **Type** (Show, Movie). Pagination:
 20 / 50 / 100 (default 50). Empty: **"No matching files"**. Row states can
 also include **Missing** and **Inaccessible**.
@@ -358,14 +358,13 @@ or on the selection. Native encoding is off by default; see
 
 Paginated activity-log viewer over the database-backed `miramedia.*` log,
 written by a background handler — the fastest place to diagnose issues without
-shell access. Filter by **level**, **module**, **search text**, and **date
-range**, and optionally **group by** level or module.
+shell access. Filter by **level**, **module**, and **search text**, and optionally **group by** level or module.
 
 ![System logs with timestamps, levels, modules, and messages](../../screenshots/logs.png)
 
-- **Follow** — toggles a 3-second auto-refresh to tail new records live.
+- **Tail** — toggles a 3-second auto-refresh to tail new records live.
 - **Export** — downloads the current filtered view as newline-delimited JSON.
-- **Clear all** — deletes every stored entry (confirm dialog).
+- **Clear** — deletes every stored entry (confirm dialog).
 - Captures `INFO`+ in production, or `DEBUG`+ when development mode is on. Rows
   older than `misc.log_retention_days` (default 30) are pruned daily at 03:00 UTC.
 

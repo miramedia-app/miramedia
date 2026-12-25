@@ -190,7 +190,7 @@ The keys `preferred_quality`, `preferred_codec`, `accepted_qualities`, and `acce
 | `frontend_url` | URL | `"http://localhost:8000/"` | Public URL of the app. Used for links in email, for the OpenID Connect redirect, and for the automatic `cookie_secure` value. | [auth](domains/auth.md) |
 | `cors_urls` | list of strings | `[]` | Origins that the CORS middleware allows. Read at import of `miramedia/main.py` only. | [security](security.md) |
 | `trusted_proxy_hosts` | list of strings or string | `["127.0.0.1", "::1"]` | Hosts and networks that can set `X-Forwarded-*` headers. `"*"` trusts all. Read at import of `miramedia/main.py` only. | [security](security.md) |
-| `development` | boolean | `false` | Forces the DEBUG log level at startup and stops the report of available updates. | [system](domains/system.md) |
+| `development` | boolean | `false` | Forces the DEBUG log level and stops the report of available updates. | [system](domains/system.md) |
 | `timezone` | string | `""` | IANA zone for air dates and the upcoming window. An empty value uses the process zone (`TZ`). | [library](domains/library.md) |
 | `continuous_download` | boolean | `true` | Global default for automatic download. A show or a movie can override it. | [downloads](domains/downloads.md) |
 | `quality_upgrades` | boolean | `false` | Lets automatic download fetch a better resolution of a movie that already has a file. | [downloads](domains/downloads.md) |
@@ -1092,10 +1092,8 @@ These keys set a job schedule. See [background jobs](background-jobs.md).
 |---|---|
 | `[database]`, `auth.token_secret` | Not editable at run time. Change the file or the environment and restart. |
 | All environment variables | Restart. |
-| `misc.cors_urls`, `misc.trusted_proxy_hosts`, `misc.metrics_public` | Read when `miramedia/main.py` is imported, before the overrides load. An override has no effect, also not after a restart. Use the file or the environment. |
-| `misc.development` | The log level changes only at startup. The update check reads the new value at once. |
+| `misc.cors_urls`, `misc.trusted_proxy_hosts` | Read when `miramedia/main.py` is imported, before the overrides load. An override has no effect, also not after a restart. Use the file or the environment. |
 | `[torrents.native]` limits and port, `misc.torrent_directory` for resume data | The native client is made one time in each process. Restart after a change. |
-| `updates.cache_ttl_seconds` | Read when the update service is made. Restart after a change. |
 | `misc.show_libraries`, `misc.movie_libraries` for the library watcher | The watcher starts only when one of the lists has an entry. It reads them one time. Restart after you add the first entry. |
 
 All other editable keys apply at run time.
@@ -1269,7 +1267,7 @@ See [security](security.md).
 
 Defects:
 
-- `miramedia/main.py`: overrides of `misc.cors_urls`, `misc.trusted_proxy_hosts`, and `misc.metrics_public` are saved but have no effect. The settings page lets the user edit the CORS origins and says that changes apply without a restart.
+- `miramedia/main.py`: overrides of `misc.cors_urls` and `misc.trusted_proxy_hosts` are saved but have no effect. The settings page lets the user edit the CORS origins and says that changes apply without a restart.
 - `miramedia/torrents/backends/native.py`: the native client keeps the old port, limits, and resume folder until a restart.
 - `miramedia/torrents/config.py`: the code default `localhost` for `torrents.sabnzbd.host` has no scheme, so the SABnzbd client refuses it.
 - Many numbers have no limits. `misc.log_retention_days = -5`, and `imports.auto_import_min_confidence = 5` are accepted. The settings page sends 0 for an empty number field.

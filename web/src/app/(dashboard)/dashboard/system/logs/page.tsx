@@ -652,7 +652,7 @@ function LogsPageInner() {
                 <DrawerHeader className="text-left">
                   <DrawerTitle>Filter logs</DrawerTitle>
                   <DrawerDescription className="sr-only">
-                    Choose a minimum level and grouping
+                    Choose a level and grouping
                   </DrawerDescription>
                 </DrawerHeader>
                 <div className="flex flex-col gap-5 overflow-y-auto px-4 pb-4">

@@ -5,7 +5,6 @@ import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
 
 import anyio
 import uvicorn
@@ -65,7 +64,7 @@ from miramedia.auth.users import (
     bearer_auth_backend,
     cookie_auth_backend,
     current_active_user,
-    current_superuser,
+    require_metrics_access,
 )
 from miramedia.config import MiraMediaConfig
 from miramedia.core.security_headers import (
@@ -573,14 +572,14 @@ app.include_router(radarr_shim_legacy_router)
 # Default: deny — only superusers may scrape. Set misc.metrics_public=true
 # to allow unauthenticated access (useful when Prometheus has no credentials
 # and the endpoint is firewalled from end-users).
-_metrics_kwargs: dict[str, Any] = {}
-if not config.misc.metrics_public:
-    _metrics_kwargs["dependencies"] = [Depends(current_superuser)]
 Instrumentator(
     excluded_handlers=["/api/v1/health", "/api/v1/metrics", "/api/v1/events/stream"],
     should_group_status_codes=True,
 ).instrument(app).expose(
-    app, endpoint="/api/v1/metrics", include_in_schema=False, **_metrics_kwargs
+    app,
+    endpoint="/api/v1/metrics",
+    include_in_schema=False,
+    dependencies=[Depends(require_metrics_access)],
 )
 
 app.include_router(api_app)

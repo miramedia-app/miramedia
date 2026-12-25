@@ -15054,30 +15054,6 @@
               }
             ],
             "title": "Queued"
-          },
-          "schedule_created_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Schedule Created At"
-          },
-          "schedule_updated_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Schedule Updated At"
           }
         },
         "type": "object",
@@ -15086,9 +15062,7 @@
           "display_name",
           "broker",
           "cron",
-          "queued",
-          "schedule_created_at",
-          "schedule_updated_at"
+          "queued"
         ],
         "title": "DiagnosticsScheduledTask"
       },
@@ -27367,6 +27341,18 @@
             ],
             "title": "Last Checked At"
           },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
           "repo": {
             "type": "string",
             "title": "Repo"
@@ -27382,6 +27368,7 @@
           "release_notes",
           "published_at",
           "last_checked_at",
+          "last_success_at",
           "repo"
         ],
         "title": "UpdateInfo"

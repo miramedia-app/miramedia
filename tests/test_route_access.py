@@ -21,6 +21,8 @@ GUARDS = {
     users.current_user_allow_unverified,
     users.current_superuser_allow_unverified,
     require_shim_api_key,
+    # Public only when the owner sets `misc.metrics_public`.
+    users.require_metrics_access,
 }
 
 # Review the reason before you add a route: each one answers without an account.

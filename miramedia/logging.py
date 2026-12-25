@@ -109,7 +109,6 @@ LOGGING_CONFIG = {
     "filters": {
         "correlation_id": {
             "()": "asgi_correlation_id.CorrelationIdFilter",
-            "uuid_length": 32,
             "default_value": "-",
         },
         "url_redaction": {"()": UrlRedactionFilter},
@@ -154,6 +153,12 @@ LOGGING_CONFIG = {
         "uvicorn": {"handlers": ["console", "file"], "level": "DEBUG"},
         "uvicorn.access": {"handlers": ["console", "file"], "level": "DEBUG"},
         "fastapi": {"handlers": ["console", "file"], "level": "DEBUG"},
+        # DBOS adds an own console handler when this logger has none.
+        "dbos": {
+            "handlers": ["console", "file"],
+            "level": "WARNING",
+            "propagate": False,
+        },
     },
 }
 
@@ -263,7 +268,6 @@ def setup_logging() -> None:
     logging.getLogger("requests").setLevel(logging.WARNING)
     logging.getLogger("transmission_rpc").setLevel(logging.WARNING)
     logging.getLogger("qbittorrentapi").setLevel(logging.WARNING)
-    logging.getLogger("dbos").setLevel(logging.WARNING)
     # Protocol byte-trace spam: websockets keepalive PING/PONG (~every 2s) and
     # httpcore2 connection traces carry zero app-diagnostic value. They stay
     # silent at INFO, but development mode lowers the root to DEBUG and unleashes
@@ -280,30 +284,19 @@ def setup_logging() -> None:
 
 
 def apply_development_log_level(development: bool) -> None:
-    """Force DEBUG end-to-end when development mode is on.
+    """Record DEBUG messages in development mode, and the usual level without it.
 
-    The root logger level gates records *before* any handler sees them, so
-    source loggers (``miramedia.*``, which set no level of their own) inherit
-    the root level — INFO by default. A DEBUG-capable handler is therefore
-    inert unless the root level is also lowered.
-
-    The ``development`` toggle is meant to mean "more logs", but on its own it
-    only set the DB handler's capture level — records never reached it. Call
-    this after DB config overrides are applied at startup: the UI toggle lands
-    as a DB override *after* ``setup_logging`` + ``attach_db_handler`` have run
-    with the boot-time env value, and even a ``config.toml`` toggle never
-    touched the root level. ``MIRAMEDIA_LOG_LEVEL`` still wins when it's
-    already DEBUG; this only ever lowers, never raises.
+    The root logger level gates records before any handler sees them, and the
+    handler of the activity log has an own level, so both must change.
+    ``MIRAMEDIA_LOG_LEVEL=DEBUG`` keeps the root level at DEBUG.
     """
-    if not development:
-        return
+    from miramedia.logs.handler import DatabaseLogHandler
+
     root_logger = logging.getLogger()
-    root_logger.setLevel(logging.DEBUG)
+    root_logger.setLevel(logging.DEBUG if development else LOG_LEVEL)
     for handler in root_logger.handlers:
-        # console/file carry no explicit level (gated by root). The DB handler
-        # attaches at INFO when development read false at boot — lower it too.
-        if handler.level > logging.DEBUG:
-            handler.setLevel(logging.DEBUG)
+        if isinstance(handler, DatabaseLogHandler):
+            handler.setLevel(logging.DEBUG if development else logging.INFO)
 
 
 def attach_db_handler() -> None:

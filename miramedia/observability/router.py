@@ -92,15 +92,18 @@ _histograms: dict[str, Histogram] = {
 # / reverse proxy remains the primary defense against abuse.
 _RATE_LIMIT_PER_MIN = int(os.getenv("MIRAMEDIA_VITALS_RATE_LIMIT_PER_MIN", "60"))
 _RATE_WINDOW_S = 60
-_rate_counts: TTLCache[str, int] = TTLCache(maxsize=4096, ttl=_RATE_WINDOW_S)
+# The count is in a list, because a new value would start the window again.
+_rate_counts: TTLCache[str, list[int]] = TTLCache(maxsize=4096, ttl=_RATE_WINDOW_S)
 
 
 def _check_rate(request: Request) -> None:
     ip = request.client.host if request.client else "unknown"
-    current = _rate_counts.get(ip, 0)
-    if current >= _RATE_LIMIT_PER_MIN:
+    count = _rate_counts.get(ip)
+    if count is None:
+        count = _rate_counts[ip] = [0]
+    if count[0] >= _RATE_LIMIT_PER_MIN:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS)
-    _rate_counts[ip] = current + 1
+    count[0] += 1
 
 
 @router.post("/vitals", status_code=204)

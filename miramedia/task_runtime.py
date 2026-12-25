@@ -325,6 +325,7 @@ def _dbos_config() -> DBOSConfig:
         application_version=TASK_RUNTIME_VERSION,
         serializer=_SERIALIZER,
         run_migrations=False,
+        log_level="WARNING",
     )
 
 

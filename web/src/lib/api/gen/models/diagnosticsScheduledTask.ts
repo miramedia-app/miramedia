@@ -12,6 +12,4 @@ export interface DiagnosticsScheduledTask {
   broker: DiagnosticsScheduledTaskBroker;
   cron: string | null;
   queued: number | null;
-  schedule_created_at: string | null;
-  schedule_updated_at: string | null;
 }
