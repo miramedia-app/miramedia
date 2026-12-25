@@ -191,7 +191,7 @@ them from inside the container.
 | `miramedia/playback/` | Playback progress, continue watching, watch state | `/api/v1/playback/` |
 | `miramedia/encode/` | Native ffmpeg library encode queue and previews | `/api/v1/encode/` |
 | `miramedia/prune/` | Library expiry preview and file deletion | `/api/v1/prune/` |
-| `miramedia/viewing_sync/` | Jellyfin viewing-state dry-run sync. Scheduler task composes the service; dry-run does not apply playback mutations. No HTTP router or admin UI. | - |
+| `miramedia/viewing_sync/` | Jellyfin viewing-state sync. Stores proposals and, when the write options are on, saves positions and watched states through the playback service. Never writes to Jellyfin. | `/api/v1/viewing-sync` |
 | `miramedia/watchlists/` | Watchlists, watch next, custom lists, upcoming library view | `/api/v1/watchlists/` |
 | `miramedia/events/` | Server-sent events for live dashboard updates | `/api/v1/events/` |
 | `miramedia/requests/` | Media request system (native + Seerr composite, optional) | `/api/v1/requests/` |

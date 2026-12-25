@@ -35,6 +35,9 @@ from miramedia.auth.oidc_client import OIDCConfigurationError, OpenID
 from miramedia.core.schemas import ResponseModel
 from miramedia.notifications.utils import open_smtp
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdApiError, SabnzbdHttpClient
+from miramedia.viewing_sync.config import JellyfinViewingSyncConfig
+from miramedia.viewing_sync.jellyfin.client import JellyfinClient, JellyfinError
+from miramedia.viewing_sync.redact import redact_secret_text
 
 log = logging.getLogger(__name__)
 
@@ -540,6 +543,24 @@ def test_seerr(cfg: SeerrTestConfig) -> IntegrationTestResult:
         return _err(_request_failure_message("Seerr", exc), started)
 
 
+def test_jellyfin(cfg: JellyfinViewingSyncConfig) -> IntegrationTestResult:
+    started = time.monotonic()
+    try:
+        with JellyfinClient(
+            url=cfg.url,
+            api_key=cfg.api_key,
+            timeout_seconds=DEFAULT_TIMEOUT,
+            allow_private_network=cfg.allow_private_network,
+            allow_insecure_transport=cfg.allow_insecure_transport,
+        ) as client:
+            users = client.list_users()
+    except JellyfinError as exc:
+        return _err(redact_secret_text(str(exc), api_key=cfg.api_key), started)
+    except ValueError:
+        return _err("The server did not answer as a Jellyfin server.", started)
+    return _ok(f"Jellyfin reachable, {len(users)} users", started)
+
+
 def test_oidc(cfg: OidcTestConfig) -> IntegrationTestResult:
     endpoint = str(cfg.configuration_endpoint)
     if not endpoint or endpoint == "http://localhost/":
@@ -574,6 +595,7 @@ INTEGRATION_EFFECTIVE_PATHS: dict[str, tuple[str, ...]] = {
     "ntfy": ("notifications", "ntfy"),
     "pushover": ("notifications", "pushover"),
     "seerr": ("requests", "seerr"),
+    "jellyfin": ("viewing_sync", "jellyfin"),
     "oidc": ("auth", "openid_connect"),
 }
 
@@ -589,6 +611,7 @@ HANDLERS: dict[str, tuple[type[BaseModel], Any]] = {
     "ntfy": (UrlTestConfig, test_ntfy),
     "pushover": (PushoverTestConfig, test_pushover),
     "seerr": (SeerrTestConfig, test_seerr),
+    "jellyfin": (JellyfinViewingSyncConfig, test_jellyfin),
     "oidc": (OidcTestConfig, test_oidc),
 }
 

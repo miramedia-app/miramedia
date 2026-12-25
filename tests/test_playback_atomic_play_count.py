@@ -442,10 +442,10 @@ def test_helpers_do_not_commit_or_lock_again() -> None:
         assert locks == before
         assert session.commits == 0
 
-    async def increment(*args: object) -> None:
+    async def increment(*args: object, **kwargs: object) -> None:
         assert session.commits == 0
         before = locks
-        await original_increment(*args)  # type: ignore[arg-type]
+        await original_increment(*args, **kwargs)  # type: ignore[arg-type]
         assert locks == before
         assert session.commits == 0
 

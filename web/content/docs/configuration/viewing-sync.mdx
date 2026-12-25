@@ -1,116 +1,141 @@
 ---
 title: Viewing sync
-description: "Jellyfin viewing-state dry-run: manual user map, per-user cursors, proposals, and how to turn it off."
+description: "Read what your users played in Jellyfin, review the result, and import positions and watched titles."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Viewing sync is an **opt-in dry-run** pilot. When enabled, MiraMedia reads
-Jellyfin play state for **manually mapped** users, compares it to local
-playback, and **stores proposals and quarantines**. It does **not** write
-Continue Watching, progress, or watched flags.
+Viewing sync reads what your users played in Jellyfin. It finds the same
+titles in your MiraMedia library and stores a **proposal** for each play. It is
+off by default. When it is on, it still changes nothing until you also turn on
+a write option.
 
-There is no viewing-sync page and no Settings tab. Edit `[viewing_sync]` in
-`config.toml` (or `MIRAMEDIA_VIEWING_SYNC__*`) and restart after file edits.
+MiraMedia never writes to Jellyfin.
+
+![Viewing Sync settings with the write options, the Jellyfin connection, and the users](../../screenshots/viewing-sync.png)
+
+## Set it up
+
+1. In Jellyfin, open **Dashboard → API Keys** and create a key.
+2. In MiraMedia, open **System → Settings → Viewing Sync**.
+3. Enter the URL and the API key. Select **Test** to check the connection, then
+   save.
+4. Under **Users**, select **Load users**. Select the MiraMedia account of each
+   Jellyfin user.
+5. Turn on **Viewing Sync** and save.
+6. Under **Results**, select **Run now**.
+
+MiraMedia does not create users. Each account can belong to one Jellyfin user
+only.
 
 <Callout type="warn">
 
-Dry-run only. Proposal actions such as `upsert_progress` are labels on
-stored rows. Playback state is never applied.
+Jellyfin has no read-only API keys. A person who has the key can control the
+server, so keep it private. MiraMedia hides the key in the settings and removes
+it from the logs.
 
 </Callout>
 
-## Defaults
+## Review the results
+
+**Results** shows the last run and two lists:
+
+- **Proposals** has each play that has a match, the change for it, and whether
+  the change was written.
+- **No match** has each play that MiraMedia could not use, with the reason.
+
+| Reason | What you can do |
+| --- | --- |
+| Jellyfin has no IMDb, TMDB, or TVDB ID | Identify the title in Jellyfin. |
+| The title is not in the library | Add the title to MiraMedia, or ignore it. |
+| More than one title matches | Look for a duplicate title in MiraMedia. |
+| One file has more than one episode | Nothing. MiraMedia does not split such a play. |
+| The title has no imported file | Import a file for the title. |
+| The play date is in the future | Correct the clock of the Jellyfin server. |
+
+MiraMedia compares the provider IDs of a movie, or of the show of an episode.
+It never compares names.
+
+A run has the status **Partial** when it could not read a user or could not
+write an item. The text below the status gives the reason.
+
+## Import plays
+
+Two options write into MiraMedia. Look at the proposals first.
+
+| Option | Effect |
+| --- | --- |
+| **Import playback positions** | Titles that a user started in Jellyfin show in Continue Watching. |
+| **Import watched titles** | Titles that a user completed in Jellyfin get the watched state. If the user selected it, they also leave the watchlists. |
+
+After you turn on an option, the next run reads all plays again and writes them.
+Later runs read only new plays.
+
+These rules protect the state in MiraMedia:
+
+- A watched state that a user set by hand always stays.
+- Newer progress in MiraMedia stays.
+- A play of less than 5 seconds changes nothing.
+- A title that a user marks as unplayed in Jellyfin stays as it is in MiraMedia.
+- A play without a date changes nothing in MiraMedia.
+
+<Callout type="warn">
+
+[Prune](/docs/configuration/prune) uses the watched state. After you import
+watched titles, prune can select them. The waiting time of prune starts when
+MiraMedia imports the play, not at the date of the play.
+
+</Callout>
+
+## Settings
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `viewing_sync.enabled` | `false` | Master switch |
-| `viewing_sync.poll_interval_minutes` | `60` | Poll cadence (minimum 1) |
-| `viewing_sync.retention_days` | `14` | Age cutoff for stored rows |
-| `viewing_sync.retention_min_rows` | `5000` | Cleanup runs only for a table with more rows than this |
-| `viewing_sync.jellyfin.url` | `""` (example file uses `http://jellyfin:8096`) | Jellyfin base URL |
-| `viewing_sync.jellyfin.api_key` | `""` | API key (never logged) |
-| `viewing_sync.jellyfin.timeout_seconds` | `30` | HTTP timeout |
-| `viewing_sync.jellyfin.allow_private_network` | `true` | Permit loopback / RFC1918 Jellyfin URLs |
-| `viewing_sync.jellyfin.allow_insecure_transport` | `true` | Permit `http://` (not HTTPS-only) |
-| `viewing_sync.jellyfin.user_map` | `{}` | Jellyfin user GUID → MiraMedia `user.id` |
+| `viewing_sync.enabled` | `false` | Turns the runs on |
+| `viewing_sync.poll_interval_minutes` | `60` | Time between runs. From 60 minutes, the value is rounded down to full hours |
+| `viewing_sync.apply_progress` | `false` | Imports playback positions |
+| `viewing_sync.apply_watched` | `false` | Imports watched titles |
+| `viewing_sync.retention_days` | `14` | Deletes older results. `0` keeps them for 180 days |
+| `viewing_sync.retention_min_rows` | `5000` | Keeps the results of a list that has at most this many rows |
+| `viewing_sync.jellyfin.url` | `""` | URL of Jellyfin, for example `http://jellyfin:8096` |
+| `viewing_sync.jellyfin.api_key` | `""` | API key |
+| `viewing_sync.jellyfin.timeout_seconds` | `30` | Time limit of a request |
+| `viewing_sync.jellyfin.allow_private_network` | `true` | Permits an address in your own network |
+| `viewing_sync.jellyfin.allow_insecure_transport` | `true` | Permits `http://` |
+| `viewing_sync.jellyfin.user_map` | `{}` | Jellyfin user ID → MiraMedia user ID. An empty value means "not synced" |
 
-## Prerequisites
-
-- A reachable Jellyfin URL and a **read-only** API key.
-- A non-empty `user_map`. Keys are Jellyfin user GUIDs; values are existing
-  MiraMedia user UUIDs. **Users are never auto-created.** Duplicate MiraMedia
-  targets in the map abort the run.
-- Mapped titles must exist in MiraMedia with a playable file, or the item is
-  quarantined (`no_playable_file`).
-
-## Per-user cursors
-
-Each mapped Jellyfin user has an independent `min_last_played_date` cursor.
-Jellyfin is queried with that watermark so later polls skip older UserData.
-
-- Users added after the cursor table was migrated start at **NULL** (full
-  pull for that user).
-- A user missing from Jellyfin `/Users`, or a per-user fetch failure, **does
-  not** advance that user's cursor. Other mapped users still proceed.
-
-## Safety boundary
-
-The service **reads** local progress/watched state to decide what it *would*
-do, then inserts `viewing_sync_proposal` / `viewing_sync_quarantine` rows.
-It never calls playback write APIs.
-
-Unmapped users, ambiguous matches, missing provider IDs, multi-episode
-items, clock skew, and missing playable files are quarantined rather than
-proposed.
-
-<Callout type="warn">
-
-`allow_private_network` and `allow_insecure_transport` default **on** so a
-typical LAN Jellyfin URL is accepted. That relaxes the same URL checks used
-elsewhere (private/loopback addresses and cleartext HTTP). Turn them off if
-Jellyfin is only reachable on HTTPS at a public hostname. Do not paste real
-API keys or home URLs into shared configs — use `YOUR_JELLYFIN_API_KEY`.
-
-</Callout>
-
-## Observability
-
-There is no operator UI for proposals. Use:
-
-- **System → Logs** — `viewing_sync_dry_run_item`,
-  `viewing_sync_dry_run_summary`, `viewing_sync_poll_error`,
-  `viewing_sync_poll_failed`, `viewing_sync_user_missing`, `viewing_sync_user_fetch_error`,
-  `viewing_sync_config_error`, `viewing_sync_disabled_no_user_map`.
-- Prometheus — `viewing_sync_items_seen`, `viewing_sync_unique_matches`,
-  `viewing_sync_quarantined`, `viewing_sync_poll_errors`,
-  `viewing_sync_users_missing`, `viewing_sync_user_fetch_errors`.
-- **System → Status → Scheduled Tasks** — the
-  `jellyfin_viewing_state_dry_run_task` cron. That tab does not list
-  proposals.
-
-![Expanded Jellyfin viewing sync summary with one item and one unique match](../../screenshots/viewing-sync.png)
-
-## Disable / rollback
-
-Set `viewing_sync.enabled = false` and restart. Polling stops. Stored
-proposals, quarantines, and cursors remain, because the cleanup runs only during
-a poll. Local playback is unchanged because this pilot never wrote it.
+`retention_min_rows` and `timeout_seconds` are only in the configuration file.
 
 ```toml title="config.toml"
 [viewing_sync]
-enabled = false
+enabled = true
 poll_interval_minutes = 60
-retention_days = 14
-retention_min_rows = 5000
+apply_progress = false
+apply_watched = false
 
 [viewing_sync.jellyfin]
 url = "http://jellyfin:8096"
 api_key = "YOUR_JELLYFIN_API_KEY"
-allow_private_network = true
-allow_insecure_transport = true
-timeout_seconds = 30
 
-# [viewing_sync.jellyfin.user_map]
-# "jellyfin-user-guid" = "miramedia-user-uuid"
+[viewing_sync.jellyfin.user_map]
+"jellyfin-user-id" = "miramedia-user-id"
 ```
+
+## Turn it off
+
+Turn off **Viewing Sync**. The runs stop. The stored results stay, because
+MiraMedia deletes old results only during a run. Positions and watched titles
+that were imported also stay.
+
+## Logs and metrics
+
+- **System → Logs** has one `viewing_sync_summary` line for each run. Problems
+  use `viewing_sync_poll_error`, `viewing_sync_poll_failed`,
+  `viewing_sync_user_missing`, `viewing_sync_user_fetch_error`,
+  `viewing_sync_apply_failed`, `viewing_sync_config_error`, and
+  `viewing_sync_disabled_no_user_map`.
+- **System → Status → Scheduled Tasks** shows the schedule of
+  `jellyfin_viewing_state_dry_run_task`.
+- Prometheus has `viewing_sync_items_seen`, `viewing_sync_unique_matches`,
+  `viewing_sync_quarantined`, `viewing_sync_poll_errors`,
+  `viewing_sync_users_missing`, and `viewing_sync_user_fetch_errors`.

@@ -13,17 +13,18 @@ import pytest
 
 from miramedia.playback.bulk import UserMediaKey
 from miramedia.playback.schemas import MediaKind as PlaybackMediaKind
+from miramedia.viewing_sync.config import JellyfinViewingSyncConfig
 from miramedia.viewing_sync.files import PlayableFile
 from miramedia.viewing_sync.jellyfin.client import JellyfinError
 from miramedia.viewing_sync.matcher import MediaCatalog, media_catalog_from_sequences
 from miramedia.viewing_sync.schemas import (
-    DryRunMetrics,
     ExternalViewingEvent,
     MediaKind,
     ProposalAction,
     QuarantineReason,
+    ViewingSyncMetrics,
 )
-from miramedia.viewing_sync.service import ViewingSyncDryRunService
+from miramedia.viewing_sync.service import ViewingSyncService, _FetchResult
 
 
 @dataclass
@@ -54,31 +55,6 @@ class _Episode:
     id: UUID
     season_id: UUID
     number: int
-
-
-class _FetchResult:
-    __slots__ = (
-        "events",
-        "user_max_remote_at",
-        "users_fetch_failed",
-        "users_missing",
-        "users_seen",
-    )
-
-    def __init__(
-        self,
-        *,
-        events: list[ExternalViewingEvent],
-        users_seen: int,
-        user_max_remote_at: dict[str, datetime | None] | None = None,
-        users_missing: int = 0,
-        users_fetch_failed: int = 0,
-    ) -> None:
-        self.events = events
-        self.users_seen = users_seen
-        self.user_max_remote_at = user_max_remote_at or {}
-        self.users_missing = users_missing
-        self.users_fetch_failed = users_fetch_failed
 
 
 def _event(**overrides: object) -> ExternalViewingEvent:
@@ -135,9 +111,9 @@ def _episode_catalog(
     return show, catalog, episode
 
 
-def _service_with_playback_mocks() -> ViewingSyncDryRunService:
+def _service_with_playback_mocks() -> ViewingSyncService:
     db = AsyncMock()
-    service = ViewingSyncDryRunService(db)
+    service = ViewingSyncService(db)
     service.playback = MagicMock()
     service.playback.upsert_progress = AsyncMock()
     service.playback.delete_progress = AsyncMock()
@@ -155,13 +131,15 @@ def _service_with_playback_mocks() -> ViewingSyncDryRunService:
     return service
 
 
-def _mock_batch_persistence(service: ViewingSyncDryRunService) -> None:
+def _mock_batch_persistence(service: ViewingSyncService) -> None:
     service.repository.bulk_get_prior_digests = AsyncMock(return_value={})
-    service.repository.insert_proposals_batch = AsyncMock()
+    service.repository.insert_proposals_batch = AsyncMock(
+        side_effect=lambda _run_id, proposals: [uuid4() for _ in proposals]
+    )
     service.repository.insert_quarantines_batch = AsyncMock()
 
 
-def _assert_playback_mutators_unused(service: ViewingSyncDryRunService) -> None:
+def _assert_playback_mutators_unused(service: ViewingSyncService) -> None:
     service.playback.upsert_progress.assert_not_called()
     service.playback.delete_progress.assert_not_called()
     service.playback.set_watched.assert_not_called()
@@ -171,7 +149,7 @@ def _assert_playback_mutators_unused(service: ViewingSyncDryRunService) -> None:
 
 
 def _mock_user_cursors(
-    service: ViewingSyncDryRunService,
+    service: ViewingSyncService,
     cursors: dict[str, datetime | None],
 ) -> AsyncMock:
     get_user_cursors = AsyncMock(
@@ -192,6 +170,8 @@ def _enabled_config(
     user_map: dict[str, str] | None = None,
 ) -> None:
     cfg.return_value.viewing_sync.enabled = True
+    cfg.return_value.viewing_sync.apply_progress = False
+    cfg.return_value.viewing_sync.apply_watched = False
     cfg.return_value.viewing_sync.jellyfin.user_map = (
         {jellyfin_user: str(user_id)} if user_map is None else user_map
     )
@@ -317,72 +297,50 @@ async def test_poll_once_large_unique_match_page_uses_bounded_bulk_reads() -> No
     assert len(service.repository.insert_proposals_batch.await_args.args[1]) == 100
 
 
-@pytest.mark.anyio
-async def test_poll_once_repeated_connector_item_second_is_no_op() -> None:
-    user_id = uuid4()
-    movie = _movie()
-    service = _service_with_playback_mocks()
-    run_id = uuid4()
-    file_id = uuid4()
-    media_key = UserMediaKey(
-        user_id=user_id,
-        media_kind=PlaybackMediaKind.movie,
-        media_id=movie.id,
-    )
-    digest = "stable-digest"
+def test_fetch_jellyfin_events_keeps_one_event_per_item() -> None:
+    """A play during the read can move an item from one page to the next."""
+    item = _jellyfin_movie_item(datetime(2026, 2, 5, tzinfo=UTC))
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.list_users.return_value = [MagicMock(id="jf-user")]
+    client.iter_user_items.return_value = [item, dict(item)]
 
-    service.repository.start_run = AsyncMock(return_value=MagicMock(id=run_id))
-    service.repository.finish_run = AsyncMock()
-    _mock_user_cursors(service, {"jf-user": None})
-    service.repository.purge_stale_rows = AsyncMock()
-    _mock_batch_persistence(service)
+    with patch("miramedia.viewing_sync.service.JellyfinClient", return_value=client):
+        result = ViewingSyncService._fetch_jellyfin_events(
+            JellyfinViewingSyncConfig(url="http://127.0.0.1:8096", api_key="key"),
+            {"jf-user": uuid4()},
+            {"jf-user": None},
+        )
 
-    with (
-        patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg,
-        patch.object(
-            service.repository,
-            "load_media_catalog",
-            new=AsyncMock(return_value=_movie_only_catalog(movie)),
-        ),
-        patch.object(
-            service,
-            "_fetch_jellyfin_events",
-            return_value=_FetchResult(
-                events=[
-                    _event(
-                        connector_item_id="dup-item",
-                        payload_digest=digest,
-                        provider_ids={"Imdb": "tt123"},
-                    ),
-                    _event(
-                        connector_item_id="dup-item",
-                        payload_digest=digest,
-                        provider_ids={"Imdb": "tt123"},
-                    ),
-                ],
-                users_seen=1,
-            ),
-        ),
-        patch(
-            "miramedia.viewing_sync.service.bulk_pick_playable_files",
-            new=AsyncMock(
-                return_value={
-                    media_key: PlayableFile(
-                        file_id=file_id,
-                        media_kind=PlaybackMediaKind.movie,
-                    )
-                }
-            ),
-        ),
-    ):
-        _enabled_config(cfg, user_id=user_id)
-        metrics = await service.poll_once()
+    assert len(result.events) == 1
 
-    proposals = service.repository.insert_proposals_batch.await_args.args[1]
-    assert metrics is not None
-    assert metrics.unique_matches == 2
-    assert proposals[0].action == ProposalAction.set_derived_watched
-    assert proposals[1].action == ProposalAction.skip_no_op
+
+def test_fetch_jellyfin_events_reads_each_series_once() -> None:
+    """An episode uses the IDs of its series, also for a second user."""
+    episode = {
+        "Id": "episode-1",
+        "Type": "Episode",
+        "SeriesId": "aabb",
+        "ParentIndexNumber": 1,
+        "IndexNumber": 2,
+        "ProviderIds": {"Tvdb": "own-id-of-the-episode"},
+        "UserData": {"Played": True, "LastPlayedDate": "2026-02-05T00:00:00Z"},
+    }
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.list_users.return_value = [MagicMock(id="a"), MagicMock(id="b")]
+    client.iter_user_items.return_value = [episode]
+    client.series_provider_ids.return_value = {"aabb": {"tvdb": "77"}}
+
+    with patch("miramedia.viewing_sync.service.JellyfinClient", return_value=client):
+        result = ViewingSyncService._fetch_jellyfin_events(
+            JellyfinViewingSyncConfig(url="http://127.0.0.1:8096", api_key="key"),
+            {"a": uuid4(), "b": uuid4()},
+            {"a": None, "b": None},
+        )
+
+    assert [event.provider_ids for event in result.events] == [{"tvdb": "77"}] * 2
+    client.series_provider_ids.assert_called_once_with("a", {"aabb"})
 
 
 @pytest.mark.anyio
@@ -411,7 +369,7 @@ async def test_load_media_catalog_issues_bounded_queries() -> None:
 @pytest.mark.anyio
 async def test_poll_once_disabled_returns_none() -> None:
     db = AsyncMock()
-    service = ViewingSyncDryRunService(db)
+    service = ViewingSyncService(db)
     with patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg:
         cfg.return_value.viewing_sync.enabled = False
         assert await service.poll_once() is None
@@ -450,7 +408,7 @@ async def test_poll_once_empty_user_map_does_not_start_run() -> None:
 @pytest.mark.anyio
 async def test_poll_once_never_mutates_playback_repository() -> None:
     db = AsyncMock()
-    service = ViewingSyncDryRunService(db)
+    service = ViewingSyncService(db)
     service.playback = MagicMock()
     service.playback.upsert_progress = AsyncMock()
     service.playback.delete_progress = AsyncMock()
@@ -1020,7 +978,10 @@ async def test_poll_once_finishes_run_on_unexpected_exception() -> None:
     assert metrics.errors == 1
     service.repository.finish_run.assert_called_once()
     assert service.repository.finish_run.await_args.kwargs["status"] == "error"
-    assert service.repository.finish_run.await_args.kwargs["error_redacted"] is None
+    assert (
+        service.repository.finish_run.await_args.kwargs["error_redacted"]
+        == "Unexpected error: RuntimeError"
+    )
     _assert_playback_mutators_unused(service)
 
 
@@ -1051,7 +1012,7 @@ async def test_poll_once_success_path_finishes_run() -> None:
         _enabled_config(cfg, user_id=user_id)
         metrics = await service.poll_once()
 
-    assert isinstance(metrics, DryRunMetrics)
+    assert isinstance(metrics, ViewingSyncMetrics)
     service.repository.finish_run.assert_called_once_with(
         run_id,
         status="success",
@@ -1061,7 +1022,7 @@ async def test_poll_once_success_path_finishes_run() -> None:
 
 
 @pytest.mark.anyio
-async def test_poll_once_user_fetch_failure_marks_run_error() -> None:
+async def test_poll_once_user_fetch_failure_marks_run_partial() -> None:
     user_a = uuid4()
     user_b = uuid4()
     jf_user_a = "jf-user-a"
@@ -1104,6 +1065,7 @@ async def test_poll_once_user_fetch_failure_marks_run_error() -> None:
                 users_seen=2,
                 user_max_remote_at={jf_user_b: remote_b},
                 users_fetch_failed=1,
+                first_error="HTTP 500",
             ),
         ),
         patch(
@@ -1131,9 +1093,9 @@ async def test_poll_once_user_fetch_failure_marks_run_error() -> None:
     set_user_cursor.assert_called_once_with("jellyfin", jf_user_b, remote_b)
     service.repository.finish_run.assert_called_once_with(
         run_id,
-        status="error",
+        status="partial",
         metrics=metrics.to_dict(),
-        error_redacted=None,
+        error_redacted="1 users could not be read: HTTP 500.",
     )
     _assert_playback_mutators_unused(service)
 
@@ -1167,6 +1129,7 @@ async def test_poll_once_all_user_fetch_failures_marks_run_error() -> None:
                 events=[],
                 users_seen=2,
                 users_fetch_failed=2,
+                first_error="HTTP 500",
             ),
         ),
     ):
@@ -1183,13 +1146,13 @@ async def test_poll_once_all_user_fetch_failures_marks_run_error() -> None:
         run_id,
         status="error",
         metrics=metrics.to_dict(),
-        error_redacted=None,
+        error_redacted="2 users could not be read: HTTP 500.",
     )
     _assert_playback_mutators_unused(service)
 
 
 @pytest.mark.anyio
-async def test_poll_once_outer_fetch_failure_preserves_user_fetch_errors() -> None:
+async def test_poll_once_unexpected_user_failure_does_not_stop_the_run() -> None:
     user_a = uuid4()
     user_b = uuid4()
     jf_user_a = "jf-user-a"
@@ -1251,7 +1214,7 @@ async def test_poll_once_outer_fetch_failure_preserves_user_fetch_errors() -> No
         run_id,
         status="error",
         metrics=metrics.to_dict(),
-        error_redacted=None,
+        error_redacted="2 users could not be read: upstream failed.",
     )
     _assert_playback_mutators_unused(service)
 
@@ -1514,12 +1477,8 @@ def test_fetch_jellyfin_events_uses_per_user_cursors() -> None:
         "miramedia.viewing_sync.service.JellyfinClient",
         return_value=_FakeClient(),
     ):
-        result = ViewingSyncDryRunService._fetch_jellyfin_events(
-            "http://127.0.0.1:8096",
-            "key",
-            30,
-            True,
-            True,
+        result = ViewingSyncService._fetch_jellyfin_events(
+            JellyfinViewingSyncConfig(url="http://127.0.0.1:8096", api_key="key"),
             {user_a: uuid4(), user_b: uuid4()},
             {user_a: cursor_a, user_b: cursor_b},
         )
@@ -1559,12 +1518,8 @@ def test_fetch_jellyfin_events_missing_user_retains_no_advance_entry() -> None:
         ),
         patch("miramedia.viewing_sync.service.viewing_metric_inc") as metric_inc,
     ):
-        result = ViewingSyncDryRunService._fetch_jellyfin_events(
-            "http://127.0.0.1:8096",
-            "key",
-            30,
-            True,
-            True,
+        result = ViewingSyncService._fetch_jellyfin_events(
+            JellyfinViewingSyncConfig(url="http://127.0.0.1:8096", api_key="key"),
             {user_a: uuid4(), user_b: uuid4()},
             {user_a: datetime(2026, 1, 1, tzinfo=UTC), user_b: None},
         )
@@ -1619,12 +1574,8 @@ def test_fetch_jellyfin_events_user_failure_does_not_advance() -> None:
         "miramedia.viewing_sync.service.JellyfinClient",
         return_value=_FakeClient(),
     ):
-        result = ViewingSyncDryRunService._fetch_jellyfin_events(
-            "http://127.0.0.1:8096",
-            "key",
-            30,
-            True,
-            True,
+        result = ViewingSyncService._fetch_jellyfin_events(
+            JellyfinViewingSyncConfig(url="http://127.0.0.1:8096", api_key="key"),
             {user_a: uuid4(), user_b: uuid4()},
             {user_a: None, user_b: None},
         )
@@ -1666,19 +1617,16 @@ def test_fetch_jellyfin_events_paged_user_failure_does_not_advance() -> None:
         "miramedia.viewing_sync.service.JellyfinClient",
         return_value=_FakeClient(),
     ):
-        result = ViewingSyncDryRunService._fetch_jellyfin_events(
-            "http://127.0.0.1:8096",
-            "key",
-            30,
-            True,
-            True,
+        result = ViewingSyncService._fetch_jellyfin_events(
+            JellyfinViewingSyncConfig(url="http://127.0.0.1:8096", api_key="key"),
             {user_id: uuid4()},
             {user_id: None},
         )
 
     assert user_id not in result.user_max_remote_at
     assert result.users_fetch_failed == 1
-    assert len(result.events) == 1
+    # The next run reads the user again, so no part of a failed read is used.
+    assert result.events == []
 
 
 _POLICY_NOW = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
@@ -1687,7 +1635,7 @@ _POLICY_NOW = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
 def _jellyfin_movie_item(last_played: datetime) -> dict[str, object]:
     played_z = last_played.isoformat().replace("+00:00", "Z")
     return {
-        "Id": "item-1",
+        "Id": f"item-{played_z}",
         "Type": "Movie",
         "Name": "Example",
         "RunTimeTicks": 100_000 * 10_000,
@@ -1740,12 +1688,8 @@ def test_fetch_jellyfin_events_cursor_ignores_future_timestamps() -> None:
         ),
     ):
         _set_policy_clock(service_dt)
-        result = ViewingSyncDryRunService._fetch_jellyfin_events(
-            "http://127.0.0.1:8096",
-            "key",
-            30,
-            True,
-            True,
+        result = ViewingSyncService._fetch_jellyfin_events(
+            JellyfinViewingSyncConfig(url="http://127.0.0.1:8096", api_key="key"),
             {user_id: uuid4()},
             {user_id: None},
         )
@@ -1785,12 +1729,8 @@ def test_fetch_jellyfin_events_future_only_batch_has_null_cursor_max() -> None:
         ),
     ):
         _set_policy_clock(service_dt)
-        result = ViewingSyncDryRunService._fetch_jellyfin_events(
-            "http://127.0.0.1:8096",
-            "key",
-            30,
-            True,
-            True,
+        result = ViewingSyncService._fetch_jellyfin_events(
+            JellyfinViewingSyncConfig(url="http://127.0.0.1:8096", api_key="key"),
             {user_id: uuid4()},
             {user_id: None},
         )

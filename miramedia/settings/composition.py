@@ -22,6 +22,7 @@ SETTINGS_SECTIONS = (
     "playback",
     "prune",
     "encode",
+    "viewing_sync",
 )
 
 

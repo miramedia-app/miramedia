@@ -202,7 +202,7 @@ def test_insert_proposals_batch_flushes_once_per_chunk() -> None:
 
     inserted = _run(repo.insert_proposals_batch(uuid4(), proposals))
 
-    assert inserted == 250
+    assert len(set(inserted)) == 250
     assert session.flush_calls == 2
 
 

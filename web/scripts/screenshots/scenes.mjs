@@ -188,7 +188,6 @@ export const scenes = [
   shot("indexers.png", "/dashboard/system/indexers", 1450, 577, "https://archive.example.org"),
   shot("logs.png", logs, 1540, 449, "feed_decision"),
   logEntry("release-feeds.png", "feed_decision", 690),
-  logEntry("viewing-sync.png", "viewing_sync_dry_run_summary", 670),
   logEntry("quality-upgrades.png", "skip_no_candidates", 610),
 
   panel("storage.png", "Storage", "The Circus", 1490, 1070),
@@ -240,6 +239,7 @@ export const scenes = [
   setting("encode-preview.png", "Encodes", "Select two stored reports.", 1010, {
     focus: (p) => [card(p, "Encode Preview"), card(p, "Compare Stored Reports")],
   }),
+  setting("viewing-sync.png", "Viewing Sync", "2 of 2 users read", 1240),
   setting("watchlist-settings.png", "Watchlists", "Watchlist Settings", 936),
   setting("request-settings.png", "Requests", "Request Settings", 637),
   setting("notification-settings.png", "Notifications", "Notification Settings", 920),

@@ -22,7 +22,12 @@ import SystemSettingsPage from "./page";
 import "./tabs/general-tab";
 import "./tabs/playback-tab";
 import { OverrideCtx, type OverrideCtxValue } from "./_shared";
-import { stableStringify, useSettingsEditor, type SettingsSnapshot } from "./use-settings-editor";
+import {
+  stableStringify,
+  unsavedNavigationTarget,
+  useSettingsEditor,
+  type SettingsSnapshot,
+} from "./use-settings-editor";
 
 const nav = vi.hoisted(() => ({ search: "" }));
 
@@ -109,6 +114,7 @@ function settingsFixture(): SettingsSnapshot {
     playback: { buffer_seconds: 10 },
     prune: { enabled: false },
     encode: { native: { enabled: true, crf: 20 } },
+    viewing_sync: { enabled: false, jellyfin: { url: "" } },
     overrides: { misc: { frontend_url: "https://old.example" } },
     defaults: { misc: { frontend_url: "https://default.example" } },
   };
@@ -207,6 +213,7 @@ function sections(editor: Editor) {
     playback: editor.playback,
     prune: editor.prune,
     encode: editor.encode,
+    viewing_sync: editor.viewing_sync,
   });
 }
 
@@ -227,6 +234,7 @@ function editEverySection(editor: Editor) {
   editor.setPlaybackPath(["buffer_seconds"], 1);
   editor.setPrunePath(["enabled"], true);
   editor.setEncodePath(["native", "crf"], 99);
+  editor.setViewingSyncPath(["enabled"], true);
 }
 
 function putBody(call = 0) {
@@ -473,6 +481,32 @@ describe("settings editor pending boundary", () => {
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Settings imported (merge)");
   });
 
+  it("keeps a draft when a background read brings new values", async () => {
+    const { result } = await readyEditor();
+    editCache(result, 20);
+
+    persist({ streams: { enabled: false }, playback: { buffer_seconds: 44 } });
+    await act(async () => qc.invalidateQueries({ queryKey: ["system", "settings"] }));
+
+    // The edited section stays. A section without a draft takes the server value.
+    expect(result.current.streams).toEqual({ enabled: true, hls_cache_max_gb: 20 });
+    await waitFor(() => expect(result.current.playback).toEqual({ buffer_seconds: 44 }));
+    expect([...result.current.dirtyTabs]).toEqual(["playback"]);
+  });
+
+  it("takes the server form of a saved credential", async () => {
+    stored.requests = { seerr: { api_key: "********" } };
+    const { result } = await readyEditor();
+    act(() => result.current.setRequestsPath(["seerr", "api_key"], "new-key"));
+    // The server answers with the same mask as before the save.
+    once(PUT_SETTINGS, () => ({ body: {} }));
+
+    await act(async () => result.current.saveAllSettings());
+
+    expect(result.current.requests).toEqual({ seerr: { api_key: "********" } });
+    expect(result.current.dirtyTabs.size).toBe(0);
+  });
+
   it("rejects Save while a field reset is pending", async () => {
     const { result } = await readyEditor();
     editCache(result, 20);
@@ -487,6 +521,7 @@ describe("settings editor pending boundary", () => {
     expect(result.current.saving).toBe(false);
     act(() => result.current.setStreamsPath(["hls_cache_max_gb"], 30));
 
+    persist({ misc: { frontend_url: "https://default.example" } });
     await act(async () => clear.resolve({ body: {} }));
     await waitFor(() => expect(result.current.mutationPending).toBe(false));
     expect(api.callsTo(PUT_SETTINGS)).toHaveLength(0);
@@ -745,4 +780,29 @@ describe("settings page pending boundary", () => {
     await waitFor(() => expect(trigger.textContent).toContain("Server Default"));
     expect(screen.getByText("1 unsaved section")).toBeTruthy();
   }, 15_000);
+});
+
+describe("unsavedNavigationTarget", () => {
+  const here = { origin: "http://localhost", pathname: "/dashboard/system/settings" };
+  function click(html: string, init: MouseEventInit = {}) {
+    document.body.innerHTML = html;
+    let event: MouseEvent | undefined;
+    document.addEventListener("click", (e) => (event = e), { once: true, capture: true });
+    document
+      .querySelector("[data-hit]")!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, ...init }));
+    return unsavedNavigationTarget(event!, here);
+  }
+
+  it("finds only links that leave the page in this tab", () => {
+    const link = (attrs: string) => `<a ${attrs}><b data-hit>Go</b></a>`;
+    expect(click(link('href="http://localhost/dashboard/movies?x=1"'))).toBe(
+      "/dashboard/movies?x=1",
+    );
+    expect(click(link('href="http://localhost/dashboard/system/settings/?tab=auth"'))).toBeNull();
+    expect(click(link('href="https://example.org/a"'))).toBeNull();
+    expect(click(link('href="http://localhost/dashboard" target="_blank"'))).toBeNull();
+    expect(click(link('href="http://localhost/dashboard"'), { metaKey: true })).toBeNull();
+    expect(click("<button data-hit>No link</button>")).toBeNull();
+  });
 });

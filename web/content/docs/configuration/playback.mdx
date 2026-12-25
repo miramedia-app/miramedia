@@ -25,8 +25,8 @@ When `continue_watching` is `false`, `GET /api/v1/playback/continue` returns
 **503** (`Continue Watching feature is disabled`) and the dashboard hides the
 row. Progress upserts, watched overrides, and Watch Next keep working.
 
-Jellyfin viewing-state import is a separate **dry-run** pilot under
-`[viewing_sync]` — it does not apply playback. See
+The import of plays from Jellyfin has its own section, `[viewing_sync]`. By
+default, it only stores proposals. See
 [Viewing sync](/docs/configuration/viewing-sync).
 
 The dashboard row also requires [streaming](/docs/configuration/streams) (`streams.enabled`) to

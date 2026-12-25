@@ -500,11 +500,15 @@ from miramedia.logs.router import router as logs_router  # noqa: E402
 from miramedia.prune.router import router as prune_router  # noqa: E402
 from miramedia.settings.router import router as settings_router  # noqa: E402
 from miramedia.updates.router import router as updates_router  # noqa: E402
+from miramedia.viewing_sync.router import (  # noqa: E402
+    router as viewing_sync_router,
+)
 
 api_app.include_router(indexers_router)
 api_app.include_router(logs_router)
 api_app.include_router(settings_router)
 api_app.include_router(prune_router)
+api_app.include_router(viewing_sync_router)
 api_app.include_router(updates_router)
 
 from miramedia.playback.router import router as playback_router  # noqa: E402

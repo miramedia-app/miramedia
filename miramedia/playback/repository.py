@@ -356,11 +356,25 @@ class PlaybackRepository:
         duration_ms: int,
         completed: bool,
         sampled_at: datetime | None = None,
+        played_at: datetime | None = None,
         on_completed: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> ProgressWrite:
-        """Save a position. ``on_completed`` runs in the same transaction."""
+        """Save a position. ``on_completed`` runs in the same transaction.
+
+        ``played_at`` is the date of a play on a different server. Newer local
+        progress stays, and the date becomes the time of the progress.
+        """
         now = datetime.now(UTC)
         await self._lock_user_row(user_id)
+        if played_at is not None:
+            now = min(played_at, now)
+            current = await self._load_progress_row(
+                user_id=user_id, file_id=file_id, media_kind=media_kind
+            )
+            if current is not None and current.updated_at >= now:
+                progress = self._to_schema(current)
+                await self.db.commit()
+                return ProgressWrite(progress=progress, became_completed=False)
         if sampled_at is not None:
             # A clock that is ahead must not block the later samples of others.
             sampled_at = min(sampled_at, now)
@@ -437,9 +451,12 @@ class PlaybackRepository:
             user_id=user_id,
             media_kind=media_kind,
             media_id=media_id,
+            watched_at=now,
         )
         if became_completed:
-            await self._increment_play_count(user_id, media_kind, media_id)
+            await self._increment_play_count(
+                user_id, media_kind, media_id, watched_at=now
+            )
             if on_completed is not None:
                 await on_completed(media_id)
         await self.db.commit()
@@ -449,12 +466,15 @@ class PlaybackRepository:
         )
 
     async def _increment_play_count(
-        self, user_id: UUID, media_kind: MediaKind, media_id: UUID
+        self,
+        user_id: UUID,
+        media_kind: MediaKind,
+        media_id: UUID,
+        *,
+        watched_at: datetime,
     ) -> None:
         await self.db.execute(
-            _play_count_increment_statement(
-                user_id, media_kind, media_id, datetime.now(UTC)
-            )
+            _play_count_increment_statement(user_id, media_kind, media_id, watched_at)
         )
 
     async def _delete_progress_no_commit(
@@ -730,6 +750,7 @@ class PlaybackRepository:
         user_id: UUID,
         media_kind: MediaKind,
         media_id: UUID,
+        watched_at: datetime | None = None,
     ) -> None:
         row = await self._get_watch_state_row(
             user_id=user_id,
@@ -747,6 +768,7 @@ class PlaybackRepository:
         )
         now = datetime.now(UTC)
         if has_completed:
+            watched_at = watched_at or now
             values = {
                 "id": uuid.uuid4(),
                 "user_id": user_id,
@@ -754,7 +776,7 @@ class PlaybackRepository:
                 "episode_id": media_id if media_kind == MediaKind.episode else None,
                 "watched": True,
                 "source": WatchStateSource.derived,
-                "watched_at": now,
+                "watched_at": watched_at,
                 "updated_at": now,
             }
             update_set = {
@@ -764,9 +786,9 @@ class PlaybackRepository:
                 "watched_at": case(
                     (
                         MediaWatchStateRow.watched,
-                        func.coalesce(MediaWatchStateRow.watched_at, now),
+                        func.coalesce(MediaWatchStateRow.watched_at, watched_at),
                     ),
-                    else_=now,
+                    else_=watched_at,
                 ),
                 "updated_at": now,
             }

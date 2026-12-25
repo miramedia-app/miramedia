@@ -163,8 +163,12 @@ class PruneRepository:
         for row in watch_rows:
             watched_media_id = row.movie_id or row.episode_id
             if watched_media_id:
+                # An imported play can have an old date. The waiting time starts when
+                # MiraMedia learns of the play, so nothing is deleted at once.
                 watch_by[(row.user_id, watched_media_id)] = UserWatch(
-                    row.watched, row.watched_at, row.play_count
+                    row.watched,
+                    row.watched_at and max(row.watched_at, row.updated_at),
+                    row.play_count,
                 )
 
         path_jobs: list[tuple[PruneCandidate, dict[UUID, Path | None]]] = []

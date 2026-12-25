@@ -21,6 +21,7 @@ import type { SystemSettingsReadStreams } from './systemSettingsReadStreams';
 import type { SystemSettingsReadSubtitles } from './systemSettingsReadSubtitles';
 import type { SystemSettingsReadTorrents } from './systemSettingsReadTorrents';
 import type { SystemSettingsReadUpdates } from './systemSettingsReadUpdates';
+import type { SystemSettingsReadViewingSync } from './systemSettingsReadViewingSync';
 import type { SystemSettingsReadWatchlists } from './systemSettingsReadWatchlists';
 
 /**
@@ -43,6 +44,7 @@ export interface SystemSettingsRead {
   playback: SystemSettingsReadPlayback;
   prune: SystemSettingsReadPrune;
   encode: SystemSettingsReadEncode;
+  viewing_sync: SystemSettingsReadViewingSync;
   overrides: SystemSettingsReadOverrides;
   defaults: SystemSettingsReadDefaults;
   revision: number | null;

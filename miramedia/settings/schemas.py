@@ -609,6 +609,27 @@ class PruneSettingsSchema(SettingsSectionSchema):
         return self
 
 
+# --- Viewing sync ---
+class JellyfinViewingSyncSettingsSchema(SettingsSectionSchema):
+    url: str | None = None
+    api_key: str | None = None
+    allow_private_network: bool | None = None
+    allow_insecure_transport: bool | None = None
+    timeout_seconds: int | None = Field(default=None, ge=1, le=300)
+    # Jellyfin user ID -> MiraMedia user ID. An empty value removes the user.
+    user_map: dict[str, str] | None = None
+
+
+class ViewingSyncSettingsSchema(SettingsSectionSchema):
+    enabled: bool | None = None
+    poll_interval_minutes: int | None = Field(default=None, ge=1, le=10_080)
+    apply_progress: bool | None = None
+    apply_watched: bool | None = None
+    retention_days: int | None = Field(default=None, ge=0)
+    retention_min_rows: int | None = Field(default=None, ge=0)
+    jellyfin: JellyfinViewingSyncSettingsSchema | None = None
+
+
 # --- Top-level ---
 class SystemSettingsUpdate(SettingsSectionSchema):
     """Partial update — only include sections/fields you want to override."""
@@ -629,6 +650,7 @@ class SystemSettingsUpdate(SettingsSectionSchema):
     playback: PlaybackSettingsSchema | None = None
     prune: PruneSettingsSchema | None = None
     encode: EncodeSettingsSchema | None = None
+    viewing_sync: ViewingSyncSettingsSchema | None = None
     # The revision that the client read. A save with an old revision answers 409.
     revision: int | None = Field(default=None, ge=0)
 
@@ -652,6 +674,7 @@ class SystemSettingsRead(ResponseModel):
     playback: dict
     prune: dict
     encode: dict
+    viewing_sync: dict
     overrides: dict  # The raw DB overrides, so the UI can show what's been changed
     defaults: dict | None = (
         None  # TOML-only defaults, used for "Reset to default" tooltips

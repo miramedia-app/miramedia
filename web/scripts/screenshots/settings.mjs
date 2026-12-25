@@ -163,6 +163,18 @@ const demo = {
   auth: { session_lifetime: 86400 },
   encode: { native: { enabled: true } },
   prune: { expiry_enabled: true, watched_days: 90 },
+  viewing_sync: {
+    enabled: true,
+    poll_interval_minutes: 60,
+    apply_progress: true,
+    apply_watched: false,
+    retention_days: 14,
+    jellyfin: {
+      url: "http://jellyfin:8096",
+      api_key: SECRET_MASK,
+      user_map: {},
+    },
+  },
 };
 
 export function settingsRoutes(image) {

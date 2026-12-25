@@ -152,11 +152,11 @@ Access levels:
 | `/dashboard/system` | `web/src/app/(dashboard)/dashboard/system/page.tsx` | Redirects to `/dashboard/system/users`. | User | None | [System](domains/system.md) |
 | `/dashboard/system/indexers` | `web/src/app/(dashboard)/dashboard/system/indexers/page.tsx` | Adds, edits, tests, enables, and deletes indexers. Manages mirror URLs. | Superuser, API | DataList, AddIndexerDialog, EditIndexerDialog, ManageUrlsDialog | [Indexers](domains/indexers.md) |
 | `/dashboard/system/logs` | `web/src/app/(dashboard)/dashboard/system/logs/page.tsx` | Filters, tails, exports, and clears logs. | Superuser, API | Own table and phone cards | [System](domains/system.md) |
-| `/dashboard/system/settings` | `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` | Edits the app settings in 15 tabs. | Superuser, API | SectionTabs, settings tabs | [Configuration](configuration.md) |
+| `/dashboard/system/settings` | `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` | Edits the app settings in 16 tabs. | Superuser, API | SectionTabs, settings tabs | [Configuration](configuration.md) |
 | `/dashboard/system/status` | `web/src/app/(dashboard)/dashboard/system/status/page.tsx` | Shows health in 7 tabs. | Superuser, page | SectionTabs, status panels | [System](domains/system.md) |
 | `/dashboard/system/users` | `web/src/app/(dashboard)/dashboard/system/users/page.tsx` | Creates, edits, invites, resets, and deletes users. | Superuser, page | DataList | [Auth](domains/auth.md) |
 
-The 15 settings tabs are `general`, `updates`, `metadata`, `torrents`, `indexers`, `scores`, `subtitles`, `imports`, `libraries`, `playback`, `encodes`, `watchlists`, `requests`, `notifications`, and `auth`. The 7 status tabs are `storage`, `database`, `scheduler`, `notifications`, `encode`, `blocked`, and `ignored`. Both pages keep the open tab in the `tab` URL parameter.
+The 16 settings tabs are `general`, `updates`, `metadata`, `torrents`, `indexers`, `scores`, `subtitles`, `imports`, `libraries`, `playback`, `encodes`, `viewing_sync`, `watchlists`, `requests`, `notifications`, and `auth`. The 7 status tabs are `storage`, `database`, `scheduler`, `notifications`, `encode`, `blocked`, and `ignored`. Both pages keep the open tab in the `tab` URL parameter.
 
 ### Docs routes
 
@@ -367,7 +367,8 @@ flowchart TD
 | REQ-FE-153 | A settings save must send only the sections of the changed tabs. It sends every section of such a tab, except that `misc` contains only the values of the changed tabs. A change in Indexers or Scores sends the full `indexers` section. |
 | REQ-FE-154 | Only one settings write must run at a time. The controls must be inert during the write. |
 | REQ-FE-155 | A failed first settings read must show a retry state. A failed refresh must keep the values and drafts and show a small retry control. |
-| REQ-FE-156 | The browser must warn before it closes or reloads a settings page with unsaved changes. No warning appears during a save, or when the user follows a link inside the app. |
+| REQ-FE-156 | The browser must warn before it closes or reloads a settings page with unsaved changes. No warning appears during a save. A link inside the app must first ask in an app dialog. |
+| REQ-FE-340 | A new settings read must not replace a draft that the user did not save. A saved section must take the values that the server returned. |
 | REQ-FE-157 | Settings search must start at 2 characters and show a maximum of 10 results. |
 | REQ-FE-158 | The API sends `********` for a stored secret. The secret field must show this value as an empty field without a reveal button. An unchanged mask means that the backend keeps the stored secret. Three fields use a plain password input and show the mask. |
 | REQ-FE-159 | Settings must have a reset for one field, a reset for all, and JSON import and export. |
@@ -589,7 +590,6 @@ No code enforces a bundle size limit or a target value for a web vital.
 | `web/src/components/web-vitals.tsx` | The endpoint ignores `NEXT_PUBLIC_API_URL` and the URL prefix, so metrics do not reach an app under a prefix. |
 | `web/src/app/(login)/layout.tsx` | The background image source has no URL prefix. The Next.js guide says that the app must add it. The visible result is Not verified. |
 | `web/src/app/(dashboard)/dashboard/system/settings/use-settings-editor.ts` | On settings import, Cancel in the browser prompt means "merge", so the user cannot stop the import there. |
-| `web/src/app/(dashboard)/dashboard/system/settings/use-settings-editor.ts` | A server refresh can overwrite an unsaved draft in a changed section. Only the `misc` values merge the two. They appear in the General, Libraries, and Torrents tabs. |
 | `web/src/components/data-list/use-list-hotkeys.ts` | The `f` and `c` keys map to actions that the list does not handle. The `f` key also blocks the browser default. |
 | `web/src/components/ui/button.tsx` | Small buttons are 40 px and extra-small buttons are 36 px on touch devices. The small select in `web/src/components/ui/select.tsx` is 40 px. The rule is 44 px. |
 | `miramedia/main.py` | With `BASE_PATH` set, the 404 handler compares the path with the prefix to rules without it. A reload of a detail page then opens the dashboard, and a payload request for a detail page fails. |
@@ -605,7 +605,6 @@ No code enforces a bundle size limit or a target value for a web vital.
 | `web/src/app/(dashboard)/dashboard/torrents/page.tsx` | The page keeps a second copy of the page and page size in component state. |
 | `web/src/hooks/use-indexer-sites.ts` | A late save of an indexer or its mirrors closes a dialog that the user opened for another indexer. The mapping dialog of the Imports page and the user delete dialog have the same defect. |
 | `web/src/components/torrents/add-torrent-dialog.tsx` | A late parse result changes the dialog after the user closes it or opens it again. |
-| `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` | A link inside the app discards unsaved settings without a warning. |
 | `web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx` | The Cloudflare API token and the Firecrawl key use a plain password input that contains the mask. Text that a user adds to the mask is saved as the new secret. The API key in `web/src/components/providers/edit-indexer-dialog.tsx` has the same defect. |
 | `web/src/components/data-list/use-list-selection.ts` | A filter without a match keeps the hidden rows selected. |
 | `web/src/components/media-picture.tsx` | The JPEG fallback asks for `.jpeg`, but the backend stores `.jpg`. A browser without AVIF and WebP shows the placeholder instead of the poster. |
@@ -683,12 +682,10 @@ Status values: **Planned** means that a design exists and work started. **Candid
 | FUT-FE-06 | Accessibility review. Check the focus and `aria-hidden` warnings that shared drawers caused in October 2026, then test the main flows with a screen reader. The warnings are not reproduced since then. | Candidate | Mobile UI report (local report) |
 | FUT-FE-07 | One generated docs page per API endpoint. The present reference is one interactive page. Open decision: whether to add the pages at all. | Candidate | Scalar API docs plan (local plan) |
 | FUT-FE-09 | Operator view for release feeds. A superuser sees feed items and the decision for each one. Feeds observe releases now, and the browser has no view of them. [Feeds](domains/feeds.md) owns the rules. | Planned | Design 385 (local plan) |
-| FUT-FE-10 | Quality upgrade controls. Settings get a toggle, and each movie gets its own controls. The movie part of the backend exists, but no route changes the per-movie fields. [Downloads](domains/downloads.md) owns the rules. | Planned | Design 309 (local plan) |
 | FUT-FE-11 | Confirmation for a flagged release title. The API rejects a release name that looks like an executable. A superuser can confirm a dialog and override the check for one download. File content checks still apply. [Downloads](domains/downloads.md) owns the rule. | Candidate | Design 536 (local plan) |
 | FUT-FE-12 | Private calendar subscriptions. A user creates, rotates, and revokes a calendar link for the upcoming list. The app shows the full link one time. [Watchlists](domains/watchlists.md) owns the rules. Open decision: place the controls in Account settings or on the Upcoming page. | Candidate | Design 320 (local plan) |
 | FUT-FE-13 | Notifications per user. Each user gets a separate read and deleted state, live updates, and an unread count. [Notifications and events](domains/notifications-and-events.md) owns the rules. | Candidate | Design 311 (local plan) |
 | FUT-FE-14 | Webhook settings form. The notifications tab gets a form with a hidden secret and a test action. Status gets a delivery health row. The backend transport exists, but the provider does not. [Notifications and events](domains/notifications-and-events.md) owns the rules. | Planned | Plan 239 (local plan) |
-| FUT-FE-15 | Review view for viewing sync. An operator sees proposed changes and quarantined items. The backend stores them, but it has no route for them. [Viewing sync](domains/viewing-sync.md) owns the rules. | Planned | Design 386 (local plan) |
 | FUT-FE-16 | CSV export of the encode preflight result. [Encode](domains/encode.md) owns the content. Open decision: whether the slice is worth the extra file reads. | Planned | Design 578 (local plan) |
 | FUT-FE-17 | Storage repairs. The Storage tab in Status offers one repair at a time, with a fresh check, a confirmation, and an audit record. Integrity rows then leave the Imports page. [System](domains/system.md) owns the rules. Open decision: which repairs to allow. | Planned | Design 387 (local plan) |
 | FUT-FE-18 | Usenet controls. The Download button is disabled for a Usenet result when no client exists. A later slice lets the user upload an `.nzb` file of up to 5 MiB. [Downloads](domains/downloads.md) owns the rules. | Planned | Design 319 (local plan) |

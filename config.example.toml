@@ -152,12 +152,14 @@ preset = "medium"
 [viewing_sync]
 enabled = false
 poll_interval_minutes = 60
-retention_days = 14
+apply_progress = false  # write playback positions from Jellyfin into MiraMedia
+apply_watched = false  # mark titles that were completed in Jellyfin as watched
+retention_days = 14  # 0 keeps the results for 180 days
 retention_min_rows = 5000
 
 [viewing_sync.jellyfin]
 url = "http://jellyfin:8096"
-api_key = ""  # never logged; placeholder YOUR_JELLYFIN_API_KEY; read-only key
+api_key = ""  # never logged; Jellyfin has no read-only keys, so keep it private
 allow_private_network = true
 allow_insecure_transport = true
 timeout_seconds = 30

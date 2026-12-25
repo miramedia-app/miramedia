@@ -437,9 +437,12 @@ def test_upgrade_and_downgrade_traverse_per_user_viewing_sync_cursor_revision(
         finally:
             engine.dispose()
 
-        upgrade = _run_alembic(sync_url, "upgrade", "head", config_file=config_file)
+        # A later revision deletes the cursors, so stop at the revision under test.
+        upgrade = _run_alembic(
+            sync_url, "upgrade", _VIEWING_SYNC_CURSOR_REVISION, config_file=config_file
+        )
         assert upgrade.returncode == 0, _format_alembic_failure(upgrade, sync_url)
-        assert _database_revision(sync_url) == head
+        assert _database_revision(sync_url) == _VIEWING_SYNC_CURSOR_REVISION
 
         engine = create_engine(sync_url, pool_pre_ping=True)
         try:

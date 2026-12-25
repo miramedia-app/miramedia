@@ -139,3 +139,29 @@ export function PolicyField({
     </div>
   );
 }
+
+/** A bordered group of fields with a title, a help text, and an optional control. */
+export function PolicySection({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  description: React.ReactNode;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="min-w-0 space-y-3 rounded-md border px-4 py-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="space-y-0.5">
+          <h3 className="text-sm font-medium">{title}</h3>
+          <p className="text-xs text-muted-foreground">{description}</p>
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}

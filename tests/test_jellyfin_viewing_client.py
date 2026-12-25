@@ -133,21 +133,43 @@ def test_iter_user_items_paginates_until_total_and_empty_batch() -> None:
     assert calls == [0, 2, 3]
 
 
-def test_iter_user_items_encodes_min_last_played_date_as_utc_iso() -> None:
-    seen: dict[str, str] = {}
+def test_iter_user_items_stops_at_items_older_than_the_last_read() -> None:
+    """The server has no date filter, so the read goes from new to old and stops."""
+    since = datetime(2026, 3, 15, 12, 0, tzinfo=UTC)
+    dates = ["2026-03-16T00:00:00Z", "2026-03-15T00:00:00Z", "2026-03-10T00:00:00Z"]
+    requests: list[httpx2.QueryParams] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        seen["minLastPlayedDate"] = request.url.params["minLastPlayedDate"]
-        return _json_response({"Items": [], "TotalRecordCount": 0})
+        requests.append(request.url.params)
+        items = [{"Id": day, "UserData": {"LastPlayedDate": day}} for day in dates]
+        return _json_response({"Items": items, "TotalRecordCount": 500})
 
     client = _make_client(handler)
     try:
-        aware = datetime(2026, 3, 15, 14, 30, tzinfo=UTC)
-        client.iter_user_items("user-1", min_last_played_date=aware)
+        items = client.iter_user_items("user-1", min_last_played_date=since)
     finally:
         client.close()
 
-    assert seen["minLastPlayedDate"] == "2026-03-15T14:30:00+00:00"
+    assert [item["Id"] for item in items] == dates[:2]
+    assert len(requests) == 1
+    assert requests[0]["sortBy"] == "DatePlayed"
+    assert requests[0]["sortOrder"] == "Descending"
+
+
+def test_series_provider_ids_uses_one_form_of_the_id() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.params["ids"] == "aabb"
+        return _json_response(
+            {"Items": [{"Id": "AABB", "ProviderIds": {"Tvdb": "77"}}]}
+        )
+
+    client = _make_client(handler)
+    try:
+        found = client.series_provider_ids("user-1", ["aa-bb", "AABB"])
+    finally:
+        client.close()
+
+    assert found == {"aabb": {"tvdb": "77"}}
 
 
 @pytest.mark.parametrize("retry_status", [408, 429, 500, 502, 503, 504])

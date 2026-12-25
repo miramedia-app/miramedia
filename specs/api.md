@@ -55,6 +55,7 @@ The counts come from `web/public/openapi.json`. "Paths" counts each path once. "
 | `/api/v1/system` | 11 | 14 | superuser, except the version route | Settings paths (6): [configuration](configuration.md). Log and update paths (5): [system](domains/system.md). |
 | `/api/v1/torrents` | 22 | 23 | user | [Downloads](domains/downloads.md) |
 | `/api/v1/users` | 9 | 13 | Set per route | [Auth](domains/auth.md) |
+| `/api/v1/viewing-sync` | 5 | 5 | superuser | [Viewing sync](domains/viewing-sync.md) |
 | `/api/v1/watchlists` | 6 | 9 | user | [Watchlists](domains/watchlists.md) |
 
 "Base access" is the dependency of the whole router. Many write routes in a user group add `current_superuser`. The domain specs give the access of each route.
