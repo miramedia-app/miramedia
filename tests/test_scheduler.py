@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from unittest.mock import MagicMock, patch
 
 import pytest
+from croniter import croniter
 
 import miramedia.scheduler as scheduler
 from miramedia.scheduler_tasks import media as media_tasks
@@ -60,10 +63,39 @@ def test_integrity_sweep_skips_when_lock_held() -> None:
         (1, "0 */1 * * *"),
         (6, "0 */6 * * *"),
         (0, "0 */1 * * *"),
+        (24, "0 0 * * *"),
+        (168, "0 0 * * 0"),
     ],
 )
 def test_interval_cron(hours: int, expected: str) -> None:
     assert scheduler._interval_cron(hours) == expected
+
+
+def _gaps_in_days(cron: str) -> set[int]:
+    """Days between runs over two years, as the cron parser of DBOS reads the text."""
+    ticks = croniter(cron, datetime(2026, 1, 1, tzinfo=UTC), second_at_beginning=True)
+    runs = [ticks.get_next(datetime)]
+    while runs[-1].year < 2028:
+        runs.append(ticks.get_next(datetime))
+    return {(later - earlier) // timedelta(days=1) for earlier, later in pairwise(runs)}
+
+
+@pytest.mark.parametrize(("hours", "days"), [(24, 1), (47, 1), (168, 7), (191, 7)])
+def test_interval_of_a_day_or_a_week_runs_at_an_exact_distance(
+    hours: int, days: int
+) -> None:
+    assert _gaps_in_days(scheduler._interval_cron(hours)) == {days}
+
+
+@pytest.mark.parametrize("days", [2, 3, 10, 14, 27])
+def test_interval_of_other_whole_days_is_never_exceeded(days: int) -> None:
+    gaps = _gaps_in_days(scheduler._interval_cron(days * 24))
+    assert max(gaps) == days
+
+
+@pytest.mark.parametrize("hours", [28 * 24, 30 * 24, 365 * 24])
+def test_interval_of_four_weeks_or_more_runs_monthly(hours: int) -> None:
+    assert _gaps_in_days(scheduler._interval_cron(hours)) == {28, 30, 31}
 
 
 def test_get_dynamic_schedule_targets_includes_import_sweeps() -> None:
@@ -79,7 +111,7 @@ def test_enqueue_import_all_dispatch_populated_after_scheduler_import() -> None:
     assert dispatch_tasks.enqueue_import_all is not None
 
 
-def test_notify_add_failure_uses_notification_singleton() -> None:
+def test_notify_add_failure_keeps_the_item_and_hides_the_exception() -> None:
     calls: list[tuple[str, str]] = []
 
     with patch(
@@ -88,7 +120,11 @@ def test_notify_add_failure_uses_notification_singleton() -> None:
     ):
         media_tasks.notify_add_failure("movie", "tt123", ValueError("boom"))
 
-    assert calls == [("Could not add movie", "tt123: boom")]
+    assert len(calls) == 1
+    title, message = calls[0]
+    assert title == "Could not add movie"
+    assert "tt123" in message
+    assert "boom" not in message
 
 
 def test_notify_update_available_uses_notification_singleton() -> None:

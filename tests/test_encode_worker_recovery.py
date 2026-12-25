@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import DBAPIError
 
 from miramedia.encode import worker
 
@@ -753,3 +754,42 @@ def test_enumeration_error_propagates(tmp_path: Path, monkeypatch) -> None:
     with pytest.raises(OSError, match="enumeration failed"):
         asyncio.run(worker._finish_committed_publish_manifests())
     assert finalize_calls == []
+
+
+def test_busy_title_does_not_stop_reconciliation_of_other_manifests(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source, dest = tmp_path / "Film.mkv", tmp_path / "Film.h264.mp4"
+    busy, free = uuid4(), uuid4()
+    for media_id in (busy, free):
+        (tmp_path / f".miramedia-encode-{media_id.hex}.json").write_text("{}")
+    finalized: list[UUID] = []
+    lock_timeout = DBAPIError("SELECT pg_advisory_lock($1)", None, Exception())
+
+    async def completed_info(job_id: UUID):
+        # The test uses one id for the job, the file, and the title.
+        return str(source), "movie", job_id, dest
+
+    async def media_id_of(_kind, file_id):
+        return file_id
+
+    @asynccontextmanager
+    async def title_lock(_kind, media_id, *, wait=False):
+        assert wait
+        if media_id == busy:
+            raise lock_timeout
+        yield True
+
+    monkeypatch.setattr(worker, "MiraMediaConfig", lambda: _recovery_config(tmp_path))
+    monkeypatch.setattr(worker, "_completed_publish_info", completed_info)
+    monkeypatch.setattr(worker, "_logical_media_id", media_id_of)
+    monkeypatch.setattr(worker, "media_mutation_lock", title_lock)
+    monkeypatch.setattr(
+        worker,
+        "finalize_published_file",
+        lambda *, job_id, **_kwargs: finalized.append(job_id),
+    )
+
+    asyncio.run(worker._finish_committed_publish_manifests())
+
+    assert finalized == [free]

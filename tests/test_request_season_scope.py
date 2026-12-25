@@ -6,6 +6,7 @@ import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import miramedia.scheduler as scheduler
@@ -107,7 +108,9 @@ def _indexer_result(title: str = "Test.Release.1080p") -> IndexerQueryResult:
     )
 
 
-def test_season_request_ignores_download_in_other_season(monkeypatch) -> None:
+def test_season_request_stays_approved_when_only_another_season_has_a_file(
+    monkeypatch,
+) -> None:
     show, ep1, _ep2 = _two_season_show()
     request = make_request(
         media_type=MediaType.show,
@@ -117,6 +120,9 @@ def test_season_request_ignores_download_in_other_season(monkeypatch) -> None:
     )
     request_service = TrackingRequestService(approved=[request])
     show_service = FakeShowService(show, downloaded_episodes={ep1.id})
+    show_service.show_repository = SimpleNamespace(  # type: ignore[attr-defined]
+        get_show_by_id=AsyncMock(return_value=show)
+    )
     auto_download = AsyncMock()
 
     _patch_fulfill_common(monkeypatch)
@@ -136,7 +142,7 @@ def test_season_request_ignores_download_in_other_season(monkeypatch) -> None:
     _run(scheduler.fulfill_approved_requests_task())
 
     auto_download.assert_awaited_once_with(show.id, season_number=2)
-    assert request_service.mark_downloading_ids == [request.id]
+    assert request_service.mark_downloading_ids == []
     assert request_service.mark_downloaded_ids == []
 
 

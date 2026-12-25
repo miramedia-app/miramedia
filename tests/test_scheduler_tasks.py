@@ -6,7 +6,7 @@ import asyncio
 import threading
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -99,7 +99,7 @@ def _high_water_background_session_factory(
     return _background_session, sessions
 
 
-def test_fresh_movie_request_marks_downloading_and_downloaded(monkeypatch) -> None:
+def test_fresh_movie_request_with_a_file_marks_downloaded(monkeypatch) -> None:
     request = make_request(
         media_type=MediaType.movie,
         status=RequestStatus.approved,
@@ -127,7 +127,8 @@ def test_fresh_movie_request_marks_downloading_and_downloaded(monkeypatch) -> No
     _run(scheduler.fulfill_approved_requests_task())
 
     auto_download.assert_awaited_once_with(movie.id)
-    assert request_service.mark_downloading_ids == [request.id]
+    # The file is on disk, so nothing downloads.
+    assert request_service.mark_downloading_ids == []
     assert request_service.mark_downloaded_ids == [request.id]
 
 
@@ -160,7 +161,8 @@ def test_show_with_downloaded_episode_marks_downloaded(monkeypatch) -> None:
     _run(scheduler.fulfill_approved_requests_task())
 
     auto_download.assert_awaited_once_with(show.id, season_number=None)
-    assert request_service.mark_downloading_ids == [request.id]
+    # The file is on disk, so nothing downloads.
+    assert request_service.mark_downloading_ids == []
     assert request_service.mark_downloaded_ids == [request.id]
 
 
@@ -500,6 +502,52 @@ def test_cleanup_old_logs_deletes_with_configured_retention(monkeypatch) -> None
     )
 
 
+@pytest.mark.parametrize("retention_days", [0, -1])
+def test_cleanup_old_logs_keeps_all_logs_without_positive_retention(
+    monkeypatch, retention_days: int
+) -> None:
+    repo = MagicMock(delete_older_than=AsyncMock(return_value=3))
+
+    monkeypatch.setattr(
+        "miramedia.scheduler_tasks.maintenance.MiraMediaConfig",
+        lambda: fake_scheduler_config(log_retention_days=retention_days),
+    )
+    monkeypatch.setattr(
+        "miramedia.database.SessionLocalBackground", lambda: nullcontext(AsyncMock())
+    )
+    monkeypatch.setattr("miramedia.logs.repository.LogRepository", lambda _db: repo)
+
+    _run(scheduler.cleanup_old_logs_task())
+
+    repo.delete_older_than.assert_not_awaited()
+
+
+@pytest.mark.parametrize("kind", ["show", "movie"])
+def test_failed_add_notifies_without_exception_text(monkeypatch, caplog, kind) -> None:
+    secret = "http://10.0.0.5:8989/api?apikey=s3cret /srv/media/private"
+    sent: list[tuple[str, str]] = []
+
+    def _fail(_name: str) -> None:
+        raise RuntimeError(secret)
+
+    monkeypatch.setattr("miramedia.metadata.dependencies.get_metadata_provider", _fail)
+    monkeypatch.setattr(
+        "miramedia.notifications.manager.notification_manager.send_notification",
+        lambda title, message: sent.append((title, message)),
+    )
+
+    add_task = {"show": scheduler.add_show_task, "movie": scheduler.add_movie_task}
+    _run(add_task[kind]("ext-1", "tvmaze"))
+
+    assert len(sent) == 1
+    title, message = sent[0]
+    assert title == f"Could not add {kind}"
+    assert message.startswith("ext-1: ")
+    for part in ("10.0.0.5", "s3cret", "/srv/media"):
+        assert part not in message
+    assert secret in caplog.text
+
+
 def test_cleanup_old_notifications_skips_when_native_disabled(monkeypatch) -> None:
     opened = False
 
@@ -522,6 +570,28 @@ def test_cleanup_old_notifications_skips_when_native_disabled(monkeypatch) -> No
     _run(scheduler.cleanup_old_notifications_task())
 
     assert opened is False
+
+
+@pytest.mark.parametrize("retention_days", [0, -1])
+def test_cleanup_old_notifications_keeps_all_without_positive_retention(
+    monkeypatch, retention_days: int
+) -> None:
+    repo = MagicMock(delete_read_older_than=AsyncMock(return_value=3))
+
+    monkeypatch.setattr(
+        "miramedia.scheduler_tasks.maintenance.MiraMediaConfig",
+        lambda: fake_scheduler_config(notification_retention_days=retention_days),
+    )
+    monkeypatch.setattr(
+        "miramedia.database.SessionLocalBackground", lambda: nullcontext(AsyncMock())
+    )
+    monkeypatch.setattr(
+        "miramedia.notifications.repository.NotificationRepository", lambda _db: repo
+    )
+
+    _run(scheduler.cleanup_old_notifications_task())
+
+    repo.delete_read_older_than.assert_not_awaited()
 
 
 def test_cleanup_old_notifications_deletes_read_with_configured_retention(

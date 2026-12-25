@@ -153,6 +153,86 @@ def test_quarantine_cleanup_leaves_replaced_private(tmp_path: Path) -> None:
         os.close(parent_fd)
 
 
+@pytest.mark.parametrize("with_payload", [False, True])
+def test_quarantine_cleanup_removes_folder(tmp_path: Path, with_payload: bool) -> None:
+    from miramedia.imports import archive_publication as publication
+
+    parent = tmp_path / "import"
+    owned = parent / f"{publication.PRIVATE_BUILD_PREFIX}abc"
+    owned.mkdir(parents=True)
+    if with_payload:
+        (owned / "sub").mkdir()
+        (owned / "sub" / "clip.mkv").write_bytes(b"x")
+    keeper = parent / "keeper.mkv"
+    keeper.write_bytes(b"keep")
+    owned_stat = owned.lstat()
+
+    parent_fd = publication.bind_directory(parent)
+    try:
+        # The second run finds nothing and must not touch the other files.
+        for _ in range(2):
+            publication.quarantine_owned_directory(
+                parent_fd, owned.name, owned_stat, allow_recursive_cleanup=True
+            )
+            assert list(parent.iterdir()) == [keeper]
+    finally:
+        os.close(parent_fd)
+
+
+def test_failed_extraction_leaves_no_hidden_folder(tmp_path: Path) -> None:
+    archive = tmp_path / "bad.zip"
+    dest = tmp_path / "import"
+    dest.mkdir()
+    _write_zip(archive, {"clip.mkv": b"x", "../escape.mkv": b"x"})
+
+    with pytest.raises(ArchiveExtractionError):
+        extract_archive_to_directory(archive, dest)
+
+    assert sorted(tmp_path.iterdir()) == [archive, dest]
+
+
+@pytest.mark.parametrize("replacement", ["directory", "symlink"])
+def test_quarantine_cleanup_keeps_folder_swapped_before_last_check(
+    tmp_path: Path, replacement: str
+) -> None:
+    from miramedia.imports import archive_publication as publication
+
+    parent = tmp_path / "import"
+    owned = parent / f"{publication.PRIVATE_BUILD_PREFIX}abc"
+    owned.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    real_is_empty = publication._directory_fd_is_empty
+    swapped: list[Path] = []
+
+    def _swap_after_empty_check(dir_fd: int) -> bool:
+        empty = real_is_empty(dir_fd)
+        [quarantine] = parent.glob(f"{publication.QUARANTINE_PREFIX}*")
+        quarantine.rename(parent / "original")
+        if replacement == "directory":
+            quarantine.mkdir()
+        else:
+            quarantine.symlink_to(outside)
+        swapped.append(quarantine)
+        return empty
+
+    parent_fd = publication.bind_directory(parent)
+    try:
+        with patch.object(
+            publication, "_directory_fd_is_empty", side_effect=_swap_after_empty_check
+        ):
+            publication.quarantine_owned_directory(
+                parent_fd, owned.name, owned.lstat(), allow_recursive_cleanup=True
+            )
+    finally:
+        os.close(parent_fd)
+
+    [quarantine] = swapped
+    assert quarantine.is_symlink() == (replacement == "symlink")
+    assert quarantine.is_dir()
+    assert outside.is_dir()
+
+
 def test_zip_preflight_mismatch_skips_zipfile_allocation(tmp_path: Path) -> None:
     archive = tmp_path / "lowcount.zip"
     dest = tmp_path / "import"

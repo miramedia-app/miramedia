@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# A called workflow does not get the env of its caller.
+# Covers every uv call, also those in make targets and scripts.
+env:
+  UV_FROZEN: "1"
+
 jobs:
   backend:
     runs-on: ubuntu-latest

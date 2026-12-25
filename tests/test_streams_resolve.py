@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from urllib.parse import unquote
 
 import pytest
 from fastapi import HTTPException
@@ -20,7 +21,9 @@ from miramedia.streams.router import (
     _resolve_movie_video_file,
     _resolve_subtitle_file,
     _resolve_video_file,
+    _serve_file,
     _validate_media_path,
+    stream_movie_subtitle,
 )
 from miramedia.torrents.schemas import Quality
 from tests.fakes.repositories import FakeMovieRepository, make_movie
@@ -400,3 +403,66 @@ def test_resolve_subtitle_file_miss_upserts_once(
 
     assert result == sub
     remember.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "name",
+    ['a"; filename="evil.html.mkv', "a\r\nX-Injected: 1.mkv", "\u6620\u753b.mkv"],
+)
+def test_download_header_holds_any_file_name(tmp_path: Path, name: str) -> None:
+    video = tmp_path / name
+    video.write_bytes(b"video")
+
+    response = _serve_file(video, download=True)
+
+    disposition = response.headers["content-disposition"]
+    prefix = "attachment; filename*=utf-8''"
+    assert disposition.startswith(prefix)
+    encoded = disposition.removeprefix(prefix)
+    assert not set(encoded) & set('"\r\n; ')
+    assert unquote(encoded) == name
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("movie.en.srt", "1\n00:00:01,000 --> 00:00:02,000\nHi\n"),
+        ("movie.en.vtt", "WEBVTT\n"),
+        ("movie.en.ass", "[Script Info]\n"),
+    ],
+)
+def test_subtitle_answer_is_never_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, content: str
+) -> None:
+    config = _config_stub(tmp_path)
+    subtitle = config.misc.movie_directory / name
+    subtitle.write_text(content, encoding="utf-8")
+    movie = make_movie(name="Subtitle Movie")
+    movie_file = MovieFile(
+        id=uuid.uuid4(),
+        movie_id=movie.id,
+        quality=Quality.fullhd,
+        import_status=ImportOutcome.imported,
+    )
+    movie_service = MagicMock()
+    movie_service.get_movie_file_by_id = AsyncMock(return_value=movie_file)
+    monkeypatch.setattr("miramedia.streams.router.MiraMediaConfig", lambda: config)
+    monkeypatch.setattr(
+        "miramedia.streams.router._find_indexed_file",
+        AsyncMock(return_value=subtitle),
+    )
+    monkeypatch.setattr(
+        "miramedia.streams.router.release_session_before_external_io", AsyncMock()
+    )
+
+    response = _run(
+        stream_movie_subtitle(
+            movie=movie,
+            movie_service=movie_service,
+            db=MagicMock(),
+            language="en",
+            file_id=movie_file.id,
+        )
+    )
+
+    assert response.headers["cache-control"] == "private, no-store"

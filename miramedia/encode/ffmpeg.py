@@ -26,6 +26,7 @@ def build_ffmpeg_cmd(
     if not 0 <= crf <= 51:
         msg = "CRF must be from 0 to 51"
         raise ValueError(msg)
+    # ``file:`` keeps ffmpeg from reading a media name with a colon as a protocol.
     cmd = [
         ffmpeg,
         "-y",
@@ -34,7 +35,7 @@ def build_ffmpeg_cmd(
         "pipe:1",
         "-nostats",
         "-i",
-        str(source),
+        f"file:{source}",
         "-map",
         "0:v:0",
         "-map",
@@ -55,7 +56,7 @@ def build_ffmpeg_cmd(
         cmd.extend(["-c:a", "copy"])
     if working.suffix.lower() == ".mp4":
         cmd.extend(["-movflags", "+faststart"])
-    cmd.append(str(working))
+    cmd.append(f"file:{working}")
     return cmd
 
 

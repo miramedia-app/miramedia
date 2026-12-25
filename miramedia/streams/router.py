@@ -37,6 +37,7 @@ from miramedia.streams.dependencies import (
     require_streaming_enabled,
 )
 from miramedia.streams.transcode import (
+    HLS_SEGMENT_NAME,
     HlsTranscodeError,
     _touch_last_read,
     can_direct_play,
@@ -58,6 +59,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
+_NO_STORE_HEADERS = {"Cache-Control": "private, no-store"}
+
+
 def _hls_playlist_cache_control(playlist: Path) -> str:
     parent = playlist.parent
     if (parent / ".complete").is_file() and any(parent.glob("seg_*.ts")):
@@ -66,6 +70,8 @@ def _hls_playlist_cache_control(playlist: Path) -> str:
 
 
 def _resolve_hls_segment(video_file: Path, segment_name: str) -> Path | None:
+    if HLS_SEGMENT_NAME.fullmatch(segment_name) is None:
+        return None
     hls_dir = current_hls_dir(video_file)
     if hls_dir is not None:
         seg = resolve_within(hls_dir, segment_name)
@@ -194,15 +200,14 @@ def _serve_file(file_path: Path, download: bool = False) -> FileResponse:
     if content_type is None:
         content_type = "application/octet-stream"
 
-    headers = {}
-    if download:
-        headers["Content-Disposition"] = f'attachment; filename="{file_path.name}"'
-
-    headers.setdefault("Cache-Control", "private, max-age=3600")
+    is_subtitle = file_path.suffix.lower() in SUBTITLE_EXTENSIONS
     return FileResponse(
         path=str(file_path),
         media_type=content_type,
-        headers=headers or None,
+        headers=_NO_STORE_HEADERS
+        if is_subtitle
+        else {"Cache-Control": "private, max-age=3600"},
+        filename=file_path.name if download else None,
     )
 
 
@@ -505,7 +510,7 @@ async def episode_hls_segment(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Segment not found")
     with contextlib.suppress(OSError):
         _touch_last_read(seg.parent)
-    return FileResponse(seg, media_type="video/mp2t")
+    return FileResponse(seg, media_type="video/mp2t", headers=_NO_STORE_HEADERS)
 
 
 @router.get(
@@ -575,7 +580,7 @@ async def movie_hls_segment(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Segment not found")
     with contextlib.suppress(OSError):
         _touch_last_read(seg.parent)
-    return FileResponse(seg, media_type="video/mp2t")
+    return FileResponse(seg, media_type="video/mp2t", headers=_NO_STORE_HEADERS)
 
 
 @router.get("/movies/{movie_id}")
@@ -770,7 +775,9 @@ async def stream_movie_subtitle(
 
     if sub_file.suffix.lower() == ".srt":
         vtt_content = await asyncio.to_thread(_convert_srt_to_vtt, sub_file)
-        return Response(content=vtt_content, media_type="text/vtt")
+        return Response(
+            content=vtt_content, media_type="text/vtt", headers=_NO_STORE_HEADERS
+        )
 
     return _serve_file(sub_file)
 
@@ -829,6 +836,8 @@ async def stream_episode_subtitle(
 
     if sub_file.suffix.lower() == ".srt":
         vtt_content = await asyncio.to_thread(_convert_srt_to_vtt, sub_file)
-        return Response(content=vtt_content, media_type="text/vtt")
+        return Response(
+            content=vtt_content, media_type="text/vtt", headers=_NO_STORE_HEADERS
+        )
 
     return _serve_file(sub_file)

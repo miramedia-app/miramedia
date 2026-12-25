@@ -4,6 +4,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from miramedia.prune.manager import iter_backends
 from miramedia.prune.models import PruneRun
 from miramedia.prune.repository import PruneRepository
 from miramedia.scheduler_tasks.locks import run_unless_locked
+from miramedia.storage.schemas import StorageVolume
 from miramedia.storage.volumes import probe_volume
 
 log = logging.getLogger(__name__)
@@ -156,21 +158,38 @@ class PruneService:
             candidates = await PruneRepository(db).load_candidates(
                 include_movies=cfg.include_movies, include_episodes=cfg.include_episodes
             )
-        free = await asyncio.to_thread(self._volume_free, candidates)
-        plan = plan_prune(candidates, cfg, datetime.now(UTC), free)
+        volumes = await asyncio.to_thread(self._probe_volumes, candidates)
+        disks = await asyncio.to_thread(self._disk_by_volume, volumes)
+        free = {
+            path: volume.free_bytes
+            for path, volume in volumes.items()
+            if volume.free_bytes is not None
+        }
+        plan = plan_prune(candidates, cfg, datetime.now(UTC), free, disks)
         return plan, candidates, free
 
     @staticmethod
-    def _volume_free(candidates: list[PruneCandidate]) -> dict[str, int]:
-        result: dict[str, int] = {}
-        probed: set[str] = set()
-        for candidate in candidates:
-            if candidate.volume_path in probed:
+    def _probe_volumes(candidates: list[PruneCandidate]) -> dict[str, StorageVolume]:
+        libraries = {c.volume_path: c.library for c in candidates}
+        return {path: probe_volume(name, path) for path, name in libraries.items()}
+
+    @staticmethod
+    def _disk_by_volume(volumes: dict[str, StorageVolume]) -> dict[str, str]:
+        """Map each library folder to the first folder on the same disk."""
+        first_with: dict[object, str] = {}
+        result: dict[str, str] = {}
+        for path, volume in sorted(volumes.items()):
+            try:
+                signals: list[object] = [Path(path).stat().st_dev]
+            except OSError:
                 continue
-            probed.add(candidate.volume_path)
-            free = probe_volume(candidate.library, candidate.volume_path).free_bytes
-            if free is not None:
-                result[candidate.volume_path] = int(free)
+            # Subvolumes of one disk differ in st_dev but report equal total and free.
+            if volume.total_bytes is not None and volume.free_bytes is not None:
+                signals.append((volume.total_bytes, volume.free_bytes))
+            disk = next((first_with[s] for s in signals if s in first_with), path)
+            for signal in signals:
+                first_with.setdefault(signal, disk)
+            result[path] = disk
         return result
 
     async def run_once(self, *, trigger: Literal["scheduled", "manual"]) -> None:

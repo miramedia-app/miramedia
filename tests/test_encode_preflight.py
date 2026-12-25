@@ -286,7 +286,7 @@ def test_preview_dispositions_follow_policy_while_encoding_stays_off(
     assert [item.disposition for item in result.items] == [
         "source_missing",
         "probe_failed",
-        "would_encode",
+        "probe_failed",
         "skipped_hdr",
         "matches",
         "would_encode",
@@ -300,14 +300,13 @@ def test_preview_dispositions_follow_policy_while_encoding_stays_off(
     assert failed.source_size_bytes == len(b"media-bytes")
     assert failed.probed is None
     assert failed.mismatch_reason is None
-    assert named.mismatch_reason == "codec"
+    assert named.mismatch_reason is None
+    assert named.error_class is None
+    assert named.source_size_bytes == len(b"media-bytes")
     assert named.probed is not None
     assert named.probed.source == "filename"
     assert named.caveats == [*_UNKNOWNS, "filename_derived"]
-    assert named.track_changes is not None
-    assert named.track_changes.audio == "reencode_all_mapped_audio_to_aac_stereo"
-    assert named.track_changes.downscale is False
-    assert named.track_changes.embedded_subtitles_preserved is False
+    assert named.track_changes is None
     assert "extra" not in named.probed.model_dump()
     assert hdr.disposition == "skipped_hdr"
     assert hdr.mismatch_reason is None
@@ -317,11 +316,38 @@ def test_preview_dispositions_follow_policy_while_encoding_stays_off(
     assert match.probed.hdr is False
     assert audio.mismatch_reason == "audio"
     assert audio.track_changes is not None
+    assert audio.track_changes.audio == "reencode_all_mapped_audio_to_aac_stereo"
+    assert audio.track_changes.embedded_subtitles_preserved is False
     assert audio.track_changes.downscale is True
     assert audio.track_changes.video_codec == "h264"
     assert audio.track_changes.container == "mp4"
     assert audio.source_size_bytes == len(b"media-bytes")
     assert analyzed == movie_ids[1:]
+
+
+@pytest.mark.parametrize("video_codec", ["h264", "hevc"])
+def test_filename_facts_are_never_a_policy_decision(
+    tmp_path: Path, monkeypatch, video_codec: str
+) -> None:
+    from miramedia.encode import preflight as preflight_module
+
+    pages = _Pages(_ids(1), [])
+    _install(monkeypatch, pages)
+    service = _service()
+    info = _match_info(video_codec=video_codec, source="filename")
+    clip = tmp_path / "clip.mkv"
+    clip.write_bytes(b"clip")
+
+    async def resolve(_kind, _file_id):
+        return clip
+
+    monkeypatch.setattr(preflight_module, "analyze_async", lambda _path: _ready(info))
+    monkeypatch.setattr(service, "_resolve_source", resolve)
+    result = asyncio.run(run_preflight(service))
+    _assert_report(result)
+    assert result.counts.probe_failed == 1
+    assert result.items[0].disposition == "probe_failed"
+    assert "filename_derived" in result.items[0].caveats
 
 
 def test_track_changes_copy_audio_and_unknown_height(

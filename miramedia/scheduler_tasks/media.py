@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from miramedia.config import MiraMediaConfig
+from miramedia.file_status import ImportOutcome
 from miramedia.metadata.dependencies import resolve_metadata_provider
 from miramedia.requests.dependencies import build_seerr_client
 from miramedia.requests.schemas import RequestStatus
 from miramedia.requests.sync import SeerrSyncService
 from miramedia.scheduler_tasks import dispatch as dispatch_tasks
 from miramedia.scheduler_tasks.locks import import_sweep_lock
+
+if TYPE_CHECKING:
+    from miramedia.movies.schemas import Movie, MovieFile
+    from miramedia.shows.schemas import EpisodeFile, Season, Show
 
 log = logging.getLogger(__name__)
 
@@ -238,13 +245,20 @@ async def add_movie(
 
 
 def notify_add_failure(kind: str, external_id: str, exc: Exception) -> None:
-    """Surface a background add failure through the in-app notification system."""
+    """Send a background add failure to the notification providers.
+
+    Other people can read these messages, so the exception text stays in the log.
+    """
     try:
         from miramedia.notifications.manager import notification_manager
+        from miramedia.torrents.route_orchestration import safe_bulk_item_error_message
 
+        reason = safe_bulk_item_error_message(
+            exc, fallback="the add failed, see the server log"
+        )
         notification_manager.send_notification(
             title=f"Could not add {kind}",
-            message=f"{external_id}: {exc}",
+            message=f"{external_id}: {reason}",
         )
     except Exception:
         log.debug("Failed to surface add-failure notification", exc_info=True)
@@ -313,6 +327,66 @@ async def scheduled_library_scan() -> None:
     await _scan_and_cache()
 
 
+def _has_active_download(files: Iterable[MovieFile | EpisodeFile]) -> bool:
+    """A linked torrent stays active until its file is imported."""
+    return any(
+        f.torrent_id is not None and f.import_status != ImportOutcome.imported
+        for f in files
+    )
+
+
+async def _movie_request_progress(movie: Movie) -> RequestStatus:
+    from miramedia.background_services import bg_movie_service
+
+    async with bg_movie_service() as movie_service:
+        if await movie_service.is_movie_downloaded(movie=movie):
+            return RequestStatus.downloaded
+        files = await movie_service.movie_repository.get_movie_files_by_movie_id(
+            movie_id=movie.id
+        )
+    if _has_active_download(files):
+        return RequestStatus.downloading
+    return RequestStatus.approved
+
+
+def _requested_seasons(show: Show, season_number: int | None) -> list[Season]:
+    return [
+        season
+        for season in show.seasons
+        if season_number is None or int(season.number) == season_number
+    ]
+
+
+async def _show_request_progress(
+    show: Show, season_number: int | None
+) -> RequestStatus:
+    from miramedia.background_services import bg_show_service
+
+    async with bg_show_service() as show_service:
+        for season in _requested_seasons(show, season_number):
+            season_files = await asyncio.to_thread(
+                show_service._scan_season_video_files,
+                show_service.get_root_season_directory(show, season.number),
+            )
+            for episode in season.episodes:
+                if show_service._episode_downloaded_from_cache(
+                    episode=episode,
+                    season_number=season.number,
+                    season_files=season_files,
+                ):
+                    return RequestStatus.downloaded
+        # The search links new downloads, so read the file rows again.
+        show = await show_service.show_repository.get_show_by_id(show_id=show.id)
+    if _has_active_download(
+        file
+        for season in _requested_seasons(show, season_number)
+        for episode in season.episodes
+        for file in episode.episode_files
+    ):
+        return RequestStatus.downloading
+    return RequestStatus.approved
+
+
 async def fulfill_approved_requests() -> None:
     """Fulfil approved media requests."""
     from miramedia.background_services import (
@@ -343,7 +417,6 @@ async def fulfill_approved_requests() -> None:
 
     for request in approved:
         try:
-            is_fresh = request.status == RequestStatus.approved
             provider_name = request.metadata_provider or "native"
             metadata_provider = resolve_metadata_provider(provider_name)
             if metadata_provider is None:
@@ -378,20 +451,14 @@ async def fulfill_approved_requests() -> None:
                         external_id=effective_id,
                         metadata_provider=metadata_provider,
                     )
-                if is_fresh:
+                progress = request.status
+                if progress == RequestStatus.downloading:
+                    progress = await _movie_request_progress(movie)
+                if progress == RequestStatus.approved:
                     await _try_auto_download_movie_id_impl(movie.id)
-                    async with bg_request_service() as (request_service, _):
-                        await request_service.mark_downloading(request.id)
-                async with bg_movie_service() as movie_service:
-                    is_downloaded = await movie_service.is_movie_downloaded(movie=movie)
-                if is_downloaded:
-                    async with bg_request_service() as (request_service, _):
-                        await request_service.mark_downloaded(request.id)
-                    log.info("Downloaded movie request: %s", request.title)
-                else:
-                    log.info("Movie added but not yet downloaded: %s", request.title)
+                    progress = await _movie_request_progress(movie)
 
-            elif request.media_type.value == "show":
+            else:
                 from miramedia.shows.service import (
                     _try_auto_download_show_id_impl,
                 )
@@ -401,44 +468,29 @@ async def fulfill_approved_requests() -> None:
                         external_id=effective_id,
                         metadata_provider=metadata_provider,
                     )
-                if is_fresh:
+                progress = request.status
+                if progress == RequestStatus.downloading:
+                    progress = await _show_request_progress(show, request.season_number)
+                if progress == RequestStatus.approved:
                     await _try_auto_download_show_id_impl(
                         show.id, season_number=request.season_number
                     )
-                    async with bg_request_service() as (request_service, _):
-                        await request_service.mark_downloading(request.id)
-                has_downloaded = False
-                seasons_to_scan = show.seasons
-                if request.season_number is not None:
-                    seasons_to_scan = [
-                        season
-                        for season in show.seasons
-                        if int(season.number) == request.season_number
-                    ]
-                async with bg_show_service() as show_service:
-                    for season in seasons_to_scan:
-                        season_dir = show_service.get_root_season_directory(
-                            show, season.number
-                        )
-                        season_files = await asyncio.to_thread(
-                            show_service._scan_season_video_files, season_dir
-                        )
-                        for episode in season.episodes:
-                            if show_service._episode_downloaded_from_cache(
-                                episode=episode,
-                                season_number=season.number,
-                                season_files=season_files,
-                            ):
-                                has_downloaded = True
-                                break
-                        if has_downloaded:
-                            break
-                if has_downloaded:
-                    async with bg_request_service() as (request_service, _):
+                    progress = await _show_request_progress(show, request.season_number)
+
+            if progress != request.status:
+                async with bg_request_service() as (
+                    request_service,
+                    request_repository,
+                ):
+                    if progress == RequestStatus.downloaded:
                         await request_service.mark_downloaded(request.id)
-                    log.info("Downloaded show request: %s", request.title)
-                else:
-                    log.info("Show added but not yet downloaded: %s", request.title)
+                    elif progress == RequestStatus.downloading:
+                        await request_service.mark_downloading(request.id)
+                    else:
+                        await request_repository.update_request(
+                            request.id, status=RequestStatus.approved
+                        )
+            log.info("Request %s is %s", request.title, progress.value)
 
         except Exception:
             log.exception("Failed to fulfill request: %s", request.title)

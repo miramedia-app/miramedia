@@ -391,3 +391,44 @@ def test_movie_hls_segment_serves_after_publish_race(
 
     assert response.status_code == 200
     assert response.media_type == "video/mp2t"
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.usefixtures("hls_cache")
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".complete",
+        ".lastread",
+        "index.m3u8",
+        "seg_000.ts.tmp",
+        "seg_000.ts\n",
+        "seg_.ts",
+        "seg_\u0661\u0662\u0663.ts",
+    ],
+)
+def test_resolve_hls_segment_refuses_other_files_of_the_cache(
+    tmp_path: Path, name: str
+) -> None:
+    source = _make_source(tmp_path)
+    out_dir = segment_dir(source)
+    _write_started(out_dir)
+    (out_dir / ".complete").touch()
+    (out_dir / name).touch()
+
+    assert _resolve_hls_segment(source, name) is None
+
+
+@pytest.mark.usefixtures("hls_cache")
+@pytest.mark.parametrize("name", ["seg_000.ts", "seg_999.ts", "seg_1000.ts"])
+def test_resolve_hls_segment_serves_every_segment_of_a_long_film(
+    tmp_path: Path, name: str
+) -> None:
+    source = _make_source(tmp_path)
+    out_dir = segment_dir(source)
+    _write_started(out_dir)
+    (out_dir / ".complete").touch()
+    segment = out_dir / name
+    segment.write_bytes(b"segment")
+
+    assert _resolve_hls_segment(source, name) == segment

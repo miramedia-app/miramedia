@@ -3,7 +3,6 @@ from uuid import UUID
 
 from miramedia.requests.schemas import (
     MediaRequest,
-    MediaRequestCount,
     MediaRequestCreate,
     MediaRequestId,
     MediaRequestUpdate,
@@ -65,10 +64,6 @@ class AbstractRequestProvider(ABC):
     @abstractmethod
     async def delete_request(self, request_id: MediaRequestId) -> None:
         """Delete a request."""
-
-    @abstractmethod
-    async def get_pending_count(self) -> MediaRequestCount:
-        """Get the count of pending requests."""
 
     @abstractmethod
     async def get_approved_not_downloaded(self) -> list[MediaRequest]:

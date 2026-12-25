@@ -6,6 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# Covers every uv call, also those in make targets and scripts.
+env:
+  UV_FROZEN: "1"
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -17,6 +24,9 @@ jobs:
   types-drift:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists the changed files with the API
     env:
       UV_PYTHON: "3.13"
     steps:
@@ -262,7 +272,7 @@ jobs:
       - name: pip-audit
         run: |
           uv export --locked --no-dev --format requirements-txt > /tmp/req.txt
-          uvx pip-audit --strict -r /tmp/req.txt --disable-pip
+          uvx pip-audit@2.10.1 --strict -r /tmp/req.txt --disable-pip
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json

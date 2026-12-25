@@ -99,6 +99,13 @@ else
 fi
 
 _start_browser_prerequisites() {
+    xvfb_cmd=(Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp -ac)
+    dbus_cmd=(dbus-launch --sh-syntax)
+    if [ "$(id -u)" = '0' ]; then
+        xvfb_cmd=(gosu miramedia "${xvfb_cmd[@]}")
+        dbus_cmd=(gosu miramedia "${dbus_cmd[@]}")
+    fi
+
     # Start a virtual display for the Cloudflare bypass (headful browser in container)
     if [ -z "${DISPLAY:-}" ] && command -v Xvfb > /dev/null 2>&1; then
         # A crashed Xvfb leaves a stale lock (/tmp/.X99-lock + the X11 socket) behind.
@@ -112,7 +119,7 @@ _start_browser_prerequisites() {
         xvfb_socket="${XVFB_SOCKET_DIR:-/tmp/.X11-unix}/X99"
         rm -f /tmp/.X99-lock "$xvfb_socket" 2>/dev/null || true
         echo "Starting Xvfb virtual display..."
-        Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp -ac &
+        "${xvfb_cmd[@]}" &
         xvfb_pid=$!
         xvfb_ready=0
         xvfb_deadline=$((SECONDS + ${XVFB_READY_TIMEOUT_S:-10}))
@@ -142,7 +149,7 @@ _start_browser_prerequisites() {
     # causes the cloudflare bypass to time out waiting for the DevTools port.
     if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-launch > /dev/null 2>&1; then
         echo "Starting dbus session bus..."
-        eval "$(dbus-launch --sh-syntax)"
+        eval "$("${dbus_cmd[@]}")"
         export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
     fi
 }
@@ -188,10 +195,9 @@ fi
 echo "Starting MiraMedia backend service..."
 echo ""
 echo "   LOGIN INFORMATION:"
-echo "   If this is a fresh installation, a default admin user will be created automatically."
-echo "   Check the application logs for the login credentials."
-echo "   You can also register a new user and it will become admin if the email"
-echo "   matches one of the admin_emails in your config.toml"
+echo "   If this is a fresh installation, open MiraMedia in a browser now and"
+echo "   create the administrator account. There is no default login."
+echo "   An administrator can promote other accounts in System -> Users."
 echo ""
 
 _start_browser_prerequisites
@@ -230,8 +236,10 @@ fi
 # flush. With exec, tini → uvicorn directly and SIGTERM triggers a graceful
 # lifespan shutdown. The Xvfb/dbus background jobs are orphaned and reaped by
 # tini (they're throwaway and die with the container).
+# --no-proxy-headers: uvicorn trusts loopback by default. The app applies
+# misc.trusted_proxy_hosts, which must be the only rule for X-Forwarded-*.
 if [ "$(id -u)" = '0' ]; then
-    exec gosu miramedia uv run uvicorn miramedia.main:app --app-dir /app --host 0.0.0.0 --port "$PORT" --proxy-headers $WORKER_OPTIONS $DEV_OPTIONS
+    exec gosu miramedia uv run uvicorn miramedia.main:app --app-dir /app --host 0.0.0.0 --port "$PORT" --no-proxy-headers $WORKER_OPTIONS $DEV_OPTIONS
 else
-    exec uv run uvicorn miramedia.main:app --app-dir /app --host 0.0.0.0 --port "$PORT" --proxy-headers $WORKER_OPTIONS $DEV_OPTIONS
+    exec uv run uvicorn miramedia.main:app --app-dir /app --host 0.0.0.0 --port "$PORT" --no-proxy-headers $WORKER_OPTIONS $DEV_OPTIONS
 fi

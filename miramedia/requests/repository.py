@@ -91,7 +91,7 @@ class RequestRepository:
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
     ) -> int:
-        """Count rows for the list filters. This is not the global pending count."""
+        """Count rows for the list filters."""
         stmt = select(func.count(MediaRequest.id))
         if status is not None:
             stmt = stmt.where(MediaRequest.status == status)
@@ -101,18 +101,11 @@ class RequestRepository:
             stmt = stmt.where(MediaRequest.requested_by_id == requested_by_id)
         return (await self.db.execute(stmt)).scalar() or 0
 
-    async def get_pending_count(self) -> int:
-        stmt = select(func.count(MediaRequest.id)).where(
-            MediaRequest.status == RequestStatus.pending
-        )
-        return (await self.db.execute(stmt)).scalar() or 0
-
     async def get_approved_not_downloaded(self) -> list[MediaRequestSchema]:
         # Include ``downloading`` so the fulfillment task keeps polling
-        # in-flight requests to completion. Fresh ``approved`` ones get
-        # dispatched (add + indexer fan-out); ``downloading`` ones are only
-        # re-checked for completion, not re-fanned-out — that's what stops the
-        # task re-running a 7-site search for the same request every cycle.
+        # in-flight requests to completion. It searches the indexers for each
+        # ``approved`` request, and again for a ``downloading`` one only when
+        # its download is gone.
         stmt = (
             select(MediaRequest)
             .where(
@@ -222,12 +215,20 @@ class RequestRepository:
             await self.db.commit()
             return MediaRequestSchema.model_validate(db_request)
 
-        # Seerr is authoritative for status/availability on existing mirror
-        # rows; preserve MM-only fields (movie_id/show_id linkage).
+        # Seerr is authoritative for the decision and the availability on existing
+        # mirror rows. The download progress and the movie_id/show_id linkage are
+        # local.
         existing.title = request.title
         existing.imdb_id = request.imdb_id or existing.imdb_id
-        existing.external_id = request.external_id or existing.external_id
-        if pending_status is None:
+        # Seerr supplies an IMDb ID. Another provider cannot look it up as its own ID.
+        if existing.metadata_provider in ("", "native"):
+            existing.external_id = request.external_id or existing.external_id
+        # "approved" confirms the decision that already started the download.
+        download_confirmed = (
+            existing.status == RequestStatus.downloading
+            and request.status == RequestStatus.approved
+        )
+        if pending_status is None and not download_confirmed:
             existing.status = request.status
         existing.tmdb_id = request.tmdb_id or existing.tmdb_id
         existing.seerr_media_id = request.seerr_media_id

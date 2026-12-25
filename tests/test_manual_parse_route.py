@@ -1,15 +1,21 @@
-"""DB-free route test for POST /api/v1/torrents/manual/parse."""
+"""DB-free tests for POST /api/v1/torrents/manual/parse and its download token."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 from miramedia.movies.schemas import MovieId
 from miramedia.shows.schemas import ShowId
@@ -126,3 +132,77 @@ def test_manual_parse_requires_magnet_or_file() -> None:
         response = client.post(PREFIX, data={})
 
     assert response.status_code == 400
+
+
+class _AsyncSession:
+    """The async calls that the token methods use, over a sync SQLite session."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, row: Any) -> None:
+        self._session.add(row)
+
+    async def execute(self, statement: Any) -> Any:
+        return self._session.execute(statement)
+
+    async def commit(self) -> None:
+        self._session.commit()
+
+
+@pytest.fixture
+def token_session(tmp_path: Path) -> Generator[Session]:
+    engine = create_engine(f"sqlite:///{tmp_path / 'tokens.sqlite'}")
+    with engine.begin() as connection:
+        # The mapped table has a JSONB column, which SQLite cannot create.
+        connection.execute(
+            text(
+                "CREATE TABLE manual_parse_token ("
+                "id CHAR(32) PRIMARY KEY, payload JSON NOT NULL, "
+                "created_at DATETIME NOT NULL)"
+            )
+        )
+    with Session(engine) as session:
+        yield session
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("age", "usable"),
+    [(timedelta(minutes=29), True), (timedelta(minutes=31), False)],
+    ids=["before_expiry", "after_expiry"],
+)
+def test_download_token_stops_working_30_minutes_after_the_parse(
+    token_session: Session, age: timedelta, usable: bool
+) -> None:
+    from miramedia.torrents.models import ManualParseToken
+    from miramedia.torrents.repository import TorrentRepository
+
+    token = uuid.uuid4()
+    payload = {"title": "The.General.1926"}
+    token_session.add(
+        ManualParseToken(id=token, payload=payload, created_at=datetime.now(UTC) - age)
+    )
+    token_session.commit()
+
+    db: Any = _AsyncSession(token_session)
+    repository = TorrentRepository(db)
+    result = asyncio.run(repository.pop_manual_parse_token(token))
+
+    assert result == (payload if usable else None)
+
+
+def test_new_download_token_works_once(token_session: Session) -> None:
+    from miramedia.torrents.repository import TorrentRepository
+
+    token = uuid.uuid4()
+    payload = {"title": "The.General.1926"}
+    db: Any = _AsyncSession(token_session)
+    repository = TorrentRepository(db)
+
+    async def _save_and_pop_twice() -> tuple[dict | None, dict | None]:
+        await repository.save_manual_parse_token(token, payload)
+        first = await repository.pop_manual_parse_token(token)
+        return first, await repository.pop_manual_parse_token(token)
+
+    assert asyncio.run(_save_and_pop_twice()) == (payload, None)

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -253,24 +256,53 @@ def test_pre_existing_credentials_file_is_preserved(harness: SmokeHarness) -> No
     )
 
 
-def test_partial_credentials_chmod_failure_removes_owned_file(
+def test_credentials_file_is_created_with_owner_only_mode(
     harness: SmokeHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    chmod_error = OSError("chmod failed")
-    real_chmod = Path.chmod
+    seen: list[tuple[int, dict[str, str]]] = []
+    stop = OSError("stop after credentials")
 
-    def fail_chmod(self: Path, mode: int) -> None:
-        if self == harness.creds:
-            raise chmod_error
-        real_chmod(self, mode)
+    def inspect_credentials(*_args: object, **_kwargs: object) -> object:
+        mode = stat.S_IMODE(harness.creds.stat().st_mode)
+        seen.append((mode, json.loads(harness.creds.read_text(encoding="utf-8"))))
+        raise stop
 
-    monkeypatch.setattr(Path, "chmod", fail_chmod)
+    monkeypatch.setattr(smoke_stack.subprocess, "Popen", inspect_credentials)
+    # Without chmod, the mode that remains is the mode at creation.
+    monkeypatch.setattr(os, "chmod", lambda *_args, **_kwargs: None)
 
-    with pytest.raises(OSError, match="chmod failed") as exc_info:
+    previous_umask = os.umask(0)
+    try:
+        with pytest.raises(OSError, match="stop after credentials"):
+            smoke_stack.main(_argv(harness))
+    finally:
+        os.umask(previous_umask)
+
+    assert seen == [
+        (
+            0o600,
+            {
+                "email": "smoke-admin@example.com",
+                "password": "smoke-test-password-only-for-tests",
+            },
+        )
+    ]
+
+
+def test_credentials_write_failure_removes_owned_file(
+    harness: SmokeHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def seed_unwritable_password() -> SimpleNamespace:
+        return SimpleNamespace(email="smoke-admin@example.com", password=object())
+
+    monkeypatch.setattr(
+        "miramedia.smoke.seed.seed_disposable_admin",
+        seed_unwritable_password,
+    )
+
+    with pytest.raises(TypeError):
         smoke_stack.main(_argv(harness))
 
-    assert exc_info.value is chmod_error
-    assert not harness.creds.exists()
     _assert_no_owned_resources(harness)
 
 

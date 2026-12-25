@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Generator
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -28,6 +30,32 @@ def _reset_settings_mutation_isolation() -> Generator[None]:
     reset_settings_mutation_state_for_tests()
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _keep_database_log_handler_off_postgres() -> None:
+    """Give the log handler no engine, also after the last test.
+
+    Never restored: a forgotten handler flushes once more at interpreter exit.
+    """
+    import miramedia.logs.handler as log_handler
+
+    pytest.MonkeyPatch().setattr(log_handler, "_get_sync_session_maker", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _fail_on_leaked_database_log_handler() -> Generator[None]:
+    from miramedia.logs.handler import DatabaseLogHandler
+
+    yield
+    root = logging.getLogger()
+    leaked = [h for h in root.handlers if isinstance(h, DatabaseLogHandler)]
+    for handler in leaked:
+        root.removeHandler(handler)
+        handler.drain()
+        handler.close()
+    if leaked:
+        pytest.fail("test left a database log handler on the root logger")
+
+
 @pytest.fixture(autouse=True)
 def _isolate_notification_delivery_health() -> Generator[None]:
     from miramedia.notifications.delivery_health import (
@@ -49,8 +77,10 @@ def _isolate_notification_delivery_health() -> Generator[None]:
 @pytest.fixture(autouse=True)
 def task_queue_calls(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> list[tuple[str, tuple, dict]]:
+) -> Generator[list[tuple[str, tuple, dict]]]:
     """Keep unit tests off Postgres: record enqueued tasks instead of storing them.
+
+    A test that opens a ``DBOSClient`` fails.
 
     Tests marked ``postgresql`` or ``integration`` use the real task runtime.
     """
@@ -58,7 +88,8 @@ def task_queue_calls(
     if request.node.get_closest_marker("postgresql") or request.node.get_closest_marker(
         "integration"
     ):
-        return calls
+        yield calls
+        return
     import miramedia.task_runtime as task_runtime
 
     async def _record(name: str, _lane: str, *args: object, **kwargs: object) -> str:
@@ -67,7 +98,43 @@ def task_queue_calls(
 
     monkeypatch.setattr(task_runtime, "ensure_task_schema", lambda: None)
     monkeypatch.setattr(task_runtime, "enqueue_task", _record)
-    return calls
+
+    # The application can catch the error, so the teardown fails the test too.
+    refused: list[str] = []
+
+    def _refuse_client(**_kwargs: object) -> None:
+        msg = "a unit test must not open a DBOSClient"
+        refused.append(msg)
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(task_runtime, "DBOSClient", _refuse_client)
+    yield calls
+    if refused:
+        pytest.fail(refused[0])
+
+
+@pytest.fixture(autouse=True)
+def _forget_shared_health_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    from miramedia.core import router as core_router
+
+    monkeypatch.setattr(core_router, "_health_result", None)
+
+
+@pytest.fixture
+def health_engine(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """A fake health probe engine on which every check succeeds."""
+    from miramedia.core import router as core_router
+
+    revision = MagicMock()
+    revision.first.return_value = ("head",)
+    engine = MagicMock()
+    connection = engine.connect.return_value.__aenter__.return_value
+    connection.execute = AsyncMock(return_value=revision)
+    monkeypatch.setattr("miramedia.database.healthcheck_engine", engine)
+    monkeypatch.setattr("miramedia.database.background_engine", None)
+    monkeypatch.setattr("miramedia.database.get_engine", lambda: None)
+    monkeypatch.setattr(core_router, "_get_expected_alembic_head", lambda: "head")
+    return engine
 
 
 @pytest.fixture

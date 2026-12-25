@@ -9,7 +9,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.imports.models import (
@@ -476,7 +477,10 @@ class ImportsRepository:
     # ---- scan result cache ------------------------------------------------
 
     async def replace_scan_cache(self, items: list[tuple[str, dict]]) -> None:
-        """Wipe and re-populate the scan cache atomically.
+        """Wipe and re-populate the scan cache atomically, except queued rows.
+
+        A queued row belongs to an import that waits or runs. Its worker needs
+        the row to start and to record the result.
 
         Single-statement bulk insert. Previously this loop-added one row
         per item which round-trips per row on flush.
@@ -485,7 +489,11 @@ class ImportsRepository:
         The library scanner must call :meth:`reconcile_scan_cache` so a live
         manual claim is not deleted.
         """
-        await self.db.execute(delete(ScanResultCache))
+        await self.db.execute(
+            delete(ScanResultCache).where(
+                ScanResultCache.payload["status"].astext.is_distinct_from("queued")
+            )
+        )
         if items:
             now = datetime.now(UTC)
             rows = [
@@ -497,7 +505,12 @@ class ImportsRepository:
                 }
                 for directory, payload in items
             ]
-            await self.db.execute(insert(ScanResultCache), rows)
+            await self.db.execute(
+                insert(ScanResultCache).on_conflict_do_nothing(
+                    index_elements=["directory"]
+                ),
+                rows,
+            )
         await self.db.commit()
         from miramedia.imports.queue_hooks import schedule_import_queue_rebuild
 
@@ -644,9 +657,7 @@ class ImportsRepository:
 
     async def _bump_import_batch_total_in_tx(self, n: int = 1) -> None:
         """Add ``n`` to the live batch total without committing."""
-        from sqlalchemy.dialects.postgresql import insert as pg_insert
-
-        stmt = pg_insert(ImportBatch.__table__).values(id=_SINGLETON_ID, total=n)
+        stmt = insert(ImportBatch.__table__).values(id=_SINGLETON_ID, total=n)
         stmt = stmt.on_conflict_do_update(
             index_elements=["id"],
             set_={"total": ImportBatch.total + n},

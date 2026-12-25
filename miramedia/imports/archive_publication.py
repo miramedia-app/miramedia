@@ -769,10 +769,12 @@ def quarantine_owned_directory(
                 quarantine_name,
             )
             return
-        final_opened = os.fstat(top_fd)
+        # POSIX rmdir needs the entry name, so prove that the name still points
+        # to our folder. The open top_fd keeps its inode number from reuse.
+        final_entry = os.stat(quarantine_name, dir_fd=parent_fd, follow_symlinks=False)
         if (
-            final_opened.st_ino != expected_stat.st_ino
-            or final_opened.st_dev != expected_stat.st_dev
+            final_entry.st_ino != expected_stat.st_ino
+            or final_entry.st_dev != expected_stat.st_dev
         ):
             log.warning(
                 "Quarantine directory %s identity changed before removal; leaving it",
@@ -780,7 +782,7 @@ def quarantine_owned_directory(
             )
             return
         try:
-            _rmdir_open_directory(top_fd)
+            os.rmdir(quarantine_name, dir_fd=parent_fd)
         except OSError as exc:
             log.warning(
                 "Failed to remove empty quarantine directory %s; leaving it: %s",
@@ -802,10 +804,6 @@ def _directory_fd_is_empty(dir_fd: int) -> bool:
         if dirs or files:
             return False
     return True
-
-
-def _rmdir_open_directory(dir_fd: int) -> None:
-    os.rmdir(".", dir_fd=dir_fd)
 
 
 def _rmtree_at_fd(top_fd: int) -> None:

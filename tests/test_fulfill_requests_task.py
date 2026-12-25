@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
+import pytest
+
 import miramedia.scheduler as scheduler
-from miramedia.requests.schemas import MediaType, RequestStatus
+from miramedia.file_status import ImportOutcome
+from miramedia.requests.schemas import MediaRequest, MediaType, RequestStatus
+from miramedia.shows.schemas import EpisodeFile
+from miramedia.torrents.schemas import Quality
 from tests.fakes.config import fake_scheduler_config
 from tests.fakes.repositories import make_movie, make_show
 from tests.fakes.scheduler import (
@@ -85,7 +94,7 @@ def test_no_approved_requests_skips_downloads(monkeypatch) -> None:
     auto_download.assert_not_called()
 
 
-def test_fresh_approved_movie_marks_downloading_then_downloaded(monkeypatch) -> None:
+def test_fresh_approved_movie_with_a_file_marks_downloaded(monkeypatch) -> None:
     request = make_request(
         media_type=MediaType.movie,
         status=RequestStatus.approved,
@@ -113,7 +122,8 @@ def test_fresh_approved_movie_marks_downloading_then_downloaded(monkeypatch) -> 
     _run(scheduler.fulfill_approved_requests_task())
 
     auto_download.assert_awaited_once_with(movie.id)
-    assert request_service.mark_downloading_ids == [request.id]
+    # The file is on disk, so nothing downloads.
+    assert request_service.mark_downloading_ids == []
     assert request_service.mark_downloaded_ids == [request.id]
     assert movie_service.add_movie_calls == [("tt1234567", native_provider())]
 
@@ -264,5 +274,149 @@ def test_show_with_downloaded_episode_marks_downloaded(monkeypatch) -> None:
     _run(scheduler.fulfill_approved_requests_task())
 
     auto_download.assert_awaited_once_with(show.id, season_number=None)
-    assert request_service.mark_downloading_ids == [request.id]
+    # The file is on disk, so nothing downloads.
+    assert request_service.mark_downloading_ids == []
     assert request_service.mark_downloaded_ids == [request.id]
+
+
+class _Library:
+    """One title whose search result, download, and request outlive a task run."""
+
+    def __init__(self, monkeypatch: Any, request: MediaRequest) -> None:
+        self.request = request
+        self.searches = 0
+        self.release_available = False
+        self.is_movie = request.media_type == MediaType.movie
+        self.movie_files: list[SimpleNamespace] = []
+        self.show = make_show()
+        other = self.show.seasons[0].model_copy(deep=True)
+        other.number = type(other.number)(2)
+        other.episodes[0].id = uuid.uuid4()
+        self.show.seasons.append(other)
+
+        movie_service = FakeMovieService(make_movie())
+        movie_service.movie_repository = SimpleNamespace(  # type: ignore[attr-defined]
+            get_movie_files_by_movie_id=self._movie_files
+        )
+        show_service = FakeShowService(self.show)
+        show_service.show_repository = SimpleNamespace(  # type: ignore[attr-defined]
+            get_show_by_id=self._get_show
+        )
+
+        @asynccontextmanager
+        async def _bg_request_service():
+            # The task takes the service and the repository from this pair.
+            yield self, self
+
+        _patch_fulfill_common(monkeypatch)
+        for target, replacement in (
+            ("background_services.bg_request_service", _bg_request_service),
+            (
+                "background_services.bg_movie_service",
+                bg_movie_service_factory(movie_service),
+            ),
+            (
+                "background_services.bg_show_service",
+                bg_show_service_factory(show_service),
+            ),
+            ("movies.service._try_auto_download_movie_id_impl", self._search),
+            ("shows.service._try_auto_download_show_id_impl", self._search),
+        ):
+            monkeypatch.setattr(f"miramedia.{target}", replacement)
+
+    async def _movie_files(self, movie_id: Any) -> list[SimpleNamespace]:  # noqa: ARG002
+        return self.movie_files
+
+    async def _get_show(self, show_id: Any) -> Any:  # noqa: ARG002
+        return self.show.model_copy(deep=True)
+
+    async def _search(self, _media_id: Any, **_kwargs: Any) -> None:
+        self.searches += 1
+        if self.release_available:
+            self.start_download()
+
+    def start_download(self, *, season_index: int = 0) -> None:
+        if self.is_movie:
+            self.movie_files.append(
+                SimpleNamespace(
+                    torrent_id=uuid.uuid4(), import_status=ImportOutcome.pending
+                )
+            )
+            return
+        episode = self.show.seasons[season_index].episodes[0]
+        episode.episode_files.append(
+            EpisodeFile(
+                episode_id=episode.id,
+                quality=Quality.fullhd,
+                torrent_id=uuid.uuid4(),  # type: ignore[arg-type]
+            )
+        )
+
+    def remove_download(self) -> None:
+        self.movie_files.clear()
+        for season in self.show.seasons:
+            season.episodes[0].episode_files.clear()
+
+    async def get_approved_not_downloaded(self) -> list[MediaRequest]:
+        return [self.request]
+
+    async def update_request(self, _request_id: Any, *, status: RequestStatus) -> None:
+        self.request = self.request.model_copy(update={"status": status})
+
+    async def mark_downloading(self, request_id: Any) -> None:
+        await self.update_request(request_id, status=RequestStatus.downloading)
+
+    async def mark_downloaded(self, request_id: Any) -> None:
+        await self.update_request(request_id, status=RequestStatus.downloaded)
+
+    def run(self) -> tuple[int, RequestStatus]:
+        _run(scheduler.fulfill_approved_requests_task())
+        return self.searches, self.request.status
+
+
+_BOTH_MEDIA_TYPES = pytest.mark.parametrize(
+    "media_type", [MediaType.movie, MediaType.show]
+)
+
+
+@_BOTH_MEDIA_TYPES
+def test_request_is_searched_until_a_download_starts(
+    monkeypatch, media_type: MediaType
+) -> None:
+    library = _Library(monkeypatch, make_request(media_type=media_type))
+
+    assert library.run() == (1, RequestStatus.approved)
+    assert library.run() == (2, RequestStatus.approved)
+    library.release_available = True
+    assert library.run() == (3, RequestStatus.downloading)
+    # The download is in progress, so no run searches again.
+    assert library.run() == (3, RequestStatus.downloading)
+    assert library.run() == (3, RequestStatus.downloading)
+
+
+@_BOTH_MEDIA_TYPES
+def test_downloading_request_without_a_download_is_searched_again(
+    monkeypatch, media_type: MediaType
+) -> None:
+    library = _Library(
+        monkeypatch,
+        make_request(media_type=media_type, status=RequestStatus.downloading),
+    )
+    library.start_download()
+
+    assert library.run() == (0, RequestStatus.downloading)
+    library.remove_download()
+    assert library.run() == (1, RequestStatus.approved)
+    library.release_available = True
+    assert library.run() == (2, RequestStatus.downloading)
+
+
+def test_download_of_another_season_does_not_count_for_a_season_request(
+    monkeypatch,
+) -> None:
+    library = _Library(
+        monkeypatch, make_request(media_type=MediaType.show, season_number=1)
+    )
+    library.start_download(season_index=1)
+
+    assert library.run() == (1, RequestStatus.approved)

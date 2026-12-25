@@ -154,7 +154,14 @@ def plan_prune(
     policy: PruneConfig,
     now: datetime,
     volume_free_bytes: dict[str, int],
+    disk_by_volume: dict[str, str] | None = None,
 ) -> PrunePlan:
+    """Select titles; ``disk_by_volume`` maps library folders to one folder per disk."""
+    disks = disk_by_volume or {}
+
+    def disk_of(volume_path: str) -> str:
+        return disks.get(volume_path, volume_path)
+
     eligible: list[PruneCandidate] = []
     reasons: dict[UUID, str] = {}
     for candidate in candidates:
@@ -171,13 +178,12 @@ def plan_prune(
         selected.extend(eligible[:cap])
     freed: dict[str, int] = {}
     for item in selected:
-        freed[item.volume_path] = (
-            freed.get(item.volume_path, 0) + item.reclaimable_bytes
-        )
+        disk = disk_of(item.volume_path)
+        freed[disk] = freed.get(disk, 0) + item.reclaimable_bytes
     if policy.space_enabled and len(selected) < cap:
         min_bytes = int(policy.min_free_gb * 1024**3)
         target_bytes = int(policy.target_free_gb * 1024**3)
-        volumes = sorted(volume_free_bytes)
+        volumes = sorted(path for path in volume_free_bytes if disk_of(path) == path)
         for volume in volumes:
             free = volume_free_bytes[volume]
             if free >= min_bytes:
@@ -186,7 +192,7 @@ def plan_prune(
                 (
                     item
                     for item in eligible
-                    if item.volume_path == volume
+                    if disk_of(item.volume_path) == volume
                     and item.reclaimable_bytes > 0
                     and item not in selected
                 ),
