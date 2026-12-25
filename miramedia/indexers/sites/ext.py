@@ -226,7 +226,7 @@ class ExtSite(BaseSite):
         return CloudflareSession(bypass=self.bypass)
 
     def _is_challenge(self, response: object) -> bool:
-        from miramedia.cloudflare.bypass import is_cloudflare_challenge
+        from miramedia.cloudflare.challenge import is_cloudflare_challenge
 
         return is_cloudflare_challenge(cast(Any, response))
 

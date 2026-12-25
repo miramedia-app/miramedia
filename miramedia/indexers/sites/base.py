@@ -70,14 +70,13 @@ def _session_cookies_for(session: CloudflareSession, url: str) -> dict[str, str]
 
     One session serves every mirror, so its jar also holds cookies of other hosts.
     """
-    from miramedia.cloudflare.bypass import CloudflareBypass
+    from miramedia.cloudflare.challenge import cookie_domain_matches
 
     host = urlparse(url).hostname or ""
     return {
         cookie.name: cookie.value
         for cookie in session.cookies.jar
-        if cookie.value is not None
-        and CloudflareBypass._cookie_domain_matches(cookie.domain, host)
+        if cookie.value is not None and cookie_domain_matches(cookie.domain, host)
     }
 
 
@@ -457,7 +456,7 @@ class BaseSite(ABC):
         """
         safe_url = _log_safe_url(url)
         try:
-            from miramedia.cloudflare.bypass import is_cloudflare_challenge
+            from miramedia.cloudflare.challenge import is_cloudflare_challenge
             from miramedia.cloudflare.session import CloudflareSession
         except Exception:
             log.debug(

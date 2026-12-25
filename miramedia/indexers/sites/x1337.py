@@ -122,7 +122,7 @@ class X1337Site(BaseSite):
     def _classify_plain_response(
         self, response: httpx2.Response, origin: str
     ) -> _PageAttempt:
-        from miramedia.cloudflare.bypass import is_cloudflare_challenge
+        from miramedia.cloudflare.challenge import is_cloudflare_challenge
 
         if is_cloudflare_challenge(cast(Any, response)):
             return _PageAttempt(
@@ -196,7 +196,7 @@ class X1337Site(BaseSite):
             return None
 
         try:
-            from miramedia.cloudflare.bypass import is_cloudflare_challenge
+            from miramedia.cloudflare.challenge import is_cloudflare_challenge
             from miramedia.cloudflare.session import CloudflareSession
         except Exception:
             log.debug("CloudflareSession unavailable", exc_info=True)
@@ -631,7 +631,7 @@ class X1337Site(BaseSite):
 
     def _fetch_detail_page(self, url: str, *, deadline: float | None) -> str | None:
         """The detail page. A challenge there uses the cookies of the solve."""
-        from miramedia.cloudflare.bypass import is_cloudflare_challenge
+        from miramedia.cloudflare.challenge import is_cloudflare_challenge
 
         response = self._plain_get(url, deadline=deadline)
         if is_cloudflare_challenge(cast(Any, response)):

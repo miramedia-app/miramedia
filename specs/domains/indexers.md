@@ -800,7 +800,6 @@ Test gaps:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-IDX-06 | Add tests for the browser solver, then divide `miramedia/cloudflare/bypass.py` into smaller modules. | Candidate | Plan 512 (local plan) |
 
 Open questions:
 

@@ -11,6 +11,7 @@ import pytest
 import requests
 
 from miramedia.cloudflare.bypass import CloudflareBypass
+from miramedia.cloudflare.challenge import debug_dump_challenge
 from miramedia.cloudflare.config import CloudflareConfig
 from miramedia.indexers.backends.generic import GenericIndexer
 from miramedia.indexers.schemas import IndexerQueryResult
@@ -109,14 +110,14 @@ def test_cloudflare_fetch_runtime_error_redacts_query_string() -> None:
 
 
 def test_url_log_helpers_return_origin_and_format_ipv6() -> None:
-    from miramedia.cloudflare.bypass import _bypass_log_url
+    from miramedia.cloudflare.challenge import bypass_log_url
     from miramedia.indexers.sites.base import _log_safe_url
 
     url = "http://user:pass@[2001:db8::1]:8090/path?token=secret#fragment"
     expected = "http://[2001:db8::1]:8090"
 
     assert _log_safe_url(url) == expected
-    assert _bypass_log_url(url) == expected
+    assert bypass_log_url(url) == expected
 
 
 @pytest.mark.parametrize("outcome", ["exception", "challenge", "http_error"])
@@ -203,7 +204,7 @@ def test_cloudflare_debug_dump_logs_only_safe_metadata(
             return result
 
     with caplog.at_level(logging.DEBUG):
-        asyncio.run(CloudflareBypass._debug_dump_challenge(Page(), secret_url))
+        asyncio.run(debug_dump_challenge(Page(), secret_url))
 
     for secret in (
         "URLUSERSECRET",
