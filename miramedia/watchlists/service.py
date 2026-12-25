@@ -88,6 +88,7 @@ class WatchlistService:
             description=description,
             max_lists=max_lists,
         )
+        await self.repository.db.commit()
         detail = await self.repository.get_detail(
             user_id=user_id,
             watchlist_id=row.id,
@@ -134,13 +135,18 @@ class WatchlistService:
         )
         if row is None:
             return None
+        await self.repository.db.commit()
         return await self.repository.get_detail(
             user_id=user_id,
             watchlist_id=watchlist_id,
         )
 
     async def delete_watchlist(self, *, user_id: UUID, watchlist_id: UUID) -> bool:
-        return await self.repository.delete(user_id=user_id, watchlist_id=watchlist_id)
+        deleted = await self.repository.delete(
+            user_id=user_id, watchlist_id=watchlist_id
+        )
+        await self.repository.db.commit()
+        return deleted
 
     async def _resolve_media_exists(
         self,
@@ -180,6 +186,7 @@ class WatchlistService:
         if result is None:
             msg = "Watchlist not found"
             raise NotFoundError(msg)
+        await self.repository.db.commit()
         return result
 
     async def reorder_items(
@@ -207,6 +214,7 @@ class WatchlistService:
                 raise NotFoundError(msg)
             msg = "item_ids must be an exact permutation of the current watchlist items"
             raise UnprocessableEntityError(msg)
+        await self.repository.db.commit()
         return detail
 
     async def remove_item(
@@ -216,8 +224,10 @@ class WatchlistService:
         watchlist_id: UUID,
         item_id: UUID,
     ) -> bool:
-        return await self.repository.remove_item(
+        removed = await self.repository.remove_item(
             user_id=user_id,
             watchlist_id=watchlist_id,
             item_id=item_id,
         )
+        await self.repository.db.commit()
+        return removed

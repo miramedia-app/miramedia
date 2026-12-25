@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { CalendarDays, TriangleAlert } from "lucide-react";
 import { DataListEmpty } from "@/components/data-list";
 import { MediaPicture } from "@/components/media-picture";
@@ -45,15 +45,18 @@ export default function UpcomingPage() {
   const [search, setSearch] = React.useState("");
   const [filters, setFilters] = React.useState<ActiveFilter[]>([]);
 
-  const upcomingQuery = useQuery({
+  // Each page has complete days, so the pages only follow each other.
+  const upcomingQuery = useInfiniteQuery({
     queryKey: ["watchlists", "upcoming", window?.start, window?.end],
-    queryFn: ({ signal }) =>
-      getWatchlistsUpcoming({ start: window!.start, end: window!.end }, { signal }),
+    queryFn: ({ signal, pageParam }) =>
+      getWatchlistsUpcoming({ start: pageParam ?? window!.start, end: window!.end }, { signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_start,
     staleTime: 60 * 1000,
     enabled: upcomingEnabled && window != null,
   });
 
-  const items = upcomingQuery.data?.items ?? [];
+  const items = upcomingQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const visibleItems = filterUpcomingItems(items, search, filters);
   const groups = groupUpcomingByDate(visibleItems, sort);
   const filtersActive = search.trim().length > 0 || filters.length > 0;
@@ -89,7 +92,7 @@ export default function UpcomingPage() {
         />
       ) : null}
 
-      {upcomingQuery.isError ? (
+      {upcomingQuery.isError && !upcomingQuery.data ? (
         <div role="alert">
           <DataListEmpty
             icon={<TriangleAlert />}
@@ -112,7 +115,7 @@ export default function UpcomingPage() {
             </div>
           ))}
         </div>
-      ) : visibleItems.length === 0 ? (
+      ) : visibleItems.length === 0 && !upcomingQuery.hasNextPage ? (
         <DataListEmpty
           icon={<CalendarDays />}
           title={filtersActive ? "No matches" : "Nothing upcoming yet"}
@@ -164,10 +167,19 @@ export default function UpcomingPage() {
               </ul>
             </section>
           ))}
-          {upcomingQuery.data?.truncated ? (
-            <p className="text-sm text-muted-foreground">
-              Not all upcoming items shown for this window.
-            </p>
+          {upcomingQuery.hasNextPage ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={upcomingQuery.isFetchingNextPage}
+              onClick={() => void upcomingQuery.fetchNextPage()}
+            >
+              {upcomingQuery.isFetchingNextPage
+                ? "Loading…"
+                : upcomingQuery.isFetchNextPageError
+                  ? "Loading failed. Try again"
+                  : "Load more"}
+            </Button>
           ) : null}
         </div>
       )}

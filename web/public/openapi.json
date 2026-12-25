@@ -28494,10 +28494,17 @@
             "format": "date",
             "title": "Window End"
           },
-          "truncated": {
-            "type": "boolean",
-            "title": "Truncated",
-            "default": false
+          "next_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Start"
           }
         },
         "type": "object",
@@ -28505,7 +28512,7 @@
           "items",
           "window_start",
           "window_end",
-          "truncated"
+          "next_start"
         ],
         "title": "UpcomingResponse"
       },

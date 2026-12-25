@@ -282,7 +282,7 @@ The result covers the whole library of the instance. It is the same for every us
 | REQ-WL-104 | A requested window longer than 366 days must be cut to 366 days after `start`. |
 | REQ-WL-105 | The result must exclude skipped movies, skipped shows, skipped seasons, skipped episodes, and items without a date. |
 | REQ-WL-106 | The result must sort by date and then by title, without regard to case. |
-| REQ-WL-107 | The result must have at most 100 items. `truncated` must be true only when more items exist than the result can hold. |
+| REQ-WL-107 | A result must have complete days, and about 100 items at most. `next_start` must be null, or the start of the next page. The Upcoming page must have a **Load more** button for it. |
 | REQ-WL-108 | When a source has more than 100 rows, the service must drop all items from the date of its row 101 onward, also items of the other source. When both sources have more than 100 rows, the earlier of the two dates applies. When no item is before that date, the service must keep the items of that date and drop only later items. |
 | REQ-WL-109 | `upcoming_default_past_days` and `upcoming_default_future_days` must each be from 0 to 183. Thus the default window stays inside 366 days. |
 
@@ -346,7 +346,7 @@ All routes need the session of an active, verified user. The router uses `curren
 | 422 | A bad name or description, a limit, a bad order, or a bad date window. |
 | 503 | The feature is off. |
 
-An Upcoming item has `media_type`, `id`, `title`, `date`, `air_time`, `poster_id`, `show_id`, `show_name`, `season_number`, `episode_number`, and `downloaded`. The response also has `window_start`, `window_end`, and `truncated`.
+An Upcoming item has `media_type`, `id`, `title`, `date`, `air_time`, `poster_id`, `show_id`, `show_name`, `season_number`, `episode_number`, and `downloaded`. The response also has `window_start`, `window_end`, and `next_start`.
 
 ## Background tasks
 
@@ -478,13 +478,10 @@ Conflicts between the docs and the code:
 Limits:
 
 - The list route and the detail route have no pagination.
-- Upcoming returns at most 100 items and has no "load more".
 - The UI always sends the window dates from the browser. When the browser and the server are in different time zones, "today" can differ.
 
 Technical debt:
 
-- `WatchlistRepository` commits inside its own methods. The position of automatic removal in the playback transaction depends on this.
-- The next-episode query exists twice, in `miramedia/watchlists/repository.py` and in `miramedia/playback/repository.py`.
 
 ## Future direction
 
@@ -492,8 +489,6 @@ Technical debt:
 |---|---|---|---|
 | FUT-WL-01 | Smart collections: saved library filters per user | Candidate | Design 313 (local plan) |
 | FUT-WL-02 | Private calendar subscriptions for Upcoming | Candidate | Design 320 (local plan) |
-| FUT-WL-03 | Move the commit out of the watchlist repository | Candidate | Plan 336 (local plan) |
-| FUT-WL-04 | "Load more" on the Upcoming page | Candidate | Plan 343 (local plan) |
 
 ### Smart collections (FUT-WL-01)
 
@@ -592,8 +587,6 @@ Not planned: public feeds, writes from the calendar app, OAuth to calendar provi
 
 ### Smaller items
 
-- FUT-WL-03: the service or the caller commits, not the repository. One transaction can then cover the watched state and the removal in every path.
-- FUT-WL-04: Upcoming gets a way to read past the cap of 100 items. Watch Next already has "Show more". Until then, the user picks a shorter window.
 
 ### Open questions
 

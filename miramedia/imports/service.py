@@ -30,6 +30,7 @@ from miramedia.exceptions import (
     BadRequestError,
     ConflictError,
     NotFoundError,
+    ServiceUnavailableError,
     UnprocessableEntityError,
 )
 from miramedia.file_status import (
@@ -37,7 +38,11 @@ from miramedia.file_status import (
     ImportOutcome,
     can_auto_retry_import,
 )
-from miramedia.imports.repository import ImportsRepository
+from miramedia.imports.repository import ImportsRepository, ScanClaimResult
+from miramedia.imports.scan_resolve import (
+    validate_scan_resolve_request,
+    validate_scan_resolve_target,
+)
 from miramedia.imports.schemas import (
     IgnoreRequest,
     ImportCounts,
@@ -46,6 +51,7 @@ from miramedia.imports.schemas import (
     IntegrityImportItem,
     MediaImportItem,
     PaginatedImports,
+    ResolveImportTaskPayload,
     ResolveRequest,
     ResolveResult,
     ScanImportItem,
@@ -83,6 +89,7 @@ log = logging.getLogger(__name__)
 _SCAN_ENTRY_NOT_FOUND = "scan entry not found"
 _SCAN_ENTRY_NOT_ELIGIBLE = "scan entry not eligible"
 _TORRENT_ID_MUST_BE_UUID = "torrent id must be a uuid"
+_IMPORT_NOT_QUEUED = "failed to queue import"
 
 _IMPORT_ITEM_ADAPTER = TypeAdapter(ImportItem)
 
@@ -394,6 +401,44 @@ class ImportsService:
         return (urgency, ts_score, entry.torrent_title)
 
     # ---- resolve ----------------------------------------------------------
+
+    async def queue_resolve(self, body: ResolveRequest) -> ResolveResult:
+        """Check and claim the entry, then let the worker import it."""
+        from miramedia.imports.tasks import resolve_import_task
+
+        if body.kind != "scan":
+            payload = ResolveImportTaskPayload(body=body)
+            await resolve_import_task.enqueue(payload.model_dump(mode="json"))
+            return ResolveResult(ok=True, detail="queued")
+
+        if body.media_type is None:
+            msg = "media_type required for scan resolve"
+            raise BadRequestError(msg)
+        validate_scan_resolve_target(body)
+        cache_key = await validate_scan_resolve_request(self.repository, body)
+        claim = await self.repository.claim_scan_cache_row(
+            cache_key, media_type=body.media_type.value
+        )
+        if claim.result is ScanClaimResult.not_found:
+            raise NotFoundError(_SCAN_ENTRY_NOT_FOUND)
+        if claim.result is ScanClaimResult.not_eligible:
+            raise ConflictError(_SCAN_ENTRY_NOT_ELIGIBLE)
+        if claim.claim_token is None:
+            raise ServiceUnavailableError(_IMPORT_NOT_QUEUED)
+        payload = ResolveImportTaskPayload(
+            body=body.model_copy(update={"id": cache_key}),
+            scan_claim_token=claim.claim_token,
+        )
+        try:
+            await resolve_import_task.enqueue(payload.model_dump(mode="json"))
+        except Exception as exc:
+            await self.repository.compensate_scan_cache_claim(
+                cache_key,
+                claim_token=claim.claim_token,
+                error="Failed to queue import task. Press Import to retry.",
+            )
+            raise ServiceUnavailableError(_IMPORT_NOT_QUEUED) from exc
+        return ResolveResult(ok=True, detail="queued")
 
     async def resolve(self, body: ResolveRequest) -> ResolveResult:
         if body.kind == "torrent":

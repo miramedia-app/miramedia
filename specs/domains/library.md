@@ -570,11 +570,11 @@ The route `/api/v1/watchlists/upcoming` calls it. [Watchlists](watchlists.md) ow
 |---|---|
 | REQ-LIB-190 | The window must start today and end 30 days later when the caller and the configuration give no other values. |
 | REQ-LIB-191 | A window that the caller selects must have a maximum span of 366 days. The server does not limit the span of the configured default window. |
-| REQ-LIB-192 | The result must have a maximum of 100 items. |
+| REQ-LIB-192 | A result must have a maximum of 100 items, unless its first day alone has more. |
 | REQ-LIB-193 | The result must not contain a skipped show, season, episode, or movie. |
 | REQ-LIB-194 | The result must be in order of date, then title. |
-| REQ-LIB-195 | The result must set `truncated` to true when the episode query or the movie query returns 100 rows, or when the two together have more than 100 items. |
-| REQ-LIB-196 | A truncated result must drop the items on or after its cutoff date, so that no day is incomplete. The cutoff date is the last date of a query that returned 100 rows, or the date of the first item above the limit. It must keep the items of that date when no earlier item exists. |
+| REQ-LIB-195 | Each result must have complete days. When more items exist in the window, `next_start` must be the first day that the result does not have. When the window is complete, `next_start` must be null. |
+| REQ-LIB-196 | When the first day alone has more than 100 items, the result must have all items of that day. |
 | REQ-LIB-197 | The current date must use the configured timezone. The sweeps and the release feeds use the same rule. |
 
 ### Diagnose

@@ -871,16 +871,11 @@ The topic of each file comes from its name and test names. This spec does not cl
 - A torrent import does not compare the release title with the title that the user selected for the download.
 - Absolute anime numbers do not match. The user maps such files.
 
-### Defects
-
-- `miramedia/imports/router.py`: the resolve route holds business rules and creates HTTP errors itself. Other domains do this in the service.
-
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-IMP-05 | Use one pipeline for the import of a single file. The episode and movie versions are separate today, so each fix needs two changes. Tests must pin the behavior first. | Candidate | Plan 511 (local plan) |
-| FUT-IMP-06 | Move the rules of the resolve route into the service and use domain errors. | Candidate | Plan 552 (local plan) |
 | FUT-IMP-07 | Start an import when a download client reports a finished download. An earlier review dropped this idea and chose faster polling. | Candidate | Import system notes (local plan) |
 | FUT-IMP-08 | Compare a Sonarr or Radarr library with MiraMedia offline and show a report. The tool must only compare. It must not write to a library. It needs a fixed JSON export format and real sample exports. The current decision is not to build it. | Candidate | Design 579 (local plan) |
 

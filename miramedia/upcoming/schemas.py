@@ -43,7 +43,8 @@ class UpcomingResponse(ResponseModel):
     items: list[UpcomingItem] = Field(default_factory=list)
     window_start: date
     window_end: date
-    truncated: bool = False
+    # The next page starts here. Null when the window is complete.
+    next_start: date | None = None
 
 
 @dataclass(frozen=True, slots=True)

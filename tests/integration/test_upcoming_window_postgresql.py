@@ -88,9 +88,9 @@ def test_upcoming_window_includes_edges_excludes_outside_and_skipped(
         )
 
         service = UpcomingService(UpcomingRepository(db))
-        items, truncated = await service.fetch_upcoming_items(window)
+        items, next_start = await service.fetch_upcoming_items(window)
 
-        assert truncated is False
+        assert next_start is None
         assert len(items) == 2
         returned_ids = {item.id for item in items}
         assert returned_ids == {at_start.id, at_end.id}

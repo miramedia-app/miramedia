@@ -358,7 +358,7 @@ async def set_show_continuous_download(
     """
     Set continuous download for a show. True/False to override, None to use global default.
     """
-    await show_service.set_show_continuous_download(
+    show = await show_service.set_show_continuous_download(
         show=show, continuous_download=continuous_download
     )
     return await show_service.get_public_show_by_id(show=show)
@@ -572,7 +572,7 @@ async def set_show_preferred_quality(
         {opt.name for opt in MiraMediaConfig().indexers.quality_options if opt.enabled},
         "quality",
     )
-    await show_service.set_show_preferred_quality(
+    show = await show_service.set_show_preferred_quality(
         show=show, preferred_quality=body.preferred_quality
     )
     return await show_service.get_public_show_by_id(show=show)
@@ -594,7 +594,7 @@ async def set_show_preferred_codec(
         {opt.name for opt in MiraMediaConfig().indexers.codec_options if opt.enabled},
         "codec",
     )
-    await show_service.set_show_preferred_codec(
+    show = await show_service.set_show_preferred_codec(
         show=show, preferred_codec=body.preferred_codec
     )
     return await show_service.get_public_show_by_id(show=show)
@@ -649,7 +649,7 @@ async def set_show_subtitle_languages(
     """
     Set the subtitle languages for a show. Pass None to use the global default.
     """
-    await show_service.set_show_subtitle_languages(
+    show = await show_service.set_show_subtitle_languages(
         show=show, subtitle_languages=subtitle_languages
     )
     return await show_service.get_public_show_by_id(show=show)

@@ -15,7 +15,7 @@ class UpcomingRepository:
         self.db = db
 
     async def fetch_episode_rows(
-        self, window: UpcomingWindow, *, limit: int
+        self, window: UpcomingWindow, *, limit: int | None
     ) -> list[Any]:
         stmt = (
             select(
@@ -45,7 +45,7 @@ class UpcomingRepository:
         return list((await self.db.execute(stmt)).all())
 
     async def fetch_movie_rows(
-        self, window: UpcomingWindow, *, limit: int
+        self, window: UpcomingWindow, *, limit: int | None
     ) -> list[Any]:
         stmt = (
             select(
