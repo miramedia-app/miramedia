@@ -8181,6 +8181,129 @@
         }
       }
     },
+    "/api/v1/prune/recycle-bin": {
+      "get": {
+        "tags": [
+          "prune"
+        ],
+        "summary": "List Recycled Titles",
+        "operationId": "list_recycled_titles_api_v1_prune_recycle_bin_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecycledTitle"
+                  },
+                  "type": "array",
+                  "title": "Response List Recycled Titles Api V1 Prune Recycle Bin Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/prune/recycle-bin/{entry_id}/restore": {
+      "post": {
+        "tags": [
+          "prune"
+        ],
+        "summary": "Restore Recycled Title",
+        "description": "Put the files of a deleted title back into the library.",
+        "operationId": "restore_recycled_title_api_v1_prune_recycle_bin__entry_id__restore_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prune/recycle-bin/{entry_id}": {
+      "delete": {
+        "tags": [
+          "prune"
+        ],
+        "summary": "Delete Recycled Title",
+        "description": "Delete the files of one entry now.",
+        "operationId": "delete_recycled_title_api_v1_prune_recycle_bin__entry_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/prune/run": {
       "post": {
         "tags": [
@@ -21258,6 +21381,75 @@
         ],
         "title": "PrunePreviewItem"
       },
+      "PruneRunItem": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "title": "Kind"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Media Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "selected",
+                  "deleted",
+                  "failed",
+                  "skipped",
+                  "not_started"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "media_id",
+          "title",
+          "size_bytes",
+          "reason",
+          "result",
+          "message"
+        ],
+        "title": "PruneRunItem"
+      },
       "PruneRunRead": {
         "properties": {
           "id": {
@@ -21319,8 +21511,7 @@
           },
           "items": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/PruneRunItem"
             },
             "type": "array",
             "title": "Items"
@@ -21520,6 +21711,19 @@
               }
             ],
             "title": "Max Deletes Per Run"
+          },
+          "recycle_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recycle Days"
           },
           "keep_latest_episode": {
             "anyOf": [
@@ -22747,6 +22951,57 @@
           "queued"
         ],
         "title": "QueuedResponse"
+      },
+      "RecycledTitle": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "title": "Kind"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Media Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deleted At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "media_id",
+          "title",
+          "size_bytes",
+          "deleted_at",
+          "expires_at"
+        ],
+        "title": "RecycledTitle"
       },
       "RequestSource": {
         "type": "string",

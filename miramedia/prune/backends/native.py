@@ -1,9 +1,20 @@
 import asyncio
-from datetime import UTC, datetime
+from collections.abc import AsyncGenerator, Callable, Iterable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from pathlib import Path
+from typing import NoReturn
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.background_services import bg_movie_service, bg_show_service
 from miramedia.config import MiraMediaConfig
+from miramedia.imports.files import delete_files_matching_stems
+from miramedia.movies.models import MovieFile
 from miramedia.movies.schemas import MovieId
+from miramedia.prune import recycle
 from miramedia.prune.backends.abstract import AbstractPruneBackend
 from miramedia.prune.eligibility import (
     PruneCandidate,
@@ -11,6 +22,7 @@ from miramedia.prune.eligibility import (
     hard_excluded,
 )
 from miramedia.prune.repository import PruneRepository
+from miramedia.shows.models import EpisodeFile
 from miramedia.shows.schemas import EpisodeId
 from miramedia.storage.volumes import probe_volume
 
@@ -26,32 +38,72 @@ def _require_fresh_candidate(
     now: datetime,
     free_bytes: int | None = None,
 ) -> PruneCandidate:
-    if current is None or set(current.file_ids) != set(preview.file_ids):
-        raise PruneApplyError
-    if current.library != preview.library or current.volume_path != preview.volume_path:
-        raise PruneApplyError
     policy = config.prune
-    if not policy.enabled or not policy.apply:
-        message = "Prune apply was disabled before deletion"
+
+    def reject(message: str) -> NoReturn:
         raise PruneApplyError(message)
+
+    if current is None or set(current.file_ids) != set(preview.file_ids):
+        reject("the files changed after the selection")
+    if current.library != preview.library or current.volume_path != preview.volume_path:
+        reject("the title moved to another library")
+    if not policy.enabled or not policy.apply:
+        reject("Prune apply was disabled before deletion")
     if preview.kind == "movie" and not policy.include_movies:
-        raise PruneApplyError
+        reject("movies are not included")
     if preview.kind == "episode" and not policy.include_episodes:
-        raise PruneApplyError
-    if hard_excluded(current, policy):
-        raise PruneApplyError
+        reject("episodes are not included")
+    if protection := hard_excluded(current, policy):
+        reject(f"the title is protected now ({protection})")
     eligible, _ = criteria_eligible(current, policy, now)
     if not eligible:
-        raise PruneApplyError
+        reject("the title does not match the rules now")
     if not (policy.expiry_enabled or policy.space_enabled):
-        raise PruneApplyError
+        reject("no deletion trigger is on")
     if policy.space_enabled and not policy.expiry_enabled:
         if free_bytes is None:
-            message = "Prune could not verify current free-space level"
-            raise PruneApplyError(message)
+            reject("Prune could not verify current free-space level")
         if free_bytes >= int(policy.target_free_gb * 1024**3):
-            raise PruneApplyError
+            reject("the free space reached the target")
     return current
+
+
+RemoveFiles = Callable[[Path, Iterable[str]], None]
+
+
+@asynccontextmanager
+async def _file_remover(
+    db: AsyncSession, candidate: PruneCandidate, recycle_days: int
+) -> AsyncGenerator[RemoveFiles]:
+    """Yield a function that deletes files, or moves them to the recycle bin."""
+    if recycle_days <= 0:
+        yield partial(delete_files_matching_stems, strict=True)
+        return
+    model = MovieFile if candidate.kind == "movie" else EpisodeFile
+    found = await db.scalars(select(model).where(model.id.in_(candidate.file_ids)))
+    rows = [recycle.row_values(row) for row in found]
+    entry_dir: Path | None = None
+
+    def move(directory: Path, stems: Iterable[str]) -> None:
+        nonlocal entry_dir
+        if entry_dir is None:
+            _entry, entry_dir = recycle.create_entry(
+                Path(candidate.volume_path),
+                directory,
+                kind=candidate.kind,
+                media_id=candidate.media_id,
+                title=candidate.title,
+                rows=rows,
+                keep=timedelta(days=recycle_days),
+            )
+        recycle.move_to_entry(directory, stems, entry_dir)
+
+    try:
+        yield move
+    except BaseException:
+        if entry_dir is not None:
+            await asyncio.to_thread(recycle.discard_empty_entry, entry_dir)
+        raise
 
 
 class NativePruneBackend(AbstractPruneBackend):
@@ -89,13 +141,11 @@ class NativePruneBackend(AbstractPruneBackend):
                     free_bytes,
                 )
                 movie = await service.get_movie_by_id(MovieId(current.media_id))
-                for file_id in current.file_ids:
-                    await service.delete_movie_file(
-                        movie,
-                        file_id,
-                        delete_from_disk=True,
-                        strict_disk_delete=True,
-                    )
+                async with _file_remover(db, current, policy.recycle_days) as remove:
+                    for file_id in current.file_ids:
+                        await service.delete_movie_file(
+                            movie, file_id, remove_files=remove
+                        )
                 await service.movie_repository.update_movie_skipped(
                     MovieId(current.media_id), True
                 )
@@ -115,10 +165,9 @@ class NativePruneBackend(AbstractPruneBackend):
                     datetime.now(UTC),
                     free_bytes,
                 )
-                for file_id in current.file_ids:
-                    await service.delete_episode_file(
-                        file_id, delete_from_disk=True, strict_disk_delete=True
-                    )
+                async with _file_remover(db, current, policy.recycle_days) as remove:
+                    for file_id in current.file_ids:
+                        await service.delete_episode_file(file_id, remove_files=remove)
                 await service.show_repository.update_episode_skipped(
                     EpisodeId(current.media_id), True
                 )

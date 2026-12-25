@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime, time
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import datetime, time, tzinfo
 
+from miramedia.config import configured_timezone
 from miramedia.encode.config import EncodeConfig
 from miramedia.torrents.mediainfo import MediaFileInfo
 from miramedia.torrents.parsing import normalize_codec
@@ -43,13 +43,13 @@ def file_matches_policy(info: MediaFileInfo, cfg: EncodeConfig) -> tuple[bool, s
     return True, ""
 
 
-def in_schedule_window(now_utc: datetime, start: str, end: str, tz_name: str) -> bool:
+def in_schedule_window(
+    now_utc: datetime, start: str, end: str, zone: tzinfo | None = None
+) -> bool:
+    """Return whether the window is open. ``zone`` is the configured one by default."""
     if not start and not end:
         return True
-    try:
-        zone = ZoneInfo(tz_name) if tz_name else ZoneInfo("UTC")
-    except ZoneInfoNotFoundError:
-        zone = ZoneInfo("UTC")
-    now = now_utc.astimezone(zone).time().replace(tzinfo=None)
+    now = now_utc.astimezone(zone or configured_timezone()).time().replace(tzinfo=None)
     first, last = time.fromisoformat(start), time.fromisoformat(end)
-    return first <= now < last if first <= last else now >= first or now < last
+    # Equal values are a whole day, not an empty window.
+    return first <= now < last if first < last else now >= first or now < last

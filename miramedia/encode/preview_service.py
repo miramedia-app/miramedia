@@ -6,7 +6,6 @@ from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.encode import preview_repository as repo
@@ -38,7 +37,7 @@ class EncodePreviewService:
     async def commit(self) -> None:
         try:
             await self.db.commit()
-        except DBAPIError:
+        except repo.STORE_ERRORS:
             await self.db.rollback()
             raise HTTPException(
                 status_code=503, detail="Encode preview store unavailable"

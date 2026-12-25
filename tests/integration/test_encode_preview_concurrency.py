@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
 
 from miramedia.auth.db import User
 from miramedia.encode import preview_repository as repo
-from miramedia.encode.models import EncodePreviewItem
+from miramedia.encode.models import EncodePreviewItem, EncodePreviewRun
 from miramedia.encode.preflight_schemas import PreflightCounts, PreflightItem
 from miramedia.movies.models import MovieFile  # noqa: F401
 from miramedia.shows.models import EpisodeFile  # noqa: F401
@@ -122,5 +123,38 @@ def test_stale_claim_token_cannot_insert_items(make_session, run_async) -> None:
         count = await check.scalar(select(func.count()).select_from(EncodePreviewItem))
         await check.close()
         assert count == 0
+
+    run_async(_run())
+
+
+def test_a_full_report_store_makes_room_for_a_new_preview(db, run_async) -> None:
+    async def _run() -> None:
+        owner = await _seed_user(db)
+        now = datetime.now(UTC)
+        db.add_all(
+            EncodePreviewRun(
+                owner_user_id=owner,
+                limit_files=5,
+                time_budget_seconds=30.0,
+                queued_at=now,
+                finished_at=now + timedelta(seconds=number),
+                wrapper_status=None,
+                engine_status="completed",
+                counts={},
+            )
+            for number in range(repo.RETAINED_REPORT_ROWS)
+        )
+        await db.commit()
+        for _ in range(2):
+            run = await repo.create_preview(
+                db,
+                owner_user_id=owner,
+                kind=None,
+                limit_files=5,
+                time_budget_seconds=30.0,
+            )
+            run.wrapper_status = "failed"
+            run.finished_at = now + timedelta(minutes=5)
+            await db.commit()
 
     run_async(_run())

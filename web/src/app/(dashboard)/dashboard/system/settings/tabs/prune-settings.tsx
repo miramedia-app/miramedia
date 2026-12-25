@@ -14,17 +14,25 @@ import {
   ResponsiveDialogFooter,
 } from "@/components/ui/responsive-dialog";
 import { enqueuePrune, listPruneRuns, previewPrune } from "@/lib/api/gen/endpoints/prune/prune";
-import type { PruneSettingsSchema, PrunePreviewItem } from "@/lib/api/gen/models";
+import type { PruneRunItem, PrunePreviewItem, PruneSettingsSchema } from "@/lib/api/gen/models";
 import { qk } from "@/lib/query-keys";
 import { formatBytes } from "@/lib/status";
 import { Switch } from "@/components/ui/switch";
 import type { AnyObj, SetPath } from "../_shared";
 import { PolicyField, PolicySwitchRow } from "./policy-fields";
+import { PruneRecycleBin } from "./prune-recycle-bin";
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
 type Prune = PruneSettingsSchema;
 type Item = PrunePreviewItem;
+/** A title of the last run that did not end as planned, with the cause. */
+function runProblem(item: PruneRunItem): string | null {
+  if (item.result === "failed") return `Failed: ${item.message ?? "no reason recorded"}`;
+  if (item.result === "skipped") return `Skipped: ${item.message ?? "no reason recorded"}`;
+  if (item.result === "not_started") return "Not started: the run stopped first";
+  return null;
+}
 export function PruneSettings({
   prune,
   setPrunePath,
@@ -137,6 +145,11 @@ export function PruneSettings({
     },
   ];
   const last = runs.data?.[0];
+  const recycles = (p.recycle_days ?? 0) > 0;
+  const problems = (last?.items ?? []).flatMap((item) => {
+    const problem = runProblem(item);
+    return problem ? [{ item, problem }] : [];
+  });
   return (
     <>
       <Card>
@@ -164,7 +177,11 @@ export function PruneSettings({
             <PolicySwitchRow
               path={["prune", "apply"]}
               label="Delete files"
-              description="Permanently delete the files of selected titles. There is no recycle bin."
+              description={
+                recycles
+                  ? "Move the files of selected titles to the recycle bin."
+                  : "Permanently delete the files of selected titles. The recycle bin is off."
+              }
               checked={p.apply ?? false}
               setPath={setPath}
               framed={false}
@@ -226,13 +243,13 @@ export function PruneSettings({
 
           <PruneSection
             title="Protections"
-            description="Titles set to Keep forever, titles that are downloading, and titles that are playing are never deleted."
+            description="Titles set to Keep forever, titles that still have a download, and titles that are playing are never deleted."
           >
             {toggle(
               "keep_latest_episode",
               "Keep the newest episode",
               true,
-              "Never delete the most recently imported episode of a show.",
+              "Never delete the last episode of a show that is in the library.",
             )}
             {toggle(
               "protect_watchlisted",
@@ -242,6 +259,10 @@ export function PruneSettings({
             )}
             <div className="grid gap-4 md:grid-cols-2">
               {field("max_deletes_per_run", "Maximum titles per run", 50)}
+              {field("recycle_days", "Days in the recycle bin", 0, {
+                description:
+                  "0 deletes files at once. Recycled files use disk space until the time ends or a disk is below the minimum free space.",
+              })}
             </div>
           </PruneSection>
 
@@ -312,6 +333,15 @@ export function PruneSettings({
                     {last.error}
                   </p>
                 )}
+                {problems.length > 0 && (
+                  <ul className="list-disc space-y-1 ps-5">
+                    {problems.map(({ item, problem }) => (
+                      <li key={`${item.kind}:${item.media_id}`} className="break-words">
+                        {item.title} · {problem}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">No prune runs yet.</p>
@@ -322,6 +352,7 @@ export function PruneSettings({
               </p>
             )}
           </PruneSection>
+          <PruneRecycleBin active={active} enabled={recycles} />
         </CardContent>
       </Card>
       <ResponsiveDialog
@@ -334,16 +365,20 @@ export function PruneSettings({
           <ResponsiveDialogHeader>
             <ResponsiveDialogTitle>
               {confirm === "apply"
-                ? "Enable permanent deletions?"
+                ? "Turn on deletions?"
                 : p.apply
-                  ? "Run permanent library deletions?"
+                  ? "Run library deletions?"
                   : "Run prune preview?"}
             </ResponsiveDialogTitle>
             <ResponsiveDialogDescription>
               {confirm === "apply"
-                ? "After you save, scheduled and manual prune runs can permanently delete all files of matching titles. There is no recycle bin."
+                ? recycles
+                  ? "After you save, scheduled and manual prune runs move all files of matching titles to the recycle bin."
+                  : "After you save, scheduled and manual prune runs can permanently delete all files of matching titles. The recycle bin is off."
                 : p.apply
-                  ? "This run uses saved settings and permanently deletes selected titles’ files. Deleted titles are marked skipped. This cannot be undone."
+                  ? recycles
+                    ? "This run uses saved settings and moves the files of selected titles to the recycle bin. These titles are marked skipped."
+                    : "This run uses saved settings and permanently deletes selected titles’ files. Deleted titles are marked skipped. This cannot be undone."
                   : "This run records selected titles only. No files are deleted."}
             </ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
@@ -381,7 +416,7 @@ export function PruneSettings({
   );
 }
 /** Bordered sub-section inside the Prune Settings card, in the Imports tab style. */
-function PruneSection({
+export function PruneSection({
   title,
   description,
   action,

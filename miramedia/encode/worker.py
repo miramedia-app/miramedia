@@ -76,7 +76,6 @@ async def run_encode_worker_loop(stop: asyncio.Event) -> None:
                 datetime.now(UTC),
                 cfg.window_start,
                 cfg.window_end,
-                MiraMediaConfig().misc.timezone,
             ):
                 await _sleep(stop, 15)
                 continue

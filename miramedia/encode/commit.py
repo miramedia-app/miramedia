@@ -95,6 +95,42 @@ def _unlink_manifest_if_copying_clean(source: Path, job_id: UUID) -> None:
         manifest.unlink(missing_ok=True)
 
 
+def _sidecar_moves(
+    source: Path, dest: Path, *, exclude: set[Path]
+) -> tuple[list[tuple[Path, Path]], bool]:
+    """Sidecars of ``source`` with their new names, and True when another video
+    with the same stem also uses them."""
+    old_stem, new_stem = source.stem, dest.stem
+    if old_stem == new_stem:
+        return [], False
+    matches = files_matching_stem(source.parent, old_stem)
+    videos = [p for p in matches if p.resolve() not in exclude and is_video_file(p)]
+    # A longer video name, such as "Film.Extended.mkv", owns its own sidecars.
+    longer_prefixes = tuple(f"{p.stem}." for p in videos if p.stem != old_stem)
+    moves = [
+        (p, p.with_name(new_stem + p.name[len(old_stem) :]))
+        for p in matches
+        if p.resolve() not in exclude
+        and not is_video_file(p)
+        and not p.name.startswith(longer_prefixes)
+    ]
+    return moves, any(p.stem == old_stem for p in videos)
+
+
+def _copy_shared_sidecars(source: Path, dest: Path) -> None:
+    """Give the encoded video its own copy of sidecars that another video uses."""
+    moves, shared = _sidecar_moves(source, dest, exclude={source})
+    if not shared:
+        return
+    for original, target in moves:
+        if target.exists():
+            continue
+        try:
+            shutil.copy2(original, target)
+        except OSError:
+            log.warning("Could not copy sidecar %s for %s", original, dest.name)
+
+
 def apply_on_disk(
     *,
     source: Path,
@@ -125,24 +161,10 @@ def apply_on_disk(
     ):
         msg = "Source changed during encode"
         raise RuntimeError(msg)
-    old_stem, new_stem = source.stem, dest.stem
-    matches = files_matching_stem(source.parent, old_stem)
-    # A longer video name, such as "Film.Extended.mkv", owns its own sidecars.
-    longer_prefixes = tuple(
-        f"{p.stem}." for p in matches if is_video_file(p) and p.stem != old_stem
-    )
-    sidecars = [
-        p
-        for p in matches
-        if p.resolve() not in {source, working, dest}
-        and not is_video_file(p)
-        and not p.name.startswith(longer_prefixes)
-    ]
-    moves = (
-        [(p, p.with_name(new_stem + p.name[len(old_stem) :])) for p in sidecars]
-        if old_stem != new_stem
-        else []
-    )
+    moves, shared = _sidecar_moves(source, dest, exclude={source, working, dest})
+    if shared:
+        # finalize_published_file copies them. The other video keeps the originals.
+        moves = []
     if any(target == dest or target.exists() for _, target in moves):
         msg = "A renamed sidecar already exists"
         raise FileExistsError(msg)
@@ -357,6 +379,7 @@ def finalize_published_file(*, source: Path, job_id: UUID, expected_dest: Path) 
     )
     if not dest.is_file() or dest.is_symlink():
         raise_recovery_error("Encode recovery destination is missing or unsafe")
+    _copy_shared_sidecars(source, dest)
     if dest != source and source.exists():
         source.unlink()
     backup.unlink(missing_ok=True)

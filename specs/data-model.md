@@ -1419,9 +1419,13 @@ The application keeps these derived values correct. The database does not check 
 | `feed_item` | 14 days, and at most the newest 5000 rows for each source | [Feeds](domains/feeds.md) |
 | `viewing_sync_proposal`, `viewing_sync_quarantine` | 14 days by default, only when the table has more than 5000 rows | [Viewing sync](domains/viewing-sync.md) |
 | `encode_preview_run`, `encode_preview_item` | Report for 24 hours, marker row for 1 hour more, and room for at most 20 stored reports | [Encode](domains/encode.md) |
+| `prune_run` | 180 days after the end | [Prune](domains/prune.md) |
+| `encode_job` | A failed or cancelled job with a newer job for the same file: 180 days after the end | [Encode](domains/encode.md) |
+| `seerr_request_action` | Sent actions of a deleted request: 180 days | [Requests](domains/requests.md) |
+| `viewing_sync_run` | 180 days after the start | [Viewing sync](domains/viewing-sync.md) |
 | `torrent` | Startup deletes rows without a media file. | [Downloads](domains/downloads.md) |
 
-No code deletes old rows from `torrent_history`, `prune_run`, `encode_job`, `viewing_sync_run`, `arr_id_map`, or `seerr_request_action`.
+These rows stay forever: `torrent_history`, because the Imports page shows it; completed rows of `encode_job`, because the Encodes page adds the saved space; and `arr_id_map`, because an outside client can store its numbers.
 
 ## Migrations
 
@@ -1619,7 +1623,6 @@ Gaps in the tests:
 - With default values, one process can open 66 connections without the health check and the DBOS connections: 40 for requests, 20 for background work, 5 for logs, and 1 for events. A second process with the same values can exceed `max_connections=100`.
 - No code disposes the async engines at shutdown.
 - `encode_job.file_id`, `media_file_inventory.file_id`, `arr_id_map.entity_uuid`, and the other soft references can point to deleted rows.
-- `torrent_history`, `prune_run`, `encode_job`, `viewing_sync_run`, `arr_id_map`, and `seerr_request_action` grow without a limit.
 - `imdb_id` has an index in `show` but not in `movie`.
 
 ### Conflicts between text and code
@@ -1644,6 +1647,5 @@ Gaps in the tests:
 
 Open questions:
 
-- Must `torrent_history`, `prune_run`, `encode_job`, and `seerr_request_action` have a retention rule?
 - Must the ORM declare the six indexes that only the migrations define, or must `alembic/env.py` filter them?
 - Must the app read `DATABASE_URL`, so that the migrations and the app always use the same database?

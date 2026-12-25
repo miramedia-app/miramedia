@@ -33,7 +33,7 @@ files. The supported presets range from `ultrafast` to `veryslow`.
 | `max_height` | `0` | Maximum output height; `0` does not limit height. |
 | `reencode_hdr` | `false` | Allow encoding HDR files. When false, HDR files are skipped. |
 | `max_concurrent` | `1` | Maximum concurrent native encodes (1–8). |
-| `window_start` / `window_end` | `""` | Optional local-time start and end (`HH:MM`). Leave both empty for any time. |
+| `window_start` / `window_end` | `""` | Optional start and end (`HH:MM`) in the zone of `[misc] timezone`, or in the zone of the server when that key is empty. Leave both empty for any time. Equal values mean the whole day. |
 | `scan_interval_hours` | `24` | Interval for scans that add mismatched files to the queue. |
 | `replace_only_if_smaller` | `false` | Keep the original if the encoded output is not smaller. |
 | `native.enabled` | `false` | Enable the built-in local ffmpeg encoder. |

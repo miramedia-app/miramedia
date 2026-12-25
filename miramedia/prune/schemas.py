@@ -21,6 +21,25 @@ class PrunePreview(ResponseModel):
     volumes: list[dict[str, int | str]]
 
 
+PruneResult = Literal["selected", "deleted", "failed", "skipped", "not_started"]
+
+
+class PruneRunItem(PrunePreviewItem):
+    # Runs of an older version have no result.
+    result: PruneResult | None = None
+    message: str | None = None
+
+
+class RecycledTitle(ResponseModel):
+    id: UUID
+    kind: Literal["movie", "episode"]
+    media_id: UUID
+    title: str
+    size_bytes: int
+    deleted_at: datetime
+    expires_at: datetime
+
+
 class PruneRunRead(ResponseModel):
     id: UUID
     started_at: datetime
@@ -32,6 +51,6 @@ class PruneRunRead(ResponseModel):
     deleted_count: int
     freed_bytes: int
     error: str | None
-    items: list[dict]
+    items: list[PruneRunItem]
 
     model_config = ConfigDict(from_attributes=True)

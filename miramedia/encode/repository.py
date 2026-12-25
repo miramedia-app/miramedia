@@ -93,6 +93,7 @@ async def set_progress(
     percent: float,
     fps: float | None,
     speed: str | None,
+    eta_seconds: int | None = None,
     working: str | None = None,
     source_size: int | None = None,
     source_mtime_ns: int | None = None,
@@ -105,6 +106,7 @@ async def set_progress(
             progress_pct=percent,
             fps=fps,
             speed=speed,
+            eta_seconds=eta_seconds,
             working_path=working,
             source_path=source_path
             if source_path is not None
@@ -138,6 +140,7 @@ async def finish(
             error=error,
             output_size_bytes=output_size,
             progress_pct=100 if status == "completed" else EncodeJob.progress_pct,
+            eta_seconds=None,
             finished_at=datetime.now(UTC),
             heartbeat_at=datetime.now(UTC),
             claim_token=None,
@@ -321,6 +324,7 @@ async def requeue_reclaimed(db: AsyncSession, job_ids: list[UUID]) -> None:
         row.claim_token = None
         row.working_path = None
         row.progress_pct = 0
+        row.eta_seconds = None
 
 
 UNRECOVERED_ERROR = (

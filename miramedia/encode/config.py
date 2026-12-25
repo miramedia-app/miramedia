@@ -55,10 +55,8 @@ class EncodeConfig(SettingsSection):
     max_concurrent: int = Field(
         1, ge=1, le=8, description="Maximum concurrent encodes."
     )
-    window_start: str = Field(
-        "", description="Optional local schedule start time, HH:MM."
-    )
-    window_end: str = Field("", description="Optional local schedule end time, HH:MM.")
+    window_start: str = Field("", description="Optional schedule start time, HH:MM.")
+    window_end: str = Field("", description="Optional schedule end time, HH:MM.")
     scan_interval_hours: int = Field(
         24, ge=1, description="Hours between library scans."
     )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,9 +10,12 @@ from uuid import uuid4
 
 import pytest
 
+from miramedia.imports.files import delete_files_matching_stems
 from miramedia.movies.service import MovieService
 from miramedia.shows.schemas import Episode, PublicShow
 from miramedia.shows.service import ShowService
+
+_strict_delete = partial(delete_files_matching_stems, strict=True)
 
 
 def test_strict_movie_delete_enumeration_failure_keeps_repository_file_row(
@@ -48,7 +52,9 @@ def test_strict_movie_delete_enumeration_failure_keeps_repository_file_row(
     monkeypatch.setattr(Path, "iterdir", _iterdir)
 
     with pytest.raises(PermissionError, match="denied"):
-        asyncio.run(service.delete_movie_file(movie, file_id, strict_disk_delete=True))
+        asyncio.run(
+            service.delete_movie_file(movie, file_id, remove_files=_strict_delete)
+        )
 
     repository.delete_movie_file.assert_not_awaited()
     assert (tmp_path / "title.mkv").exists()
@@ -151,10 +157,11 @@ def test_strict_movie_delete_failure_keeps_repository_file_row(
         movie_module, "movie_file_stem_candidates", lambda *_args: ["title"]
     )
     monkeypatch.setattr(database, "release_session_before_external_io", AsyncMock())
-    monkeypatch.setattr(movie_module, "delete_files_matching_stems", _fail_unlink)
 
     with pytest.raises(PermissionError, match="denied"):
-        asyncio.run(service.delete_movie_file(movie, file_id, strict_disk_delete=True))
+        asyncio.run(
+            service.delete_movie_file(movie, file_id, remove_files=_fail_unlink)
+        )
 
     repository.delete_movie_file.assert_not_awaited()
 
@@ -200,9 +207,8 @@ def test_native_prune_propagates_strict_delete_failure_without_skipping(
     with pytest.raises(PermissionError, match="denied"):
         asyncio.run(backend.apply(candidate))
 
-    assert (
-        movie_service.delete_movie_file.await_args.kwargs["strict_disk_delete"] is True
-    )
+    remove = movie_service.delete_movie_file.await_args.kwargs["remove_files"]
+    assert remove.keywords == {"strict": True}
     movie_service.movie_repository.update_movie_skipped.assert_not_awaited()
 
 
@@ -239,10 +245,9 @@ def test_strict_episode_delete_failure_keeps_repository_file_row(
         lambda *_args, **_kwargs: ["title"],
     )
     monkeypatch.setattr(database, "release_session_before_external_io", AsyncMock())
-    monkeypatch.setattr(show_module, "delete_files_matching_stems", _fail_unlink)
 
     with pytest.raises(PermissionError, match="denied"):
-        asyncio.run(service.delete_episode_file(file_id, strict_disk_delete=True))
+        asyncio.run(service.delete_episode_file(file_id, remove_files=_fail_unlink))
 
     repository.delete_episode_file.assert_not_awaited()
 

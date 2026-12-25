@@ -9,7 +9,8 @@ import type {
   PreviewPruneParams,
   PrunePreview,
   PruneRunRead,
-  QueuedResponse
+  QueuedResponse,
+  RecycledTitle
 } from '../../models';
 
 import { apiFetch } from '../../../fetch';
@@ -68,6 +69,77 @@ export const listPruneRuns = async (params?: ListPruneRunsParams, options?: Para
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+export const getListRecycledTitlesUrl = () => {
+
+
+
+
+  return `/api/v1/prune/recycle-bin`
+}
+
+/**
+ * @summary List Recycled Titles
+ */
+export const listRecycledTitles = async ( options?: Parameters<typeof apiFetch>[1]): Promise<RecycledTitle[]> => {
+
+  return apiFetch<RecycledTitle[]>(getListRecycledTitlesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getRestoreRecycledTitleUrl = (entryId: string,) => {
+
+
+
+
+  return `/api/v1/prune/recycle-bin/${entryId}/restore`
+}
+
+/**
+ * Put the files of a deleted title back into the library.
+ * @summary Restore Recycled Title
+ */
+export const restoreRecycledTitle = async (entryId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getRestoreRecycledTitleUrl(entryId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export const getDeleteRecycledTitleUrl = (entryId: string,) => {
+
+
+
+
+  return `/api/v1/prune/recycle-bin/${entryId}`
+}
+
+/**
+ * Delete the files of one entry now.
+ * @summary Delete Recycled Title
+ */
+export const deleteRecycledTitle = async (entryId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteRecycledTitleUrl(entryId),
+  {
+    ...options,
+    method: 'DELETE'
 
 
   }

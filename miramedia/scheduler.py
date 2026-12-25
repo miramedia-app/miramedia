@@ -136,6 +136,8 @@ async def cleanup_hls_cache_task() -> None:
 async def prune_empty_torrent_dirs_task() -> None:
     await maintenance_tasks.prune_empty_torrent_dirs()
     await maintenance_tasks.purge_orphan_media_inventory()
+    await maintenance_tasks.empty_recycle_bins()
+    await maintenance_tasks.purge_history()
 
 
 @task("background")

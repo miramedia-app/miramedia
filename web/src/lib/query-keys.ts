@@ -45,6 +45,7 @@ export const qk = {
     all: ["prune"] as const,
     preview: () => ["prune", "preview"] as const,
     runs: () => ["prune", "runs"] as const,
+    recycleBin: () => ["prune", "recycle-bin"] as const,
   },
   encode: {
     all: ["encode"] as const,

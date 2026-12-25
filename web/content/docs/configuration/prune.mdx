@@ -25,9 +25,9 @@ apply must be on. In the **Prune Settings** card on the Libraries tab, the
 
 <Callout type="warn">
 
-When apply is on, the native prune action deletes files from disk. There is
-no recycle bin or remote-delete step. Back up important media before you
-enable apply.
+When apply is on, the native prune action deletes files from disk. The
+[recycle bin](#recycle-bin) is off by default, so a deletion is final. Back up
+important media before you enable apply.
 
 Deleting a title with several files is not atomic. If a later file cannot be
 deleted, earlier files may already be gone. MiraMedia keeps the failed file's
@@ -56,10 +56,16 @@ play-count rules. `watched_by = "any"` requires one user to meet them.
 Missing watch-state data is treated as not watched. After all active rules
 first match, `grace_days` must also pass before selection.
 
+The time starts at the import, so a new copy of an old title also gets the
+full `grace_days`. Accounts that are not active do not count for `watched_by`.
+
 Prune protects titles marked **Keep forever**. A kept movie is excluded; a
-kept show protects its episodes. By default, the latest imported episode in
-a show and titles on any user's custom watchlist are also protected. The
-run limit caps the number of titles selected in one run.
+kept show protects its episodes. Two protections have no setting: a title
+with a download that is not finished or still seeds, and a title that a
+person played in the last 6 hours without completing it. By default, the last
+episode of a show that is in the library and titles on any user's custom
+watchlist are also protected. The run limit caps the number of titles
+selected in one run.
 
 ## Triggers and disk space
 
@@ -75,8 +81,34 @@ You can enable either or both triggers:
 This two-threshold behavior avoids repeated small deletes when free space is
 near a target. Space reclamation does not select files from other volumes.
 Library folders on the same disk count as one volume. MiraMedia also counts
-folders as one volume when they report the same total size and the same free
-space, as shared folders on one Btrfs volume do.
+folders as one volume when they report the same total size and almost the same
+free space, as shared folders on one Btrfs volume do.
+
+## Recycle bin
+
+Set **Days in the recycle bin** (`recycle_days`) to more than `0` to keep
+deleted files for that time. Prune then moves the video, its subtitles, and
+its other files to the hidden folder `.miramedia-recycle` in the library
+folder. The move stays on the same disk and copies no data. Jellyfin, Emby,
+and Plex skip this folder.
+
+The **Recycle Bin** section on the Libraries tab lists each title and the day
+of its deletion:
+
+- **Restore** puts the files back, and the title is not skipped any more. Its
+  waiting time starts again. MiraMedia never replaces a file that took the
+  old name in the meantime.
+- **Delete now** deletes the files at once.
+
+Files in the recycle bin use disk space. When a disk is below `min_free_gb`,
+a run with `space_enabled` deletes the oldest files in the recycle bin first.
+Then it selects more titles only when the disk is still below the minimum. A
+daily job deletes the titles whose time ended, also when prune is off.
+
+## Run results
+
+The **Preview** section shows the last run. It lists each title that failed or
+was skipped, with the cause. Run records stay for 180 days.
 
 ## Settings reference
 
@@ -99,7 +131,8 @@ subsections.
 | `min_free_gb` | `0` | Start a space run below this free-space amount. Must be greater than zero when space reclaim is enabled. |
 | `target_free_gb` | `0` | Reclaim until this free-space amount is reached; must be at least `min_free_gb`. |
 | `max_deletes_per_run` | `50` | Maximum titles selected in one run. Expiry selects the oldest import first. |
-| `keep_latest_episode` | `true` | Protect the latest imported episode in each show. |
+| `recycle_days` | `0` | Days to keep deleted files in the recycle bin, up to `365`; `0` deletes them at once. |
+| `keep_latest_episode` | `true` | Protect the imported episode with the highest season and episode number in each show. |
 | `protect_watchlisted` | `true` | Protect titles on any user's custom watchlist. |
 | `notify` | `true` | Send a summary after a run selects titles. |
 
@@ -116,7 +149,7 @@ edited on **System → Settings → Libraries**. Their file keys remain under
 External Jellyfin, Plex, or Emby servers are not called by Prune. If they
 use the same folders, they can detect removed files on their next scan.
 Watch rules use MiraMedia's own per-user watch state. Prune has no remote
-delete integrations, recycle bin, or visual rule builder.
+delete integrations or visual rule builder.
 
 ## Example
 
@@ -135,6 +168,7 @@ grace_days = 7
 expiry_enabled = true
 space_enabled = false
 max_deletes_per_run = 50
+recycle_days = 0
 keep_latest_episode = true
 protect_watchlisted = true
 notify = true

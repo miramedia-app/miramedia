@@ -81,8 +81,9 @@ export function EncodesTab({ encode, setEncodePath }: { encode: AnyObj; setEncod
             {field("window_end", "Window end", "")}
           </div>
           <p className="text-xs text-muted-foreground">
-            Use HH:MM in the server time zone for both window fields, or leave both empty to run at
-            any time. Overnight windows are supported. A window ending does not stop running jobs.
+            Use HH:MM for both window fields, or leave both empty to run at any time. The times use
+            the Timezone setting on the General tab. Overnight windows are supported. A window
+            ending does not stop running jobs.
           </p>
         </CardContent>
       </Card>

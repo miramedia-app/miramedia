@@ -213,7 +213,7 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 | REQ-ENC-020 | The worker must claim jobs only while native encoding is on, the queue is not paused, and the time is inside the window. |
 | REQ-ENC-021 | The worker must not claim a job while `max_concurrent` or more of its jobs run (1 to 8, default 1). A lower value must not stop jobs that already run. |
 | REQ-ENC-022 | A claim must replace the stored policy snapshot with the current policy, set a claim token and start time, clear the error, and add 1 to `attempt_count`. |
-| REQ-ENC-023 | The window start must be inclusive and the end exclusive. A start after the end must mean an overnight window. |
+| REQ-ENC-023 | The window start must be inclusive and the end exclusive. A start after the end must mean an overnight window. Equal values must mean the whole day. |
 | REQ-ENC-024 | Two empty window values must mean any time. |
 | REQ-ENC-025 | A pause, a window end, or turning native encoding off must not stop a running job. |
 | REQ-ENC-026 | The pause state must be stored in `encode_queue_state` and survive a restart. |
@@ -287,9 +287,10 @@ The original library name is gone after step 8. A torrent hard link keeps its ow
 | REQ-ENC-050 | The source, working file, and destination must be in the same folder. |
 | REQ-ENC-051 | Publication must fail when the destination exists and is not the source, when a sidecar target exists, or when a sidecar target is equal to the destination. |
 | REQ-ENC-052 | Publication must rename matching sidecar files when the stem changes. A video file must never count as a sidecar. A file that starts with the longer stem of another video must stay with that video. |
+| REQ-ENC-126 | When another video in the folder has the same stem, publication must leave the sidecars at their names. After the commit it must copy them to the new stem. An error of a copy must not fail the job. |
 | REQ-ENC-053 | The backup must exist before the output replaces the library name. |
 | REQ-ENC-054 | The metadata, inventory path, and `completed` status must commit in one transaction. |
-| REQ-ENC-055 | A failure before the commit starts must roll back the database and restore the original file and sidecars. A restore that succeeds must leave no backup and no manifest, so a retry can publish. Exception: when the restore fails, or a leftover `.copying` file cannot be removed, the job becomes `failed` and the files stay as they are. See Known gaps. |
+| REQ-ENC-055 | A failure before the commit starts must roll back the database and restore the original file and sidecars. A restore that succeeds must leave no backup and no manifest, so a retry can publish. Exception: when the restore fails, or a leftover `.copying` file cannot be removed, the job becomes `failed` and the files stay as they are. REQ-ENC-078 tries the restore again. |
 | REQ-ENC-056 | A failure during the commit must be treated as uncertain. The worker must keep the output, backup, and manifest, and leave the job status to startup recovery. |
 | REQ-ENC-057 | The original must be deleted only after the publication commit. The backup must be deleted after the commit, or during a rollback or recovery that finds the original still at its own name. |
 | REQ-ENC-058 | When the database rollback after a failed publication does not finish in 10 seconds, the run must stop it and invalidate the connection. |
@@ -364,9 +365,9 @@ Each report has the caveats `may_be_stale`, `embedded_subtitles_unknown`, `audio
 | REQ-ENC-089 | After the second lost lease, the run must fail with `restart_exhausted`. A lost lease after a cancel request must fail with `owner_lost_during_cancel`. |
 | REQ-ENC-090 | A run that waits 1,800 seconds in the queue must fail with `not_claimed`. The time starts at the later of `queued_at` and `not_before`. |
 | REQ-ENC-091 | A finished or failed run must expire 24 hours after its end. Its items must be deleted. The tombstone row must be deleted 1 hour later. |
-| REQ-ENC-092 | The system must store at most 20 finished, failed, and expired runs. A create that cannot free space must return 409 with `Encode preview storage is full`. |
+| REQ-ENC-092 | The system must store at most 20 finished and failed reports. A create at the limit must change the oldest report to a tombstone. Tombstones must not count. |
 | REQ-ENC-093 | Cancel must return 202 for an active run and 409 for a finished, failed, or expired run. |
-| REQ-ENC-094 | A preview route must return 503 with `Encode preview store unavailable` when SQLAlchemy raises `DBAPIError`. Exceptions: an `IntegrityError` during the insert of a create returns 409, and a refused connection or a connection pool timeout returns 500. See Known gaps. |
+| REQ-ENC-094 | A preview route must return 503 with `Encode preview store unavailable` when the database gives an error, refuses the connection, or has no free connection. Exception: an `IntegrityError` during the insert of a create returns 409. |
 | REQ-ENC-095 | A preview must report `probe_failed` for a file without `ffprobe` facts. The item must have the caveat `filename_derived` and no mismatch reason. |
 
 The header field `cancel_state` has these values:
@@ -485,7 +486,7 @@ Two supervised loops also run in the scheduler leader. They are not DBOS tasks.
 | `[encode.native] crf` | `20` | 0 to 51. |
 | `[encode.native] preset` | `"medium"` | `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower`, or `veryslow`. |
 
-Both window values must be set, or both must be empty. The window uses `[misc] timezone`. See [configuration](../configuration.md).
+Both window values must be set, or both must be empty. The window uses `[misc] timezone`, or the zone of the server when that key is empty. See [configuration](../configuration.md).
 
 ## User interface
 
@@ -499,7 +500,7 @@ Both window values must be set, or both must be empty. The window uses `[misc] t
 
 ## Failure handling and invariants
 
-- The library path holds the original or a verified output. A restart can be necessary to restore the original after a crash between the disk steps. A failed restore is an exception. See Known gaps.
+- The library path holds the original or a verified output. A restart can be necessary to restore the original after a crash between the disk steps. A failed restore is an exception. The next worker start tries it again.
 - One title has at most one encode run or prune deletion at a time.
 - Disk steps run in worker threads. Work that must finish uses `wait_owned` or `settle_owned` from `miramedia/owned_tasks.py`. See [architecture](../architecture.md).
 - No database session stays open during a probe, an encode, or a publication copy. The title lock holds its own database connection for the whole run.
@@ -529,28 +530,19 @@ Both window values must be set, or both must be empty. The window uses `[misc] t
 | Preview | `tests/test_encode_preflight.py`, `tests/test_encode_preview_surface.py`, `tests/test_encode_preview_worker.py`, `tests/integration/test_encode_preview_concurrency.py` |
 | UI | `web/src/lib/encode-queue.test.ts`, `web/src/lib/encode-preview-compare.test.ts`, `web/src/lib/encode-preview-compare-load.test.ts`, `web/src/hooks/use-encode-preview.test.tsx`, `web/src/hooks/use-encode-preview-compare.test.tsx`, `web/src/components/encode/encode-preview-decision-details.test.tsx` |
 
-Gaps found in the test names: no test covers eviction of finished reports at the storage cap.
 
 ## Known gaps
 
 Defects:
 
-- `miramedia/encode/preview_repository.py` (`_enforce_retention_cap`): at 20 stored runs, eviction changes finished runs to tombstones, but tombstones still count. A create then returns 409 and rolls the eviction back, unless a tombstone is at least 1 hour old.
-- `miramedia/encode/commit.py` (`apply_on_disk`): two videos with the same stem, such as `Film.mkv` and `Film.mp4`, share their sidecars. When an encode changes the stem of one video, the shared subtitle moves with it. The other video then has no subtitle.
-- `miramedia/encode/preview_repository.py`: the preview code catches only `DBAPIError`. A refused PostgreSQL connection raises `OSError`, and a pool timeout raises the SQLAlchemy `TimeoutError`. The route then returns 500, not the intended 503.
-- `miramedia/encode/config.py`: equal window start and end values are valid, but the window is then never open.
 
 Conflicts between the docs or UI and the code:
 
-- The docs say "local time" and the settings page says "server time zone". `in_schedule_window` uses UTC when `[misc] timezone` is empty or invalid.
-- The Encodes page has a place for the remaining time. No code writes `eta_seconds`, so the page always shows a dash.
-- The docstring in `miramedia/scheduler_tasks/encode.py` names Taskiq. The task runs on DBOS.
 
 Limits:
 
 - Embedded subtitles are not kept. HDR is not tone-mapped. AAC audio is always stereo.
 - The error output of `ffmpeg` is discarded, so the job error has only the exit code.
-- `encode_job` rows have no retention rule.
 - A preview changes no media file, but its source lookup can update or delete a `media_file_inventory` row (`miramedia/media_inventory.py`, `find_inventory_path`).
 - A preview time budget cannot stop a probe that hangs. A blocked disk call can also block recovery without a limit.
 
@@ -565,4 +557,3 @@ Limits:
 
 ## Open questions
 
-- How long should finished encode jobs stay in the database?

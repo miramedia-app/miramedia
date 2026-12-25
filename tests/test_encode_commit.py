@@ -43,6 +43,27 @@ def test_same_path_replaces_video_and_keeps_sidecar(tmp_path: Path) -> None:
     assert sidecar.read_text() == "subtitle"
 
 
+def test_two_videos_with_one_stem_both_keep_the_subtitle(tmp_path: Path) -> None:
+    source = tmp_path / "Film.mkv"
+    other = tmp_path / "Film.avi"
+    working = tmp_path / "Film.work.mp4"
+    dest = tmp_path / "Film.h264.mp4"
+    for path in (source, other, working):
+        path.write_bytes(path.name.encode())
+    (tmp_path / "Film.en.srt").write_text("subtitle")
+    job_id = uuid4()
+
+    apply_on_disk(source=source, working=working, dest=dest, job_id=job_id)
+    finalize_published_file(source=source, job_id=job_id, expected_dest=dest)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "Film.avi",
+        "Film.en.srt",
+        "Film.h264.en.srt",
+        "Film.h264.mp4",
+    ]
+
+
 def test_renames_sidecar_and_keeps_original_on_collision(tmp_path: Path) -> None:
     source = tmp_path / "Film.mkv"
     working = tmp_path / "Film.work.mp4"

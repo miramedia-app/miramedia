@@ -16,7 +16,7 @@ Prune frees disk space. It deletes the files of imported movies and episodes tha
 This domain owns:
 
 - The expiry policy, the protections, candidate selection, and the preview.
-- The run, its history in `prune_run`, and the native prune backend.
+- The run, its history in `prune_run`, the native prune backend, and the recycle bin.
 
 This domain does not own:
 
@@ -52,7 +52,7 @@ This domain does not own:
 |---|---|---|
 | `id` | UUID | Primary key. |
 | `started_at` | timestamp | Start of the run. Not null. |
-| `finished_at` | timestamp, null | Time of the result write. Null while the run is active or after a crash. |
+| `finished_at` | timestamp, null | Time of the result write. Null while the run is active. The next run sets it for a run that stopped in a crash. |
 | `dry_run` | boolean | True when `apply` was off at the start. |
 | `trigger` | string | `scheduled` or `manual`. The database has no check constraint. |
 | `eligible_count` | integer | Eligible titles. |
@@ -60,7 +60,7 @@ This domain does not own:
 | `deleted_count` | integer | Titles that were deleted in full. |
 | `freed_bytes` | bigint | Reclaimable bytes of the deleted titles, from the plan. |
 | `error` | text, null | Error texts, joined with `; `. |
-| `items` | JSONB | One object for each selected title: `kind`, `media_id`, `title`, `size_bytes`, `reason`. |
+| `items` | JSONB | One object for each selected title: `kind`, `media_id`, `title`, `size_bytes`, `reason`, `result`, `message`. |
 
 The table has no status column. These states come from the columns:
 
@@ -69,7 +69,7 @@ The table has no status column. These states come from the columns:
 | Active | `finished_at` is null | Finished | `PruneService.run_once` inserts the row before it loads candidates. |
 | Finished | `finished_at` is set and `error` is null | None | `_record_run` |
 | Finished with errors | `finished_at` is set and `error` is set | None | `_record_run` |
-| Interrupted | `finished_at` stays null after a crash | None | No code repairs this row. |
+| Interrupted | `finished_at` stays null after a crash | Finished with errors | The start of the next run, with the error `MiraMedia stopped before the run was complete`. |
 
 The migration `alembic/versions/w1x2y3z4a5b6_add_prune.py` also added `movie.prune_exempt`, `show.prune_exempt`, and `media_watch_state.play_count`. Those columns belong to other domains.
 
@@ -79,7 +79,7 @@ The migration `alembic/versions/w1x2y3z4a5b6_add_prune.py` also added `movie.pru
 
 `PruneRepository.load_candidates` builds the candidates.
 
-1. Read all users and the rows of `media_watch_state`.
+1. Read the active users and the rows of `media_watch_state`.
 2. Read imported movie files and imported episode files, as the config permits.
 3. Read watchlist items, torrent links, playback progress, and the latest imported episode of each show.
 4. Release the database session. Resolve the library paths in a worker thread.
@@ -94,7 +94,7 @@ The migration `alembic/versions/w1x2y3z4a5b6_add_prune.py` also added `movie.pru
 | REQ-PRUNE-005 | The import date of a title must be the earliest `imported_at` of its imported files. |
 | REQ-PRUNE-006 | The logical size must be 0 when one file is missing, cannot be read, is not a regular file, or resolves outside the library folder. This makes the title ineligible. |
 | REQ-PRUNE-007 | Reclaimable bytes must count an inode only when the title removes all its hard links. File rows that resolve to the same path must count as one link. |
-| REQ-PRUNE-008 | Path resolution during candidate loading, file sizing, volume probes, and file deletion must run off the event loop. Exception: the delete functions look up the title folder on the event loop. See Known gaps. |
+| REQ-PRUNE-008 | Path resolution during candidate loading, file sizing, volume probes, and file deletion must run off the event loop. |
 | REQ-PRUNE-009 | Prune must release its database session before it resolves paths or reads file sizes. |
 
 ### Protections
@@ -135,8 +135,8 @@ Each rule gives the time at which the title first matched. The grace period star
 | REQ-PRUNE-020 | A title must pass each active rule. |
 | REQ-PRUNE-021 | No title must be eligible when all four rules are off. |
 | REQ-PRUNE-022 | A title must fail an active date rule when the date is unknown. |
-| REQ-PRUNE-023 | A title must become eligible only when `grace_days` passed after the latest match time of its active rules. |
-| REQ-PRUNE-024 | `watched_by = "all"` must include every row of the `user` table. |
+| REQ-PRUNE-023 | A title must become eligible only when `grace_days` passed after the latest match time of its active rules. The match time must not be earlier than the import of the title. |
+| REQ-PRUNE-024 | `watched_by = "all"` must include every active user. An account that is not active must not count. |
 | REQ-PRUNE-025 | A new copy of a title that was watched before must get the full `watched_days` period again, from its import. |
 
 ### Selection
@@ -156,7 +156,7 @@ Each rule gives the time at which the title first matched. The grace period star
 | REQ-PRUNE-034 | Free-space selection must count the bytes that expiry already selected on the same volume toward `target_free_gb`. The comparison with `min_free_gb` must use only the measured free space. |
 | REQ-PRUNE-035 | A volume with unknown free space must not start free-space selection. |
 | REQ-PRUNE-036 | Free-space thresholds must use GiB (1024 to the power 3 bytes). |
-| REQ-PRUNE-037 | The library folders of one volume must share one free-space value. Two folders are on one volume when they have the same device number, or when the probe gives the same total size and the same free space for both. |
+| REQ-PRUNE-037 | The library folders of one volume must share one free-space value. Two folders are on one volume when they have the same device number, or when the probe gives the same total size and free-space values that differ by 256 MiB or less. |
 
 ### Preview
 
@@ -189,6 +189,8 @@ Each rule gives the time at which the title first matched. The grace period star
 | REQ-PRUNE-054 | A run must take the title lock without waiting. It must skip a title when other work holds the lock, for example an encode. |
 | REQ-PRUNE-055 | A failure of one title must not stop the run. The error must go into the run history. |
 | REQ-PRUNE-056 | A notification failure must not change the recorded result. |
+| REQ-PRUNE-057 | The history must have a result for each selected title: `deleted`, `failed`, `skipped`, `not_started`, or `selected` for a dry run. A failed or skipped title must have a message with the cause. |
+| REQ-PRUNE-058 | A run must delete the history rows of runs that finished more than 180 days before. |
 
 ### Deletion of one title
 
@@ -211,6 +213,25 @@ The disk step deletes every file whose name starts with a known stem of the file
 | REQ-PRUNE-064 | A title must be set to `skipped` only after all its imported files were deleted. File rows with another import status stay. |
 | REQ-PRUNE-065 | A dry run must not set `skipped`. |
 | REQ-PRUNE-066 | Prune must not delete movie, show, season, or episode records. |
+| REQ-PRUNE-067 | With `recycle_days` above 0, a deletion must move the files of a title into the recycle bin and must not delete them. |
+| REQ-PRUNE-068 | A move into the recycle bin must be a rename on the same disk. A rename that fails must fail the title in the same way as a deletion that fails. |
+
+### Recycle bin
+
+`miramedia/prune/recycle.py` owns the bin. Each library folder has one hidden folder `.miramedia-recycle`. Each deleted title is one folder in it, with the files and an `entry.json`. The file holds the title, the old folder, the deletion time, the end time, and the values of the deleted file rows. There is no database table, so the disk is the only record.
+
+A restore moves the files back, adds the file rows again, clears `skipped`, and sets the import time to now.
+
+| ID | Requirement |
+|---|---|
+| REQ-PRUNE-100 | `recycle_days` must be 0 by default. 0 deletes files at once. |
+| REQ-PRUNE-101 | The entry must be on the disk before the first file moves. |
+| REQ-PRUNE-102 | The end time of an entry must be fixed at the deletion. A later change of `recycle_days` must not change it. |
+| REQ-PRUNE-103 | A restore must hold the title lock. It must not replace a file in the library, and it must refuse a folder outside the library folder. |
+| REQ-PRUNE-104 | A restore must return 409 when the title is no longer in the library or when a file name is in use. The entry must stay. |
+| REQ-PRUNE-105 | A restore that stops at any step must be safe to repeat. |
+| REQ-PRUNE-106 | A daily job must delete the entries whose time ended, also when prune is off. |
+| REQ-PRUNE-107 | With `apply` and `space_enabled` on, a run must first delete the oldest entries on a disk below `min_free_gb`, until the disk reaches `target_free_gb`. Then it must measure the disk again and select titles. |
 
 ### Cancellation and history
 
@@ -234,6 +255,9 @@ All routes of the prune router need an active superuser (`current_superuser`). A
 |---|---|---|---|
 | GET | `/api/v1/prune/preview` | superuser, API token (`ops:read`) | Show what the next run selects. Query: `limit` (1 to 500, default 50). |
 | GET | `/api/v1/prune/runs` | superuser, API token (`ops:read`) | List runs, newest first. Query: `limit` (1 to 100, default 10). |
+| GET | `/api/v1/prune/recycle-bin` | superuser, API token (`ops:read`) | List the recycled titles, newest first. |
+| POST | `/api/v1/prune/recycle-bin/{entry_id}/restore` | superuser, API token (`library:write`) | Put a title back. Returns 204. |
+| DELETE | `/api/v1/prune/recycle-bin/{entry_id}` | superuser, API token (`library:write`) | Delete the files of one entry now. Returns 204. |
 | POST | `/api/v1/prune/run` | superuser, API token (`library:write`) | Enqueue a manual run. Returns 202 with `queued: true`. |
 
 The [library](library.md) spec owns the two Keep forever routes: `/api/v1/movies/{movie_id}/prune-exempt` and `/api/v1/shows/{show_id}/prune-exempt`. Both need a superuser and the query parameter `prune_exempt`.
@@ -268,6 +292,7 @@ The [library](library.md) spec owns the two Keep forever routes: `/api/v1/movies
 | `[prune] min_free_gb` | `0` | Start below this free space, in GiB. |
 | `[prune] target_free_gb` | `0` | Stop at this free space, in GiB. |
 | `[prune] max_deletes_per_run` | `50` | Maximum titles for each run. |
+| `[prune] recycle_days` | `0` | Days in the recycle bin, up to 365. 0 deletes files at once. |
 | `[prune] keep_latest_episode` | `true` | Protect the latest imported episode of each show. |
 | `[prune] protect_watchlisted` | `true` | Protect titles on custom watchlists. |
 | `[prune] notify` | `true` | Send a summary after a run that selected titles. |
@@ -288,8 +313,9 @@ The Prune Settings card is on System, Settings, Libraries (`web/src/app/(dashboa
 | Automatic Prune | The `enabled` switch, the "Delete files" switch (`apply`), and the notification switch. |
 | Rules | The kinds, the four rules, the user rule, and the grace period. |
 | Deletion Triggers | Expiry, free space, and the two thresholds. |
-| Protections | Latest episode, custom lists, and the limit for each run. |
-| Preview | The selected titles, the last run, and "Run now". |
+| Protections | Latest episode, custom lists, the limit for each run, and the days in the recycle bin. |
+| Preview | The selected titles, the last run with the titles that failed or were skipped, and "Run now". |
+| Recycle Bin | The recycled titles with "Restore" and "Delete now". Hidden while the bin is off and empty. |
 
 - "Delete files" needs `enabled` and a confirmation. Turning `enabled` off also turns `apply` off.
 - "Run now" needs saved settings, `enabled`, and a loaded preview and run history. A dialog confirms the run and states whether it deletes files.
@@ -302,8 +328,8 @@ The Prune Settings card is on System, Settings, Libraries (`web/src/app/(dashboa
 - An unknown fact never makes a title eligible. This applies to dates, watch state, file sizes, and free space.
 - One title has at most one prune deletion or encode at a time. The advisory lock works across processes.
 - A title with several files is not deleted as one unit. When a later file fails, earlier files and their rows are already gone. The title is not set to `skipped`, and the run reports an error.
-- A crash during a run leaves `finished_at` null. DBOS runs the task again and creates a new row. See [background jobs](../background-jobs.md).
-- There is no recycle bin. Prune cannot restore a deleted file.
+- A crash during a run leaves `finished_at` null. DBOS runs the task again, closes the old row, and creates a new row. See [background jobs](../background-jobs.md).
+- With `recycle_days = 0`, a deletion is final.
 
 ## Security
 
@@ -324,6 +350,7 @@ See [security](../security.md).
 | Candidate loading, sizes, hard links | `tests/test_prune_repository.py`, `tests/test_prune_repository_paths.py` |
 | Fresh check before deletion, volume probe | `tests/test_prune_backend_safety.py` |
 | Strict deletion | `tests/test_prune_disk_delete.py` |
+| Recycle bin, results of a run | `tests/integration/test_prune_recycle.py` |
 | Runs, cancellation, history writes | `tests/test_prune_service.py` |
 | Routes and sessions | `tests/test_prune_router.py`, `tests/test_prune_session_factory.py` |
 | Title lock | `tests/test_media_mutation_lock.py` |
@@ -332,24 +359,11 @@ Gaps found in the test names: no test covers a seeding torrent that keeps a titl
 
 ## Known gaps
 
-Defects:
-
-- `miramedia/prune/service.py` (`_disk_by_volume`): two folders with different device numbers are one volume only when the probe gives equal values for both. A write between the two probes, or a quota on one folder, can make them two volumes. A run with expiry on can then free more than the target. Two different disks with equal values count as one volume.
-- `miramedia/media_service.py` (`get_root_media_directory`) and `miramedia/shows/service.py` (`get_root_season_directory`): the delete functions call these on the event loop. A slow disk can block other work in the process.
-- `miramedia/prune/backends/native.py`: most rejections raise `PruneApplyError` without a message. The run history then shows a failed title without a reason.
-
-Conflicts between the docs or UI and the code:
-
-- The settings card says that it keeps "the most recently imported episode". The code keeps the highest season and episode number, not the latest import date.
-- The settings card says that downloading titles are protected. The code protects a title for as long as a file row has a `torrent_id`. With `[misc] cleanup_after_import` off, a title stays protected after import while its torrent row exists.
-- `web/content/docs/configuration/prune.mdx` does not document the torrent protection or the 6-hour playback protection.
-
 Limits:
 
-- The run history lists all selected titles. It does not show which titles were deleted, failed, or skipped because of the lock.
-- `watched_by = "all"` includes inactive users and users who never watch. One such user stops both watch rules.
+- A quota on one library folder makes it a different volume, although the disk is the same. Two different disks with the same size and almost the same free space count as one volume.
+- Recycled files do not count as free space in the preview.
 - `freed_bytes` comes from the plan, not from a new disk measurement. Sidecar sizes are not included.
-- `prune_run` rows have no retention rule. Rows of crashed runs stay unfinished.
 - A blocked disk call on a dead network mount can block a run without a limit.
 - Watched state in Jellyfin does not count, because viewing sync does not write `media_watch_state`.
 
@@ -357,13 +371,9 @@ Limits:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-PRUNE-01 | Add a recycle bin. A deleted title moves to a holding area and can be restored for a limited time. The holding area uses disk space, so it conflicts with the free-space trigger. The owner deferred the idea because it adds a storage area to manage. Open decisions: location, retention time, and how free space is counted. | Candidate | Rejected-ideas list (local plan) |
 | FUT-PRUNE-02 | Set a deadline for disk calls on a dead network mount. A run must not release the title lock while a deletion can still change files. This needs its own design. | Candidate | Plans 646, 680, and 701 (local plans) |
-| FUT-PRUNE-03 | Record a result for each selected title: deleted, failed with a reason, or skipped because the title was busy. The history then explains each difference between selected and deleted counts. | Proposal | Limit in "Known gaps" |
 
 Prune stays opt-in. A change of this policy needs an owner decision.
 
 ## Open questions
 
-- Must a seeding torrent protect a title, or only an unfinished download?
-- Should `watched_by = "all"` ignore inactive users?
