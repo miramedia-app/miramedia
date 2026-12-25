@@ -10,13 +10,13 @@ from sqlalchemy import DateTime, String, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from miramedia.advisory_locks import ADMIN_EMAILS_PROMOTION_LOCK_KEY
 from miramedia.auth.db import User
 from miramedia.database import Base
 
 log = logging.getLogger(__name__)
 
 ADMIN_EMAILS_SUPERUSER_PROMOTION = "admin_emails_superuser_promotion"
-_ADMIN_EMAILS_PROMOTION_LOCK_ID = 4871260043
 
 
 class AuthStartupMigration(Base):
@@ -72,7 +72,7 @@ async def record_admin_emails_promotion_complete(db: AsyncSession) -> None:
 async def acquire_admin_emails_promotion_lock(db: AsyncSession) -> None:
     await db.execute(
         text("SELECT pg_advisory_xact_lock(:lock_id)"),
-        {"lock_id": _ADMIN_EMAILS_PROMOTION_LOCK_ID},
+        {"lock_id": ADMIN_EMAILS_PROMOTION_LOCK_KEY},
     )
 
 

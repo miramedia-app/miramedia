@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from miramedia.advisory_locks import IMPORT_QUEUE_LOCK_KEY
 from miramedia.imports.queue.sync import rebuild_import_queue
-from miramedia.imports.queue.tickets import IMPORT_QUEUE_ADVISORY_LOCK_KEY
 from miramedia.imports.service import ImportsService
 
 pytestmark = pytest.mark.usefixtures("reset_queue_globals")
@@ -47,7 +47,7 @@ def test_rebuild_acquires_transaction_advisory_lock() -> None:
             if c.args and "pg_advisory_xact_lock" in str(c.args[0])
         ]
         assert len(lock_calls) == 1
-        assert lock_calls[0].args[1]["key"] == IMPORT_QUEUE_ADVISORY_LOCK_KEY
+        assert lock_calls[0].args[1]["key"] == IMPORT_QUEUE_LOCK_KEY
         # Pre-lock session release, then the rebuild transaction.
         assert db.commit.await_count == 2
         db.rollback.assert_not_awaited()
@@ -81,9 +81,7 @@ def test_only_if_unbootstrapped_skips_after_post_lock_recheck() -> None:
             if c.args and "pg_advisory_xact_lock" in str(c.args[0])
         ]
         assert len(lock_calls) == 2
-        assert all(
-            c.args[1]["key"] == IMPORT_QUEUE_ADVISORY_LOCK_KEY for c in lock_calls
-        )
+        assert all(c.args[1]["key"] == IMPORT_QUEUE_LOCK_KEY for c in lock_calls)
         db.rollback.assert_awaited()
         assert db.commit.await_count == 1  # pre-lock session release only
 

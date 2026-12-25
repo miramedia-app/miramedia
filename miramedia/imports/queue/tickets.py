@@ -14,6 +14,7 @@ from sqlalchemy import BigInteger, func, literal, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from miramedia.advisory_locks import IMPORT_QUEUE_LOCK_KEY
 from miramedia.imports.models import (
     ImportQueueBootstrap,
     ImportQueueWrite,
@@ -21,13 +22,12 @@ from miramedia.imports.models import (
 )
 
 # Transaction-scoped lock for each write of the queue tables.
-IMPORT_QUEUE_ADVISORY_LOCK_KEY = 4871260046
 
 
 async def acquire_import_queue_advisory_lock(db: AsyncSession) -> None:
     await db.execute(
         text("SELECT pg_advisory_xact_lock(:key)"),
-        {"key": IMPORT_QUEUE_ADVISORY_LOCK_KEY},
+        {"key": IMPORT_QUEUE_LOCK_KEY},
     )
 
 

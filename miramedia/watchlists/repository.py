@@ -7,7 +7,9 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select, text, update
+from sqlalchemy import Uuid, delete, func, or_, select, text, update
+from sqlalchemy import cast as sql_cast
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import IntegrityError, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -428,21 +430,16 @@ class WatchlistRepository:
         current_ids = {item.id for item in current_items}
         if set(item_ids) != current_ids or len(item_ids) != len(current_ids):
             return None
-        # Temp positions must clear ALL current positions: deletes leave gaps, so
-        # max(position) can exceed len(items) - 1 and len() as offset collides with
-        # the non-deferrable unique index uq_watchlist_item_list_position.
-        offset = max((item.position for item in current_items), default=0) + 1
-        for position, item_id in enumerate(item_ids):
+        if item_ids:
             await self.db.execute(
                 update(WatchlistItem)
-                .where(WatchlistItem.id == item_id)
-                .values(position=position + offset)
-            )
-        for position, item_id in enumerate(item_ids):
-            await self.db.execute(
-                update(WatchlistItem)
-                .where(WatchlistItem.id == item_id)
-                .values(position=position)
+                .where(WatchlistItem.watchlist_id == watchlist_id)
+                .values(
+                    position=func.array_position(
+                        sql_cast(item_ids, ARRAY(Uuid)), WatchlistItem.id
+                    )
+                    - 1
+                )
             )
         watchlist.updated_at = datetime.now(UTC)
         await self.db.commit()

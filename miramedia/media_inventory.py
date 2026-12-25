@@ -28,6 +28,7 @@ from sqlalchemy import (
     UniqueConstraint,
     delete,
     exists,
+    func,
     select,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,12 +46,6 @@ class MediaFileInventory(Base):
             "language",
             name="uq_media_file_inventory_lookup",
         ),
-        Index(
-            "ix_media_file_inventory_lookup",
-            "file_id",
-            "kind",
-            "language",
-        ),
         Index("ix_media_file_inventory_path", "path", unique=True),
     )
 
@@ -58,14 +53,16 @@ class MediaFileInventory(Base):
     file_id: Mapped[UUID]
     # Free-form context columns. Stored for diagnostics only — NOT part of the
     # unique key.
-    media_type: Mapped[str] = mapped_column(default="")
-    kind: Mapped[str] = mapped_column(default="video")
-    language: Mapped[str] = mapped_column(default="")
+    media_type: Mapped[str] = mapped_column(default="", server_default="")
+    kind: Mapped[str] = mapped_column(default="video", server_default="video")
+    language: Mapped[str] = mapped_column(default="", server_default="")
     path: Mapped[str]
-    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
-    mtime_ns: Mapped[int] = mapped_column(BigInteger, default=0)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    mtime_ns: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     last_seen_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
     )
 
 

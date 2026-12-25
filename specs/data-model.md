@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 48 application tables in the `public` schema |
-| Migrations | 47 revisions. The head is `c54226fbf26d`. |
+| Migrations | 48 revisions. The head is `7a2f0c91be64`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -155,7 +155,7 @@ A caller must know that the release commits. Work before the release stays in th
 
 ### Advisory locks
 
-PostgreSQL advisory locks coordinate work between processes.
+PostgreSQL advisory locks coordinate work between processes. `miramedia/advisory_locks.py` has all keys, and each purpose has one key.
 
 | Key | Type | Purpose | Source |
 |---|---|---|---|
@@ -393,7 +393,7 @@ A movie in the library.
 - Primary key: `id`.
 - Foreign keys: None.
 - Unique: (`external_id`, `metadata_provider`).
-- Indexes: `skipped`, `downloaded`, (`library`, `name`), a trigram GIN index on `name`, and the same two partial backoff indexes as `show`.
+- Indexes: `imdb_id`, `skipped`, `downloaded`, (`library`, `name`), a trigram GIN index on `name`, and the same two partial backoff indexes as `show`.
 
 `movie` has the same meaning as `show` for these columns: `external_id`, `metadata_provider`, `imdb_id`, `name`, `overview`, `year`, `library`, `folder_name`, `original_language`, `continuous_download`, `preferred_quality`, `preferred_codec`, `subtitle_languages`, `skipped`, `prune_exempt`, `vote_average`, `content_rating`, `genres`, `cast`, `last_metadata_check`, `metadata_failure_backoff_until`, and `auto_download_backoff_until`. It has these other columns:
 
@@ -424,7 +424,7 @@ A cache of files that the app already found on disk. Playback and subtitle reque
 - Primary key: `id`.
 - Foreign keys: None. `file_id` is a soft reference to `episode_file.id` or `movie_file.id`.
 - Unique: `uq_media_file_inventory_lookup` on (`file_id`, `kind`, `language`), and a unique index on `path`.
-- Indexes: `ix_media_file_inventory_lookup` repeats the unique lookup columns.
+- Indexes: None.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -860,7 +860,7 @@ One ordered entry of a watchlist.
 - Model: `WatchlistItem` in `miramedia/watchlists/models.py`.
 - Primary key: `id`.
 - Foreign keys: `watchlist_id` to `watchlist.id`, `movie_id` to `movie.id`, `show_id` to `show.id`, and `episode_id` to `episode.id`. All CASCADE.
-- Unique: (`watchlist_id`, `position`), and one partial index for each media column with `watchlist_id`.
+- Unique: (`watchlist_id`, `position`), which PostgreSQL examines at the end of a statement, and one partial index for each media column with `watchlist_id`.
 - Checks: `watchlist_item_media_xor`. Exactly one of the three media columns has a value.
 
 | Column | Type | Meaning |
@@ -1247,7 +1247,7 @@ One file in an encode preview report.
 - Primary key: `id`.
 - Foreign keys: `run_id` to `encode_preview_run.id`, CASCADE.
 - Unique: (`run_id`, `ordinal`).
-- Indexes: `run_id`, and a second index on (`run_id`, `ordinal`).
+- Indexes: `run_id`.
 - Columns: `ordinal` (integer) is the order. `payload` (jsonb) is a `PreflightItem`: `kind`, `file_id`, `disposition`, `mismatch_reason`, `source_size_bytes`, `probed`, `track_changes`, `caveats`, `error_class`. The payload holds no file path.
 
 ### `prune_run`
@@ -1546,6 +1546,7 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 45 | `e47b1c9d5a20` | Viewing sync writes | Schema and data | Adds `viewing_sync_proposal.applied_at`. Deletes the proposals with the actions `delete_progress` and `clear_derived_watched`, and all cursors. |
 | 46 | `d73e4107fd34` | Notification inboxes | Schema and data | Creates `notification_receipt` and `notification_mute`. Adds `category`, `user_id`, and `event_key` to `notification` and moves its `read` flag to a receipt for each active superuser. Permits `webhook` in `notification_delivery_health`. |
 | 47 | `c54226fbf26d` | Several seasons of a request | Schema and data | Replaces `season_number` of `media_request` with the list `season_numbers`. The downgrade keeps one season, and it changes several seasons to the whole show. Head. |
+| 48 | `7a2f0c91be64` | Indexes that match the queries | Schema | Removes the repeated indexes of `media_file_inventory` and `encode_preview_item`, adds `ix_movie_imdb_id`, and makes the rule on list positions deferrable. The downgrade reverses each step. |
 
 ### Downgrade
 
@@ -1596,7 +1597,7 @@ The job `postgres-integration` in `.github/workflows/gates.yml` runs the audit, 
 | REQ-DATA-058 | A second `alembic upgrade head` must succeed without a change. |
 | REQ-DATA-059 | A revision that empties `import_queue_item` after `f4a5b6c7d8e9` must also clear `import_queue_bootstrap`. |
 | REQ-DATA-060 | The startup promotion of `admin_emails` must not run again after its marker row exists. |
-| REQ-DATA-061 | Tables, columns, and nullability in the ORM must match the migrated database. |
+| REQ-DATA-061 | Tables, columns, types, nullability, and indexes in the ORM must match the migrated database. A column has a server default in the ORM only when it has one in the database. `tests/integration/test_model_migration_parity.py` examines this. |
 
 ## Tests
 
@@ -1614,6 +1615,7 @@ The default test suite must run without PostgreSQL. `pyproject.toml` ignores `te
 |---|---|
 | REQ-DATA-070 | `make test` must pass without a PostgreSQL server. |
 | REQ-DATA-071 | The PostgreSQL tests must refuse a database whose name contains neither `test` nor `integration`. Only the suite in `tests/integration` and `tests/test_preference_cleanup_postgresql.py` can have an exception, with `MIRAMEDIA_INTEGRATION_ALLOW_ANY_DATABASE=1`. |
+| REQ-DATA-072 | The deletion of a user must delete the accounts, tokens, previews, lists, progress, watch states, and inbox of that user. The requests stay without the name. |
 
 Gaps in the tests:
 
@@ -1623,28 +1625,13 @@ Gaps in the tests:
 
 ## Known gaps
 
-### Differences between the ORM and the migrated database
-
-- Six indexes exist only in the migrations: `ix_activity_log_timestamp_brin`, `ix_movie_name_trgm`, `ix_movie_library_name`, `ix_show_name_trgm`, `ix_show_library_name`, and `ix_blocked_torrent_hash_lower`. `alembic/env.py` has no filter for them, so autogenerate can propose to drop them. This was not verified with a run.
-- Several server defaults exist only in the database, for example `episode.downloaded`, `media_watch_state.play_count`, and the counts in `prune_run`. The ORM sets the same values in Python.
-- `import_queue_item.kind`, `import_queue_item.tab`, `show.list_progress_status`, and `torrent_block.info_hash` have a length limit in the database but not in the ORM.
-- `media_file_inventory` and `encode_preview_item` each have a normal index that repeats a unique index.
-
 ### Limits
 
+- The complete upgrade is one transaction. No statement of it has a time limit, but a lock that takes more than 10 seconds stops it. The next start tries again.
 - `DATABASE_URL` changes the target of Alembic but not of the app. If it differs from `[database]`, the migrations and the app use different databases.
-- The complete upgrade is one transaction. The compose limits of 60 seconds for a statement and 10 seconds for a lock also apply to migrations. A slow data migration on a large database can fail and repeat at each restart. This was not measured.
 - The initial revision creates `pg_stat_statements`. On an external server, the role needs the right to create that extension. This was not verified on an external server.
 - With default values, one process can open 66 connections without the health check and the DBOS connections: 40 for requests, 20 for background work, 5 for logs, and 1 for events. A second process with the same values can exceed `max_connections=100`.
-- No code disposes the async engines at shutdown.
 - `encode_job.file_id`, `media_file_inventory.file_id`, `arr_id_map.entity_uuid`, and the other soft references can point to deleted rows.
-- `imdb_id` has an index in `show` but not in `movie`.
-
-### Conflicts between text and code
-
-- `web/content/docs/configuration/database.mdx` does not mention the pool variables, the special role of `DATABASE_URL`, or the connection limit. The pool variables are in `web/content/docs/advanced-features/environment-variables.mdx`.
-- The module text of `miramedia/scheduler_worker_health.py` says "five roles". The code and the database have three.
-- A comment in `miramedia/indexers/models.py` names revision `c5d4e3f2a1b6`. That revision was squashed and does not exist now.
 
 ## Future direction
 
@@ -1655,11 +1642,3 @@ Gaps in the tests:
 | FUT-DATA-04 | Add an access table that limits which users can stream or download which titles. The feature is optional and off by default. The design work did not start. Open: the unit of access, library or title, and the effect on search and lists. | Candidate | Plan 513 (local plan) |
 | FUT-DATA-05 | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. A report without secrets and a round-trip test on a disposable database support it. Media files are not included. Open: a command that wraps the steps. | Candidate | Design 321 (local plan) |
 | FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on index changes. | Candidate | Plans 334, 335, and 489 (local plans) |
-| FUT-DATA-08 | Make the unique rule on `watchlist_item` (`watchlist_id`, `position`) deferrable. A reorder then needs one step in place of two. The expected gain is small. | Candidate | Plan 330 (local plan) |
-| FUT-DATA-09 | Correct the deletion of a user with an external identity, and add a PostgreSQL test for the deletion of a user with rows in every user table. | Proposal | Code gap in `miramedia/auth/db.py` |
-| FUT-DATA-10 | Put all advisory lock keys in one module with one key for each purpose. | Proposal | Code gap in `miramedia/task_runtime.py` |
-
-Open questions:
-
-- Must the ORM declare the six indexes that only the migrations define, or must `alembic/env.py` filter them?
-- Must the app read `DATABASE_URL`, so that the migrations and the app always use the same database?

@@ -9,18 +9,26 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 
 from alembic import command
 from miramedia.auth.api_tokens import UserApiToken  # noqa: F401
-from miramedia.auth.db import OAuthAccount, User  # noqa: F401
+from miramedia.auth.db import OAuthAccount, RevokedSession, User  # noqa: F401
 from miramedia.auth.startup_migrations import AuthStartupMigration  # noqa: F401
 from miramedia.database import Base
-from miramedia.encode.models import EncodePreviewItem, EncodePreviewRun  # noqa: F401
+from miramedia.encode.models import (  # noqa: F401
+    EncodeJob,
+    EncodePreviewItem,
+    EncodePreviewRun,
+    EncodeQueueState,
+)
 from miramedia.feeds.models import FeedItem, FeedSource  # noqa: F401
 from miramedia.imports.models import (  # noqa: F401
     IgnoredImportPath,
     ImportBatch,
+    ImportQueueBootstrap,
+    ImportQueueItem,
+    ImportQueueWrite,
     ScanResultCache,
     ScanRun,
 )
@@ -28,13 +36,18 @@ from miramedia.indexers.models import IndexerQueryResult, IndexerSite  # noqa: F
 from miramedia.logs.models import ActivityLog  # noqa: F401
 from miramedia.media_inventory import MediaFileInventory  # noqa: F401
 from miramedia.movies.models import Movie, MovieFile  # noqa: F401
+from miramedia.notifications.delivery_health import (  # noqa: F401
+    NotificationDeliveryHealth,
+)
 from miramedia.notifications.models import (  # noqa: F401
     Notification,
     NotificationMute,
     NotificationReceipt,
 )
 from miramedia.playback.models import MediaWatchState, PlaybackProgress  # noqa: F401
-from miramedia.requests.models import MediaRequest  # noqa: F401
+from miramedia.prune.models import PruneRun  # noqa: F401
+from miramedia.requests.models import MediaRequest, SeerrRequestAction  # noqa: F401
+from miramedia.scheduler_worker_health import SchedulerWorkerHealth  # noqa: F401
 from miramedia.settings.models import SystemConfigOverride  # noqa: F401
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show  # noqa: F401
 from miramedia.subtitles.arr_ids import ArrIdMap  # noqa: F401
@@ -65,32 +78,6 @@ def _alembic_config(sync_url: str) -> Config:
     return cfg
 
 
-def _include_name(
-    name: str | None,
-    type_: str | None,
-    _parent_names: dict[str, str | None],
-) -> bool:
-    if type_ == "table":
-        # Read metadata live, not a frozen snapshot: models registered on
-        # Base after this module imported (transitively, via other imports)
-        # would otherwise be filtered out of the reflected side only,
-        # producing phantom "add_table" drift.
-        return name in Base.metadata.tables
-    return True
-
-
-def _include_object(
-    _schema_object: object | None,
-    name: str | None,
-    type_: str | None,
-    _reflected: bool,
-    _compare_to: object | None,
-) -> bool:
-    if type_ == "table" and name == "apscheduler_jobs":
-        return False
-    return True
-
-
 def _upgrade_head(sync_url: str) -> None:
     previous_url = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = sync_url
@@ -103,46 +90,33 @@ def _upgrade_head(sync_url: str) -> None:
             os.environ["DATABASE_URL"] = previous_url
 
 
-_INDEX_DIFF_OPS = frozenset({"add_index", "remove_index"})
+def test_orm_metadata_matches_alembic_head(integration_db_url: str) -> None:
+    """Tables, columns, types, indexes, and the presence of defaults are equal.
 
-
-def _flatten_diff(diff: list[object]) -> list[tuple[object, ...]]:
-    """Normalize compare_metadata output (may contain nested lists)."""
-    flat: list[tuple[object, ...]] = []
-    for item in diff:
-        if isinstance(item, list):
-            flat.extend(nested for nested in item if isinstance(nested, tuple))
-        elif isinstance(item, tuple):
-            flat.append(item)
-    return flat
-
-
-def _meaningful_schema_diff(diff: list[object]) -> list[tuple[object, ...]]:
-    """Drop migration-only index artifacts Alembic cannot mirror in ORM metadata."""
-    return [item for item in _flatten_diff(diff) if item[0] not in _INDEX_DIFF_OPS]
-
-
-def _schema_metadata_diff(sync_url: str) -> list[object]:
+    Alembic cannot compare each default value, so the test compares only whether
+    the database and the model have one.
+    """
+    sync_url = alembic_sync_url(integration_db_url)
+    _upgrade_head(sync_url)
     engine = create_engine(sync_url, pool_pre_ping=True)
     try:
         with engine.connect() as connection:
-            ctx = MigrationContext.configure(
-                connection=connection,
-                opts={
-                    "target_metadata": Base.metadata,
-                    "include_name": _include_name,
-                    "include_object": _include_object,
-                    # TEXT vs VARCHAR and similar PostgreSQL aliases are not drift.
-                    "compare_type": False,
-                },
+            context = MigrationContext.configure(
+                connection=connection, opts={"compare_type": True}
             )
-            return compare_metadata(ctx, Base.metadata)
+            assert compare_metadata(context, Base.metadata) == []
+
+            inspector = inspect(connection)
+            different = []
+            for table in Base.metadata.sorted_tables:
+                stored = {c["name"]: c for c in inspector.get_columns(table.name)}
+                different += [
+                    f"{table.name}.{column.name}"
+                    for column in table.columns
+                    if not (stored[column.name]["default"] or "").startswith("nextval")
+                    and (stored[column.name]["default"] is None)
+                    != (column.server_default is None)
+                ]
+            assert different == []
     finally:
         engine.dispose()
-
-
-def test_orm_metadata_matches_alembic_head(integration_db_url: str) -> None:
-    sync_url = alembic_sync_url(integration_db_url)
-    _upgrade_head(sync_url)
-    diff = _meaningful_schema_diff(_schema_metadata_diff(sync_url))
-    assert diff == [], f"ORM/Alembic schema drift detected:\n{diff!r}"

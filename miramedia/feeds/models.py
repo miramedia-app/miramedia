@@ -34,7 +34,9 @@ class FeedSource(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     backend: Mapped[str] = mapped_column(String(32), nullable=False)
     indexer_key: Mapped[str] = mapped_column(String(128), nullable=False)
-    protocol: Mapped[str] = mapped_column(String(16), nullable=False, default="torznab")
+    protocol: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="torznab", server_default="torznab"
+    )
     enabled: Mapped[bool] = mapped_column(default=True, server_default="true")
     watermark_pub_date: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

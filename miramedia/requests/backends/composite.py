@@ -15,6 +15,7 @@ from uuid import UUID
 
 import httpx2
 
+from miramedia.advisory_locks import SEERR_PUSH_LOCK_KEY
 from miramedia.database import release_session_before_external_io
 from miramedia.media_mutation_lock import advisory_lock
 from miramedia.requests.backends.abstract_request_provider import (
@@ -22,7 +23,7 @@ from miramedia.requests.backends.abstract_request_provider import (
 )
 from miramedia.requests.backends.native import NativeRequestProvider
 from miramedia.requests.backends.seerr import SeerrClient
-from miramedia.requests.repository import SEERR_PUSH_LOCK_KEY, RequestRepository
+from miramedia.requests.repository import RequestRepository
 from miramedia.requests.schemas import (
     MediaRequest,
     MediaRequestCreate,

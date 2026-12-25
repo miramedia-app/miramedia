@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -48,8 +49,12 @@ class ViewingSyncRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
-    metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="running", server_default="running"
+    )
+    metrics: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     error_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -111,11 +116,15 @@ class ViewingSyncQuarantine(Base):
     connector_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
     connector_item_id: Mapped[str] = mapped_column(String(64), nullable=False)
     item_type: Mapped[str] = mapped_column(String(16), nullable=False)
-    provider_ids: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
-    candidate_mira_ids: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list
+    provider_ids: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
-    title: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    candidate_mira_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    title: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
     year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     series_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     season: Mapped[int | None] = mapped_column(Integer, nullable=True)

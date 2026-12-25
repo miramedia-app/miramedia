@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import DateTime, Index, Integer, String, func
+from sqlalchemy import DateTime, Index, Integer, String, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.sqltypes import BigInteger
@@ -15,12 +15,11 @@ class IndexerQueryResult(Base):
     __tablename__ = "indexer_query_result"
     __table_args__ = (
         Index("ix_indexer_query_result_created_at", "created_at"),
-        # Keep in sync with alembic c5d4e3f2a1b6 (DESC sort for native indexer UI).
+        # The order of the search results.
         Index(
             "idx_indexer_query_result_score_seeders",
-            "score",
-            "seeders",
-            postgresql_ops={"score": "DESC", "seeders": "DESC NULLS LAST"},
+            text("score DESC"),
+            text("seeders DESC NULLS LAST"),
         ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)

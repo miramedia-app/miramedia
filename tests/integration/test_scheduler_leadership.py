@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from miramedia.advisory_locks import SCHEDULER_ADVISORY_LOCK_KEY
 from miramedia.scheduler_leadership import (
-    SCHEDULER_ADVISORY_LOCK_KEY,
     acquire_scheduler_leadership,
     release_scheduler_leadership,
     verify_scheduler_leadership,

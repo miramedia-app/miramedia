@@ -9,9 +9,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from miramedia.advisory_locks import SCHEDULER_ADVISORY_LOCK_KEY
 from miramedia.diagnostics.scheduler import _collect_worker_health
 from miramedia.scheduler_leadership import (
-    SCHEDULER_ADVISORY_LOCK_KEY,
     acquire_scheduler_leadership,
     advisory_lock_halves,
     release_scheduler_leadership,
