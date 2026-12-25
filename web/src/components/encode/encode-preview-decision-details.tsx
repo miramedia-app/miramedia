@@ -156,7 +156,7 @@ function dispositionSentence(disposition: PreflightItem["disposition"]): string 
     case "would_encode":
       return "The frozen policy would encode this file. This row is not an encode job.";
     case "probe_failed":
-      return "The probe failed. Probe facts are not recorded.";
+      return "ffprobe could not read this file. MiraMedia does not encode it.";
     case "source_missing":
       return "No regular source file was available. No path is recorded.";
   }

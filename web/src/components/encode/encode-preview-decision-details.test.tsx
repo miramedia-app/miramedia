@@ -486,7 +486,9 @@ describe("EncodePreviewDecisionList", () => {
     );
 
     expect(trigger("Hide", "movie", FILE_A).getAttribute("aria-expanded")).toBe("true");
-    expect(document.body.textContent).toContain("The probe failed. Probe facts are not recorded.");
+    expect(document.body.textContent).toContain(
+      "ffprobe could not read this file. MiraMedia does not encode it.",
+    );
     expect(document.body.textContent).not.toContain(MATCHES);
     expect(document.body.textContent).toContain("OSError");
   });

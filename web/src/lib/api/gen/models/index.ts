@@ -330,6 +330,8 @@ export * from './settingsImportRequest';
 export * from './settingsImportRequestMode';
 export * from './settingsImportRequestOverrides';
 export * from './settingsSchemaEntry';
+export * from './setupRequest';
+export * from './setupStatus';
 export * from './show';
 export * from './showDetailBundle';
 export * from './showDetailBundleSubtitlesByEpisode';

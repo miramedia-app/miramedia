@@ -628,6 +628,7 @@ const data = {
     decades: [1900, 1920],
   },
   "auth/metadata": { oauth_providers: ["OpenID"], password_login: true, allow_registration: false },
+  "auth/setup": { setup_required: false },
   "torrents/blocks": [
     ["The General (1926) 480p", "user_blocked"],
     ["The Lost World (1925) 720p", "no_video_files"],
@@ -726,6 +727,8 @@ export function apiRoutes(image) {
     routes["GET /api/v1/auth/metadata"] = () => ({
       body: { ...data["auth/metadata"], allow_registration: true },
     });
+  if (image === "setup.png")
+    routes["GET /api/v1/auth/setup"] = () => ({ body: { setup_required: true } });
   if (image === "continue-watching.jpg")
     routes["GET /api/v1/playback/continue"] = () => ({ body: progressRows });
   return {

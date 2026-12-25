@@ -66,6 +66,7 @@ export const scenes = [
   shot("continue-watching.jpg", dashboard, 1420, 801, "Continue Watching", {
     focus: (p) => p.getByRole("heading", { name: "Continue Watching" }).locator(".."),
   }),
+  login("setup.png", "/login/setup", "Create administrator", 850),
   login("login.png", "/login", "Login with OpenID"),
   login("sign-up.png", "/login/signup", "Create an account", 850),
   shot("activation.png", "/login/verify", 820, 660, "Account Pending Activation", {

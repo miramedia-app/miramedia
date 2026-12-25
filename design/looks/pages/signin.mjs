@@ -33,6 +33,10 @@ const login = (error = '') => authCard('Login', 'Enter your email below to log i
 const back = (...extra) => `<p class="auth-links">${[btn('Back to Login', { v: 'link', href: 'login.html' }), ...extra].join('<span aria-hidden="true">•</span>')}</p>`;
 
 export default {
+  'first-visit': () => signinFrame({
+    title: 'Set up MiraMedia',
+    body: authCard('Set up MiraMedia', 'No account exists yet. Create the administrator account of this install.', form(email, field('Password', input({ type: 'password', label: 'Password' }), 'Use at least 8 characters.'), secret('Confirm Password'), btn('Create administrator', { cls: 'btn-wide', off: true })), oidc, '<p class="auth-links">A member of an administrator group can sign in with the provider.</p>'),
+  }),
   login: () => signinFrame({ title: 'Login', body: login() }),
   'login-error': () => signinFrame({ title: 'Login, wrong password', body: login('Login failed! Please check your credentials and try again.') }),
   signup: () => signinFrame({

@@ -1,16 +1,36 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import { stubApiFetch } from "@/test-utils/api-fetch";
+import SystemSettingsPage from "./page";
+// The page loads its tabs on demand. Load this one here, so no wait below includes that time.
+import "./tabs/playback-tab";
 import { stableStringify, useSettingsEditor, type SettingsSnapshot } from "./use-settings-editor";
 
 const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/system/settings",
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams("tab=playback"),
+}));
+
+vi.mock("@/components/dashboard-header", () => ({ DashboardHeader: () => null }));
 
 vi.mock("sonner", () => ({
   toast: {
@@ -324,5 +344,78 @@ describe("useSettingsEditor reset all", () => {
       image_directory: "/refetched-images",
     });
     expect(stableStringify(result.current.misc)).not.toContain("/discard-me");
+  });
+});
+
+describe("settings page reset all", () => {
+  const DELETE_SETTINGS = "DELETE /api/v1/system/settings";
+
+  beforeEach(() => {
+    api = stubApiFetch({
+      [DELETE_SETTINGS]: () => ({ status: 204 }),
+      "GET /api/v1/system/settings": () => ({ body: settingsFixture() }),
+      "GET /api/v1/system/settings/schema": () => ({ body: [] }),
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function clickResetAll() {
+    const qc = createClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <SystemSettingsPage />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Reset All" }));
+    // Let a request that did not wait for the confirmation reach the network stub.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(api.callsTo(DELETE_SETTINGS)).toHaveLength(0);
+    return screen.findByRole("alertdialog");
+  }
+
+  it("sends no reset request when the admin cancels", async () => {
+    const dialog = await clickResetAll();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.callsTo(DELETE_SETTINGS)).toHaveLength(0);
+  });
+
+  it("sends one reset request when the admin confirms, also after a double click", async () => {
+    const dialog = await clickResetAll();
+    const confirm = within(dialog).getByRole("button", { name: "Reset All" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("All settings reset to defaults"),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.callsTo(DELETE_SETTINGS)).toHaveLength(1);
+  });
+
+  it.each([
+    ["succeeds", 204],
+    ["fails", 500],
+  ])("returns the focus to the Reset All button when the reset %s", async (_name, status) => {
+    let answer!: () => void;
+    api.routes[DELETE_SETTINGS] = () =>
+      new Promise((resolve) => (answer = () => resolve({ status })));
+    const dialog = await clickResetAll();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset All" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const button = screen.getByRole("button", { name: "Reset All" });
+    expect(button).toHaveProperty("disabled", true);
+
+    await act(async () => answer());
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 });

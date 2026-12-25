@@ -137,6 +137,7 @@ export function useTorrentsList(page: number, pageSize: number) {
         queueListInvalidate();
       },
     },
+    onReconnect: queueListInvalidate,
   });
 
   return torrentsQuery;

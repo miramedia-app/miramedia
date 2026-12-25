@@ -29,6 +29,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -83,6 +84,32 @@ describe("useEventStream", () => {
     expect(FakeEventSource.instances).toHaveLength(1);
     unmount();
     expect(FakeEventSource.instances[0].closed).toBe(true);
+  });
+  it("waits longer after each failed attempt, up to 16s, and starts again at 1s after a connection", () => {
+    vi.useFakeTimers();
+    renderHook(() => useEventStream({ handlers: { a: () => {} } }));
+    const sources = FakeEventSource.instances;
+    const expectNextAttemptAfter = (delay: number) => {
+      const attempts = sources.length;
+      sources.at(-1)!.onerror?.();
+      vi.advanceTimersByTime(delay - 1);
+      expect(sources).toHaveLength(attempts);
+      vi.advanceTimersByTime(1);
+      expect(sources).toHaveLength(attempts + 1);
+    };
+    for (const delay of [1000, 2000, 4000, 8000, 16000, 16000]) expectNextAttemptAfter(delay);
+
+    sources.at(-1)!.onopen?.();
+    expectNextAttemptAfter(1000);
+    expectNextAttemptAfter(2000);
+  });
+  it("does not connect again when it unmounts during the retry delay", () => {
+    vi.useFakeTimers();
+    const { unmount } = renderHook(() => useEventStream({ handlers: { a: () => {} } }));
+    FakeEventSource.instances[0].onerror?.();
+    unmount();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeEventSource.instances).toHaveLength(1);
   });
   it("warns once per key change without binding added names", () => {
     vi.stubEnv("NODE_ENV", "development");

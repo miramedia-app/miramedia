@@ -10,6 +10,8 @@ export interface BulkMutateResult<T> {
   failed: number;
   okItems: T[];
   failedItems: T[];
+  /** What the first failed op threw. */
+  firstError?: unknown;
 }
 
 /** DELETE of a missing row is success — the file is already gone. */
@@ -17,16 +19,19 @@ export function isAlreadyGone(response: { ok: boolean; status: number }) {
   return response.ok || response.status === 404;
 }
 
+/** Pass a `concurrency` of 1 when the server runs the ops one at a time, as for files of one title. */
 export async function bulkMutate<T>(
   items: T[],
   op: (item: T, index: number) => Promise<unknown>,
   concurrency = 8,
 ): Promise<BulkMutateResult<T>> {
+  let firstError: unknown;
   const succeeded = await pLimit(concurrency, items, async (item, index) => {
     try {
       await op(item, index);
       return true;
-    } catch {
+    } catch (error) {
+      firstError ??= error;
       return false;
     }
   });
@@ -36,5 +41,5 @@ export async function bulkMutate<T>(
     if (ok) okItems.push(items[i]!);
     else failedItems.push(items[i]!);
   });
-  return { ok: okItems.length, failed: failedItems.length, okItems, failedItems };
+  return { ok: okItems.length, failed: failedItems.length, okItems, failedItems, firstError };
 }

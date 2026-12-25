@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { beginAuthTransition, hardNavigate, resetAuthCache, withBasePath } from "@/lib/auth";
+import {
+  beginAuthTransition,
+  handleOauth,
+  hardNavigate,
+  resetAuthCache,
+  withBasePath,
+} from "@/lib/auth";
 import { authCoordinator, authTransition } from "@/lib/auth-generation";
+import { stubApiFetch } from "@/test-utils/api-fetch";
 
 type LocationStub = {
   replace: (p: string) => void;
@@ -198,8 +205,8 @@ describe("resetAuthCache", () => {
   });
 });
 
-// Runs last: `authTransition` is a module singleton whose blank state is
-// permanent by design, so this assertion cannot be undone for other tests.
+// `authTransition` is a module singleton whose blank state is permanent by
+// design, so this runs before every other test that starts a transition.
 describe("beginAuthTransition", () => {
   it("blanks the tree and advances the generation before it clears the cache", async () => {
     const seen: { transitioning: boolean; generationAdvanced: boolean }[] = [];
@@ -223,5 +230,26 @@ describe("beginAuthTransition", () => {
     expect(qc.clear).toHaveBeenCalledTimes(1);
     expect(authCoordinator.isCurrent(token)).toBe(true);
     expect(authTransition.isTransitioning()).toBe(true);
+  });
+});
+
+describe("handleOauth", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("leaves the scopes to the server, which adds the configured extra scopes", async () => {
+    const authorizationUrl = "https://idp.example/authorize?scope=openid+groups";
+    const api = stubApiFetch({
+      "GET /api/v1/auth/oauth/authorize": () => ({ body: { authorization_url: authorizationUrl } }),
+    });
+    const replace = vi.fn();
+    stubWindow({ replace, assign: vi.fn(), href: "" });
+    const toastError = vi.fn();
+
+    await handleOauth({ cancelQueries: vi.fn(), clear: vi.fn() } as never, toastError);
+
+    const [authorize] = api.callsTo("GET /api/v1/auth/oauth/authorize");
+    expect([...authorize.query.keys()]).toEqual([]);
+    expect(replace).toHaveBeenCalledWith(authorizationUrl);
+    expect(toastError).not.toHaveBeenCalled();
   });
 });

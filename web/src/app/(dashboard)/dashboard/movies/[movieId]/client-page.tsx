@@ -58,6 +58,7 @@ import { DirectDownloadAction } from "@/components/direct-download-action";
 import { useFeatures } from "@/components/providers/features-provider";
 import { useBulkTorrentActions } from "@/hooks/use-bulk-torrent-actions";
 import { useSetWatched } from "@/hooks/use-watched-state";
+import { conflictReason } from "@/lib/api/error-detail";
 import { ApiError } from "@/lib/api/fetch";
 import {
   deleteMovieFile,
@@ -415,7 +416,7 @@ export default function MovieDetailClientPage() {
     if (!selectedFiles.size || !movie) return;
     setOtherBulkWorking(true);
     try {
-      const { ok, failed, failedItems } = await bulkMutate([...selectedFiles], async (key) => {
+      const deleteOne = async (key: string) => {
         if (key.startsWith("sub:")) {
           const fileName = key.slice(4);
           await deleteMovieSubtitleFile(movie.id!, { file_name: fileName });
@@ -425,13 +426,19 @@ export default function MovieDetailClientPage() {
             deleteMovieFile(movie.id!, fileId, { delete_from_disk: true }),
           );
         }
-      });
+      };
+      const { ok, failed, failedItems, firstError } = await bulkMutate(
+        [...selectedFiles],
+        deleteOne,
+        1,
+      );
+      const description = conflictReason(firstError);
       if (failed === 0) {
         toast.success(`${ok} file${ok !== 1 ? "s" : ""} deleted`);
       } else if (ok === 0) {
-        toast.error("Failed to delete some files");
+        toast.error("Failed to delete some files", { description });
       } else {
-        toast.warning(`${ok} deleted, ${failed} failed`);
+        toast.warning(`${ok} deleted, ${failed} failed`, { description });
       }
       setSelectedFiles(new Set(failedItems));
       await invalidateAll();
@@ -454,8 +461,8 @@ export default function MovieDetailClientPage() {
               block_source: blockSource,
             }),
           );
-        } catch {
-          toast.error("Failed to delete file");
+        } catch (err) {
+          toast.error(conflictReason(err) ?? "Failed to delete file");
           return;
         }
         toast.success("File deleted");

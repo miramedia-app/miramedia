@@ -163,7 +163,8 @@ export async function handleLogout(queryClient: QueryClient) {
 export async function handleOauth(queryClient: QueryClient, toastError: (msg: string) => void) {
   let data: Awaited<ReturnType<typeof oauthOidcCookieAuthorize>> | undefined;
   try {
-    data = await oauthOidcCookieAuthorize({ scopes: ["openid", "email", "profile"] });
+    // Send no scopes: they would replace the server's own, which include `extra_scopes`.
+    data = await oauthOidcCookieAuthorize();
   } catch (err) {
     if (!(err instanceof ApiError)) throw err;
   }

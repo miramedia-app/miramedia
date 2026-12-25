@@ -12,6 +12,8 @@ import type {
   BodyResetResetPasswordApiV1AuthResetPasswordPost,
   BodyVerifyRequestTokenApiV1AuthRequestVerifyTokenPost,
   BodyVerifyVerifyApiV1AuthVerifyPost,
+  SetupRequest,
+  SetupStatus,
   UserCreate,
   UserRead
 } from '../../models';
@@ -162,6 +164,50 @@ export const authCookieLogout = async ( options?: Parameters<typeof apiFetch>[1]
     method: 'POST'
 
 
+  }
+);}
+
+
+export const getSetupStatusUrl = () => {
+
+
+
+
+  return `/api/v1/auth/setup`
+}
+
+/**
+ * @summary Setup:Status
+ */
+export const setupStatus = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SetupStatus> => {
+
+  return apiFetch<SetupStatus>(getSetupStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getSetupCreateAdminUrl = () => {
+
+
+
+
+  return `/api/v1/auth/setup`
+}
+
+/**
+ * @summary Setup:Create Admin
+ */
+export const setupCreateAdmin = async (setupRequest: SetupRequest, options?: Parameters<typeof apiFetch>[1]): Promise<UserRead> => {
+
+  return apiFetch<UserRead>(getSetupCreateAdminUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', setupRequest, options?.headers)
   }
 );}
 

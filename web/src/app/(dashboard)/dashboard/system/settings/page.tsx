@@ -17,6 +17,15 @@ import {
 import { DashboardHeader } from "@/components/dashboard-header";
 import { DataListEmpty } from "@/components/data-list/data-list-empty";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -232,6 +241,7 @@ export default function SystemSettingsPage() {
     [router, pathname, searchParams],
   );
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [resetOpen, setResetOpen] = React.useState(false);
 
   const searchResults = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -266,6 +276,17 @@ export default function SystemSettingsPage() {
   // `inert` covers the in-tree DOM; React capture also reaches portaled popups
   // (React events bubble through portals). The hook guards remain authoritative.
   const pending = editor.mutationPending;
+
+  // The button is disabled during a reset, so the closing dialog cannot give the focus back to it.
+  const resetButtonRef = React.useRef<HTMLButtonElement>(null);
+  const refocusReset = React.useRef(false);
+  React.useEffect(() => {
+    if (pending || !refocusReset.current) return;
+    refocusReset.current = false;
+    // Leave the focus alone if the user moved it during the reset.
+    if (document.activeElement === document.body) resetButtonRef.current?.focus();
+  }, [pending]);
+
   const blockWhilePending = (event: React.SyntheticEvent) => {
     if (!pending) return;
     if (event.type === "keydown" && PENDING_ALLOWED_KEYS.has((event as React.KeyboardEvent).key))
@@ -374,10 +395,11 @@ export default function SystemSettingsPage() {
                 Import
               </Button>
               <Button
+                ref={resetButtonRef}
                 variant="outline"
                 size="default"
                 className="text-xs"
-                onClick={() => void editor.resetAll()}
+                onClick={() => setResetOpen(true)}
                 disabled={editor.resetting || pending}
               >
                 {editor.resetting ? (
@@ -594,6 +616,33 @@ export default function SystemSettingsPage() {
           </>
         )}
       </main>
+
+      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset all settings?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will delete every setting saved here, including passwords and API keys, and
+              discard unsaved changes. All settings return to the values from config.toml. This
+              action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              disabled={pending}
+              onClick={() => {
+                setResetOpen(false);
+                refocusReset.current = true;
+                void editor.resetAll();
+              }}
+            >
+              Reset All
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OverrideCtx.Provider>
   );
 }

@@ -75,8 +75,8 @@ export function NotificationsTab({
               </Label>
               <Input
                 type="number"
-                min={1}
-                value={Number(native.retention_days ?? "") || ""}
+                min={0}
+                value={String(native.retention_days ?? "")}
                 onChange={(e) =>
                   setNotificationsPath(["native", "retention_days"], Number(e.target.value) || 0)
                 }
@@ -84,7 +84,7 @@ export function NotificationsTab({
               />
               <p className="text-xs text-muted-foreground">
                 Read notifications older than this are auto-deleted daily. Unread notifications are
-                never deleted.
+                never deleted. 0 keeps all notifications.
               </p>
             </div>
           </div>
@@ -154,6 +154,27 @@ export function NotificationsTab({
             />
             <Label>Use TLS</Label>
           </div>
+          {Boolean(smtp.use_tls) && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="smtp-allow-self-signed"
+                  checked={Boolean(smtp.allow_self_signed)}
+                  onCheckedChange={(v) =>
+                    setNotificationsPath(["smtp_config", "allow_self_signed"], v)
+                  }
+                />
+                <Label htmlFor="smtp-allow-self-signed">
+                  Allow self-signed certificate
+                  <OverrideMarker path={["notifications", "smtp_config", "allow_self_signed"]} />
+                </Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Skips the check of the certificate and the host name. The connection stays
+                encrypted. Use it only for a mail server that you trust.
+              </p>
+            </div>
+          )}
           <Separator />
           <div className="space-y-2">
             <Label>Recipient Emails (comma-separated)</Label>
