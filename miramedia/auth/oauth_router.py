@@ -211,7 +211,7 @@ def get_dynamic_oauth_router(  # noqa: C901
         code: str | None = None,
         state: str | None = None,
         error: str | None = None,
-        user_manager: UserManager = Depends(get_user_manager),
+        user_manager: UserManager = Depends(get_user_manager, scope="function"),
     ) -> Response:
         async def _run_callback() -> Response:
             if code is None or error is not None:

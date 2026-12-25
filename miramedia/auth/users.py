@@ -702,9 +702,12 @@ class UserManager:
 
 
 async def get_user_manager(
-    user_db: Annotated[UserDatabase, Depends(get_user_db)],
+    user_db: Annotated[UserDatabase, Depends(get_user_db, scope="function")],
 ) -> AsyncGenerator[UserManager]:
     yield UserManager(user_db)
+
+
+UserManagerDep = Annotated[UserManager, Depends(get_user_manager, scope="function")]
 
 
 get_async_session_context = contextlib.asynccontextmanager(get_session)
@@ -1148,7 +1151,7 @@ def _apply_library_limit(user_manager: UserManager, user: User) -> None:
 
 
 async def _interactive_login_user(
-    user_manager: Annotated[UserManager, Depends(get_user_manager)],
+    user_manager: UserManagerDep,
     strategy: Annotated[CachedJWTStrategy, Depends(get_jwt_strategy)],
     jwt_token: Annotated[str | None, Depends(bearer_transport.scheme)],
     cookie_token: Annotated[str | None, Depends(cookie_transport.scheme)],
@@ -1165,7 +1168,7 @@ async def _interactive_login_user(
 
 async def _login_user(
     user: Annotated[User | None, Depends(_interactive_login_user)],
-    user_manager: Annotated[UserManager, Depends(get_user_manager)],
+    user_manager: UserManagerDep,
     strategy: Annotated[_TokenStrategy, Depends(get_api_token_strategy)],
     api_token: Annotated[str | None, Depends(api_token_bearer_transport.scheme)],
 ) -> User | None:

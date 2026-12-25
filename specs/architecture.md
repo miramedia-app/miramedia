@@ -247,7 +247,7 @@ A request passes these layers from the outside to the inside. The response passe
 
 1. Route dependencies check the user, and then create the repositories and the service.
 2. `get_session` in `miramedia/database/__init__.py` opens one session for the request.
-3. The session commits after the response is sent and rolls back when the route raises. A repository can commit earlier. A final commit that fails cannot change the response.
+3. The session commits before the response starts, and rolls back when the route raises. A repository can commit earlier. A final commit that fails gives an error response. A body that streams opens its own session.
 
 Two cases use a second session. The check of an API token opens its own short session (`miramedia/auth/api_tokens.py`). The notification delivery report uses a session from the background pool.
 

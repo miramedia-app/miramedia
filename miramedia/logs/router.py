@@ -16,7 +16,9 @@ from miramedia.auth.token_scopes import (
     token_scope,
 )
 from miramedia.auth.users import current_superuser
+from miramedia.database import background_session
 from miramedia.logs.dependencies import log_repository_dep
+from miramedia.logs.repository import LogRepository
 from miramedia.logs.schemas import ActivityLogRead, PaginatedResponse
 
 log = logging.getLogger(__name__)
@@ -60,7 +62,6 @@ async def get_logs(
 @router.get("/logs/export")
 @token_scope(SCOPE_OPS_READ)
 async def export_logs(
-    repo: log_repository_dep,
     level: Annotated[str | None, Query()] = None,
     module: Annotated[str | None, Query()] = None,
     search: Annotated[str | None, Query()] = None,
@@ -73,11 +74,15 @@ async def export_logs(
     """
 
     async def _generate() -> AsyncIterator[bytes]:
-        async for row in repo.iter_filtered(
-            level=level, module=module, search=search, start=start, end=end
-        ):
-            payload = ActivityLogRead.model_validate(row).model_dump(mode="json")
-            yield (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+        # The request session is closed before the body starts.
+        async with background_session() as db:
+            async for row in LogRepository(db).iter_filtered(
+                level=level, module=module, search=search, start=start, end=end
+            ):
+                payload = ActivityLogRead.model_validate(row).model_dump(mode="json")
+                yield (json.dumps(payload, separators=(",", ":")) + "\n").encode(
+                    "utf-8"
+                )
 
     filename = f"miramedia-logs-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.ndjson"
     return StreamingResponse(

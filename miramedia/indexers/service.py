@@ -119,12 +119,18 @@ class IndexerService:
         only one of them use it at a time.
         """
         async with self._db_lock:
-            await self._ensure_initialized()
-            await database.release_session_before_external_io(self.repository.db)
+            try:
+                await self._ensure_initialized()
+            finally:
+                # A search stream runs after the request closed this session.
+                await database.release_session_before_external_io(self.repository.db)
 
     async def _save_results(self, results: list[IndexerQueryResult]) -> None:
         async with self._db_lock:
-            await self.repository.save_results(results)
+            try:
+                await self.repository.save_results(results)
+            finally:
+                await database.release_session_before_external_io(self.repository.db)
 
     async def get_result(self, result_id: IndexerQueryResultId) -> IndexerQueryResult:
         return await self.repository.get_result(result_id=result_id)

@@ -204,11 +204,8 @@ async def test_indexer_site_stream(
     Streams human-readable ``status`` events as the (possibly minutes-long)
     Cloudflare solve progresses, then a terminal ``result`` event carrying the
     ``IndexerSiteTestResult`` JSON, then ``done``. The solve itself runs on a
-    short background session (see ``_run``), but the router-level
-    ``current_superuser`` auth lookup pins this request's ``get_session``
-    connection idle-in-transaction for the whole SSE lifetime — long enough to
-    be reaped by ``idle_in_transaction_session_timeout``, killing the finalizer
-    commit. Release it up front; we never touch ``db`` here again.
+    short background session (see ``_run``). The session of the request is not
+    used, so its connection goes back to the pool before the stream starts.
     """
     await release_session_before_external_io(db)
     main_loop = asyncio.get_running_loop()

@@ -506,10 +506,7 @@ def _open_hls_segment(video_file: Path, segment_name: str) -> Path | None:
 async def _serve_hls_segment(
     db: DbSessionDependency, video_file: Path, segment_name: str
 ) -> FileResponse:
-    # The FileResponse body streams after the handler returns; release the
-    # request session first so the connection doesn't sit idle-in-TX for the
-    # whole segment transfer (segments are the highest-frequency endpoint
-    # during playback).
+    # A segment can take long to open, and playback asks for segments often.
     await release_session_before_external_io(db)
     segment = await asyncio.to_thread(_open_hls_segment, video_file, segment_name)
     if segment is None:
@@ -630,11 +627,7 @@ async def stream_movie(
         db=db,
     )
 
-    # Release the DB connection before the (potentially very long) byte stream.
-    # A FileResponse holds this request's session open until the transfer
-    # finishes; left idle-in-transaction past the server's
-    # idle_in_transaction_session_timeout it gets reaped and the get_session
-    # finalizer commit dies on a closed connection. We need no DB while serving.
+    # The transfer can take hours and needs no database connection.
     await release_session_before_external_io(db)
 
     log.debug("Streaming movie file: %s", video_file.name)
@@ -661,8 +654,7 @@ async def stream_episode(
         db=db,
     )
 
-    # See ``stream_movie``: drop the DB connection before the long file stream
-    # so it isn't held idle-in-transaction for the transfer's lifetime.
+    # The transfer can take hours and needs no database connection.
     await release_session_before_external_io(db)
 
     log.debug("Streaming episode file: %s", video_file.name)
