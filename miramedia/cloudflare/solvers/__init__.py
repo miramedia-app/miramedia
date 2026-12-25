@@ -31,18 +31,20 @@ if TYPE_CHECKING:
 
 @dataclass
 class SolveResult:
-    """What an external solver returns for one URL.
+    """What a solve returns for one URL.
 
     ``html`` is the rendered page body (what the indexer parser consumes).
     ``cookies`` should carry ``cf_clearance``/``__cf_bm`` when the backend
     exposes them so they can be cached for curl_cffi replay; some backends only
     return HTML, in which case ``cookies`` is empty and every request goes back
-    through the solver (correct, just not cached).
+    through the solver (correct, just not cached). ``final_url`` is the address
+    of the page after redirects, for the mirror check of the caller.
     """
 
     html: str | None = None
     cookies: dict[str, str] = field(default_factory=dict)
     user_agent: str = ""
+    final_url: str = ""
 
 
 @runtime_checkable

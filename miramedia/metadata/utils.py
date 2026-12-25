@@ -1,24 +1,32 @@
-import ipaddress
 import logging
 import socket
+import threading
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import date, datetime, time
 from functools import wraps
 from pathlib import Path
-from typing import Any
-from urllib.parse import urljoin, urlparse
-from uuid import UUID
+from time import monotonic
+from time import time as unix_time
+from typing import Any, override
+from urllib.parse import urljoin, urlsplit
+from uuid import UUID, uuid4
 
 import requests
 from PIL import Image
+from requests.adapters import HTTPAdapter
 
 from miramedia.config import configured_timezone
 from miramedia.exceptions import MetadataProviderUnavailableError
+from miramedia.notifications.destination_policy import validate_resolved_address
 
 log = logging.getLogger(__name__)
 
 _MAX_POSTER_DOWNLOAD_BYTES = 50 * 1024 * 1024
 _MAX_POSTER_REDIRECTS = 5
+_POSTER_DEADLINE_SECONDS = 120.0
+_POSTER_CONNECT_TIMEOUT_SECONDS = 10.0
+_STALE_POSTER_TEMP_SECONDS = 3600
 
 # Refuse decompression-bomb posters (PIL default is ~178M pixels but can be
 # disabled globally elsewhere; pin an explicit ceiling for this decode path).
@@ -133,107 +141,191 @@ def poster_exists(storage_path: Path, uuid: UUID) -> bool:
     return storage_path.joinpath(str(uuid)).with_suffix(".jpg").exists()
 
 
-def _is_safe_poster_url(poster_url: str) -> bool:
-    """Reject non-http(s) schemes and hosts that resolve to non-global
-    addresses (loopback/private/link-local/etc). Blind-SSRF guard for
-    provider-supplied poster URLs."""
+def _public_addresses(url: str) -> list[str]:
+    """Return the addresses of ``url``, or none if the URL is not safe to fetch.
+
+    Provider-supplied URLs must not reach the internal network, so one refused
+    address refuses the host.
+    """
     try:
-        parsed = urlparse(poster_url)
-    except ValueError:
-        return False
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        return False
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return []
+        infos = socket.getaddrinfo(parsed.hostname, None, type=socket.SOCK_STREAM)
+    except (OSError, ValueError):
+        return []
+    addresses = list(dict.fromkeys(str(info[4][0]) for info in infos))
+    if not all(
+        validate_resolved_address(address, allow_private_network=False).allowed
+        for address in addresses
+    ):
+        return []
+    return addresses
+
+
+class _PosterSession(requests.Session):
+    @override
+    def get_redirect_target(self, resp: requests.Response) -> str | None:
+        # Otherwise requests reads the complete body of each redirect answer.
+        return None
+
+
+class _PosterAdapter(HTTPAdapter):
+    """Connect to ``address`` only, and end every transfer at the deadline.
+
+    The URL carries the address, so an outbound proxy cannot resolve the name
+    again. TLS still verifies the certificate against the original host.
+    """
+
+    def __init__(self, deadline: float) -> None:
+        super().__init__()
+        self.address = ""
+        self._deadline = deadline
+        self._sockets: list[socket.socket] = []
+
+    def abort(self) -> None:
+        # A socket timeout restarts with each byte. Only a shutdown stops a slow server.
+        for sock in self._sockets:
+            with suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+
+    @override
+    def send(
+        self, request: requests.PreparedRequest, *args: Any, **kwargs: Any
+    ) -> requests.Response:
+        if monotonic() >= self._deadline:
+            raise requests.Timeout
+        parts = urlsplit(str(request.url))
+        netloc = f"[{self.address}]" if ":" in self.address else self.address
+        if parts.port is not None:
+            netloc += f":{parts.port}"
+        pinned = request.copy()
+        pinned.headers["Host"] = parts.netloc.rpartition("@")[2]
+        pinned.url = parts._replace(netloc=netloc).geturl()
+        return super().send(pinned, *args, **kwargs)
+
+    @override
+    def build_connection_pool_key_attributes(
+        self, request: requests.PreparedRequest, *args: Any, **kwargs: Any
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        host_params, pool_kwargs = super().build_connection_pool_key_attributes(
+            request, *args, **kwargs
+        )
+        pool_kwargs["server_hostname"] = urlsplit(
+            f"//{request.headers['Host']}"
+        ).hostname
+        return host_params, pool_kwargs
+
+    @override
+    def get_connection_with_tls_context(self, *args: Any, **kwargs: Any) -> Any:
+        pool = super().get_connection_with_tls_context(*args, **kwargs)
+        connection_class: Any = type(pool).ConnectionCls
+        adapter = self
+
+        class WatchedConnection(connection_class):
+            def connect(self) -> None:
+                super().connect()
+                adapter._sockets.append(self.sock)
+                if monotonic() >= adapter._deadline:
+                    raise TimeoutError
+
+        pool.ConnectionCls = WatchedConnection
+        return pool
+
+
+def _open_poster(
+    session: requests.Session, adapter: _PosterAdapter, url: str, uuid: UUID
+) -> requests.Response | None:
+    """Follow redirects by hand, because every hop needs its own address check."""
+    for _ in range(_MAX_POSTER_REDIRECTS + 1):
+        addresses = _public_addresses(url)
+        if not addresses:
+            log.warning("Skipping poster download for %s: unsafe URL", uuid)
+            return None
+        res: requests.Response | None = None
+        for index, address in enumerate(addresses, start=1):
+            adapter.address = address
+            try:
+                res = session.get(
+                    url,
+                    stream=True,
+                    timeout=(_POSTER_CONNECT_TIMEOUT_SECONDS, 60),
+                    allow_redirects=False,
+                )
+                break
+            except requests.ConnectionError:
+                if index == len(addresses):
+                    raise
+        if res is None or not res.is_redirect:
+            return res
+        res.close()
+        url = urljoin(url, res.headers["Location"])
+    log.warning("Too many poster redirects for %s", uuid)
+    return None
+
+
+def _fetch_poster(poster_url: str, target: Path, uuid: UUID) -> bool:
+    """Write the body of ``poster_url`` to ``target``. False if it is not complete."""
+    deadline = monotonic() + _POSTER_DEADLINE_SECONDS
+    adapter = _PosterAdapter(deadline)
+    watchdog = threading.Timer(_POSTER_DEADLINE_SECONDS, adapter.abort)
+    watchdog.daemon = True
+    watchdog.start()
     try:
-        # Pre-connection check only; DNS rebinding TOCTOU is out of scope here.
-        infos = socket.getaddrinfo(parsed.hostname, None)
-    except OSError:
+        with _PosterSession() as session:
+            session.mount("http://", adapter)
+            session.mount("https://", adapter)
+            res = _open_poster(session, adapter, poster_url, uuid)
+            if res is None:
+                return False
+            with res, target.open("wb") as f:
+                if res.status_code != 200:
+                    return False
+                declared = res.headers.get("Content-Length", "")
+                if declared.isdecimal() and int(declared) > _MAX_POSTER_DOWNLOAD_BYTES:
+                    log.warning("Skipping poster for %s: larger than 50 MiB", uuid)
+                    return False
+                for chunk in res.iter_content(chunk_size=1 << 20):
+                    if f.tell() + len(chunk) > _MAX_POSTER_DOWNLOAD_BYTES:
+                        log.warning("Skipping poster for %s: larger than 50 MiB", uuid)
+                        return False
+                    f.write(chunk)
+    except requests.RequestException as exc:
+        # The type only: the text can contain the URL.
+        log.warning("Poster download failed for %s: %s", uuid, type(exc).__name__)
         return False
-    for info in infos:
-        try:
-            addr = ipaddress.ip_address(info[4][0])
-        except ValueError:
-            return False
-        if not addr.is_global:
-            return False
+    finally:
+        watchdog.cancel()
+    # A socket that the watchdog closed can look like a normal end of the body.
+    if monotonic() >= deadline:
+        log.warning("Poster download for %s passed the time limit", uuid)
+        return False
     return True
 
 
 def download_poster_image(storage_path: Path, poster_url: str, uuid: UUID) -> bool:
-    if not _is_safe_poster_url(poster_url):
-        log.warning("Skipping poster download for %s: unsafe URL host/scheme", uuid)
-        return False
+    """Download a poster and replace the stored one only when all formats are ready."""
+    for leftover in storage_path.glob(f".{uuid}.*"):
+        with suppress(OSError):
+            if unix_time() - leftover.stat().st_mtime > _STALE_POSTER_TEMP_SECONDS:
+                leftover.unlink()
 
-    url = poster_url
-    res: requests.Response | None = None
-    for _ in range(_MAX_POSTER_REDIRECTS + 1):
-        res = requests.get(url, stream=True, timeout=60, allow_redirects=False)
-        if not res.is_redirect and not res.is_permanent_redirect:
-            break
-        location = res.headers.get("Location")
-        res.close()
-        if not location:
-            log.warning("Poster redirect without Location for %s", uuid)
-            return False
-        url = urljoin(url, location)
-        if not _is_safe_poster_url(url):
-            log.warning(
-                "Skipping poster download for %s: unsafe redirect target host/scheme",
-                uuid,
-            )
-            return False
-    else:
-        log.warning("Too many poster redirects for %s", uuid)
-        return False
-
+    # The .jpg is last, because poster_exists() checks it.
+    suffixes = (".avif", ".webp", ".jpg")
+    token = uuid4().hex
+    temporary = {s: storage_path / f".{uuid}.{token}{s}" for s in suffixes}
     try:
-        if res.status_code == 200:
-            content_length = res.headers.get("Content-Length")
-            if content_length is not None:
-                try:
-                    if int(content_length) > _MAX_POSTER_DOWNLOAD_BYTES:
-                        log.warning(
-                            "Skipping poster download for %s: Content-Length %s exceeds 50 MiB",
-                            uuid,
-                            content_length,
-                        )
-                        return False
-                except ValueError:
-                    pass
-
-            image_file_path = storage_path.joinpath(str(uuid)).with_suffix(".jpg")
-            bytes_written = 0
-            with image_file_path.open("wb") as f:
-                for chunk in res.iter_content(chunk_size=1 << 20):
-                    if chunk:
-                        if bytes_written + len(chunk) > _MAX_POSTER_DOWNLOAD_BYTES:
-                            log.warning(
-                                "Skipping poster download for %s: streamed body exceeds 50 MiB",
-                                uuid,
-                            )
-                            image_file_path.unlink(missing_ok=True)
-                            return False
-                        f.write(chunk)
-                        bytes_written += len(chunk)
-
-            try:
-                with Image.open(image_file_path) as original_image:
-                    original_image.save(
-                        image_file_path.with_suffix(".avif"), quality=50
-                    )
-                    original_image.save(
-                        image_file_path.with_suffix(".webp"), quality=50
-                    )
-            except (
-                Image.DecompressionBombError,
-                OSError,
-                Image.UnidentifiedImageError,
-            ) as exc:
-                log.warning("Skipping poster decode for %s: %s", uuid, exc)
-                image_file_path.unlink(missing_ok=True)
-                image_file_path.with_suffix(".avif").unlink(missing_ok=True)
-                image_file_path.with_suffix(".webp").unlink(missing_ok=True)
-                return False
-            return True
+        if not _fetch_poster(poster_url, temporary[".jpg"], uuid):
+            return False
+        with Image.open(temporary[".jpg"]) as original_image:
+            original_image.save(temporary[".avif"], quality=50)
+            original_image.save(temporary[".webp"], quality=50)
+        for suffix, path in temporary.items():
+            path.replace(storage_path / f"{uuid}{suffix}")
+    except (Image.DecompressionBombError, OSError) as exc:
+        log.warning("Skipping poster for %s: %s", uuid, exc)
         return False
     finally:
-        res.close()
+        for path in temporary.values():
+            path.unlink(missing_ok=True)
+    return True

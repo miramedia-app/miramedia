@@ -40,7 +40,9 @@ from miramedia.indexers.scoring_observer import (
 # raises and does not return those rows, so raw_count > 0 means the cache write
 # succeeded. Stop if save_results starts returning rows after a failed commit.
 _SECRET_SPAN = re.compile(
-    r"magnet:\?\S*|https?://\S*|(?i:passkey=|apikey=|api_key=|token=)[^&\s]*"
+    r"magnet:\?\S*|https?://\S*"
+    r"|(?i:(?:pass|api_?|auth|rss)?key|(?:torrent_)?pass|token|auth|secret|password)"
+    r"=[^&\s]*"
 )
 _REDACTED = "[redacted]"
 

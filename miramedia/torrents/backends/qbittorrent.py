@@ -15,9 +15,25 @@ from miramedia.torrents.paths import torrent_title_path_component
 from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 if TYPE_CHECKING:
+    from requests import Response
+
     from miramedia.torrents.inspection import TorrentFile
 
 log = logging.getLogger(__name__)
+
+
+def _refuse_redirect(response: "Response", **_kwargs: object) -> None:
+    """Stop a redirect, which could send the login form to another host.
+
+    The library accepts an empty redirect answer as a login, so this must raise.
+    HEAD is exempt: the library uses it to find the scheme, without a credential.
+    """
+    if response.request.method != "HEAD" and 300 <= response.status_code < 400:
+        msg = (
+            f"qBittorrent answered with redirect {response.status_code}; "
+            "set the host and port to its final address"
+        )
+        raise qbittorrentapi.APIConnectionError(msg, response=response)
 
 
 class QbittorrentDownloadClient(AbstractDownloadClient):
@@ -56,6 +72,8 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
             port=self.config.port,
             password=self.config.password,
             username=self.config.username,
+            REQUESTS_ARGS={"hooks": {"response": _refuse_redirect}},
+            FORCE_SCHEME_FROM_HOST=True,
         )
 
     def check_connection(self) -> None:

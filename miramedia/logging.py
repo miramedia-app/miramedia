@@ -17,6 +17,41 @@ class ISOJsonFormatter(JsonFormatter):
         return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+class UrlRedactionFilter(logging.Filter):
+    """Remove URL queries and user information from client and access log records.
+
+    The whole query goes, because secrets also sit under ordinary names: SABnzbd
+    gets the NZB link in ``name``, and login callbacks get ``code``.
+    """
+
+    _LOGGERS = ("httpx2", "urllib3", "uvicorn")
+    _USERINFO = re.compile(r"(?<=://)[^/?#\s\"]*@")
+    _QUERY = re.compile(r"\?[^\s\"]+")
+
+    @classmethod
+    def _redact(cls, arg: object) -> object:
+        text = str(arg)
+        safe = cls._QUERY.sub("?[redacted]", cls._USERINFO.sub("", text))
+        return arg if safe == text else safe
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name.split(".", 1)[0] not in self._LOGGERS:
+            return True
+        if record.args and isinstance(record.args, tuple):
+            # Keep the tuple shape: uvicorn's AccessFormatter unpacks five arguments.
+            record.args = tuple(self._redact(arg) for arg in record.args)
+            return True
+        try:
+            message = record.getMessage()
+        except Exception:
+            # An error in a filter reaches the code that logs.
+            message = str(record.msg)
+        record.msg = self._redact(message)
+        record.args = ()
+        return True
+
+
 LOG_LEVEL = os.getenv("MIRAMEDIA_LOG_LEVEL", "INFO").upper()
 LOG_FILE = Path(os.getenv("MIRAMEDIA_LOG_FILE", "/app/config/miramedia.log"))
 LOGGING_CONFIG = {
@@ -28,6 +63,7 @@ LOGGING_CONFIG = {
             "uuid_length": 32,
             "default_value": "-",
         },
+        "url_redaction": {"()": UrlRedactionFilter},
     },
     "formatters": {
         "default": {
@@ -47,13 +83,13 @@ LOGGING_CONFIG = {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "default",
-            "filters": ["correlation_id"],
+            "filters": ["correlation_id", "url_redaction"],
             "stream": sys.stdout,
         },
         "file": {
             "class": "logging.handlers.RotatingFileHandler",
             "formatter": "json",
-            "filters": ["correlation_id"],
+            "filters": ["correlation_id", "url_redaction"],
             "filename": str(LOG_FILE),
             "maxBytes": 10485760,
             "backupCount": 5,

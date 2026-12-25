@@ -12,14 +12,17 @@ from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import urljoin
 
 from babelfish import Language
-from requests import Session
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import Timeout
 from subliminal.providers import Provider
 from subliminal.subtitle import Subtitle, fix_line_ending
 from subliminal.video import Movie, Video
 
-from miramedia.subtitles.bounded_decode import decode_bounded_subtitle_content
+from miramedia.subtitles.bounded_decode import (
+    ProviderSession,
+    bounded_get,
+    decode_bounded_subtitle_content,
+)
 
 if TYPE_CHECKING:
     from bs4 import Tag
@@ -28,6 +31,7 @@ log = logging.getLogger(__name__)
 
 SERVER_URLS = ["https://yifysubtitles.ch"]
 SERVER_URL = SERVER_URLS[0]
+_DOMAIN = "yifysubtitles.ch"
 
 # (display name, alpha3, country)
 YIFY_LANGUAGES = [
@@ -116,7 +120,7 @@ class YifySubtitlesProvider(Provider):
     subtitle_class: ClassVar[type[YifySubtitle]] = YifySubtitle
 
     def initialize(self) -> None:
-        self.session = Session()
+        self.session = ProviderSession()
         self.session.trust_env = False
         self.session.headers.update(
             {
@@ -134,9 +138,10 @@ class YifySubtitlesProvider(Provider):
 
         for base_url in SERVER_URLS:
             try:
-                response = self.session.get(
+                response = bounded_get(
+                    self.session,
                     urljoin(base_url, f"/movie-imdb/{imdb_id}"),
-                    allow_redirects=False,
+                    domain=_DOMAIN,
                     timeout=10,
                     headers={"Referer": base_url},
                 )
@@ -238,17 +243,21 @@ class YifySubtitlesProvider(Provider):
         log.debug("Downloading YIFY subtitle %s", subtitle.page_link)
 
         try:
-            response = self.session.get(
+            response = bounded_get(
+                self.session,
                 subtitle.page_link,
+                domain=_DOMAIN,
                 timeout=10,
                 headers={"Referer": SERVER_URL},
             )
-            response.raise_for_status()
         except (RequestsConnectionError, Timeout) as e:
             log.warning("YIFY subtitle page unreachable %s: %s", subtitle.page_link, e)
             return
         except Exception:
             log.exception("Failed to load YIFY subtitle page %s", subtitle.page_link)
+            return
+        if response.status_code != 200:
+            log.warning("YIFY subtitle page returned status %d", response.status_code)
             return
 
         try:
@@ -263,17 +272,23 @@ class YifySubtitlesProvider(Provider):
             return
 
         try:
-            dl_response = self.session.get(
+            dl_response = bounded_get(
+                self.session,
                 urljoin(subtitle.page_link, download_btn["href"]),
+                domain=_DOMAIN,
                 timeout=30,
                 headers={"Referer": subtitle.page_link},
             )
-            dl_response.raise_for_status()
         except (RequestsConnectionError, Timeout) as e:
             log.warning("YIFY subtitle download unreachable: %s", e)
             return
         except Exception:
             log.exception("Failed to download YIFY subtitle file")
+            return
+        if dl_response.status_code != 200:
+            log.warning(
+                "YIFY subtitle download returned status %d", dl_response.status_code
+            )
             return
 
         decoded = decode_bounded_subtitle_content(dl_response.content)

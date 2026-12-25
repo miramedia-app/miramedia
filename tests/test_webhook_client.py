@@ -19,6 +19,7 @@ from miramedia.notifications.webhook_client import (
     WebhookDestination,
     _apply_pin,
     _build_request_headers,
+    _PinnedHostTransport,
     deliver_webhook,
 )
 
@@ -156,6 +157,65 @@ def test_apply_pin_rewrites_url_host_and_sni() -> None:
     assert request.url.host == "93.184.216.34"
     assert request.extensions["sni_hostname"] == "hooks.example.invalid"
     assert request.headers["Host"] == "hooks.example.invalid"
+
+
+@pytest.fixture
+def sent_hosts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record each host that the pinned transport would connect to."""
+    hosts: list[str] = []
+
+    def fake_handle(
+        _self: httpx2.HTTPTransport, request: httpx2.Request
+    ) -> httpx2.Response:
+        hosts.append(request.url.host)
+        return httpx2.Response(204)
+
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", fake_handle)
+    return hosts
+
+
+@pytest.mark.parametrize(
+    "extensions",
+    [{_PINNED_HOST_EXTENSION: ("hooks.example.invalid", "93.184.216.34")}, {}],
+    ids=["other-host", "no-pin"],
+)
+def test_pinned_transport_refuses_a_request_without_a_matching_pin(
+    sent_hosts: list[str], extensions: dict[str, Any]
+) -> None:
+    request = httpx2.Request(
+        "POST", "https://other.example.invalid/x", extensions=extensions
+    )
+    with (
+        _PinnedHostTransport(verify=True) as transport,
+        pytest.raises(httpx2.TransportError),
+    ):
+        transport.handle_request(request)
+    assert sent_hosts == []
+
+
+@pytest.mark.parametrize(
+    ("host", "resolved_ip"),
+    [
+        ("hooks.example.invalid", "93.184.216.34"),
+        ("HOOKS.example.invalid", "93.184.216.34"),
+        ("xn--bcher-kva.example.invalid", "93.184.216.34"),
+        ("b\u00fccher.example.invalid", "93.184.216.34"),
+        ("hooks.example.invalid", "2606:2800:220:1::1"),
+        ("93.184.216.34", "93.184.216.34"),
+    ],
+)
+def test_deliver_connects_only_to_the_checked_address(
+    sent_hosts: list[str], host: str, resolved_ip: str
+) -> None:
+    ok = deliver_webhook(
+        "t",
+        "m",
+        destination=WebhookDestination(url=f"https://{host}/hook"),
+        resolver=_dns(resolved_ip),
+        sleep=lambda _s: None,
+    )
+    assert ok is True
+    assert sent_hosts == [resolved_ip]
 
 
 def test_deliver_webhook_does_not_mutate_getaddrinfo() -> None:

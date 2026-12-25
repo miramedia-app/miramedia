@@ -8,14 +8,14 @@ import re
 import time
 from datetime import UTC, date, datetime
 from typing import Any, ClassVar, TypedDict, cast
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 
 import httpx2
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from miramedia.cloudflare.session import CloudflareSession
 from miramedia.indexers.http_retry import indexer_fanout_deadline_seconds
-from miramedia.indexers.mirrors import is_allowed_mirror_origin, response_origin
+from miramedia.indexers.mirrors import response_origin
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import (
@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 
 # Same sentinel 1337x uses: unknown ages must not earn a recency bonus.
 UNKNOWN_AGE_DAYS = 36_500
+_MAX_MAGNET_REQUESTS = 3
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,:;!?])")
@@ -284,9 +285,7 @@ class ExtSite(BaseSite):
         if callable(raise_for_status):
             raise_for_status()
         final_origin = response_origin(response, origin)
-        if not is_allowed_mirror_origin(final_origin, self._mirror_list()):
-            msg = "EXT redirected to an unconfigured mirror"
-            raise RuntimeError(msg)
+        self._require_tracker_origin(final_origin, url)
         if not LexborHTMLParser(response.text).css("table.search-table"):
             msg = "EXT response contained no result rows"
             raise RuntimeError(msg)
@@ -307,10 +306,14 @@ class ExtSite(BaseSite):
         result = self._request_search(session, origin, query, deadline=deadline)
         if result is not None:
             return result
-        if isinstance(solved, str) and LexborHTMLParser(solved).css(
-            "table.search-table"
+        if (
+            solved
+            and solved.html
+            and LexborHTMLParser(solved.html).css("table.search-table")
         ):
-            return solved, origin
+            if solved.final_url:
+                self._require_tracker_origin(solved.final_url, origin)
+            return solved.html, origin
         return None
 
     def _fetch_search_page(
@@ -391,23 +394,39 @@ class ExtSite(BaseSite):
         signature = hashlib.sha256(
             f"{torrent_id}|{timestamp}|{page_token}".encode()
         ).hexdigest()
-        response = session.post(
-            f"{origin}/ajax/getSearchMagnet.php",
-            data={
-                "torrent_id": str(torrent_id),
-                "hash": "",
-                "name": "",
-                "timestamp": str(timestamp),
-                "hmac": signature,
-                "sessid": csrf,
-            },
-            headers={
-                "Referer": f"{origin}/browse/",
-                "X-CSRF-Token": csrf,
-                "X-Requested-With": "XMLHttpRequest",
-            },
-            timeout=self._timeout_within(deadline),
+        # Both clients would send the session token along on a redirect, so each
+        # hop is checked before its request.
+        no_redirects = (
+            {"follow_redirects": False}
+            if isinstance(session, httpx2.Client)
+            else {"allow_redirects": False}
         )
+        url = f"{origin}/ajax/getSearchMagnet.php"
+        for _ in range(_MAX_MAGNET_REQUESTS):
+            response = session.post(
+                url,
+                data={
+                    "torrent_id": str(torrent_id),
+                    "hash": "",
+                    "name": "",
+                    "timestamp": str(timestamp),
+                    "hmac": signature,
+                    "sessid": csrf,
+                },
+                headers={
+                    "Referer": f"{origin}/browse/",
+                    "X-CSRF-Token": csrf,
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+                timeout=self._timeout_within(deadline),
+                **no_redirects,
+            )
+            # Other redirect codes turn the POST into a GET without the torrent id.
+            if response.status_code not in (307, 308):
+                break
+            target = urljoin(url, response.headers.get("location", ""))
+            self._require_tracker_origin(target, url)
+            url = target
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict):

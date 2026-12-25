@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import traceback
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -94,6 +95,14 @@ class _PartialJellyfinFetchError(Exception):
         self.result = result
 
 
+def _log_poll_failure(api_key: str) -> None:
+    # exc_info would write the raw text of each chained exception.
+    log.error(
+        "viewing_sync_poll_failed\n%s",
+        redact_secret_text(traceback.format_exc(), api_key=api_key),
+    )
+
+
 class ViewingSyncDryRunService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -108,7 +117,8 @@ class ViewingSyncDryRunService:
         try:
             user_map = ViewingSyncConfig.validate_user_map(cfg.jellyfin.user_map)
         except ValueError as exc:
-            log.warning("viewing_sync_config_error", extra={"reason": str(exc)})
+            reason = redact_secret_text(str(exc), api_key=cfg.jellyfin.api_key)
+            log.warning("viewing_sync_config_error", extra={"reason": reason})
             viewing_metric_inc("viewing_sync_poll_errors")
             return None
 
@@ -184,7 +194,7 @@ class ViewingSyncDryRunService:
             metrics.users_seen = partial.users_seen
             metrics.errors += partial.users_fetch_failed + 1
             viewing_metric_inc("viewing_sync_poll_errors")
-            log.exception("viewing_sync_poll_failed")
+            _log_poll_failure(cfg.jellyfin.api_key)
         except JellyfinError as exc:
             status = "error"
             metrics.errors += 1
@@ -195,7 +205,7 @@ class ViewingSyncDryRunService:
             status = "error"
             metrics.errors += 1
             viewing_metric_inc("viewing_sync_poll_errors")
-            log.exception("viewing_sync_poll_failed")
+            _log_poll_failure(cfg.jellyfin.api_key)
         finally:
             await self.repository.finish_run(
                 run.id,

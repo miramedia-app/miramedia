@@ -692,7 +692,7 @@ def test_poll_once_records_hold_when_poll_raises():
 
     assert repo.call_names() == ["claim_source", "record_poll_hold"]
     assert repo.calls[1][2]["lease_owner"] == "lease-owner-1"
-    assert repo.calls[1][2]["reason"] == "poll failed"
+    assert repo.calls[1][2]["reason"] == "RuntimeError"
     svc.db.rollback.assert_awaited_once()
     assert svc.db.commit.await_count == 2
 
@@ -1227,7 +1227,7 @@ def test_poll_source_credential_observation_stores_safe_url():
     stored = observations[0].download_url_redacted
     assert _SYNTH_CRED_USER not in stored
     assert _SYNTH_CRED_PASS not in stored
-    assert stored == f"http://{_CREDENTIAL_HOST}/download"
+    assert stored.startswith(f"http://{_CREDENTIAL_HOST}/")
     assert observations[0].envelope.result.download_url == original
 
 
@@ -1257,23 +1257,80 @@ def test_poll_source_credential_same_path_different_userinfo_one_observation():
     )
 
 
-def test_poll_source_credential_skips_duplicate_clean_url_from_db():
+def _polled_observations(
+    source: FeedSourceClaim,
+    envelope: FeedEnvelope,
+    existing: set[FeedItemIdentity] | None = None,
+) -> list[FeedObservationInsert]:
     repo = RecordingFeedRepository()
-    clean = f"http://{_CREDENTIAL_HOST}/download"
-    repo.existing_identities = {FeedItemIdentity("url", clean)}
+    repo.existing_identities = existing or set()
+    _poll_with_envelopes(repo, source, [envelope])
+    bulk_calls = [call for call in repo.calls if call[0] == "bulk_insert_observations"]
+    return bulk_calls[0][2]["observations"]
+
+
+def _stored_rows(observations: list[FeedObservationInsert]) -> dict[str, object]:
+    """Return the values that the real repository sends to the database."""
+    db = MagicMock()
+    db.execute = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
+    _run(FeedRepository(db).bulk_insert_observations(uuid4(), observations))
+    return db.execute.await_args.args[0].compile().params
+
+
+@pytest.mark.parametrize(
+    "guid",
+    [
+        f"https://{_CREDENTIAL_HOST}/dl/42/{_SYNTH_CRED_PASS}/file.torrent",
+        None,
+    ],
+    ids=["guid-is-url", "no-guid"],
+)
+def test_poll_source_passkey_is_not_stored_or_logged_and_item_is_kept_once(
+    guid: str | None, caplog: pytest.LogCaptureFixture
+):
     source = _source()
     envelope = _envelope(
-        guid=None,
+        guid=guid,
         info_hash=None,
-        download_url=_http_download_url(
-            user=_SYNTH_CRED_USER, password=_SYNTH_CRED_PASS
-        ),
+        download_url=f"https://{_CREDENTIAL_HOST}/dl/42/{_SYNTH_CRED_PASS}/file.torrent",
     )
 
-    _poll_with_envelopes(repo, source, [envelope])
+    repo = RecordingFeedRepository()
+    with caplog.at_level("DEBUG", logger="miramedia.feeds"):
+        _poll_with_envelopes(repo, source, [envelope])
+    calls = {call[0]: call[2] for call in repo.calls}
+    observations = calls["bulk_insert_observations"]["observations"]
 
-    bulk_calls = [call for call in repo.calls if call[0] == "bulk_insert_observations"]
-    assert bulk_calls[0][2]["observations"] == []
+    assert len(observations) == 1
+    assert _SYNTH_CRED_PASS not in str(_stored_rows(observations))
+    assert _SYNTH_CRED_PASS not in str(calls["record_poll_success"])
+    assert "feed_decision" in caplog.messages
+    assert _SYNTH_CRED_PASS not in str([record.__dict__ for record in caplog.records])
+
+    stored = {
+        feed_item_identity(row.envelope, row.download_url_redacted)
+        for row in observations
+    }
+    assert _polled_observations(source, envelope, stored) == []
+
+
+def test_poll_source_skips_known_url_when_credentials_change():
+    source = _source()
+
+    def item(user: str, password: str) -> FeedEnvelope:
+        return _envelope(
+            guid=None,
+            info_hash=None,
+            download_url=_http_download_url(user=user, password=password),
+        )
+
+    first = _polled_observations(source, item("first_user", "first_pass"))
+    stored = {
+        feed_item_identity(row.envelope, row.download_url_redacted) for row in first
+    }
+
+    assert len(stored) == 1
+    assert _polled_observations(source, item("next_user", "next_pass"), stored) == []
 
 
 def test_poll_source_credential_guid_priority_over_url_userinfo():
@@ -1334,9 +1391,7 @@ def test_poll_source_credential_legacy_userinfo_url_does_not_match_clean():
     bulk_calls = [call for call in repo.calls if call[0] == "bulk_insert_observations"]
     observations = bulk_calls[0][2]["observations"]
     assert len(observations) == 1
-    assert (
-        observations[0].download_url_redacted == f"http://{_CREDENTIAL_HOST}/download"
-    )
+    assert "legacy_pass" not in observations[0].download_url_redacted
 
 
 def test_poll_source_mixed_new_and_existing_page_inserts_only_new():

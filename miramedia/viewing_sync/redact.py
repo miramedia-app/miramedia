@@ -3,26 +3,24 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urlparse
 
+# Names and values can be quoted, also with escaped quotes (header, JSON or repr text).
 _TOKEN_PATTERNS = (
-    re.compile(r"(?i)(authorization\s*[:=]\s*)(\S+)"),
-    re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)(\S+)"),
-    re.compile(r"(?i)(token\s*[:=]\s*[\"']?)([^\"'\s,]+)"),
+    # A credential can have more than one word, so the rest of the line goes. The
+    # Jellyfin scheme also occurs without the header name, in HTTP client errors.
+    re.compile(
+        r"(?i)(authorization[\\\"']*\s*[:=]\s*|\bmediabrowser\s+(?=\w+=))[^\r\n]+"
+    ),
+    re.compile(
+        r"(?i)((?:api[_-]?key|token)[\\\"']*\s*[:=]\s*)"
+        r"(?:\\*\"[^\"\r\n]*\"?\S*|\\*'[^'\r\n]*'?\S*|\S+)"
+    ),
 )
 
 
 def redact_secret_text(text: str, *, api_key: str = "") -> str:
-    redacted = text
+    # The known key goes first: a pattern can cut it and leave the rest behind.
+    redacted = text.replace(api_key, "***") if api_key else text
     for pattern in _TOKEN_PATTERNS:
         redacted = pattern.sub(r"\1***", redacted)
-    if api_key:
-        redacted = redacted.replace(api_key, "***")
     return redacted
-
-
-def redact_url(url: str) -> str:
-    parsed = urlparse(url)
-    if not parsed.scheme or not parsed.netloc:
-        return "<redacted-url>"
-    return f"{parsed.scheme}://<host>"

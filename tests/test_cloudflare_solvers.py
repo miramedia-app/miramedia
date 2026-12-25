@@ -5,14 +5,16 @@ Solver HTTP boundary map (stub at module-level ``httpx2.post``):
 FlareSolverrSolver (``miramedia.cloudflare.solvers.proxy``):
   - POST ``{endpoint}/v1`` with ``cmd``, ``url``, ``maxTimeout`` (ms), optional ``proxy``.
   - Success: ``{"status": "ok", "solution": {"response": html, "cookies": [{name,value}],
-    "userAgent": ua}}`` → ``SolveResult`` with mapped html/cookies/user_agent.
+    "userAgent": ua, "url": final}}`` → ``SolveResult`` with mapped
+    html/cookies/user_agent/final_url. Cookies of other hosts are dropped.
   - Failures: any ``httpx2``/parse exception → None; non-2xx (``raise_for_status``) → None;
     ``status != "ok"`` → None; HTTP 200 ``status: ok`` with missing/empty ``solution`` or
     with no html and no cookies → None (see ``test_flare_solver_malformed_success_returns_none``).
 
 BrowserRunSolver (``miramedia.cloudflare.solvers.browser_run``):
   - POST Cloudflare ``/browser-rendering/content`` with Bearer token, ``{"url": ...}``.
-  - Success: ``{"success": true, "result": "<html>"}`` → ``SolveResult(html=...)``, cookies empty.
+  - Success: ``{"success": true, "result": "<html>", "meta": {"finalUrl": ...}}`` →
+    ``SolveResult(html=..., final_url=...)``, cookies empty.
   - Failures: missing account_id/api_token → None; any HTTP/parse exception → None;
     ``success: false`` → None; HTTP 200 ``success: true`` without a non-empty string
     ``result`` → None (see ``test_browser_run_malformed_success_returns_none``).
@@ -34,6 +36,7 @@ from unittest.mock import MagicMock
 import httpx2
 import pytest
 
+from miramedia.cloudflare.bypass import CloudflareBypass
 from miramedia.cloudflare.config import (
     BrowserRunConfig,
     ByparrConfig,
@@ -95,6 +98,7 @@ def _flare_success_payload(
     html: str = "<html>ok</html>",
     cookies: list[dict[str, str]] | None = None,
     user_agent: str = "TestAgent/1.0",
+    url: str = _TEST_URL,
 ) -> dict[str, Any]:
     return {
         "status": "ok",
@@ -104,6 +108,7 @@ def _flare_success_payload(
             if cookies is not None
             else [{"name": "cf_clearance", "value": "token123"}],
             "userAgent": user_agent,
+            "url": url,
         },
     }
 
@@ -220,6 +225,7 @@ def test_flare_solver_maps_success_response(
         html="<html>ok</html>",
         cookies={"cf_clearance": "token123"},
         user_agent="TestAgent/1.0",
+        final_url=_TEST_URL,
     )
     assert captured["url"] == f"{sub_url}/v1"
     assert captured["kwargs"]["json"]["cmd"] == "request.get"
@@ -260,7 +266,11 @@ def test_browser_run_maps_success_response(monkeypatch: pytest.MonkeyPatch) -> N
         captured["url"] = url
         captured["kwargs"] = kwargs
         return _httpx_json_response(
-            {"success": True, "result": "<html>rendered</html>"}
+            {
+                "success": True,
+                "result": "<html>rendered</html>",
+                "meta": {"finalUrl": "https://parked.example/", "status": 200},
+            }
         )
 
     monkeypatch.setattr(
@@ -272,7 +282,9 @@ def test_browser_run_maps_success_response(monkeypatch: pytest.MonkeyPatch) -> N
     )
     result = solver.solve(_TEST_URL)
 
-    assert result == SolveResult(html="<html>rendered</html>")
+    assert result == SolveResult(
+        html="<html>rendered</html>", final_url="https://parked.example/"
+    )
     assert "acct-1" in captured["url"]
     assert captured["kwargs"]["headers"]["Authorization"] == "Bearer token-1"
 
@@ -979,3 +991,67 @@ def test_firecrawl_logs_redact_on_empty_success(
 
     assert captured["json_url"] == target
     _assert_solver_logs_safe(caplog.text)
+
+
+@pytest.mark.parametrize(
+    ("final_url", "cookies", "expected"),
+    [
+        pytest.param(
+            _TEST_URL,
+            [
+                {"name": "cf_clearance", "value": "own", "domain": ".indexer.example"},
+                {"name": "__cf_bm", "value": "other", "domain": "widget.example"},
+            ],
+            {"cf_clearance": "own"},
+            id="third-party-cookie-on-the-tracker-page",
+        ),
+        pytest.param(
+            "https://parked.example/",
+            [{"name": "cf_clearance", "value": "x", "domain": "parked.example"}],
+            {},
+            id="page-on-another-domain",
+        ),
+        pytest.param(
+            "https://parked.example/",
+            [{"name": "cf_clearance", "value": "x"}],
+            {},
+            id="page-on-another-domain-cookie-without-domain",
+        ),
+        pytest.param(
+            "https://www.indexer.example/",
+            [{"name": "cf_clearance", "value": "own"}],
+            {"cf_clearance": "own"},
+            id="own-page-cookie-without-domain",
+        ),
+    ],
+)
+def test_solver_cookies_of_another_host_are_not_cached_for_the_tracker(
+    monkeypatch: pytest.MonkeyPatch,
+    final_url: str,
+    cookies: list[dict[str, str]],
+    expected: dict[str, str],
+) -> None:
+    monkeypatch.setattr(
+        "miramedia.cloudflare.solvers.proxy.httpx2.post",
+        lambda *_a, **_k: _httpx_json_response(
+            _flare_success_payload(cookies=cookies, url=final_url)
+        ),
+    )
+    bypass = CloudflareBypass(_cf_config("byparr", enabled=True))
+
+    page = bypass.solve(_TEST_URL)
+
+    assert page is not None
+    assert page.final_url == final_url
+    cached = bypass.get_cached_session("indexer.example")
+    assert (cached.cookies if cached else {}) == expected
+
+
+def test_solve_without_html_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "miramedia.cloudflare.solvers.proxy.httpx2.post",
+        lambda *_a, **_k: _httpx_json_response(_flare_success_payload(html="")),
+    )
+    bypass = CloudflareBypass(_cf_config("byparr", enabled=True))
+
+    assert bypass.solve(_TEST_URL) is None

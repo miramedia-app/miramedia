@@ -8,6 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
+import pytest
+
+from miramedia.metadata.dependencies import resolve_metadata_provider
 from miramedia.requests.schemas import (
     MediaRequest,
     MediaRequestCreate,
@@ -110,6 +113,70 @@ def test_resolve_imdb_id_native_short_circuits_without_provider(
 
     run_async(_run())
     resolve.assert_not_called()
+
+
+def _enable_metadata_providers(
+    monkeypatch: pytest.MonkeyPatch, *enabled: str
+) -> dict[str, _RecordingProvider]:
+    config = SimpleNamespace(
+        **{
+            name: SimpleNamespace(enabled=name in enabled, api_key="key")
+            for name in ("native", "tmdb", "tvdb")
+        }
+    )
+    monkeypatch.setattr(
+        "miramedia.metadata.dependencies.MiraMediaConfig",
+        lambda: SimpleNamespace(metadata=config),
+    )
+    providers: dict[str, _RecordingProvider] = {}
+    for name, class_name in (
+        ("native", "NativeMetadataProvider"),
+        ("tmdb", "TmdbMetadataProvider"),
+        ("tvdb", "TvdbMetadataProvider"),
+    ):
+        providers[name] = _RecordingProvider()
+        monkeypatch.setattr(
+            f"miramedia.metadata.backends.{name}.{class_name}",
+            lambda name=name: providers[name],
+        )
+    return providers
+
+
+@pytest.mark.parametrize(
+    ("original", "enabled", "expected"),
+    [
+        ("tmdb", ("tmdb", "tvdb", "native"), "tmdb"),
+        ("tvdb", ("tmdb", "tvdb", "native"), "tvdb"),
+        ("tmdb", ("tvdb", "native"), "native"),
+        ("tvdb", ("tmdb", "native"), "native"),
+        ("tmdb", ("tvdb",), None),
+        ("tvdb", ("tmdb",), None),
+        ("native", ("tmdb", "tvdb", "native"), "native"),
+        ("native", ("tmdb", "tvdb"), None),
+    ],
+)
+def test_metadata_fallback_never_uses_another_id_namespace(
+    monkeypatch: pytest.MonkeyPatch,
+    original: str,
+    enabled: tuple[str, ...],
+    expected: str | None,
+) -> None:
+    providers = _enable_metadata_providers(monkeypatch, *enabled)
+
+    resolved = resolve_metadata_provider(original)
+
+    assert resolved is (providers[expected] if expected else None)
+
+
+def test_resolve_imdb_id_does_not_ask_another_provider_with_a_tmdb_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    providers = _enable_metadata_providers(monkeypatch, "tvdb")
+
+    result = run_async(_resolve_imdb_id(MediaType.movie, "603", "tmdb"))
+
+    assert result is None
+    assert providers["tvdb"].recorded_threads == []
 
 
 @dataclass

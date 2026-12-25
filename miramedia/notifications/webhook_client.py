@@ -88,12 +88,18 @@ class _HttpxStreamPoster:
 
 def _apply_pin(request: httpx2.Request) -> None:
     pinned = request.extensions.get(_PINNED_HOST_EXTENSION)
-    if pinned is not None:
-        hostname, pinned_ip = pinned
-        if request.url.host == hostname and hostname != pinned_ip:
-            request.headers["Host"] = request.url.netloc.decode("ascii")
-            request.extensions["sni_hostname"] = hostname
-            request.url = request.url.copy_with(host=pinned_ip)
+    if pinned is None:
+        msg = "Webhook request has no checked address"
+        raise httpx2.LocalProtocolError(msg, request=request)
+    hostname, pinned_ip = pinned
+    # httpx2 decodes punycode in ``URL.host``, so compare the encoded names.
+    if request.url.raw_host != request.url.copy_with(host=hostname).raw_host:
+        msg = "Webhook request host differs from the checked host"
+        raise httpx2.LocalProtocolError(msg, request=request)
+    if hostname != pinned_ip:
+        request.headers["Host"] = request.url.netloc.decode("ascii")
+        request.extensions["sni_hostname"] = hostname
+        request.url = request.url.copy_with(host=pinned_ip)
 
 
 class _PinnedHostTransport(httpx2.HTTPTransport):
@@ -102,7 +108,8 @@ class _PinnedHostTransport(httpx2.HTTPTransport):
     Reads ``request.extensions[_PINNED_HOST_EXTENSION]`` = (hostname, pinned_ip).
     Rewrites the URL host to the IP, keeps the original hostname in the Host
     header, and sets the ``sni_hostname`` extension so certificate verification
-    still checks the real name. No global state is touched.
+    still checks the real name. Refuses a request without a pin for its host.
+    No global state is touched.
     """
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:

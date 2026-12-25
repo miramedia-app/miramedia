@@ -6,8 +6,9 @@ cookie/domain matching, and cache refresh — no browser or network.
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -283,3 +284,79 @@ def test_refresh_cache_from_cookies_merges_onto_existing(
         # characterizes current behavior: None user_agent preserves existing UA
         assert cached.user_agent == "UA/1.0"
         assert cached.expires_at == t1 + bypass.config.cookie_ttl_seconds
+
+
+# ---------------------------------------------------------------------------
+# In-process browser result
+# ---------------------------------------------------------------------------
+
+
+class _Page:
+    """Answers the DevTools calls that the solve makes after the challenge."""
+
+    def __init__(self, host: str, cookie_domain: str) -> None:
+        self.host = host
+        self.cookie_domain = cookie_domain
+
+    async def evaluate(self, expression: str) -> object:
+        def js(value: str) -> dict[str, str]:
+            return {"type": "string", "value": value}
+
+        if "outerHTML" in expression:
+            return [js(f"https://{self.host}/page"), js("<body>rows</body>")]
+        if expression == "navigator.userAgent":
+            return "UA"
+        if expression == "document.cookie":
+            return "session=page"
+        return [js(self.host), js("session=page")]
+
+    async def send(self, _command: object) -> list[SimpleNamespace]:
+        return [
+            SimpleNamespace(name="cf_clearance", value="v", domain=self.cookie_domain)
+        ]
+
+    async def close(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("host", "cookie_domain", "cached"),
+    [
+        ("tracker.example", ".tracker.example", {"cf_clearance": "v"}),
+        ("tracker.example", "widget.example", {"session": "page"}),
+        ("parked.example", "parked.example", {}),
+    ],
+)
+def test_browser_solve_reports_the_final_page_and_keeps_only_tracker_cookies(
+    host: str, cookie_domain: str, cached: dict[str, str]
+) -> None:
+    bypass = CloudflareBypass(CloudflareConfig(enabled=True, solve_timeout_seconds=0))
+    with (
+        patch.object(
+            bypass,
+            "_navigate_with_recycle",
+            AsyncMock(return_value=_Page(host, cookie_domain)),
+        ),
+        patch.object(bypass, "_solve_challenge_on_page", AsyncMock(return_value=True)),
+    ):
+        page = asyncio.run(bypass._async_solve_locked("https://tracker.example/q"))
+
+    assert page is not None
+    assert page.html == "<body>rows</body>"
+    assert page.final_url == f"https://{host}/page"
+    session = bypass.get_cached_session("tracker.example")
+    assert (session.cookies if session else {}) == cached
+
+
+def test_browser_solve_caches_cookies_for_a_tracker_with_a_port() -> None:
+    bypass = CloudflareBypass(CloudflareConfig(enabled=True, solve_timeout_seconds=0))
+    page = _Page("tracker.example", "tracker.example")
+    with (
+        patch.object(bypass, "_navigate_with_recycle", AsyncMock(return_value=page)),
+        patch.object(bypass, "_solve_challenge_on_page", AsyncMock(return_value=True)),
+    ):
+        asyncio.run(bypass._async_solve_locked("https://tracker.example:8443/q"))
+
+    session = bypass.get_cached_session("tracker.example:8443")
+    assert session is not None
+    assert session.cookies == {"cf_clearance": "v"}

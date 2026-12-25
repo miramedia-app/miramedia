@@ -9,7 +9,7 @@ from typing import ClassVar
 import httpx2
 
 from miramedia.indexers.http_retry import indexer_fanout_deadline, indexer_get
-from miramedia.indexers.mirrors import is_allowed_mirror_origin, response_origin
+from miramedia.indexers.mirrors import response_origin
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, _get_http_client, build_magnet
@@ -49,9 +49,6 @@ class YtsSite(BaseSite):
     # Probe the JSON API, not the (CF-frontable) website root.
     test_path = "/api/v2/list_movies.json?limit=1"
 
-    def _is_allowed_origin(self, origin: str) -> bool:
-        return is_allowed_mirror_origin(origin, self._mirror_list())
-
     def _yts_get(
         self,
         url: str,
@@ -87,7 +84,9 @@ class YtsSite(BaseSite):
             return _YtsApiAttempt(data=None, origin=None)
 
         final_origin = response_origin(response, origin)
-        if not self._is_allowed_origin(final_origin):
+        try:
+            self._require_tracker_origin(final_origin, url)
+        except RuntimeError:
             log.warning("YTS redirect landed on untrusted origin %s", final_origin)
             return _YtsApiAttempt(data=None, origin=None)
 
@@ -113,6 +112,8 @@ class YtsSite(BaseSite):
                 deadline=deadline,
             )
             if attempt.valid and attempt.data is not None:
+                # The final origin wins when it is a mirror; ``www.`` is not listed.
+                self._get_mirror_pref().mark_success(origin)
                 self._get_mirror_pref().mark_success(attempt.origin or origin)
                 return attempt.data
         return None

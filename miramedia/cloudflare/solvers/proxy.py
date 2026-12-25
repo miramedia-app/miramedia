@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 import httpx2
 
+from miramedia.cloudflare.bypass import CloudflareBypass
 from miramedia.cloudflare.solvers import SolveResult
 from miramedia.cloudflare.solvers.logging import solver_log_url
 
@@ -37,6 +39,14 @@ def _emit(progress: ProgressCb | None, message: str) -> None:
         progress(message)
     except Exception:  # noqa: S110 — progress sink must never break the solve
         pass
+
+
+def _host_of(url: str) -> str:
+    """Host of ``url``, or ``url`` itself when it has none, which matches no cookie."""
+    try:
+        return urlparse(url).hostname or url
+    except ValueError:
+        return url
 
 
 class FlareSolverrSolver:
@@ -104,10 +114,17 @@ class FlareSolverrSolver:
             _emit(progress, f"{self.label} returned an empty solution")
             return None
 
+        final_url = solution.get("url") or ""
+        # The list covers every host the page touched, and a redirect can leave
+        # the tracker. A cookie without a domain belongs to the final page.
         cookies = {
             c["name"]: c["value"]
             for c in solution.get("cookies", [])
-            if isinstance(c, dict) and c.get("name")
+            if isinstance(c, dict)
+            and c.get("name")
+            and CloudflareBypass._cookie_domain_matches(
+                c.get("domain") or _host_of(final_url), _host_of(url).lower()
+            )
         }
         html = solution.get("response")
         if not html and not cookies:
@@ -124,4 +141,5 @@ class FlareSolverrSolver:
             html=html,
             cookies=cookies,
             user_agent=solution.get("userAgent", ""),
+            final_url=final_url,
         )

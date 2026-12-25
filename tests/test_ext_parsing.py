@@ -13,6 +13,7 @@ import httpx2
 import pytest
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.cloudflare.solvers import SolveResult
 from miramedia.indexers.sites.ext import (
     UNKNOWN_AGE_DAYS,
     ExtCloudflareBlockedError,
@@ -211,6 +212,8 @@ def test_search_returns_nothing_when_tokens_are_missing() -> None:
 
 def test_fetch_magnet_signs_request_and_sends_csrf_header() -> None:
     class Response:
+        status_code = 200
+
         def raise_for_status(self) -> None:
             pass
 
@@ -242,6 +245,8 @@ def test_fetch_magnet_signs_request_and_sends_csrf_header() -> None:
 
 def test_fetch_magnet_uses_clamped_timeout() -> None:
     class Response:
+        status_code = 200
+
         def raise_for_status(self) -> None:
             pass
 
@@ -403,7 +408,7 @@ def test_fetch_search_page_raises_when_every_mirror_redirects_offlist() -> None:
     session = _FakeSession(lambda _url: _ok_search("https://evil.example/browse/?q=x"))
 
     with patch.object(site, "_build_plain_session", return_value=session):
-        with pytest.raises(RuntimeError, match="unconfigured mirror"):
+        with pytest.raises(RuntimeError, match="unconfigured origin"):
             site._fetch_search_page("x")
 
 
@@ -492,7 +497,7 @@ def test_fetch_search_page_uses_cf_session_only_after_plain_mirrors_fail() -> No
 def test_fetch_search_page_solves_when_cf_session_is_still_challenged() -> None:
     bypass = MagicMock()
     bypass.config.enabled = True
-    bypass.solve.return_value = "solved"
+    bypass.solve.return_value = SolveResult("solved")
     site = _two_mirror_site(bypass=bypass)
 
     class CfSession:
@@ -514,3 +519,132 @@ def test_fetch_search_page_solves_when_cf_session_is_still_challenged() -> None:
     assert origin == "https://ext.to"
     assert "search-table" in html
     bypass.solve.assert_called()
+
+
+class _RedirectingTracker:
+    """EXT answers the magnet POST with a redirect; every request is recorded."""
+
+    def __init__(self, status_code: int, location: str) -> None:
+        self.status_code = status_code
+        self.location = location
+        self.requests: list[httpx2.Request] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if request.url.path == "/browse/":
+            return httpx2.Response(200, text=FIXTURE.read_text())
+        if request.url.path == "/ajax/getSearchMagnet.php":
+            return httpx2.Response(
+                self.status_code, headers={"location": self.location}
+            )
+        return httpx2.Response(
+            200, json={"success": True, "url": "magnet:?xt=urn:btih:" + "c" * 40}
+        )
+
+    def client(self) -> httpx2.Client:
+        return httpx2.Client(
+            transport=httpx2.MockTransport(self), follow_redirects=True
+        )
+
+
+class _CfSession:
+    """curl_cffi call shape: ``allow_redirects`` per request, default on."""
+
+    def __init__(self, client: httpx2.Client) -> None:
+        self.client = client
+
+    def get(self, url: str, **kwargs: Any) -> httpx2.Response:
+        return self.client.get(url, **kwargs)
+
+    def post(
+        self, url: str, *, allow_redirects: bool = True, **kwargs: Any
+    ) -> httpx2.Response:
+        return self.client.post(url, follow_redirects=allow_redirects, **kwargs)
+
+
+@pytest.mark.parametrize("cf_session", [False, True])
+@pytest.mark.parametrize("status_code", [302, 307, 308])
+def test_magnet_request_never_reaches_another_domain(
+    status_code: int, cf_session: bool
+) -> None:
+    tracker = _RedirectingTracker(status_code, "https://parked.example/magnet")
+    session: Any = tracker.client()
+    if cf_session:
+        session = _CfSession(session)
+    site = _two_mirror_site()
+
+    with patch.object(site, "_build_plain_session", return_value=session):
+        assert site.search("show name", "tv") == []
+
+    assert any(r.method == "POST" for r in tracker.requests)
+    assert {r.url.host for r in tracker.requests} == {"ext.to"}
+
+
+@pytest.mark.parametrize("cf_session", [False, True])
+@pytest.mark.parametrize("location", ["/moved", "https://extto.com/moved"])
+def test_magnet_request_follows_a_redirect_inside_the_tracker(
+    location: str, cf_session: bool
+) -> None:
+    tracker = _RedirectingTracker(307, location)
+    session: Any = tracker.client()
+    if cf_session:
+        session = _CfSession(session)
+    site = _two_mirror_site()
+
+    with patch.object(site, "_build_plain_session", return_value=session):
+        assert len(site.search("show name", "tv")) == 2
+
+
+def test_magnet_redirect_loop_ends() -> None:
+    tracker = _RedirectingTracker(307, "/ajax/getSearchMagnet.php")
+    site = _two_mirror_site()
+
+    with patch.object(site, "_build_plain_session", return_value=tracker.client()):
+        assert site.search("show name", "tv") == []
+
+
+@pytest.mark.parametrize(
+    ("final_url", "expected_origin"),
+    [
+        ("https://parked.example/", "https://extto.com"),
+        ("https://ext.to/browse/", "https://ext.to"),
+    ],
+)
+def test_solved_page_counts_only_from_a_configured_mirror(
+    final_url: str, expected_origin: str
+) -> None:
+    bypass = MagicMock()
+    bypass.config.enabled = True
+    bypass.solve.side_effect = lambda url: SolveResult(
+        FIXTURE.read_text(),
+        final_url=final_url if url.startswith("https://ext.to/") else url,
+    )
+    site = _two_mirror_site(bypass=bypass)
+
+    with (
+        patch.object(
+            site, "_build_plain_session", return_value=_FakeSession(_challenge)
+        ),
+        patch.object(site, "_build_cf_session", return_value=_FakeSession(_challenge)),
+    ):
+        _html, _session, origin = site._fetch_search_page("ubuntu")
+
+    assert origin == expected_origin
+
+
+def test_solved_page_gives_results() -> None:
+    bypass = MagicMock()
+    bypass.config.enabled = True
+    bypass.solve.return_value = SolveResult(FIXTURE.read_text())
+    site = _two_mirror_site(bypass=bypass)
+
+    with (
+        patch.object(
+            site, "_build_plain_session", return_value=_FakeSession(_challenge)
+        ),
+        patch.object(site, "_build_cf_session", return_value=_FakeSession(_challenge)),
+    ):
+        html, _session, origin = site._fetch_search_page("ubuntu")
+
+    assert origin == "https://ext.to"
+    assert "search-table" in html

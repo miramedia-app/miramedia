@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
 from unittest.mock import MagicMock
 from urllib.parse import urlparse
@@ -67,6 +68,30 @@ def test_shim_rejects_wrong_apikey_query(shim_client: TestClient) -> None:
         params={"apikey": "wrong-key"},
     )
     assert response.status_code == 401, response.text
+
+
+def test_failed_key_limit_is_shared_between_workers(
+    shim_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from miramedia.subtitles.arr_shim import auth as shim_auth
+
+    def attempt(key: str) -> int:
+        return shim_client.get(
+            "/sonarr/api/v3/system/status", params={"apikey": key}
+        ).status_code
+
+    config = shim_auth.MiraMediaConfig
+    with monkeypatch.context() as env:
+        env.setenv("MIRAMEDIA_WEB_WORKERS", "2")
+        importlib.reload(shim_auth)
+        env.setattr(shim_auth, "MiraMediaConfig", config)
+        try:
+            # 30 per minute for the app is 15 for each of the two workers.
+            assert [attempt("wrong") for _ in range(16)] == [401] * 15 + [429]
+            assert attempt("test-shim-key") == 200
+        finally:
+            env.delenv("MIRAMEDIA_WEB_WORKERS")
+            importlib.reload(shim_auth)
 
 
 def test_sonarr_status_with_apikey_query(shim_client: TestClient) -> None:

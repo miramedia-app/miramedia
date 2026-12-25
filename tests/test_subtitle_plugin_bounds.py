@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import io
+import json
+import shutil
+import subprocess
 import sys
 import threading
 import types
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Self
 from unittest.mock import MagicMock
 
 import pytest
+from babelfish import Language
 from subliminal.extensions import provider_manager
+from subliminal.video import Movie
 
 from miramedia.subtitles.bounded_decode import (
     MAX_SUBTITLE_MEMBER_BYTES,
@@ -24,6 +30,7 @@ from miramedia.subtitles.bounded_decode import (
 from miramedia.subtitles.plugins import PLUGIN_PROVIDER_IDS
 from miramedia.subtitles.plugins.adapter import (
     _OFFLINE_PLUGINS,
+    PluginSubtitle,
     _apply_plugin_http_bounds,
     _bounded_urlopen,
     build_plugin_provider,
@@ -223,3 +230,72 @@ class TestReadBoundedStream:
         assert (
             read_bounded_stream(stream, max_bytes=MAX_SUBTITLE_MEMBER_BYTES) == _RAW_SRT
         )
+
+
+class TestEmbeddedSubtitlesMediaPath:
+    """A relative library path must not let a file name select an ffmpeg protocol."""
+
+    NAME = "concat:m.mkv"
+
+    def _fetch(self) -> list[PluginSubtitle]:
+        provider = provider_manager["embeddedsubtitles"].plugin()
+        with provider:
+            found = provider.list_subtitles(
+                Movie(self.NAME, "M"), {Language.fromalpha2("en")}
+            )
+            for subtitle in found:
+                provider.download_subtitle(subtitle)
+        return found
+
+    def test_tools_receive_an_absolute_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        media = Path(self.NAME)
+        media.write_bytes(b"video")
+        received: dict[str, str] = {}
+        stream = {"index": 2, "codec_name": "subrip", "tags": {"language": "eng"}}
+
+        def _run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+            if command[0] == "ffprobe":
+                received["ffprobe"] = command[-1]
+                stdout = json.dumps({"streams": [stream]}).encode()
+            else:
+                received["ffmpeg"] = command[command.index("-i") + 1]
+                stdout = _RAW_SRT
+            return subprocess.CompletedProcess(command, 0, stdout, b"")
+
+        monkeypatch.setattr(subprocess, "run", _run)
+
+        found = self._fetch()
+
+        assert [subtitle.content for subtitle in found] == [
+            _RAW_SRT.replace(b"\r\n", b"\n")
+        ]
+        assert set(received) == {"ffprobe", "ffmpeg"}
+        for path in received.values():
+            assert Path(path).is_absolute()
+            assert Path(path).samefile(media)
+
+    @pytest.mark.skipif(
+        shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+        reason="needs ffmpeg and ffprobe",
+    )
+    def test_real_tools_read_the_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        Path("in.srt").write_bytes(_RAW_SRT)
+        subprocess.run(  # noqa: S603 - argv list, no shell
+            [
+                *("ffmpeg", "-v", "error", "-i", "in.srt", "-c:s", "srt"),
+                *("-metadata:s:s:0", "language=eng", f"file:{self.NAME}"),
+            ],
+            check=True,
+        )
+
+        found = self._fetch()
+
+        assert len(found) == 1
+        assert found[0].content is not None
+        assert b"Hello" in found[0].content

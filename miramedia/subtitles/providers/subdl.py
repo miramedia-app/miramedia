@@ -7,11 +7,11 @@ Supports movies and TV episodes with excellent coverage.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import ClassVar
 
 from babelfish import Language
-from requests import Session
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import Timeout
 from subliminal.exceptions import ConfigurationError
@@ -19,12 +19,17 @@ from subliminal.providers import Provider
 from subliminal.subtitle import Subtitle, fix_line_ending
 from subliminal.video import Episode, Movie, Video
 
-from miramedia.subtitles.bounded_decode import decode_bounded_subtitle_content
+from miramedia.subtitles.bounded_decode import (
+    ProviderSession,
+    bounded_get,
+    decode_bounded_subtitle_content,
+)
 
 log = logging.getLogger(__name__)
 
 API_URL = "https://api.subdl.com/api/v1/subtitles"
 DOWNLOAD_BASE = "https://dl.subdl.com"
+_DOMAIN = "subdl.com"
 
 # SubDL sends api_key as a query parameter — never log raw request URLs,
 # prepared URLs, or Requests exception text (they can echo the credential).
@@ -159,7 +164,7 @@ class SubDLProvider(Provider):
         self.api_key = api_key
 
     def initialize(self) -> None:
-        self.session = Session()
+        self.session = ProviderSession()
         self.session.trust_env = False
         self.session.headers.update({"User-Agent": "Subliminal/2.6"})
 
@@ -204,7 +209,9 @@ class SubDLProvider(Provider):
         log.debug("Searching SubDL for %s (%s)", title, media_type)
 
         try:
-            response = self.session.get(API_URL, params=params, timeout=30)
+            response = bounded_get(
+                self.session, API_URL, domain=_DOMAIN, params=params, timeout=30
+            )
         except (RequestsConnectionError, Timeout) as e:
             log.warning(
                 "SubDL unreachable at %s (%s)",
@@ -231,7 +238,7 @@ class SubDLProvider(Provider):
             return []
 
         try:
-            data = response.json()
+            data = json.loads(response.content)
         except Exception:
             log.exception("SubDL returned non-JSON response")
             return []
@@ -291,7 +298,9 @@ class SubDLProvider(Provider):
         log.debug("Downloading SubDL subtitle from %s", download_url)
 
         try:
-            response = self.session.get(download_url, timeout=30)
+            response = bounded_get(
+                self.session, download_url, domain=_DOMAIN, timeout=30
+            )
         except (RequestsConnectionError, Timeout) as e:
             log.warning(
                 "SubDL download unreachable at %s (%s)",

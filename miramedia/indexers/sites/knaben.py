@@ -83,6 +83,7 @@ class KnabenSite(BaseSite):
                 timeout=min(float(self.timeout), remaining),
             )
             response.raise_for_status()
+            self._require_tracker_origin(str(response.url), url)
             return response.json()
 
         try:

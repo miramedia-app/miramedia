@@ -1,11 +1,17 @@
 import logging
+from typing import Any
 
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
 )
-from miramedia.torrents.backends.sabnzbd_http import SabnzbdHttpClient
+from miramedia.torrents.backends.sabnzbd_http import (
+    SabnzbdApiError,
+    SabnzbdHttpClient,
+    SabnzbdNoJobError,
+)
+from miramedia.torrents.paths import torrent_title_path_component
 from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 log = logging.getLogger(__name__)
@@ -52,10 +58,12 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
         :param indexer_result: The indexer query result of the NZB file to download.
         :return: The torrent object with calculated hash and initial status.
         """
+        # SABnzbd names the job folder after this value.
+        job_name = torrent_title_path_component(indexer_result.title)
         try:
             # Add NZB to SABnzbd queue
             response = self.client.add_uri(
-                url=str(indexer_result.download_url), nzbname=indexer_result.title
+                url=str(indexer_result.download_url), nzbname=job_name
             )
             if not response["status"]:
                 raise RuntimeError(f"Failed to add NZB to SABnzbd: {response}")  # noqa: EM102, TRY003, TRY301
@@ -93,16 +101,32 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
 
     def remove_torrent(self, torrent: Torrent, delete_data: bool = False) -> None:
         """
-        Remove a torrent from SABnzbd.
+        Remove a torrent from the SABnzbd queue, or from its history.
 
         :param torrent: The torrent to remove.
-        :param delete_data: Whether to delete the downloaded files.
+        :param delete_data: Whether to delete the downloaded files. SABnzbd keeps
+            the files of a completed job.
+        :raises SabnzbdApiError: If SABnzbd refuses the delete or keeps the job.
         """
         try:
-            self.client.delete_job(nzo_id=torrent.hash, delete_files=delete_data)
+            try:
+                self.client.delete_job(nzo_id=torrent.hash, delete_files=delete_data)
+            except SabnzbdNoJobError:
+                # A job leaves the queue when its download ends.
+                self._remove_from_history(torrent.hash, delete_data)
         except Exception:
             log.exception("Failed to remove torrent %s", torrent.title)
             raise
+
+    def _remove_from_history(self, nzo_id: str, delete_data: bool) -> None:
+        self.client.delete_history_job(nzo_id=nzo_id, delete_files=delete_data)
+        slot = self._history_slot(nzo_id)
+        if slot is not None:
+            msg = (
+                f"SABnzbd kept job {nzo_id} (status {slot.get('status')!r}). "
+                "It can still be in post-processing."
+            )
+            raise SabnzbdApiError(msg)
 
     def pause_torrent(self, torrent: Torrent) -> None:
         """
@@ -141,8 +165,6 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
         queue = response["queue"]
         slots = queue.get("slots", [])
         slot = next((s for s in slots if s.get("nzo_id") == torrent.hash), None)
-        if slot is None and slots:
-            slot = slots[0]
 
         if slot is not None:
             mapped_status = self._map_status(slot.get("status", "Unknown"))
@@ -164,11 +186,14 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
             dl_speed = 0
         return mapped_status, progress, 0, 0, dl_speed
 
+    def _history_slot(self, nzo_id: str) -> dict[str, Any] | None:
+        response = self.client.history(nzo_ids=nzo_id)
+        slots = response.get("history", {}).get("slots", [])
+        return next((s for s in slots if s.get("nzo_id") == nzo_id), None)
+
     def _status_from_history(self, nzo_id: str) -> TorrentStatus:
         try:
-            response = self.client.history(nzo_ids=nzo_id)
-            slots = response.get("history", {}).get("slots", [])
-            slot = next((s for s in slots if s.get("nzo_id") == nzo_id), None)
+            slot = self._history_slot(nzo_id)
             if slot is None:
                 return TorrentStatus.unknown
             return self._map_status(slot.get("status", "Unknown"))

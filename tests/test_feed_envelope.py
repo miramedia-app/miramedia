@@ -1,15 +1,22 @@
 """Tests for feed envelope parsing from Torznab XML."""
 
+import re
+from collections.abc import Callable
 from datetime import UTC, datetime
-from urllib.parse import parse_qs, urlparse
+from io import BytesIO
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3 import HTTPResponse
 
+from miramedia.feeds import poller
 from miramedia.feeds.envelope import FeedTorznabParser
-from miramedia.feeds.redact import redact_download_url
-
-_SYNTH_USER = "synthetic_feed_user"
-_SYNTH_PASS = "synthetic_feed_pass"
+from miramedia.feeds.poller import FeedPoller, FeedPollResult
+from miramedia.feeds.redact import redact_download_url, redact_provider_guid
+from miramedia.indexers.models import IndexerSite
 
 _TORZNAB_FEED_XML = """\
 <?xml version="1.0" encoding="UTF-8"?>
@@ -48,92 +55,72 @@ def test_feed_envelope_preserves_guid_pubdate_infohash():
     assert envelopes[0].result.seeders == 42
 
 
-def test_redact_download_url_strips_apikey():
-    url = "http://tracker.example/torrent?apikey=secret123&passkey=abc"
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://host.example:8443/download/123/SECRET/file.torrent",
+        "https://host.example:8443/rss/SECRET",
+        "https://host.example:8443/dl?torrent_pass=SECRET&id=1",
+        "https://host.example:8443/dl?apikey=SECRET",
+        "https://host.example:8443/dl;SECRET?id=1#SECRET",
+        "https://SECRET:SECRET@host.example:8443/dl",
+        "https://user@SECRET@host.example:8443/dl",
+    ],
+)
+def test_redact_download_url_keeps_only_origin_and_fingerprint(url: str):
     redacted = redact_download_url(url)
-    assert "secret123" not in redacted
-    assert "abc" not in redacted or "<redacted>" in redacted
-    assert "apikey" in redacted
+    assert re.fullmatch(r"https://host\.example:8443/sha256:[0-9a-f]{64}", redacted)
+
+
+def test_redact_download_url_separates_items_of_one_host():
+    urls = [
+        "http://host.example/dl/1/SECRET",
+        "http://host.example/dl/2/SECRET",
+        "http://host.example/dl?id=1",
+        "http://host.example/dl?id=2",
+    ]
+    assert len({redact_download_url(url) for url in urls}) == len(urls)
+
+
+def test_redact_download_url_ignores_changed_known_credentials():
+    first = "http://old_user:old_pass@host.example/dl?id=1&apikey=old"
+    second = "http://host.example/dl?id=1&apikey=new"
+    assert redact_download_url(first) == redact_download_url(second)
 
 
 @pytest.mark.parametrize(
-    ("url", "expected"),
+    "origin",
     [
-        (
-            f"http://{_SYNTH_USER}:{_SYNTH_PASS}@host.example/torrent?keep=1",
-            "http://host.example/torrent?keep=1",
-        ),
-        (
-            f"http://{_SYNTH_USER}@host.example/torrent",
-            "http://host.example/torrent",
-        ),
-        (
-            f"http://:{_SYNTH_PASS}@host.example/",
-            "http://host.example/",
-        ),
-        (
-            "http://user%40name:pass%40word@host.example/path?q=1",
-            "http://host.example/path?q=1",
-        ),
-        (
-            f"http://{_SYNTH_USER}@{_SYNTH_PASS}@host.example/path",
-            "http://host.example/path",
-        ),
-    ],
-    ids=[
-        "redact_userinfo_username_password",
-        "redact_userinfo_username_only",
-        "redact_userinfo_password_only",
-        "redact_userinfo_percent_encoded",
-        "redact_userinfo_multiple_delimiters",
+        "https://[::1]:8080",
+        "https://[2001:db8::1]",
+        "https://MixedCase.Host:8443",
+        "http://host:99999",
     ],
 )
-def test_redact_download_url_strips_url_userinfo(url: str, expected: str):
-    redacted = redact_download_url(url)
-    assert _SYNTH_USER not in redacted
-    assert _SYNTH_PASS not in redacted
-    assert "user%40name" not in redacted
-    assert "pass%40word" not in redacted
-    assert redacted == expected
+def test_redact_download_url_preserves_origin(origin: str):
+    redacted = redact_download_url(f"{origin}/path")
+    assert redacted.rpartition("/")[0] == origin
 
 
-def test_redact_download_url_userinfo_and_sensitive_query():
-    url = (
-        f"http://{_SYNTH_USER}:{_SYNTH_PASS}@host.example/dl"
-        f"?apikey=secret123&keep=visible"
-    )
-    redacted = redact_download_url(url)
-    assert _SYNTH_USER not in redacted
-    assert _SYNTH_PASS not in redacted
-    assert "secret123" not in redacted
-    parsed = urlparse(redacted)
-    assert parsed.netloc == "host.example"
-    assert parse_qs(parsed.query) == {"apikey": ["<redacted>"], "keep": ["visible"]}
+@pytest.mark.parametrize(
+    "guid",
+    [
+        "https://host.example/dl/1/SECRET",
+        "HTTPS://host.example/dl?passkey=SECRET",
+        "host.example/dl/SECRET",
+        "https%3A%2F%2Fhost.example%2FSECRET",
+        "magnet:?xt=urn:btih:abc&tr=http://host.example/SECRET/announce",
+    ],
+)
+def test_redact_provider_guid_fingerprints_urls(guid: str):
+    redacted = redact_provider_guid(guid)
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", redacted)
+    assert redact_provider_guid(guid) == redacted
+    assert redact_provider_guid(f"{guid}2") != redacted
 
 
-def test_redact_download_url_preserves_ipv6_with_port():
-    url = "https://[::1]:8080/path"
-    assert redact_download_url(url) == url
-
-
-def test_redact_download_url_preserves_ipv6_without_port():
-    url = "https://[::1]/path"
-    assert redact_download_url(url) == url
-
-
-def test_redact_download_url_preserves_mixed_case_host_and_port():
-    url = "https://MixedCase.Host:8443/foo"
-    assert redact_download_url(url) == url
-
-
-def test_redact_download_url_no_userinfo_unchanged_authority():
-    url = "http://tracker.example:8080/torrent"
-    assert redact_download_url(url) == url
-
-
-def test_redact_download_url_strips_userinfo_from_bracketed_ipv6():
-    url = "http://user:pass@[2001:db8::1]:443/foo"
-    assert redact_download_url(url) == "http://[2001:db8::1]:443/foo"
+def test_redact_provider_guid_keeps_opaque_id():
+    assert redact_provider_guid("abc-guid-123") == "abc-guid-123"
 
 
 def test_redact_download_url_empty_input():
@@ -150,11 +137,6 @@ def test_redact_download_url_missing_host():
 
 def test_redact_download_url_unmatched_brackets():
     assert redact_download_url("http://[") == "<redacted>"
-
-
-def test_redact_download_url_invalid_port_text_unchanged():
-    url = "http://host:99999/path"
-    assert redact_download_url(url) == url
 
 
 def test_redact_download_url_magnet_unchanged_policy():
@@ -175,3 +157,199 @@ def test_future_pubdate_clamped():
     envelope = parser.process_feed_search_result(xml)[0]
     assert envelope.pub_date is not None
     assert envelope.pub_date <= datetime.now(UTC)
+
+
+class _CountingBody(BytesIO):
+    """Response body that records how many bytes the client took."""
+
+    taken = 0
+
+    def read(self, amount: int | None = -1, /) -> bytes:
+        chunk = super().read(amount)
+        self.taken += len(chunk)
+        return chunk
+
+
+class _FeedServer:
+    """Answers at the transport layer, so the real redirect code of requests runs."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, tuple[int, dict[str, str], bytes]] = {}
+        self.requests: list[requests.PreparedRequest] = []
+        self.bodies: list[_CountingBody] = []
+
+    def send(
+        self, adapter: HTTPAdapter, request: requests.PreparedRequest, **_kwargs: object
+    ) -> requests.Response:
+        self.requests.append(request)
+        assert request.url is not None
+        status, headers, content = self.answers[request.url.partition("?")[0]]
+        body = _CountingBody(content)
+        self.bodies.append(body)
+        raw = HTTPResponse(
+            body=body, status=status, headers=headers, preload_content=False
+        )
+        return adapter.build_response(request, raw)
+
+
+@pytest.fixture
+def feed_server(monkeypatch: pytest.MonkeyPatch) -> _FeedServer:
+    server = _FeedServer()
+    monkeypatch.setattr(
+        HTTPAdapter,
+        "send",
+        lambda adapter, request, **kwargs: server.send(adapter, request, **kwargs),
+    )
+    source = SimpleNamespace(url="http://feed.example", api_key="SECRET")
+    monkeypatch.setattr(
+        poller,
+        "MiraMediaConfig",
+        lambda: SimpleNamespace(
+            indexers=SimpleNamespace(jackett=source, prowlarr=source, timeout_seconds=5)
+        ),
+    )
+    return server
+
+
+_JACKETT_URL = "http://feed.example/api/v2.0/indexers/idx/results/torznab/api"
+_PROWLARR_URL = "http://feed.example/api/v1/indexer/7/newznab"
+_PROWLARR_LIST_URL = "http://feed.example/api/v1/indexer"
+
+
+def _poll_site() -> FeedPollResult:
+    return FeedPoller().poll_torznab_site(
+        IndexerSite(
+            id=uuid4(),
+            url=_JACKETT_URL,
+            api_key="SECRET",
+            categories_movies="2000",
+            categories_tv="5000",
+        )
+    )
+
+
+_POLLS = pytest.mark.parametrize(
+    ("url", "poll"),
+    [
+        (_JACKETT_URL, lambda: FeedPoller().poll_jackett("idx")),
+        (_PROWLARR_URL, lambda: FeedPoller().poll_prowlarr(7)),
+        (_JACKETT_URL, _poll_site),
+    ],
+    ids=["jackett", "prowlarr", "torznab"],
+)
+
+
+@_POLLS
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://evil.example/feed?apikey=SECRET",
+        "//evil.example/feed",
+        "http://feed.example:8081/feed",
+    ],
+)
+def test_poll_refuses_redirect_to_another_origin(
+    feed_server: _FeedServer,
+    url: str,
+    poll: Callable[[], FeedPollResult],
+    location: str,
+):
+    feed_server.answers = {
+        url: (302, {"Location": location}, b""),
+        "http://evil.example/feed": (200, {}, _TORZNAB_FEED_XML.encode()),
+        "http://feed.example:8081/feed": (200, {}, _TORZNAB_FEED_XML.encode()),
+    }
+
+    result = poll()
+
+    assert len(feed_server.requests) == 1
+    assert result.envelopes == []
+    assert result.http_error
+    assert "SECRET" not in result.http_error
+
+
+@_POLLS
+@pytest.mark.parametrize(
+    "target", ["http://feed.example/moved", "https://feed.example/moved"]
+)
+def test_poll_follows_redirect_on_the_same_host(
+    feed_server: _FeedServer,
+    url: str,
+    poll: Callable[[], FeedPollResult],
+    target: str,
+):
+    feed_server.answers = {
+        url: (302, {"Location": target}, b""),
+        target: (200, {}, _TORZNAB_FEED_XML.encode()),
+    }
+
+    result = poll()
+
+    assert result.http_error is None
+    assert [e.provider_guid for e in result.envelopes] == ["abc-guid-123"]
+
+
+@_POLLS
+def test_poll_refuses_body_above_limit(
+    feed_server: _FeedServer,
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    poll: Callable[[], FeedPollResult],
+):
+    body = _TORZNAB_FEED_XML.encode()
+    feed_server.answers = {url: (200, {}, body)}
+    monkeypatch.setattr(poller, "_MAX_FEED_BYTES", len(body), raising=False)
+    assert len(poll().envelopes) == 1
+
+    monkeypatch.setattr(poller, "_MAX_FEED_BYTES", len(body) - 1, raising=False)
+    result = poll()
+
+    assert result.envelopes == []
+    assert result.http_error
+
+
+def test_poll_stops_reading_a_large_body(feed_server: _FeedServer):
+    size = 40 * 1024 * 1024
+    feed_server.answers = {_JACKETT_URL: (200, {}, bytes(size))}
+
+    result = FeedPoller().poll_jackett("idx")
+
+    assert result.http_error
+    assert 0 < feed_server.bodies[0].taken < size
+
+
+def test_poll_does_not_read_the_body_of_a_redirect(feed_server: _FeedServer):
+    feed_server.answers = {
+        _JACKETT_URL: (302, {"Location": "/moved"}, bytes(1024 * 1024)),
+        "http://feed.example/moved": (404, {}, b""),
+    }
+
+    result = FeedPoller().poll_jackett("idx")
+
+    assert result.http_error == "HTTP 404"
+    assert feed_server.bodies[0].taken == 0
+
+
+def test_poll_parse_error_does_not_repeat_feed_content(feed_server: _FeedServer):
+    body = b'<!DOCTYPE rss SYSTEM "feed.dtd"><rss>&SECRET;</rss>'
+    feed_server.answers = {_JACKETT_URL: (200, {}, body)}
+
+    result = FeedPoller().poll_jackett("idx")
+
+    assert result.parse_error
+    assert "SECRET" not in result.parse_error
+
+
+def test_prowlarr_indexer_list_does_not_send_key_to_another_origin(
+    feed_server: _FeedServer,
+):
+    listing = b'[{"id": 7, "name": "idx"}]'
+    feed_server.answers = {
+        _PROWLARR_LIST_URL: (302, {"Location": "http://evil.example/list"}, b""),
+        "http://evil.example/list": (200, {}, listing),
+    }
+    assert poller.prowlarr_feed_indexer_ids() == []
+    assert len(feed_server.requests) == 1
+
+    feed_server.answers = {_PROWLARR_LIST_URL: (200, {}, listing)}
+    assert poller.prowlarr_feed_indexer_ids() == [(7, "idx")]

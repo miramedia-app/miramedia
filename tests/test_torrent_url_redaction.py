@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import socket
+import traceback
+from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents import fetch, inspection
@@ -14,6 +18,7 @@ from miramedia.torrents.fetch import (
     _MAGNET_URL_REDACTED,
     _TORRENT_URL_REDACTED,
     _fetch_torrent_payload,
+    _guarded_fetch_torrent_bytes,
     _redact_torrent_url,
     follow_redirects_to_final_torrent_url,
 )
@@ -32,16 +37,21 @@ _MAGNET = (
     [
         (
             f"https://user:{_PASSKEY}@tracker.example:8080/path/file.torrent?passkey={_PASSKEY}#frag",
-            "https://tracker.example:8080/path/file.torrent",
+            "https://tracker.example:8080/<redacted>",
         ),
         (
             f"http://tracker.example/file.torrent?passkey={_PASSKEY}",
-            "http://tracker.example/file.torrent",
+            "http://tracker.example/<redacted>",
         ),
         (
             f"https://tracker.example/file.torrent#secret={_PASSKEY}",
-            "https://tracker.example/file.torrent",
+            "https://tracker.example/<redacted>",
         ),
+        (
+            f"https://tracker.example/{_PASSKEY}/file.torrent",
+            "https://tracker.example/<redacted>",
+        ),
+        (f"https://tracker.example:{_PASSKEY}/", _TORRENT_URL_REDACTED),
         ("", _TORRENT_URL_REDACTED),
         ("not-a-url", _TORRENT_URL_REDACTED),
         (_MAGNET, f"magnet:?xt=urn:btih:{_INFO_HASH}"),
@@ -75,28 +85,77 @@ def _stub_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", _addrinfo_public)
 
 
-def test_fetch_torrent_payload_logs_redacted_url_on_failure(
+_PATH_PASSKEY_URL = f"https://tracker.example/{_PASSKEY}/file.torrent"
+
+
+def _error_response(url: str, **_kwargs: object) -> requests.Response:
+    response = requests.Response()
+    response.status_code = 404
+    response.url = url
+    response.raw = io.BytesIO()
+    return response
+
+
+def _connection_error(url: str, **_kwargs: object) -> requests.Response:
+    msg = f"Max retries exceeded with url: {url}"
+    raise requests.ConnectionError(msg)
+
+
+@pytest.mark.parametrize("fake_get", [_error_response, _connection_error])
+def test_fetch_torrent_payload_logs_no_passkey_on_failure(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
+    fake_get: Callable[..., requests.Response],
 ) -> None:
-    monkeypatch.setattr(
-        fetch,
-        "_guarded_fetch_torrent_bytes",
-        lambda *_a, **_k: (_ for _ in ()).throw(ValueError("blocked")),
-    )
+    monkeypatch.setattr(fetch.requests, "get", fake_get)
 
     with caplog.at_level(logging.DEBUG, logger="miramedia.torrents.fetch"):
-        assert (
-            _fetch_torrent_payload(
-                f"http://tracker.example/file.torrent?passkey={_PASSKEY}",
-                "Safe.Title",
-            )
-            is None
+        assert _fetch_torrent_payload(_PATH_PASSKEY_URL, "Safe.Title") is None
+
+    assert _PASSKEY not in caplog.text
+    assert "https://tracker.example/<redacted>" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("fake_get", "error"),
+    [
+        (_error_response, requests.HTTPError),
+        (_connection_error, requests.ConnectionError),
+    ],
+)
+def test_guarded_fetch_error_traceback_has_no_passkey(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_get: Callable[..., requests.Response],
+    error: type[Exception],
+) -> None:
+    """Callers log this error with its traceback."""
+    monkeypatch.setattr(fetch.requests, "get", fake_get)
+
+    with pytest.raises(error) as caught:
+        _guarded_fetch_torrent_bytes(_PATH_PASSKEY_URL, timeout=1)
+
+    assert _PASSKEY not in "".join(traceback.format_exception(caught.value))
+
+
+@pytest.mark.parametrize("fake_get", [_error_response, _connection_error])
+def test_follow_redirects_error_has_no_passkey(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_get: Callable[..., requests.Response],
+) -> None:
+    session = requests.Session()
+    monkeypatch.setattr(session, "get", fake_get)
+
+    with (
+        caplog.at_level(logging.DEBUG, logger="miramedia.torrents.fetch"),
+        pytest.raises(RuntimeError) as caught,
+    ):
+        follow_redirects_to_final_torrent_url(
+            _PATH_PASSKEY_URL, session=session, timeout=1
         )
 
-    combined = caplog.text
-    assert _PASSKEY not in combined
-    assert "http://tracker.example/file.torrent" in combined
+    assert _PASSKEY not in caplog.text
+    assert _PASSKEY not in "".join(traceback.format_exception(caught.value))
 
 
 def test_get_torrent_hash_logs_redacted_magnet(
@@ -200,7 +259,7 @@ def test_follow_redirects_logs_redacted_target(
             self.status_code = 302
             self.headers = {
                 "Location": (
-                    f"http://tracker.example/next.torrent?passkey={_PASSKEY}#frag"
+                    f"http://next.example/{_PASSKEY}/next.torrent?passkey={_PASSKEY}#frag"
                 )
             }
             self.closed = False
@@ -231,4 +290,4 @@ def test_follow_redirects_logs_redacted_target(
 
     combined = caplog.text
     assert _PASSKEY not in combined
-    assert "http://tracker.example/next.torrent" in combined
+    assert "http://next.example/<redacted>" in combined

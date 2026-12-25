@@ -14,7 +14,7 @@ from urllib3.util.retry import Retry
 
 import miramedia.metadata.utils
 from miramedia.config import MiraMediaConfig
-from miramedia.exceptions import MetadataProviderUnavailableError
+from miramedia.exceptions import MetadataProviderUnavailableError, NotFoundError
 from miramedia.indexers.query_text import clean_alternative_titles
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
 from miramedia.metadata.cache import cached, metadata_cache_namespace
@@ -879,6 +879,10 @@ class NativeMetadataProvider(AbstractMetadataProvider):
             raise ValueError(msg)
         data = self._cinemeta_get(f"/meta/movie/{movie_id}.json")
         meta = data.get("meta") or {}
+        name = meta.get("name")
+        if not name:
+            msg = f"Cinemeta has no movie data for {movie_id}"
+            raise NotFoundError(msg)
 
         year_val = _parse_cinemeta_year(meta.get("year"))
 
@@ -898,7 +902,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
 
         return Movie(
             external_id=movie_id,
-            name=meta.get("name") or "Unknown",
+            name=name,
             overview=meta.get("description") or "",
             year=year_val,
             release_date=miramedia.metadata.utils.parse_iso_date(meta.get("released")),

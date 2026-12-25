@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 
 import requests
@@ -46,6 +47,8 @@ def _log_safe_origin(url: str) -> str:
 # waits for the backend instead of resetting the socket into a 500.
 _TEST_CF_SOLVE_TIMEOUT_SECONDS = 180.0
 
+_FOREIGN_REDIRECT_MESSAGE = "Redirected to a domain that is not a configured mirror"
+
 
 async def run_site_test(
     site: IndexerSiteRead,
@@ -84,14 +87,13 @@ async def run_site_test(
     # back to the class default for any pre-seed row), so a connectivity test
     # reflects exactly the mirrors the live search will try.
     probe_urls: list[str] = [site.url]
-    if site.site_type != "torznab" and site_cls is not None:
-        mirrors = (
-            getattr(site, "available_urls", None)
-            or getattr(site_cls, "available_urls", None)
-            or []
-        )
+    tracker = site_cls() if site_cls is not None else None
+    if tracker is not None:
+        tracker.url = site.url
+        if available_urls := getattr(site, "available_urls", None):
+            tracker.mirror_urls = available_urls
         seen = {site.url.rstrip("/")}
-        for mirror in mirrors:
+        for mirror in tracker.mirror_urls:
             normalized = mirror.rstrip("/")
             if normalized and normalized not in seen:
                 seen.add(normalized)
@@ -146,6 +148,18 @@ async def run_site_test(
                 )
                 last_error_message = "Connection failed — check the URL"
                 continue
+
+            if tracker is not None:
+                try:
+                    tracker._require_tracker_origin(response.url, base_url)
+                except RuntimeError:
+                    log.warning(
+                        "Indexer test %s (%s): mirror redirects to another domain",
+                        site.name,
+                        base_url,
+                    )
+                    last_error_message = _FOREIGN_REDIRECT_MESSAGE
+                    continue
 
             cf = is_cloudflare_challenge(response)
             if idx == 0:
@@ -238,12 +252,27 @@ async def run_site_test(
             # Drive a genuine solve on the first challenged mirror, bounded so
             # the request finishes before the dev proxy's timeout (see
             # _TEST_CF_SOLVE_TIMEOUT_SECONDS). The frontend streams progress
-            # over SSE and shows the live phase, then the real pass/fail.
-            target = challenged_urls[0]
-            session = await asyncio.to_thread(
-                bypass.solve, target, _TEST_CF_SOLVE_TIMEOUT_SECONDS, progress
+            # over SSE and shows the live phase, then the real pass/fail. Only a
+            # page from another domain moves on to the next mirror.
+            deadline = time.monotonic() + _TEST_CF_SOLVE_TIMEOUT_SECONDS
+            failure = (
+                f"Connection failed — couldn't clear {site.name}'s Cloudflare challenge"
             )
-            if session:
+            for target in challenged_urls:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                page = await asyncio.to_thread(
+                    bypass.solve, target, remaining, progress
+                )
+                if page is None:
+                    break
+                if tracker is not None and page.final_url:
+                    try:
+                        tracker._require_tracker_origin(page.final_url, target)
+                    except RuntimeError:
+                        failure = _FOREIGN_REDIRECT_MESSAGE
+                        continue
                 log.info(
                     "Indexer test %s (%s): OK via fresh CF bypass",
                     site.name,
@@ -257,14 +286,14 @@ async def run_site_test(
                 )
             log.warning(
                 "Indexer test %s (%s): FAILED — Cloudflare bypass returned no "
-                "session within %.0fs",
+                "usable page within %.0fs",
                 site.name,
-                log_url or target,
+                log_url or challenged_urls[0],
                 _TEST_CF_SOLVE_TIMEOUT_SECONDS,
             )
             return IndexerSiteTestResult(
                 success=False,
-                message=f"Connection failed — couldn't clear {site.name}'s Cloudflare challenge",
+                message=failure,
                 cloudflare_detected=True,
                 cloudflare_solved=False,
             )

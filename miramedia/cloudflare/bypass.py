@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     import requests as req
 
     from miramedia.cloudflare.config import CloudflareConfig
-    from miramedia.cloudflare.solvers import CloudflareSolver
+    from miramedia.cloudflare.solvers import CloudflareSolver, SolveResult
 
 log = logging.getLogger(__name__)
 
@@ -842,7 +842,8 @@ class CloudflareBypass:
         # domain or a different path than the solved URL.
         from nodriver import cdp as _cdp
 
-        domain_suffix = domain.lstrip(".").lower()
+        # Cookies carry no port; ``domain`` does when the URL has one.
+        domain_suffix = domain.lstrip(".").lower().partition(":")[0]
         total = 0
         # cf_clearance lands a beat after the challenge interstitial clears,
         # so poll rather than read once and race the Set-Cookie. Break the
@@ -896,13 +897,16 @@ class CloudflareBypass:
 
         if not cookie_dict:
             try:
-                cookie_str = await asyncio.wait_for(
-                    page.evaluate("document.cookie"), timeout=8
+                values = await asyncio.wait_for(
+                    self._evaluate_strings(
+                        page, "[location.hostname, document.cookie]"
+                    ),
+                    timeout=8,
                 )
-                # nodriver returns ExceptionDetails (not a str) when the JS
-                # eval errors on a slow/busy page — guard before .split.
-                if isinstance(cookie_str, str) and cookie_str:
-                    for part in cookie_str.split(";"):
+                # These cookies belong to the page on screen, which a redirect
+                # can move to another host.
+                if values and self._cookie_domain_matches(values[0], domain_suffix):
+                    for part in values[1].split(";"):
                         part = part.strip()
                         if "=" in part:
                             k, v = part.split("=", 1)
@@ -1565,9 +1569,10 @@ class CloudflareBypass:
         url: str,
         timeout: float | None = None,
         progress: ProgressCb | None = None,
-    ) -> str | None:
+    ) -> SolveResult | None:
         """Solve any Cloudflare challenge on ``url`` with the long-lived bypass
-        browser and return the resulting page HTML (or None).
+        browser and return the resulting page (or None when it has no HTML).
+        ``final_url`` of the result is the address of the page after redirects.
 
         ``progress`` is an optional sink for human-readable phase messages
         ("Navigating…", "Solving Turnstile…", "Challenge cleared"). It's called
@@ -1672,10 +1677,12 @@ class CloudflareBypass:
             self._external_solver = get_solver(self.config)
         return self._external_solver
 
-    def _solve_via_external(self, url: str, progress: ProgressCb | None) -> str | None:
+    def _solve_via_external(
+        self, url: str, progress: ProgressCb | None
+    ) -> SolveResult | None:
         """Run an external HTTP solver and fold its cookies into the shared
         cache so curl_cffi can ride them next time (when the backend exposes
-        them). Returns the page HTML, or None on any failure."""
+        them). Returns the page, or None on any failure."""
         safe_url = _bypass_log_url(url)
         try:
             solver = self._get_external_solver()
@@ -1700,7 +1707,7 @@ class CloudflareBypass:
                 )
             except Exception:
                 log.debug("External solver cache write failed", exc_info=True)
-        return res.html
+        return res if res.html else None
 
     def _get_fetch_semaphore(self) -> asyncio.Semaphore:
         """Concurrency cap for chromium tabs.
@@ -1826,7 +1833,7 @@ class CloudflareBypass:
         url: str,
         timeout: float,  # noqa: ASYNC109 — forwarded to asyncio.wait_for
         progress: ProgressCb | None = None,
-    ) -> str | None:
+    ) -> SolveResult | None:
         if not CloudflareBypass._check_nodriver():
             return None
         # Outer cap: process-wide chromium-op budget (NAS-tunable via env).
@@ -1895,7 +1902,9 @@ class CloudflareBypass:
 
     async def _async_solve_locked(
         self, url: str, progress: ProgressCb | None = None
-    ) -> str | None:
+    ) -> SolveResult | None:
+        from miramedia.cloudflare.solvers import SolveResult
+
         safe_url = _bypass_log_url(url)
         domain = self._domain_of(url)
         page = await self._navigate_with_recycle(url, progress)
@@ -1935,8 +1944,10 @@ class CloudflareBypass:
             except Exception:
                 log.debug("Cookie harvest after solve failed", exc_info=True)
             try:
-                html = await asyncio.wait_for(
-                    page.evaluate("document.documentElement.outerHTML"),
+                values = await asyncio.wait_for(
+                    self._evaluate_strings(
+                        page, "[location.href, document.documentElement.outerHTML]"
+                    ),
                     timeout=30,
                 )
             except Exception as exc:
@@ -1946,8 +1957,9 @@ class CloudflareBypass:
                     type(exc).__name__,
                 )
                 return None
-            if not isinstance(html, str):
+            if values is None:
                 return None
+            final_url, html = values
             if self._is_blank_body(html):
                 # Challenge cleared but the page rendered an empty <body> — the
                 # site served nothing (blocked/parked for this IP or region;
@@ -1961,9 +1973,23 @@ class CloudflareBypass:
                     safe_url,
                 )
                 return None
-            return html
+            return SolveResult(html=html, final_url=final_url)
         finally:
             await self._close_tab(page)
+
+    @staticmethod
+    async def _evaluate_strings(page, expression: str) -> list[str] | None:  # noqa: ANN001
+        """Evaluate a JS array of strings in one call, so all values come from
+        one page. Read as an array on purpose: the page can replace
+        ``JSON.stringify`` and forge its output.
+        """
+        items = await page.evaluate(expression)
+        if not isinstance(items, list):
+            return None
+        values = [item.get("value") for item in items if isinstance(item, dict)]
+        if len(values) != len(items) or not all(isinstance(v, str) for v in values):
+            return None
+        return values
 
     @staticmethod
     def _is_blank_body(html: str) -> bool:

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
+from urllib.parse import urljoin
 from xml.etree.ElementTree import ParseError
 
 import requests
@@ -18,6 +20,7 @@ from miramedia.xml_safety import XmlEntitiesForbiddenError
 log = logging.getLogger(__name__)
 
 _FEED_RESULT_LIMIT = 500
+_MAX_FEED_BYTES = 32 * 1024 * 1024
 _PARSER = FeedTorznabParser()
 
 
@@ -28,8 +31,49 @@ class FeedPollResult:
     parse_error: str | None = None
 
 
-def _is_retryable_status(status: int) -> bool:
-    return status == 429 or status >= 500
+class FeedRedirectRefusedError(requests.RequestException):
+    """The feed redirected to another origin."""
+
+
+class FeedTooLargeError(requests.RequestException):
+    """The feed body is above the size limit."""
+
+
+class _FeedSession(requests.Session):
+    """Follows redirects only where requests itself would keep credentials."""
+
+    def get_redirect_target(self, resp: requests.Response) -> str | None:
+        target = super().get_redirect_target(resp)
+        if target is None:
+            return None
+        # requests reads a redirect body in full, without a limit, unless closed.
+        resp.close()
+        if self.should_strip_auth(resp.url, urljoin(resp.url, target)):
+            raise FeedRedirectRefusedError
+        return target
+
+
+def _fetch(
+    url: str,
+    *,
+    params: dict[str, str | int] | None = None,
+    headers: dict[str, str] | None,
+    timeout: int,
+) -> tuple[int, bytes]:
+    """Return the status, and the size-limited body of a 200 answer."""
+    with (
+        _FeedSession() as session,
+        session.get(
+            url, params=params, headers=headers, timeout=timeout, stream=True
+        ) as response,
+    ):
+        body = bytearray()
+        if response.status_code == 200:
+            for chunk in response.iter_content(chunk_size=1 << 16):
+                body += chunk
+                if len(body) > _MAX_FEED_BYTES:
+                    raise FeedTooLargeError
+        return response.status_code, bytes(body)
 
 
 class FeedPoller:
@@ -87,31 +131,23 @@ class FeedPoller:
         timeout: int,
     ) -> FeedPollResult:
         try:
-            with requests.Session() as session:
-                response = session.get(
-                    url, params=params, headers=headers, timeout=timeout
-                )
+            status, body = _fetch(url, params=params, headers=headers, timeout=timeout)
         except requests.RequestException as exc:
             return FeedPollResult(
                 envelopes=[],
                 http_error=f"{type(exc).__name__}",
             )
-        if response.status_code != 200:
-            if _is_retryable_status(response.status_code):
-                return FeedPollResult(
-                    envelopes=[],
-                    http_error=f"HTTP {response.status_code}",
-                )
+        if status != 200:
             return FeedPollResult(
                 envelopes=[],
-                http_error=f"HTTP {response.status_code}",
+                http_error=f"HTTP {status}",
             )
         try:
-            envelopes = _PARSER.process_feed_search_result(response.content)
+            envelopes = _PARSER.process_feed_search_result(body)
         except (ParseError, XmlEntitiesForbiddenError) as exc:
             return FeedPollResult(
                 envelopes=[],
-                parse_error=str(exc),
+                parse_error=type(exc).__name__,
             )
         return FeedPollResult(envelopes=envelopes)
 
@@ -127,15 +163,15 @@ def prowlarr_feed_indexer_ids() -> list[tuple[int, str]]:
     headers = {"X-Api-Key": cfg.api_key}
     timeout = MiraMediaConfig().indexers.timeout_seconds
     try:
-        with requests.Session() as session:
-            response = session.get(url, headers=headers, timeout=timeout)
-        if response.status_code != 200:
-            log.warning("Prowlarr indexer list failed: HTTP %s", response.status_code)
+        status, body = _fetch(url, headers=headers, timeout=timeout)
+        if status != 200:
+            log.warning("Prowlarr indexer list failed: HTTP %s", status)
             return []
-        indexers = response.json()
+        indexers = json.loads(body)
         return [(int(i["id"]), i.get("name", str(i["id"]))) for i in indexers]
-    except Exception:
-        log.exception("Prowlarr indexer list failed")
+    except Exception as exc:
+        # The message or traceback can hold the configured URL with its userinfo.
+        log.warning("Prowlarr indexer list failed: %s", type(exc).__name__)
         return []
 
 

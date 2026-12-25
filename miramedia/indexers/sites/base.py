@@ -24,7 +24,7 @@ _DETAIL_FETCH_WORKERS = 3
 _MIN_MIRROR_BUDGET_SECONDS = 5.0
 
 if TYPE_CHECKING:
-    from miramedia.cloudflare import CloudflareBypass
+    from miramedia.cloudflare import CloudflareBypass, CloudflareSession
     from miramedia.movies.schemas import Movie
     from miramedia.shows.schemas import Show
 
@@ -53,6 +53,28 @@ def _log_safe_url(url: str) -> str:
         return "<redacted-url>"
     else:
         return f"{parsed.scheme}://{host}"
+
+
+def _tracker_origin(url: str) -> str:
+    """Drop the parts that do not name the tracker: scheme, ``www.``, and path."""
+    authority = url.lower().partition("://")[2].partition("/")[0]
+    return f"https://{authority.removeprefix('www.')}"
+
+
+def _session_cookies_for(session: CloudflareSession, url: str) -> dict[str, str]:
+    """Cookies of ``session`` that belong to the host of ``url``.
+
+    One session serves every mirror, so its jar also holds cookies of other hosts.
+    """
+    from miramedia.cloudflare.bypass import CloudflareBypass
+
+    host = urlparse(url).hostname or ""
+    return {
+        cookie.name: cookie.value
+        for cookie in session.cookies.jar
+        if cookie.value is not None
+        and CloudflareBypass._cookie_domain_matches(cookie.domain, host)
+    }
 
 
 @lru_cache(maxsize=1)
@@ -311,6 +333,22 @@ class BaseSite(ABC):
     def mirror_urls(self, value: list[str]) -> None:
         self._mirror_urls_override = list(value)
 
+    def _require_tracker_origin(self, final_url: str, requested_url: str) -> None:
+        """Raise when a redirect leads outside this tracker's own mirrors.
+
+        The one origin rule for every fetch path and site. The ``www.`` form of
+        a mirror is the same tracker, and an ``https://`` request never accepts
+        a plain HTTP answer.
+        """
+        secure = final_url.startswith("https://") or (
+            final_url.startswith("http://") and requested_url.startswith("http://")
+        )
+        if not secure or not is_allowed_mirror_origin(
+            _tracker_origin(final_url), map(_tracker_origin, self._mirror_list())
+        ):
+            msg = f"{self.name}: redirected to an unconfigured origin"
+            raise RuntimeError(msg)
+
     def _fetch(
         self,
         url: str,
@@ -340,7 +378,9 @@ class BaseSite(ABC):
             # cf_clearance cookie when one exists (no chromium) and returns the
             # page directly. On a fresh challenge (no cookie yet, or expired) it
             # returns None — it only DETECTS the challenge, it doesn't solve.
-            html = self._fetch_via_cloudflare_session(full_url)
+            html = self._fetch_via_cloudflare_session(
+                full_url, tracker_only=allowed_origins is not None
+            )
             if html is not None:
                 return html
 
@@ -351,9 +391,11 @@ class BaseSite(ABC):
             if self.bypass:
                 # No timeout passed — the bypass uses the Cloudflare config
                 # (solve_timeout for the whole op, page_load for navigation).
-                html = self.bypass.solve(full_url)
-                if html:
-                    return html
+                page = self.bypass.solve(full_url)
+                if page and page.html:
+                    if allowed_origins is not None and page.final_url:
+                        self._require_tracker_origin(page.final_url, full_url)
+                    return page.html
 
             safe_url = _log_safe_url(full_url)
             msg = (
@@ -372,21 +414,20 @@ class BaseSite(ABC):
         )
         response.raise_for_status()
         if allowed_origins is not None:
-            final = urlparse(str(response.url))
-            final_origin = f"{final.scheme}://{final.netloc}"
-            if not is_allowed_mirror_origin(final_origin, allowed_origins):
-                msg = f"{self.name}: redirected to an unconfigured origin"
-                raise RuntimeError(msg)
+            self._require_tracker_origin(str(response.url), url)
         return response.text
 
-    def _fetch_via_cloudflare_session(self, url: str) -> str | None:
+    def _fetch_via_cloudflare_session(
+        self, url: str, *, tracker_only: bool = False
+    ) -> str | None:
         """Fetch ``url`` through ``CloudflareSession`` (curl_cffi).
 
         Reuses any cached cf_clearance cookie + harvested User-Agent for the
         domain. It does NOT solve — on a fresh challenge it returns ``None`` so
         the caller drives the browser solve. Also returns ``None`` if the
         request errored or returned an HTTP error, so the caller never passes a
-        challenge/error page to the parser.
+        challenge/error page to the parser. ``tracker_only`` raises when the
+        answer came from outside the mirror list.
         """
         safe_url = _log_safe_url(url)
         try:
@@ -439,6 +480,10 @@ class BaseSite(ABC):
             )
             return None
 
+        # Before the challenge check, so that only a mirror can start a solve.
+        if tracker_only:
+            self._require_tracker_origin(response.url, url)
+
         if is_cloudflare_challenge(response):
             # First request to this domain (or the cached cookie expired): it's
             # behind a Cloudflare challenge. Hand off to the browser solve.
@@ -461,7 +506,7 @@ class BaseSite(ABC):
             try:
                 self.bypass.refresh_cache_from_cookies(
                     urlparse(url).netloc,
-                    dict(session.cookies.items()),
+                    _session_cookies_for(session, url),
                     session.headers.get("User-Agent"),
                 )
             except Exception:
@@ -483,6 +528,7 @@ class BaseSite(ABC):
             deadline=deadline if deadline is not None else indexer_fanout_deadline(),
         )
         response.raise_for_status()
+        self._require_tracker_origin(str(response.url), url)
         return response.json()
 
     @abstractmethod

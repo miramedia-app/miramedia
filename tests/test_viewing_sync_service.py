@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Self
@@ -890,6 +891,108 @@ async def test_poll_once_redacts_jellyfin_error_and_finishes_run() -> None:
     assert finish_kwargs["error_redacted"] is not None
     assert api_key not in finish_kwargs["error_redacted"]
     _assert_playback_mutators_unused(service)
+
+
+_CREDENTIAL_TEXTS = [
+    "Authorization: MediaBrowser Token=s3cret",
+    "Authorization: Bearer s3cret",
+    "{'Authorization': 'Bearer s3cret'}",
+    "Illegal header value b'MediaBrowser Token=\"first s3cret\\n\"'",
+    'Illegal header value b\'MediaBrowser Token="first"s3cret"\'',
+    'X-Emby-Token: "first s3cret"',
+    '{"api_key": "s3cret"}',
+    "GET /Items?api_key=s3cret&limit=1",
+    "rejected api_key=configured s3cret",
+]
+
+
+def _logged(caplog: pytest.LogCaptureFixture) -> str:
+    """Return everything a handler can write: messages, tracebacks, extra fields."""
+    return caplog.text + "".join(str(vars(record)) for record in caplog.records)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("credential_text", _CREDENTIAL_TEXTS)
+async def test_poll_once_stores_and_logs_no_part_of_a_credential(
+    credential_text: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = _service_with_playback_mocks()
+    service.repository.start_run = AsyncMock(return_value=MagicMock(id=uuid4()))
+    service.repository.finish_run = AsyncMock()
+    service.repository.load_media_catalog = AsyncMock(return_value=_empty_catalog())
+    _mock_user_cursors(service, {"jf-user": None})
+
+    with (
+        caplog.at_level(logging.DEBUG),
+        patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg,
+        patch.object(
+            service,
+            "_fetch_jellyfin_events",
+            side_effect=JellyfinError(
+                f"upstream failed\n{credential_text}\nretry later"
+            ),
+        ),
+    ):
+        _enabled_config(cfg, user_id=uuid4())
+        cfg.return_value.viewing_sync.jellyfin.api_key = "configured s3cret"
+        await service.poll_once()
+
+    stored = service.repository.finish_run.await_args.kwargs["error_redacted"]
+    assert "s3cret" not in stored
+    assert "s3cret" not in _logged(caplog)
+    assert stored.startswith("upstream failed\n")
+    assert stored.endswith("\nretry later")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fails_during_fetch", [False, True])
+async def test_poll_once_logs_unexpected_failure_without_credential(
+    fails_during_fetch: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    failure = RuntimeError("broken pipe\nAuthorization: MediaBrowser Token=s3cret")
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.list_users.return_value = [MagicMock(id="jf-user")]
+    client.iter_user_items.side_effect = failure
+    service = _service_with_playback_mocks()
+    service.repository.start_run = AsyncMock(return_value=MagicMock(id=uuid4()))
+    service.repository.finish_run = AsyncMock()
+    service.repository.load_media_catalog = AsyncMock(
+        return_value=_empty_catalog(),
+        side_effect=None if fails_during_fetch else failure,
+    )
+    _mock_user_cursors(service, {"jf-user": None})
+
+    with (
+        caplog.at_level(logging.DEBUG),
+        patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg,
+        patch(
+            "miramedia.viewing_sync.service.JellyfinClient",
+            return_value=client,
+        ),
+    ):
+        _enabled_config(cfg, user_id=uuid4())
+        await service.poll_once()
+
+    assert "s3cret" not in _logged(caplog)
+    assert "viewing_sync_poll_failed" in caplog.text
+    assert "RuntimeError: broken pipe" in caplog.text
+    assert service.repository.finish_run.await_args.kwargs["status"] == "error"
+
+
+@pytest.mark.anyio
+async def test_poll_once_logs_invalid_user_map_without_credential(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    service = _service_with_playback_mocks()
+
+    with patch("miramedia.viewing_sync.service.MiraMediaConfig") as cfg:
+        _enabled_config(cfg, user_id=uuid4(), user_map={"jf-user": "s3cret"})
+        cfg.return_value.viewing_sync.jellyfin.api_key = "s3cret"
+        assert await service.poll_once() is None
+
+    assert "s3cret" not in _logged(caplog)
+    assert "invalid MiraMedia user id" in _logged(caplog)
 
 
 @pytest.mark.anyio

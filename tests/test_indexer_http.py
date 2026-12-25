@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx2
 import pytest
+from curl_cffi.requests.cookies import Cookies
 
+from miramedia.cloudflare.bypass import CloudflareBypass
+from miramedia.cloudflare.config import CloudflareConfig
+from miramedia.cloudflare.session import CloudflareSession
+from miramedia.cloudflare.solvers import SolveResult
 from miramedia.indexers.http_retry import (
     MAX_RETRY_AFTER,
     IndexerDeadlineError,
@@ -18,6 +25,9 @@ from miramedia.indexers.http_retry import (
     parse_retry_after,
     should_fast_fail_response,
 )
+from miramedia.indexers.sites import get_preloaded_sites
+from miramedia.indexers.sites.eztv import EztvSite
+from miramedia.indexers.sites.uindex import UindexSite
 from miramedia.indexers.sites.x1337 import X1337Site
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "indexer_sites"
@@ -420,3 +430,352 @@ class TestX1337RetryMirrorIntegration:
         mirror_a_calls = [url for url in calls if url.startswith("https://mirror-a")]
         assert len(mirror_a_calls) == 1
         assert any(url.startswith("https://mirror-b") for url in calls)
+
+
+_FIRST = "https://first.example"
+_SECOND = "https://second.example"
+_FOREIGN = "https://parked.example"
+
+
+def _redirect(location: str) -> httpx2.Response:
+    return httpx2.Response(302, headers={"location": location})
+
+
+@pytest.fixture
+def serve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[Callable[[httpx2.Request], httpx2.Response]], None]:
+    """Route the shared indexer client to a local handler; redirects are real."""
+
+    def _serve(handler: Callable[[httpx2.Request], httpx2.Response]) -> None:
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(handler), follow_redirects=True
+        )
+        for module in ("base", "x1337"):
+            monkeypatch.setattr(
+                f"miramedia.indexers.sites.{module}._get_http_client", lambda: client
+            )
+
+    return _serve
+
+
+class TestJsonRedirectOrigin:
+    @staticmethod
+    def _titles(*mirrors: str) -> list[str]:
+        site = EztvSite()
+        site.url = mirrors[0]
+        site.mirror_urls = list(mirrors)
+        return [r.title for r in site.search("show", "tv")]
+
+    @staticmethod
+    def _rows(title: str) -> httpx2.Response:
+        return httpx2.Response(
+            200, json={"torrents": [{"title": title, "hash": "ab" * 20}]}
+        )
+
+    def test_answer_from_another_domain_moves_to_the_next_mirror(self, serve) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.host == "first.example":
+                return _redirect(f"{_FOREIGN}/api")
+            if request.url.host == "second.example":
+                return self._rows("Real Show")
+            return self._rows("Fake Show")
+
+        serve(handler)
+        assert self._titles(_FIRST, _SECOND) == ["Real Show"]
+
+    @pytest.mark.parametrize(
+        ("mirrors", "location"),
+        [
+            pytest.param((_FIRST, _SECOND), f"{_SECOND}/api", id="other-mirror"),
+            pytest.param((_FIRST,), "https://www.first.example/api", id="adds-www"),
+            pytest.param(
+                ("https://www.first.example",), f"{_FIRST}/api", id="drops-www"
+            ),
+            pytest.param(
+                ("http://first.example",), f"{_FIRST}/api", id="legacy-http-upgrade"
+            ),
+            pytest.param((f"{_FIRST}/eztv",), f"{_FIRST}/api", id="legacy-path"),
+        ],
+    )
+    def test_redirect_inside_the_tracker_still_works(
+        self, serve, mirrors: tuple[str, ...], location: str
+    ) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path.endswith("/api/get-torrents"):
+                return _redirect(location)
+            return self._rows("Real Show")
+
+        serve(handler)
+        assert self._titles(*mirrors) == ["Real Show"]
+
+    @pytest.mark.parametrize(
+        "location",
+        [
+            "http://first.example/api",
+            "https://first.example:8443/api",
+            "https://first.example.parked.example/api",
+            "https://sub.first.example/api",
+        ],
+    )
+    def test_lookalike_or_downgraded_origin_is_rejected(
+        self, serve, location: str
+    ) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path == "/api/get-torrents":
+                return _redirect(location)
+            return self._rows("Fake Show")
+
+        serve(handler)
+        assert self._titles(_FIRST) == []
+
+
+class TestX1337RedirectOrigin:
+    @staticmethod
+    def _site(*mirrors: str) -> X1337Site:
+        site = X1337Site(bypass=None, timeout=5)
+        site.url = mirrors[0]
+        site.mirror_urls = list(mirrors)
+        return site
+
+    def test_search_page_from_another_domain_moves_to_the_next_mirror(
+        self, serve
+    ) -> None:
+        detail_hosts: set[str] = set()
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path.startswith("/torrent/"):
+                detail_hosts.add(request.url.host)
+                return httpx2.Response(
+                    200, text=_load_fixture("x1337_detail_dated.html")
+                )
+            if request.url.host == "first.example":
+                return _redirect(f"{_FOREIGN}/")
+            return httpx2.Response(200, text=_load_fixture("x1337.html"))
+
+        serve(handler)
+        assert len(self._site(_FIRST, _SECOND).search("show", "tv")) == 3
+        assert detail_hosts == {"second.example"}
+
+    def test_trending_page_from_another_domain_gives_no_results(self, serve) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path.startswith("/torrent/"):
+                return httpx2.Response(
+                    200, text=_load_fixture("x1337_detail_dated.html")
+                )
+            if request.url.host == "parked.example":
+                return httpx2.Response(200, text=_load_fixture("x1337.html"))
+            if request.url.path.startswith("/top-100"):
+                return _redirect(f"{_FOREIGN}/")
+            return httpx2.Response(500)
+
+        serve(handler)
+        assert self._site(_FIRST).search("show", "tv") == []
+
+    def test_detail_page_from_another_domain_gives_no_magnet(self, serve) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.host == "parked.example":
+                return httpx2.Response(
+                    200, text=_load_fixture("x1337_detail_dated.html")
+                )
+            if request.url.path.startswith("/torrent/"):
+                return _redirect(f"{_FOREIGN}/")
+            return httpx2.Response(200, text=_load_fixture("x1337.html"))
+
+        serve(handler)
+        assert self._site(_FIRST).search("show", "tv") == []
+
+
+class _BrowserSession:
+    """Stands in for the curl_cffi session: ``url`` is the final address."""
+
+    def __init__(self, text: str, final_url: str | None = None) -> None:
+        self.text = text
+        self.final_url = final_url
+        self.cookies = Cookies()
+        self.headers: dict[str, str] = {}
+
+    def get(self, url: str, **_kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(
+            url=self.final_url or url, text=self.text, status_code=200, headers={}
+        )
+
+
+class TestCloudflareSessionRedirectOrigin:
+    @pytest.mark.parametrize(
+        ("final_url", "found"), [(None, True), (f"{_FOREIGN}/", False)]
+    )
+    def test_uindex_session_answer(self, final_url: str | None, found: bool) -> None:
+        bypass = MagicMock()
+        bypass.solve.return_value = SolveResult(_load_fixture("uindex.html"))
+        site = UindexSite(bypass=bypass)
+        site._cf_session = _BrowserSession(  # type: ignore[attr-defined]
+            _load_fixture("uindex.html"), final_url
+        )
+
+        assert bool(site.search("show", "tv")) is found
+        bypass.solve.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("final_url", "found"), [(None, True), (f"{_FOREIGN}/", False)]
+    )
+    def test_x1337_session_answer(
+        self, serve, final_url: str | None, found: bool
+    ) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path.startswith("/torrent/"):
+                return httpx2.Response(
+                    200, text=_load_fixture("x1337_detail_dated.html")
+                )
+            return httpx2.Response(
+                403,
+                text=_load_fixture("x1337_challenge.html"),
+                headers={"server": "cloudflare"},
+            )
+
+        serve(handler)
+        bypass = MagicMock()
+        bypass.solve.return_value = SolveResult(_load_fixture("x1337.html"))
+        site = X1337Site(bypass=bypass, timeout=5)
+        site.url = _FIRST
+        site.mirror_urls = [_FIRST]
+        site._cf_session = _BrowserSession(  # type: ignore[attr-defined]
+            _load_fixture("x1337.html"), final_url
+        )
+
+        assert bool(site.search("show", "tv")) is found
+        bypass.solve.assert_not_called()
+
+    def test_only_cookies_of_the_mirror_are_cached_for_it(self, serve) -> None:
+        serve(self._x1337_behind_challenge)
+        for site, fixture in (
+            (UindexSite(bypass=MagicMock()), "uindex.html"),
+            (X1337Site(bypass=MagicMock(), timeout=5), "x1337.html"),
+        ):
+            site.url = _FIRST
+            site.mirror_urls = [_FIRST]
+            session = _BrowserSession(_load_fixture(fixture))
+            session.cookies.set("cf_clearance", "own", domain="first.example")
+            session.cookies.set("__cf_bm", "other", domain="parked.example")
+            site._cf_session = session  # type: ignore[attr-defined]
+
+            assert site.search("show", "tv")
+            host, cookies, _agent = (
+                site.bypass.refresh_cache_from_cookies.call_args.args
+            )
+            assert host == "first.example"
+            assert cookies == {"cf_clearance": "own"}
+
+    @staticmethod
+    def _x1337_behind_challenge(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/torrent/"):
+            return httpx2.Response(200, text=_load_fixture("x1337_detail_dated.html"))
+        return httpx2.Response(
+            403,
+            text=_load_fixture("x1337_challenge.html"),
+            headers={"server": "cloudflare"},
+        )
+
+    @pytest.mark.parametrize("site_cls", [UindexSite, X1337Site])
+    @pytest.mark.parametrize(
+        ("final_url", "hosts"),
+        [
+            pytest.param(f"{_FOREIGN}/", ["first.example", "second.example"], id="far"),
+            pytest.param(f"{_SECOND}/", ["first.example"], id="other-mirror"),
+        ],
+    )
+    def test_solved_page_counts_only_from_a_configured_mirror(
+        self, serve, site_cls: type, final_url: str, hosts: list[str]
+    ) -> None:
+        serve(self._x1337_behind_challenge)
+        fixture = "uindex.html" if site_cls is UindexSite else "x1337.html"
+        solved: list[str] = []
+
+        def solve(url: str, **_kwargs: Any) -> SolveResult:
+            host = httpx2.URL(url).host
+            if host not in solved:
+                solved.append(host)
+            return SolveResult(
+                _load_fixture(fixture),
+                final_url=final_url if host == "first.example" else url,
+            )
+
+        bypass = MagicMock()
+        bypass.solve.side_effect = solve
+        site = site_cls(bypass=bypass, timeout=5)
+        site.url = _FIRST
+        site.mirror_urls = [_FIRST, _SECOND]
+        site._cf_session = MagicMock()
+        site._cf_session.get.side_effect = httpx2.ConnectError("offline")
+
+        assert site.search("show", "tv")
+        assert solved == hosts
+
+    @pytest.mark.parametrize("site_cls", [UindexSite, X1337Site])
+    def test_solved_page_gives_results(self, serve, site_cls: type) -> None:
+        serve(self._x1337_behind_challenge)
+        fixture = "uindex.html" if site_cls is UindexSite else "x1337.html"
+        bypass = MagicMock()
+        bypass.solve.return_value = SolveResult(_load_fixture(fixture))
+        site = site_cls(bypass=bypass, timeout=5)
+        site.url = _FIRST
+        site.mirror_urls = [_FIRST]
+        site._cf_session = MagicMock()
+        site._cf_session.get.side_effect = httpx2.ConnectError("offline")
+
+        assert site.search("show", "tv")
+
+
+@pytest.mark.parametrize("name", sorted(get_preloaded_sites()))
+@pytest.mark.parametrize(
+    ("location", "accepted"),
+    [
+        pytest.param("https://www.first.example", True, id="www"),
+        pytest.param(_FOREIGN, False, id="foreign"),
+    ],
+)
+def test_every_site_applies_one_redirect_rule(
+    monkeypatch: pytest.MonkeyPatch, name: str, location: str, accepted: bool
+) -> None:
+    """An accepted answer ends the search; a refused one tries the next mirror.
+
+    A new site needs only its answer in ``fixtures/indexer_sites/<name>.*``.
+    """
+    stem = {"1337x": "x1337"}.get(name, name)
+    answer = next(FIXTURES_DIR.glob(f"{stem}.*")).read_text()
+    hosts: list[str] = []
+
+    def handle(_transport: object, request: httpx2.Request) -> httpx2.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "first.example":
+            return httpx2.Response(
+                307, headers={"location": f"{location}{request.url.path}"}
+            )
+        return httpx2.Response(200, text=answer)
+
+    def browser_request(
+        _session: object, method: str, url: str, **_kwargs: Any
+    ) -> SimpleNamespace:
+        with httpx2.Client(
+            transport=httpx2.HTTPTransport(), follow_redirects=True
+        ) as client:
+            response = client.request(method, url)
+        return SimpleNamespace(
+            url=str(response.url),
+            text=response.text,
+            status_code=response.status_code,
+            headers={},
+        )
+
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", handle)
+    monkeypatch.setattr(CloudflareSession, "request", browser_request)
+    site = get_preloaded_sites()[name](
+        bypass=CloudflareBypass(CloudflareConfig(enabled=False)), timeout=5
+    )
+    site.url = _FIRST
+    site.mirror_urls = [_FIRST, _SECOND]
+
+    site.search("show", "tv")
+
+    assert hosts[:2] == ["first.example", httpx2.URL(location).host]
+    assert ("second.example" in hosts) is not accepted

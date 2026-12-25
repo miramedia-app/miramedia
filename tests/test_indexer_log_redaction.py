@@ -340,7 +340,8 @@ def test_get_torrent_hash_download_failure_logs_redact_credential(
     completed = tmp_path / "completed"
     completed.mkdir()
     download_url = (
-        f"http://tracker.example/file.torrent?passkey={_FAKE_KEY}&apikey={_FAKE_KEY}"
+        f"http://tracker.example/{_FAKE_KEY}/file.torrent"
+        f"?passkey={_FAKE_KEY}&apikey={_FAKE_KEY}"
     )
 
     monkeypatch.setattr(
@@ -366,5 +367,5 @@ def test_get_torrent_hash_download_failure_logs_redact_credential(
             get_torrent_hash(_indexer_result(download_url))
 
     _assert_logs_safe(caplog.text)
-    assert "http://tracker.example/file.torrent" in caplog.text
+    assert "http://tracker.example/" in caplog.text
     assert "HTTPError" in caplog.text

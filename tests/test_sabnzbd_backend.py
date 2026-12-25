@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, NoReturn
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
+import pytest
 
+from miramedia.exceptions import UnsafeTorrentTitleError
+from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.sabnzbd import SabnzbdDownloadClient
-from miramedia.torrents.backends.sabnzbd_http import SabnzbdHttpClient
+from miramedia.torrents.backends.sabnzbd_http import SabnzbdApiError, SabnzbdHttpClient
+from miramedia.torrents.router import delete_torrent
 from miramedia.torrents.schemas import Quality, Torrent, TorrentStatus
 
 NZO_ID = "SABnzbd_nzo_x"
@@ -189,3 +195,147 @@ def test_history_error_returns_unknown() -> None:
 
     assert status == TorrentStatus.unknown
     assert progress == 0.0
+
+
+class _FakeSabnzbd:
+    """The queue and history rules of SABnzbd that a delete depends on."""
+
+    def __init__(
+        self,
+        *,
+        queue: dict[str, str] | None = None,
+        history: dict[str, str] | None = None,
+    ) -> None:
+        self.queue = queue or {}
+        self.history = history or {}
+        self.deletes: list[tuple[str, str, str]] = []
+        self.added_names: list[str] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        params = request.url.params
+        mode = params["mode"]
+        if mode == "addurl":
+            self.added_names.append(params["nzbname"])
+            self.queue[NZO_ID] = "Queued"
+            return _json_response({"status": True, "nzo_ids": [NZO_ID]})
+        if params.get("name") == "delete":
+            nzo_id = params["value"]
+            self.deletes.append((mode, nzo_id, params["del_files"]))
+            if mode == "queue":
+                removed = [nzo_id] if self.queue.pop(nzo_id, None) else []
+                return _json_response({"status": bool(removed), "nzo_ids": removed})
+            # SABnzbd answers "true" but keeps a job that it still processes.
+            if self.history.get(nzo_id) in ("Completed", "Failed"):
+                del self.history[nzo_id]
+            return _json_response({"status": True})
+        jobs = self.queue if mode == "queue" else self.history
+        slots = [{"nzo_id": k, "status": v} for k, v in jobs.items()]
+        return _json_response({mode: {"slots": slots}})
+
+
+def _indexer_result(title: str) -> IndexerQueryResult:
+    return IndexerQueryResult(
+        title=title,
+        download_url="https://example.test/nzb",
+        flags=[],
+        size=1,
+        usenet=True,
+        age=0,
+        indexer="test",
+    )
+
+
+@pytest.mark.parametrize("title", ["../../etc/Example.Release", "..\\Example", ".."])
+def test_add_refuses_title_that_is_not_one_path_component(title: str) -> None:
+    server = _FakeSabnzbd()
+    backend = _make_backend(httpx2.MockTransport(server))
+
+    with pytest.raises(UnsafeTorrentTitleError):
+        backend.download_torrent(_indexer_result(title))
+
+    assert server.added_names == []
+
+
+def test_add_sends_safe_job_name_and_keeps_display_title() -> None:
+    server = _FakeSabnzbd()
+    backend = _make_backend(httpx2.MockTransport(server))
+
+    outcome = backend.download_torrent(_indexer_result("Example: Release 2024"))
+
+    assert server.added_names == ["Example Release 2024"]
+    assert outcome.torrent.title == "Example: Release 2024"
+
+
+def test_remove_queued_job_leaves_history_alone() -> None:
+    server = _FakeSabnzbd(queue={NZO_ID: "Downloading", "other": "Queued"})
+    backend = _make_backend(httpx2.MockTransport(server))
+
+    backend.remove_torrent(_make_torrent(), delete_data=True)
+
+    assert server.queue == {"other": "Queued"}
+    assert server.deletes == [("queue", NZO_ID, "1")]
+
+
+@pytest.mark.parametrize("job_status", ["Completed", "Failed"])
+@pytest.mark.parametrize(("delete_data", "del_files"), [(True, "1"), (False, "0")])
+def test_remove_finished_job_deletes_it_from_history(
+    job_status: str, delete_data: bool, del_files: str
+) -> None:
+    server = _FakeSabnzbd(history={NZO_ID: job_status, "other": "Completed"})
+    backend = _make_backend(httpx2.MockTransport(server))
+
+    backend.remove_torrent(_make_torrent(), delete_data=delete_data)
+
+    assert server.history == {"other": "Completed"}
+    assert server.deletes[-1] == ("history", NZO_ID, del_files)
+
+
+def test_remove_job_that_is_already_gone_succeeds() -> None:
+    server = _FakeSabnzbd(history={"other": "Completed"})
+    backend = _make_backend(httpx2.MockTransport(server))
+
+    backend.remove_torrent(_make_torrent(), delete_data=True)
+
+    assert server.history == {"other": "Completed"}
+
+
+def test_remove_job_in_post_processing_raises() -> None:
+    server = _FakeSabnzbd(history={NZO_ID: "Extracting"})
+    backend = _make_backend(httpx2.MockTransport(server))
+
+    with pytest.raises(SabnzbdApiError, match="post-processing"):
+        backend.remove_torrent(_make_torrent(), delete_data=True)
+
+
+def test_delete_route_keeps_row_when_sabnzbd_refuses_delete() -> None:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return _json_response({"status": False, "error": "API Key Incorrect"})
+
+    backend = _make_backend(httpx2.MockTransport(handler))
+    torrent = _make_torrent()
+
+    async def cancel_download(*, torrent: Torrent, delete_files: bool) -> None:
+        backend.remove_torrent(torrent, delete_files)
+
+    service = MagicMock(
+        cancel_download=cancel_download, delete_torrent=AsyncMock(return_value=None)
+    )
+    repo = MagicMock(get_torrent_by_id=AsyncMock(return_value=torrent))
+
+    with pytest.raises(SabnzbdApiError, match="API Key Incorrect"):
+        asyncio.run(delete_torrent(service=service, repo=repo, torrent_id=torrent.id))
+
+    service.delete_torrent.assert_not_awaited()
+
+
+def test_status_ignores_queue_slot_of_another_job() -> None:
+    server = _FakeSabnzbd(queue={"other": "Downloading"})
+    backend = _make_backend(httpx2.MockTransport(server))
+
+    assert backend.get_torrent_status(_make_torrent()) == (
+        TorrentStatus.unknown,
+        0.0,
+        0,
+        0,
+        0,
+    )

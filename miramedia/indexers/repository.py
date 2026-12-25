@@ -4,8 +4,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from miramedia.exceptions import BadRequestError
 from miramedia.indexers.backends.native import invalidate_native_indexer
 from miramedia.indexers.mirror_state import (
+    MirrorRuleError,
     apply_user_update,
     derive_available_urls,
     load_entries,
@@ -141,6 +143,13 @@ class IndexerRepository:
             dump["url"],
             source="user",
         )
+        if data.site_type == "native":
+            try:
+                mirrors = apply_user_update(
+                    [], mirrors, data.url, validate_new_urls=True
+                )
+            except MirrorRuleError as exc:
+                raise BadRequestError(str(exc)) from None
         dump["available_urls"] = derive_available_urls(mirrors)
         dump["mirrors"] = [m.model_dump() for m in mirrors]
         site = IndexerSite(

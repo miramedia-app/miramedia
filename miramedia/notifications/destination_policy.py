@@ -46,6 +46,23 @@ def _is_cgnat(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return addr in ipaddress.ip_network("100.64.0.0/10")
 
 
+# IPv6 ranges that carry an IPv4 address in the last 32 bits and that Python does
+# not unwrap: IPv4-compatible, IPv4-translated, and the well-known NAT64 prefix.
+_IPV4_SUFFIX_NETWORKS = (
+    ipaddress.IPv6Network("::/96"),
+    ipaddress.IPv6Network("::ffff:0:0:0/96"),
+    ipaddress.IPv6Network("64:ff9b::/96"),
+)
+
+
+def _embedded_ipv4(addr: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    if addr.is_unspecified or addr.is_loopback:
+        return None
+    if any(addr in network for network in _IPV4_SUFFIX_NETWORKS):
+        return ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+    return addr.ipv4_mapped or addr.sixtofour
+
+
 def _classify_ip(
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
     *,
@@ -59,8 +76,9 @@ def _classify_ip(
         return DestinationDenyReason.LINK_LOCAL
     if addr.is_loopback:
         return None if allow_private_network else DestinationDenyReason.LOOPBACK
-    # is_private covers RFC1918 + IPv6 ULA; also treat CGNAT as private.
-    if addr.is_private or _is_cgnat(addr):
+    # is_private covers RFC1918 + IPv6 ULA, but not CGNAT or site-local (fec0::/10).
+    site_local = isinstance(addr, ipaddress.IPv6Address) and addr.is_site_local
+    if addr.is_private or site_local or _is_cgnat(addr):
         return None if allow_private_network else DestinationDenyReason.PRIVATE
     if not addr.is_global:
         return DestinationDenyReason.PRIVATE
@@ -74,14 +92,9 @@ def validate_resolved_address(
         addr = ipaddress.ip_address(ip_text)
     except ValueError:
         return DestinationDecision(False, DestinationDenyReason.RESOLVE, "invalid_ip")
-    # Unwrap IPv6 transition forms so classification sees embedded IPv4.
+    # An IPv6 form of an IPv4 address follows the rule of that IPv4 address.
     if isinstance(addr, ipaddress.IPv6Address):
-        if addr.ipv4_mapped is not None:
-            addr = addr.ipv4_mapped
-        elif addr.sixtofour is not None:
-            addr = addr.sixtofour
-        elif addr in ipaddress.ip_network("64:ff9b::/96"):
-            addr = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+        addr = _embedded_ipv4(addr) or addr
     reason = _classify_ip(addr, allow_private_network=allow_private_network)
     if reason is not None:
         return DestinationDecision(False, reason, str(addr))

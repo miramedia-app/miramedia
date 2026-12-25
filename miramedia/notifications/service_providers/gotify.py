@@ -18,13 +18,14 @@ class GotifyNotificationServiceProvider(AbstractNotificationServiceProvider):
     def send_notification(self, message: MessageNotification) -> bool:
         api_key = self.config.api_key or ""
         response = requests.post(
-            url=f"{self.config.url}/message",
+            url=f"{(self.config.url or '').rstrip('/')}/message",
             headers={"X-Gotify-Key": api_key},
             json={
                 "message": message.message,
                 "title": message.title,
             },
             timeout=60,
+            allow_redirects=False,
         )
         if response.status_code not in range(200, 300):
             return False
