@@ -25,7 +25,7 @@ from miramedia.feeds.poller import (
     list_native_torznab_sites,
     prowlarr_feed_indexer_ids,
 )
-from miramedia.feeds.redact import redact_download_url
+from miramedia.feeds.redact import redact_download_url, redact_provider_guid
 from miramedia.feeds.repository import (
     FeedItemIdentity,
     FeedObservationInsert,
@@ -135,7 +135,7 @@ class FeedObserveService:
                     await self.repository.record_poll_hold(
                         claim.id,
                         lease_owner=claim.lease_owner,
-                        reason=str(exc)[:500],
+                        reason=type(exc).__name__,
                     )
                     await self.db.commit()
                 except Exception:
@@ -216,6 +216,16 @@ class FeedObserveService:
                 },
             )
             return
+
+        # Everything below stores or logs the GUID, so only the safe form goes on.
+        envelopes = [
+            envelope.model_copy(
+                update={"provider_guid": redact_provider_guid(envelope.provider_guid)}
+            )
+            if envelope.provider_guid
+            else envelope
+            for envelope in envelopes
+        ]
 
         processed_dates: list[datetime] = []
         last_guid: str | None = claim.watermark_guid

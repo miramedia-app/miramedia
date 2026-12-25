@@ -1,16 +1,34 @@
-"""Redact indexer enclosure URLs before persist/log (design 385 I9)."""
+"""Redact feed URLs and GUIDs before persist/log (design 385 I9)."""
 
 from __future__ import annotations
 
+import hashlib
+import re
 from urllib.parse import urlencode, urlparse, urlunparse
 
 _SENSITIVE_QUERY_KEYS = frozenset(
     {"apikey", "api_key", "passkey", "auth", "token", "key"}
 )
 
+# An opaque provider ID has none of these. A URL (encoded or not) or a magnet has.
+_URL_CHARACTERS = re.compile(r"[/?=%]")
+
+
+def _fingerprint(value: str) -> str:
+    return f"sha256:{hashlib.sha256(value.encode()).hexdigest()}"
+
+
+def redact_provider_guid(guid: str) -> str:
+    """Return a stable GUID that holds no URL, because a URL can hold a passkey."""
+    return _fingerprint(guid) if _URL_CHARACTERS.search(guid) else guid
+
 
 def redact_download_url(url: str) -> str:
-    """Strip URL userinfo and sensitive query parameters; keep scheme/host/path for dedup hints."""
+    """Keep the scheme and host; replace the rest with a fingerprint for dedup.
+
+    A passkey can be in any path segment or query parameter. The fingerprint
+    ignores userinfo and known key parameters, so a new key is not a new item.
+    """
     if not url:
         return ""
     if url.startswith("magnet:"):
@@ -34,7 +52,7 @@ def redact_download_url(url: str) -> str:
                 query_pairs.append((key, value))
     redacted_query = urlencode(query_pairs)
     safe_netloc = parsed.netloc.rsplit("@", 1)[-1]
-    return urlunparse(
+    item_url = urlunparse(
         (
             parsed.scheme,
             safe_netloc,
@@ -44,3 +62,4 @@ def redact_download_url(url: str) -> str:
             "",
         )
     )
+    return f"{parsed.scheme}://{safe_netloc}/{_fingerprint(item_url)}"

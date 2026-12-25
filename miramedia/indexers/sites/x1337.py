@@ -17,12 +17,13 @@ from miramedia.indexers.http_retry import (
     indexer_fanout_deadline_seconds,
     indexer_get,
 )
-from miramedia.indexers.mirrors import is_allowed_mirror_origin, response_origin
+from miramedia.indexers.mirrors import response_origin
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import (
     BaseSite,
     _get_http_client,
+    _session_cookies_for,
     parse_size_to_bytes,
 )
 from miramedia.indexers.utils import sanitize_search_query
@@ -122,21 +123,6 @@ class X1337Site(BaseSite):
     def _bypass_available(self) -> bool:
         return self.bypass is not None and self.bypass.config.enabled
 
-    def _safe_origin_from_response(
-        self, response: httpx2.Response, requested: str
-    ) -> str:
-        """Adopt the post-redirect origin only when it is an allowlisted mirror."""
-        candidate = response_origin(response, requested)
-        if is_allowed_mirror_origin(candidate, self._mirror_list()):
-            return candidate
-        if candidate.rstrip("/") != requested.rstrip("/"):
-            log.warning(
-                "1337x redirect landed on untrusted origin %s; keeping %s",
-                candidate,
-                requested,
-            )
-        return requested.rstrip("/")
-
     def _classify_plain_response(
         self, response: httpx2.Response, origin: str
     ) -> _PageAttempt:
@@ -159,7 +145,7 @@ class X1337Site(BaseSite):
         html = response.text
         tree = LexborHTMLParser(html)
         if tree.css("table.table-list tbody tr"):
-            final_origin = self._safe_origin_from_response(response, origin)
+            final_origin = response_origin(response, origin)
             return _PageAttempt(html=html, origin=final_origin)
 
         body = tree.body
@@ -167,7 +153,7 @@ class X1337Site(BaseSite):
             body.text(separator=" ", strip=True) if body else (html or "")
         ).lower()
         if "no results" in page_text:
-            final_origin = self._safe_origin_from_response(response, origin)
+            final_origin = response_origin(response, origin)
             return _PageAttempt(
                 html=html,
                 origin=final_origin,
@@ -180,7 +166,9 @@ class X1337Site(BaseSite):
 
     def _plain_get(self, url: str, *, deadline: float | None = None) -> httpx2.Response:
         client = _get_http_client()
-        return indexer_get(client, url, timeout=self.timeout, deadline=deadline)
+        response = indexer_get(client, url, timeout=self.timeout, deadline=deadline)
+        self._require_tracker_origin(str(response.url), url)
+        return response
 
     def _try_search_paths_plain(
         self,
@@ -249,6 +237,7 @@ class X1337Site(BaseSite):
             log.warning("1337x curl_cffi request failed for %s: %s", url, exc)
             return None
 
+        self._require_tracker_origin(response.url, url)
         if is_cloudflare_challenge(cast(Any, response)):
             return None
         if response.status_code >= 400:
@@ -258,7 +247,7 @@ class X1337Site(BaseSite):
             try:
                 self.bypass.refresh_cache_from_cookies(
                     parsed.netloc,
-                    dict(session.cookies.items()),
+                    _session_cookies_for(session, url),
                     session.headers.get("User-Agent"),
                 )
             except Exception:
@@ -276,7 +265,12 @@ class X1337Site(BaseSite):
         bypass = self.bypass
         if bypass is None:
             return None
-        return bypass.solve(url, timeout=timeout)
+        page = bypass.solve(url, timeout=timeout)
+        if page is None:
+            return None
+        if page.final_url:
+            self._require_tracker_origin(page.final_url, url)
+        return page.html
 
     def _try_search_paths_bypass(
         self,

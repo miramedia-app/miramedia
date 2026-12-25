@@ -452,9 +452,7 @@ class TestX1337MirrorFailover:
         assert results == []
         assert site._get_mirror_pref().ordered()[0] == "https://mirror-b.example"
 
-    def test_offlist_redirect_falls_back_to_requested_mirror(
-        self, site: X1337Site
-    ) -> None:
+    def test_www_redirect_origin_is_adopted(self, site: X1337Site) -> None:
         site.url = "https://1337x.st"
         site.available_urls = ["https://1337x.st"]
         site._mirror_pref = None
@@ -477,7 +475,7 @@ class TestX1337MirrorFailover:
         assert hard_error is False
         assert len(results) == 3
         assert detail_calls
-        assert all(url.startswith("https://1337x.st/") for url in detail_calls)
+        assert all(url.startswith("https://www.1337x.st/") for url in detail_calls)
 
     def test_onlist_redirect_origin_is_adopted(self, site: X1337Site) -> None:
         site.url = "https://1337x.to"
@@ -503,30 +501,6 @@ class TestX1337MirrorFailover:
         assert len(results) == 3
         assert detail_calls
         assert all(url.startswith("https://1337x.st/") for url in detail_calls)
-
-    def test_trending_offlist_redirect_does_not_raise(self, site: X1337Site) -> None:
-        site.url = "https://1337x.st"
-        site.available_urls = ["https://1337x.st"]
-        site._mirror_pref = None
-        html = _load_fixture("x1337.html")
-
-        def fake_plain_get(_url: str, **_kwargs: Any) -> Any:
-            return self._response(
-                text=html,
-                url="https://evil.example/top-100-television",
-            )
-
-        with (
-            patch.object(site, "_plain_get", side_effect=fake_plain_get),
-            patch.object(
-                site,
-                "_fetch_magnet",
-                return_value=("magnet:?xt=urn:btih:test", UNKNOWN_AGE_DAYS),
-            ),
-        ):
-            results = site._search_trending("TV", "show")
-
-        assert results
 
     def test_valid_empty_result_stops_without_other_mirrors(
         self, site: X1337Site

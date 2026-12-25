@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import socket
+from collections.abc import Callable
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3 import HTTPResponse
 
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents import fetch, inspection
@@ -127,8 +131,7 @@ def test_guarded_fetch_public_destination_success(
     seen: dict[str, object] = {}
 
     def fake_get(url: str, **kwargs: object) -> FakeResponse:
-        seen["url"] = url
-        seen["kwargs"] = kwargs
+        seen.update(kwargs, url=url)
         return FakeResponse(chunks=[payload])
 
     monkeypatch.setattr(fetch.requests, "get", fake_get)
@@ -140,11 +143,9 @@ def test_guarded_fetch_public_destination_success(
         )
         == payload
     )
-    assert seen["kwargs"] == {
-        "stream": True,
-        "timeout": 5,
-        "allow_redirects": False,
-    }
+    assert seen["stream"] is True
+    assert seen["timeout"] == 5
+    assert seen["allow_redirects"] is False
 
 
 @pytest.mark.parametrize(
@@ -157,6 +158,18 @@ def test_guarded_fetch_public_destination_success(
         ("http://169.254.0.1/a.torrent", ("169.254.0.1",)),
         ("http://224.0.0.1/a.torrent", ("224.0.0.1",)),
         ("http://0.0.0.0/a.torrent", ("0.0.0.0",)),  # noqa: S104
+        ("http://example.com/a.torrent", ("fe80::1",)),
+        ("http://example.com/a.torrent", ("fc00::1",)),
+        ("http://example.com/a.torrent", ("fec0::1",)),
+        ("http://example.com/a.torrent", ("feff::1",)),
+        ("http://example.com/a.torrent", ("::ffff:127.0.0.1",)),
+        ("http://example.com/a.torrent", ("::ffff:10.0.0.1",)),
+        ("http://example.com/a.torrent", ("::ffff:169.254.169.254",)),
+        ("http://example.com/a.torrent", ("::127.0.0.1",)),
+        ("http://example.com/a.torrent", ("64:ff9b::127.0.0.1",)),
+        ("http://example.com/a.torrent", ("64:ff9b::10.0.0.1",)),
+        ("http://example.com/a.torrent", ("64:ff9b:1::7f00:1",)),
+        ("http://example.com/a.torrent", ("2002:7f00:1::1",)),
     ],
 )
 def test_guarded_fetch_rejects_blocked_addresses(
@@ -256,6 +269,61 @@ def test_guarded_fetch_follows_relative_redirect(
         _guarded_fetch_torrent_bytes("http://example.com/a.torrent", timeout=5)
         == payload
     )
+
+
+class CountingBody(io.BytesIO):
+    bytes_read = 0
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        data = super().read(size)
+        self.bytes_read += len(data)
+        return data
+
+
+def _follow_to_final_url(url: str) -> str:
+    return follow_redirects_to_final_torrent_url(
+        url, session=requests.Session(), timeout=1
+    )
+
+
+def _fetch_payload(url: str) -> bytes:
+    return _guarded_fetch_torrent_bytes(url, timeout=1)
+
+
+@pytest.mark.parametrize(
+    ("fetch_url", "expected"),
+    [
+        (_fetch_payload, b"d4:done"),
+        (_follow_to_final_url, "http://example.com/final.torrent"),
+    ],
+)
+def test_redirect_answer_body_is_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+    fetch_url: Callable[[str], bytes | str],
+    expected: bytes | str,
+) -> None:
+    redirect_body = CountingBody(b"x" * (1 << 20))
+
+    def send(
+        adapter: HTTPAdapter, request: requests.PreparedRequest, **_kwargs: object
+    ) -> requests.Response:
+        if request.path_url == "/a.torrent":
+            raw = HTTPResponse(
+                redirect_body,
+                headers={"Location": "/final.torrent"},
+                status=302,
+                preload_content=False,
+            )
+        else:
+            raw = HTTPResponse(
+                io.BytesIO(b"d4:done"), status=200, preload_content=False
+            )
+        return adapter.build_response(request, raw)
+
+    monkeypatch.setattr(HTTPAdapter, "send", send)
+
+    assert fetch_url("http://example.com/a.torrent") == expected
+    assert redirect_body.bytes_read == 0
 
 
 def test_guarded_fetch_rejects_oversized_content_length(

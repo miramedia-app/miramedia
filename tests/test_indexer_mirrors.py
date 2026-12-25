@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from miramedia.indexers.mirrors import (
     MirrorPreference,
     is_allowed_mirror_origin,
     response_origin,
 )
+from miramedia.indexers.models import IndexerSite
 
 _MIRRORS = ("https://a.example", "https://b.example", "https://c.example")
 
@@ -187,3 +191,61 @@ def test_is_allowed_mirror_origin(
 )
 def test_response_origin(response: object, fallback: str, expected: str) -> None:
     assert response_origin(response, fallback) == expected
+
+
+class _SiteSession:
+    """Records added sites; ``refresh`` fills the database defaults."""
+
+    def __init__(self) -> None:
+        self.added: list[IndexerSite] = []
+
+    def add(self, site: IndexerSite) -> None:
+        self.added.append(site)
+
+    async def commit(self) -> None:
+        return None
+
+    async def refresh(self, site: IndexerSite) -> None:
+        site.is_preloaded = False
+        site.created_at = site.updated_at = datetime.now(UTC)
+
+
+@pytest.mark.parametrize(
+    ("site_type", "url", "available_urls", "expected_status"),
+    [
+        ("native", "http://nyaa.example", [], 400),
+        ("native", "https://nyaa.example/path", [], 400),
+        ("native", "https://nyaa.example", ["http://other.example"], 400),
+        ("native", "https://nyaa.example", ["https://other.example"], 201),
+        ("torznab", "http://prowlarr.lan:9696/1/api", [], 201),
+    ],
+)
+def test_create_site_applies_the_mirror_rules_to_native_sites(
+    override_dependency: Callable[[Callable, object], None],
+    site_type: str,
+    url: str,
+    available_urls: list[str],
+    expected_status: int,
+) -> None:
+    from miramedia.auth.users import current_superuser
+    from miramedia.database import get_session
+    from miramedia.main import app
+
+    session = _SiteSession()
+    override_dependency(get_session, lambda: session)
+    override_dependency(current_superuser, lambda: SimpleNamespace(is_superuser=True))
+
+    response = TestClient(app, raise_server_exceptions=False).post(
+        "/api/v1/indexers/sites",
+        json={
+            "name": "nyaa",
+            "site_type": site_type,
+            "url": url,
+            "available_urls": available_urls,
+        },
+    )
+
+    assert response.status_code == expected_status, response.text
+    assert len(session.added) == (1 if expected_status == 201 else 0)
+    if expected_status == 201:
+        assert response.json()["available_urls"] == [url, *available_urls]

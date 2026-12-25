@@ -734,6 +734,30 @@ def test_http_report_caps_and_redacts_secrets_past_the_cutoff(
     assert response.json()["retrieval_cache_written"] is True
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["torrent_pass", "authkey", "rsskey", "key", "auth", "secret", "Password"],
+)
+def test_http_report_redacts_credential_parameters(
+    override_dependency: Callable[[Callable, object], None],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    movie = make_movie(name="Some Movie", year=2024)
+    _install_config(monkeypatch)
+    _install_release(monkeypatch)
+    source = _result(f"Some Movie 2024 1080p {name}={_FRAGMENT}&x=1")
+    service, _movies, _indexers = _service(movie, [source])
+
+    with _http(override_dependency, service, _user()) as client:
+        response = client.post(PATH, json=_body(movie.id))
+
+    assert response.status_code == 200
+    title = response.json()["candidates"][0]["title"]
+    assert title == "Some Movie 2024 1080p [redacted]&x=1"
+    assert _FRAGMENT not in response.text
+
+
 def test_rejected_contexts_do_not_search(
     override_dependency: Callable[[Callable, object], None],
 ) -> None:

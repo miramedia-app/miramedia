@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import traceback
 
 from miramedia.config import MiraMediaConfig
 
@@ -10,10 +11,12 @@ log = logging.getLogger(__name__)
 
 
 async def jellyfin_viewing_state_dry_run() -> None:
-    if not MiraMediaConfig().viewing_sync.enabled:
+    cfg = MiraMediaConfig().viewing_sync
+    if not cfg.enabled:
         return
 
     from miramedia.database import SessionLocalBackground
+    from miramedia.viewing_sync.redact import redact_secret_text
     from miramedia.viewing_sync.service import ViewingSyncDryRunService
 
     if SessionLocalBackground is None:
@@ -27,4 +30,10 @@ async def jellyfin_viewing_state_dry_run() -> None:
             await db.commit()
         except Exception:
             await db.rollback()
-            log.exception("Jellyfin viewing-state dry-run failed")
+            # exc_info would write the raw text of each chained exception.
+            log.error(  # noqa: TRY400
+                "Jellyfin viewing-state dry-run failed\n%s",
+                redact_secret_text(
+                    traceback.format_exc(), api_key=cfg.jellyfin.api_key
+                ),
+            )

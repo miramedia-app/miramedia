@@ -81,4 +81,5 @@ class BrowserRunSolver:
                 solver_log_url(url),
             )
             return None
-        return SolveResult(html=result)
+        meta = data.get("meta") or {}
+        return SolveResult(html=result, final_url=meta.get("finalUrl") or "")

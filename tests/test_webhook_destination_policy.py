@@ -174,3 +174,66 @@ def test_d11_redirect_limit() -> None:
 def test_address_matrix(ip: str, allow: bool, ok: bool) -> None:
     d = validate_resolved_address(ip, allow_private_network=allow)
     assert d.allowed is ok
+
+
+# Every IPv6 form that carries an IPv4 address in its last or leading bits.
+_IPV4_IN_IPV6 = {
+    "mapped": "::ffff:{ip}",
+    "compatible": "::{ip}",
+    "translated": "::ffff:0:{ip}",
+    "nat64": "64:ff9b::{ip}",
+    "6to4": "2002:{hex}::1",
+}
+
+
+def _embed(form: str, ip: str) -> str:
+    a, b, c, d = (int(part) for part in ip.split("."))
+    return _IPV4_IN_IPV6[form].format(ip=ip, hex=f"{a:02x}{b:02x}:{c:02x}{d:02x}")
+
+
+@pytest.mark.parametrize("form", _IPV4_IN_IPV6)
+@pytest.mark.parametrize(
+    ("ip", "default_ok", "opt_in_ok"),
+    [
+        ("8.8.8.8", True, True),
+        ("10.0.0.5", False, True),
+        ("172.16.0.1", False, True),
+        ("192.168.1.50", False, True),
+        ("100.64.0.1", False, True),
+        ("127.0.0.1", False, True),
+        ("169.254.169.254", False, False),
+        ("224.0.0.1", False, False),
+        ("0.0.0.0", False, False),  # noqa: S104
+    ],
+)
+def test_ipv6_form_follows_the_rule_of_its_ipv4_address(
+    form: str, ip: str, default_ok: bool, opt_in_ok: bool
+) -> None:
+    address = _embed(form, ip)
+    default = validate_resolved_address(address, allow_private_network=False)
+    opt_in = validate_resolved_address(address, allow_private_network=True)
+    assert (default.allowed, opt_in.allowed) == (default_ok, opt_in_ok)
+
+
+@pytest.mark.parametrize(
+    ("ip", "default_ok", "opt_in_ok"),
+    [
+        ("2606:4700::1", True, True),
+        ("fec0::1", False, True),
+        ("feff::1", False, True),
+        ("fc00::1", False, True),
+        ("fd00::1", False, True),
+        ("::1", False, True),
+        ("64:ff9b:1::a00:5", False, True),
+        ("::", False, False),
+        ("fe80::1", False, False),
+        ("ff02::1", False, False),
+        ("ff0e::1", False, False),
+    ],
+)
+def test_internal_ipv6_address_needs_the_opt_in(
+    ip: str, default_ok: bool, opt_in_ok: bool
+) -> None:
+    default = validate_resolved_address(ip, allow_private_network=False)
+    opt_in = validate_resolved_address(ip, allow_private_network=True)
+    assert (default.allowed, opt_in.allowed) == (default_ok, opt_in_ok)

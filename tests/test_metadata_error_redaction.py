@@ -1,4 +1,4 @@
-"""Regression tests: TMDB/metadata errors must not leak request URLs or API keys."""
+"""Regression tests: metadata errors are raised, and they leak no URLs or API keys."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ from requests.exceptions import HTTPError
 from requests.exceptions import Timeout as RequestsTimeout
 from requests.models import Response
 
-from miramedia.exceptions import MetadataProviderUnavailableError
+from miramedia.exceptions import MetadataProviderUnavailableError, NotFoundError
+from miramedia.metadata.backends.native import NativeMetadataProvider
 from miramedia.metadata.backends.tmdb import TmdbMetadataProvider
 from miramedia.metadata.utils import reraise_provider_unreachable
 from miramedia.notifications.manager import notification_manager
@@ -356,3 +357,14 @@ def test_search_show_unreachable_becomes_metadata_provider_unavailable(
 
     with pytest.raises(MetadataProviderUnavailableError):
         tmdb_provider.search_show(query=None)
+
+
+@pytest.mark.parametrize("answer", [{}, {"meta": None}, {"meta": {}}])
+def test_native_movie_without_a_name_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]
+) -> None:
+    provider = NativeMetadataProvider.__new__(NativeMetadataProvider)
+    monkeypatch.setattr(provider, "_cinemeta_get", lambda _path: answer)
+
+    with pytest.raises(NotFoundError):
+        provider.get_movie_metadata("tt0000001")

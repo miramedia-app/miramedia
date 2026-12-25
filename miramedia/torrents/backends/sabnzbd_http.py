@@ -13,8 +13,13 @@ log = logging.getLogger(__name__)
 _DEFAULT_TIMEOUT = httpx2.Timeout(connect=30.0, read=60.0, write=60.0, pool=None)
 
 
-class SabnzbdApiError(RuntimeError):
+# Not a RuntimeError: delete callers ignore that type and then drop the row.
+class SabnzbdApiError(Exception):
     """SABnzbd API returned an error status (message excludes the request URL)."""
+
+
+class SabnzbdNoJobError(SabnzbdApiError):
+    """SABnzbd accepted the request, but it matched or created no job."""
 
 
 class SabnzbdHttpClient:
@@ -49,11 +54,11 @@ class SabnzbdHttpClient:
         self._api_url = f"{host.rstrip('/')}:{port}{base_path}"
         self._api_key = api_key
         self._owns_client = http_client is None
+        # An explicit transport ignores the client's own `verify` argument.
         self._http = http_client or httpx2.Client(
-            verify=verify_tls,
             timeout=_DEFAULT_TIMEOUT,
             follow_redirects=False,
-            transport=httpx2.HTTPTransport(retries=1),
+            transport=httpx2.HTTPTransport(retries=1, verify=verify_tls),
         )
 
     def close(self) -> None:
@@ -93,6 +98,9 @@ class SabnzbdHttpClient:
             )
             raise SabnzbdApiError(message) from None
         if isinstance(payload, dict) and payload.get("status") is False:
+            if "error" not in payload and payload.get("nzo_ids") == []:
+                message = f"SABnzbd handled no job for mode={params.get('mode')!r}"
+                raise SabnzbdNoJobError(message)
             error_text = str(payload.get("error", "unknown error"))[:200]
             message = f"SABnzbd API rejected mode={params.get('mode')!r}: {error_text}"
             raise SabnzbdApiError(message)
@@ -180,6 +188,23 @@ class SabnzbdHttpClient:
 
     def resume_job(self, *, nzo_id: str) -> dict[str, Any]:
         return self._call({"mode": "queue", "name": "resume", "value": nzo_id})
+
+    def delete_history_job(
+        self, *, nzo_id: str, delete_files: bool = False
+    ) -> dict[str, Any]:
+        """Delete a job from the history.
+
+        SABnzbd answers with success even when it keeps the job, and it removes
+        files only for a failed job.
+        """
+        return self._call(
+            {
+                "mode": "history",
+                "name": "delete",
+                "value": nzo_id,
+                "del_files": 1 if delete_files else 0,
+            }
+        )
 
     def delete_job(
         self, *, nzo_id: str | list[str], delete_files: bool = False

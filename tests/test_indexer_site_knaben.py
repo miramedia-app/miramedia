@@ -111,3 +111,29 @@ def test_http_error_returns_empty(site: KnabenSite) -> None:
     )
     with patch("miramedia.indexers.sites.knaben._get_http_client", return_value=client):
         assert site.search("severance", "tv") == []
+
+
+@pytest.mark.parametrize(
+    ("location", "found"),
+    [
+        ("https://parked.example/v1", False),
+        ("https://api2.knaben.example/v1", True),
+    ],
+)
+def test_redirected_answer_counts_only_from_a_configured_mirror(
+    site: KnabenSite, location: str, found: bool
+) -> None:
+    site.mirror_urls = [site.url, "https://api2.knaben.example"]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "api.knaben.org":
+            return httpx2.Response(307, headers={"location": location})
+        if request.url.host == "api2.knaben.example" and not found:
+            return httpx2.Response(503)
+        return httpx2.Response(200, json=_payload())
+
+    client = httpx2.Client(
+        transport=httpx2.MockTransport(handler), follow_redirects=True
+    )
+    with patch("miramedia.indexers.sites.knaben._get_http_client", return_value=client):
+        assert bool(site.search("severance", "tv")) is found

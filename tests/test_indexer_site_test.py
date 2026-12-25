@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import miramedia.cloudflare as cf
 import miramedia.indexers.site_test as site_test
+from miramedia.cloudflare.solvers import SolveResult
 
 
 class _FakeResponse:
@@ -24,11 +25,13 @@ class _FakeResponse:
         text: str = "",
         headers: dict[str, str] | None = None,
         reason: str = "",
+        url: str = "",
     ) -> None:
         self.status_code = status_code
         self.text = text
         self.headers = headers or {}
         self.reason = reason
+        self.url = url
 
     @property
     def ok(self) -> bool:
@@ -85,7 +88,9 @@ def _run(
         calls.append(url)
         if probe_kwargs is not None:
             probe_kwargs.append(kwargs)
-        return get_impl(url)
+        response = get_impl(url)
+        response.url = response.url or url
+        return response
 
     monkeypatch.setattr(site_test.requests, "get", fake_get)
     default_bypass = SimpleNamespace(
@@ -320,3 +325,122 @@ def test_progress_callback_receives_connecting_message():
         )
     )
     assert progress[0] == "Connecting to https://1337x.to…"
+
+
+def _parked_page() -> _FakeResponse:
+    page = _ok_page()
+    page.url = "https://parked.example/"
+    return page
+
+
+def test_mirror_that_redirects_to_another_domain_is_not_a_success(monkeypatch):
+    result, calls = _run(monkeypatch, lambda _u: _parked_page(), bypass_enabled=False)
+
+    assert result.success is False
+    assert "not a configured mirror" in result.message
+    assert len(calls) > 1
+
+
+def test_probe_moves_past_a_mirror_that_redirects_to_another_domain(monkeypatch):
+    def get_impl(url: str) -> _FakeResponse:
+        return _parked_page() if "/1337x.to" in url else _ok_page()
+
+    result, _calls = _run(monkeypatch, get_impl, bypass_enabled=False)
+
+    assert result.success is True
+    assert "via mirror https://1337x.st" in result.message
+
+
+def test_challenge_on_another_domain_does_not_start_a_solve(monkeypatch):
+    solved: list[str] = []
+
+    def get_impl(_url: str) -> _FakeResponse:
+        page = _cf_challenge()
+        page.url = "https://parked.example/"
+        return page
+
+    bypass = SimpleNamespace(
+        config=SimpleNamespace(enabled=True),
+        get_cached_session=lambda _domain: None,
+        solve=lambda url, *_a: solved.append(url) or SolveResult("<html></html>"),
+    )
+    result, _calls = _run(monkeypatch, get_impl, bypass_enabled=True, bypass=bypass)
+
+    assert result.success is False
+    assert solved == []
+
+
+def test_redirect_to_a_configured_mirror_is_a_success(monkeypatch):
+    def get_impl(_url: str) -> _FakeResponse:
+        page = _ok_page()
+        page.url = "https://1337x.st/home/"
+        return page
+
+    result, _calls = _run(monkeypatch, get_impl, bypass_enabled=False)
+
+    assert result.success is True
+
+
+def test_torznab_probe_follows_redirects(monkeypatch):
+    site = SimpleNamespace(
+        name="MyTorznab",
+        site_type="torznab",
+        url="http://tz.example/api",
+        api_key="",
+        cloudflare_protected=False,
+    )
+    result, _calls = _run(
+        monkeypatch, lambda _u: _parked_page(), bypass_enabled=False, site=site
+    )
+
+    assert result.success is True
+
+
+def _solving_bypass(solved: list[str], final_url_of) -> SimpleNamespace:
+    def solve(url: str, _timeout: float, _progress: object) -> SolveResult:
+        solved.append(url)
+        return SolveResult("<html></html>", final_url=final_url_of(url))
+
+    return SimpleNamespace(
+        config=SimpleNamespace(enabled=True),
+        get_cached_session=lambda _domain: None,
+        solve=solve,
+    )
+
+
+def test_solve_that_ends_on_another_domain_moves_to_the_next_mirror(monkeypatch):
+    solved: list[str] = []
+    bypass = _solving_bypass(
+        solved, lambda url: "https://parked.example/" if "/1337x.to" in url else url
+    )
+    result, _calls = _run(
+        monkeypatch, lambda _u: _cf_challenge(), bypass_enabled=True, bypass=bypass
+    )
+
+    assert result.success is True
+    assert solved == ["https://1337x.to", "https://1337x.st"]
+
+
+def test_solves_that_all_end_on_another_domain_are_not_a_success(monkeypatch):
+    bypass = _solving_bypass([], lambda _url: "https://parked.example/")
+    result, _calls = _run(
+        monkeypatch, lambda _u: _cf_challenge(), bypass_enabled=True, bypass=bypass
+    )
+
+    assert result.success is False
+    assert result.cloudflare_solved is False
+    assert "not a configured mirror" in result.message
+
+
+def test_fresh_solve_is_a_success(monkeypatch):
+    bypass = SimpleNamespace(
+        config=SimpleNamespace(enabled=True),
+        get_cached_session=lambda _domain: None,
+        solve=lambda *_a: SolveResult("<html></html>"),
+    )
+    result, _calls = _run(
+        monkeypatch, lambda _u: _cf_challenge(), bypass_enabled=True, bypass=bypass
+    )
+
+    assert result.success is True
+    assert result.cloudflare_solved is True

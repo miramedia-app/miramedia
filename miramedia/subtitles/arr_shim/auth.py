@@ -7,9 +7,11 @@ import secrets
 from fastapi import HTTPException, Request, status
 
 from miramedia.config import MiraMediaConfig
-from miramedia.rate_limit import SlidingWindowLimiter
+from miramedia.rate_limit import SlidingWindowLimiter, effective_budget
 
-_failed_auth_limiter = SlidingWindowLimiter(max_requests=30, window_seconds=60.0)
+_failed_auth_limiter = SlidingWindowLimiter(
+    max_requests=effective_budget(30), window_seconds=60.0
+)
 
 
 def _configured_shim_api_key() -> str:

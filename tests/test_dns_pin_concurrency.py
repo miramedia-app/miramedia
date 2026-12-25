@@ -1,187 +1,153 @@
-"""Concurrency investigation for process-global ``socket.getaddrinfo`` DNS pinning.
-
-Verdict (plan 252): NOT REPRODUCED for cross-request pinned-address leakage under
-overlapping ``_dns_pin`` contexts. Out-of-order restore can leave a stale wrapper on
-the global resolver, but observed resolutions still match each hostname's pin.
-See ``evidence/252-dns-pinning.md``.
-"""
+"""A torrent download connects only to the address that passed the check."""
 
 from __future__ import annotations
 
+import _socket
 import socket
 import threading
-from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from miramedia.torrents.fetch import _dns_pin
+from miramedia.torrents.fetch import _dns_pin, _guarded_fetch_torrent_bytes
 
 _HOST_A = "host-a.pin.test"
 _HOST_B = "host-b.pin.test"
 _IP_A = "93.184.216.34"
 _IP_B = "8.8.4.4"
+_REBOUND_IP = "127.0.0.1"
 
 
-def _addrinfo_tuple(ip: str) -> tuple:
-    family = socket.AF_INET6 if ":" in ip else socket.AF_INET
-    sockaddr = (ip, 0, 0, 0) if family == socket.AF_INET6 else (ip, 0)
-    return (family, socket.SOCK_STREAM, 6, "", sockaddr)
-
-
-def _make_original_resolver() -> Callable[..., list[tuple]]:
-    host_to_ip = {_HOST_A: _IP_A, _HOST_B: _IP_B}
-
-    def original_getaddrinfo(
-        host: str,
-        port: object,
-        *args: object,
-        **kwargs: object,
-    ) -> list[tuple]:
-        del port, args, kwargs
-        if host in host_to_ip:
-            return [_addrinfo_tuple(host_to_ip[host])]
-        # ``_dns_pin`` resolves the pinned IP by calling the captured resolver with
-        # the IP as ``host``.
-        return [_addrinfo_tuple(host)]
-
-    return original_getaddrinfo
-
-
-def _raise_simulated_connect_failure() -> None:
-    msg = "simulated connect failure"
-    raise OSError(msg)
+def _is_ip_literal(host: str) -> bool:
+    try:
+        socket.inet_pton(socket.AF_INET, host)
+    except OSError:
+        return False
+    return True
 
 
 def _resolved_ip(hostname: str) -> str:
-    return socket.getaddrinfo(hostname, None)[0][4][0]
+    return str(socket.getaddrinfo(hostname, None)[0][4][0])
 
 
-@pytest.fixture
-def original_getaddrinfo(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[tuple]]:
-    resolver = _make_original_resolver()
-    monkeypatch.setattr(socket, "getaddrinfo", resolver)
-    return resolver
+@pytest.fixture(autouse=True)
+def _dns_answers_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a pin, each name resolves to loopback, as after a DNS rebind."""
+
+    def resolve(host: str, port: object, *_args: object) -> list[tuple]:
+        ip = host if _is_ip_literal(host) else _REBOUND_IP
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+
+    monkeypatch.setattr(_socket, "getaddrinfo", resolve)
 
 
-def test_dns_pin_nested_entry_and_exit_restores_original(
-    original_getaddrinfo: Callable[..., list[tuple]],
-) -> None:
+def test_dns_pin_nested_pins_end_with_their_block() -> None:
     with _dns_pin(_HOST_A, _IP_A):
-        assert _resolved_ip(_HOST_A) == _IP_A
         with _dns_pin(_HOST_B, _IP_B):
             assert _resolved_ip(_HOST_A) == _IP_A
             assert _resolved_ip(_HOST_B) == _IP_B
         assert _resolved_ip(_HOST_A) == _IP_A
-    assert socket.getaddrinfo is original_getaddrinfo
+        assert _resolved_ip(_HOST_B) == _REBOUND_IP
+    assert _resolved_ip(_HOST_A) == _REBOUND_IP
 
 
-def test_dns_pin_inner_exception_restores_outer_pin(
-    original_getaddrinfo: Callable[..., list[tuple]],
+def test_dns_pin_ends_when_the_request_fails() -> None:
+    msg = "simulated connect failure"
+    with pytest.raises(OSError, match=msg), _dns_pin(_HOST_A, _IP_A):
+        raise OSError(msg)
+    assert _resolved_ip(_HOST_A) == _REBOUND_IP
+
+
+@pytest.mark.parametrize("second_host", [_HOST_B, _HOST_A])
+def test_dns_pin_survives_the_end_of_an_overlapping_download(second_host: str) -> None:
+    first_inside = threading.Event()
+    second_inside = threading.Event()
+    first_done = threading.Event()
+
+    def first() -> str:
+        with _dns_pin(_HOST_A, _IP_A):
+            first_inside.set()
+            assert second_inside.wait(timeout=5)
+            resolved = _resolved_ip(_HOST_A)
+        first_done.set()
+        return resolved
+
+    def second() -> str:
+        assert first_inside.wait(timeout=5)
+        with _dns_pin(second_host, _IP_B):
+            second_inside.set()
+            assert first_done.wait(timeout=5)
+            return _resolved_ip(second_host)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first_result = pool.submit(first)
+        second_result = pool.submit(second)
+        assert second_result.result(timeout=10) == _IP_B
+        assert first_result.result(timeout=10) == _IP_A
+
+    assert _resolved_ip(_HOST_A) == _REBOUND_IP
+    assert _resolved_ip(_HOST_B) == _REBOUND_IP
+
+
+@pytest.fixture
+def connections(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the address of each connection attempt, and refuse it."""
+    attempts: list[str] = []
+
+    def connect(_self: socket.socket, address: tuple) -> None:
+        attempts.append(address[0])
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setenv("no_proxy", "*")
+    return attempts
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://tracker.example/a.torrent",
+        "http://Tracker.Example/a.torrent",
+        "http://bücher.example/a.torrent",
+        "http://tr%61cker.example/a.torrent",
+    ],
+)
+def test_download_connects_to_the_checked_address(
+    monkeypatch: pytest.MonkeyPatch, connections: list[str], url: str
 ) -> None:
-    with _dns_pin(_HOST_A, _IP_A):
-        assert _resolved_ip(_HOST_A) == _IP_A
-        try:
-            with _dns_pin(_HOST_B, _IP_B):
-                assert _resolved_ip(_HOST_B) == _IP_B
-                _raise_simulated_connect_failure()
-        except OSError:
-            pass
-        assert _resolved_ip(_HOST_A) == _IP_A
-    assert socket.getaddrinfo is original_getaddrinfo
+    lookups: list[str] = []
 
-
-def test_dns_pin_concurrent_overlap_pins_stay_isolated(
-    original_getaddrinfo: Callable[..., list[tuple]],
-) -> None:
-    """Two threads inside ``_dns_pin`` at once: each hostname keeps its pin."""
-    enter_barrier = threading.Barrier(2)
-    errors: list[str] = []
-
-    def worker(hostname: str, pinned_ip: str, label: str) -> None:
-        try:
-            with _dns_pin(hostname, pinned_ip):
-                enter_barrier.wait(timeout=5)
-                if _resolved_ip(_HOST_A) != _IP_A:
-                    errors.append(f"{label}: HOST_A -> {_resolved_ip(_HOST_A)}")
-                if _resolved_ip(_HOST_B) != _IP_B:
-                    errors.append(f"{label}: HOST_B -> {_resolved_ip(_HOST_B)}")
-        except Exception as exc:
-            errors.append(f"{label}: {exc!r}")
-
-    threads = [
-        threading.Thread(
-            target=worker,
-            args=(_HOST_A, _IP_A, "thread-a"),
-            name="dns-pin-a",
-        ),
-        threading.Thread(
-            target=worker,
-            args=(_HOST_B, _IP_B, "thread-b"),
-            name="dns-pin-b",
-        ),
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=10)
-        assert not thread.is_alive()
-    assert errors == []
-    assert socket.getaddrinfo is original_getaddrinfo
-
-
-def test_dns_pin_outer_exits_before_inner_stale_wrapper_no_pin_leak(
-    original_getaddrinfo: Callable[..., list[tuple]],
-) -> None:
-    """Reverse-order exit: outer leaves ``with`` while inner is still active."""
-    both_inside = threading.Barrier(2)
-    outer_exited = threading.Event()
-    observations: dict[str, object] = {}
-    errors: list[str] = []
-
-    def outer_worker() -> None:
-        try:
-            with _dns_pin(_HOST_A, _IP_A):
-                both_inside.wait(timeout=5)
-        except Exception as exc:
-            errors.append(f"outer: {exc!r}")
+    def rebinding_dns(host: str, port: object, *_args: object) -> list[tuple]:
+        if _is_ip_literal(host):
+            ip = host
         else:
-            outer_exited.set()
+            ip = _REBOUND_IP if lookups else _IP_A
+            lookups.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
 
-    def inner_worker() -> None:
-        try:
-            with _dns_pin(_HOST_B, _IP_B):
-                both_inside.wait(timeout=5)
-                if not outer_exited.wait(timeout=5):
-                    errors.append("inner: outer did not exit before observation")
-                if _resolved_ip(_HOST_A) != _IP_A:
-                    errors.append(
-                        "inner after outer exit: HOST_A -> " + _resolved_ip(_HOST_A)
-                    )
-                if _resolved_ip(_HOST_B) != _IP_B:
-                    errors.append(
-                        "inner after outer exit: HOST_B -> " + _resolved_ip(_HOST_B)
-                    )
-                observations["global_while_inner_active"] = socket.getaddrinfo
-        except Exception as exc:
-            errors.append(f"inner: {exc!r}")
+    monkeypatch.setattr(_socket, "getaddrinfo", rebinding_dns)
 
-    outer = threading.Thread(target=outer_worker, name="dns-pin-outer-first")
-    inner = threading.Thread(target=inner_worker, name="dns-pin-inner-second")
-    outer.start()
-    inner.start()
-    outer.join(timeout=10)
-    inner.join(timeout=10)
-    assert not outer.is_alive()
-    assert not inner.is_alive()
-    assert errors == []
+    with pytest.raises(OSError, match=r"."):
+        _guarded_fetch_torrent_bytes(url, timeout=1)
 
-    observations["global_after_both_exit"] = socket.getaddrinfo
-    assert _resolved_ip(_HOST_A) == _IP_A
-    assert _resolved_ip(_HOST_B) == _IP_B
+    assert connections == [_IP_A]
 
-    # Inner ``finally`` restores the wrapper captured at entry (outer's pin), not the
-    # true original — but resolutions remain correct in this harness.
-    global_after = observations["global_after_both_exit"]
-    assert global_after is not original_getaddrinfo
-    assert _resolved_ip(_HOST_A) == _IP_A
-    assert _resolved_ip(_HOST_B) == _IP_B
+
+def test_download_checks_the_host_that_the_client_connects_to(
+    monkeypatch: pytest.MonkeyPatch, connections: list[str]
+) -> None:
+    """``urlparse`` reads a name here, but ``requests`` stops at the backslash."""
+
+    def public_dns(host: str, port: object, *_args: object) -> list[tuple]:
+        ip = host if _is_ip_literal(host) else _IP_A
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+
+    monkeypatch.setattr(_socket, "getaddrinfo", public_dns)
+
+    with pytest.raises(ValueError, match="Blocked resolved address"):
+        _guarded_fetch_torrent_bytes(
+            "http://127.0.0.1\\.tracker.example/a.torrent", timeout=1
+        )
+
+    assert connections == []

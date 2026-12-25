@@ -12,6 +12,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from babelfish import Language
 from subliminal.exceptions import ConfigurationError
 from subliminal.video import Movie
@@ -40,12 +41,16 @@ def _movie() -> Movie:
     )
 
 
-def _json_response(payload: Any, *, status_code: int = 200) -> MagicMock:
-    response = MagicMock()
+def _response(body: bytes, *, status_code: int = 200) -> requests.Response:
+    response = requests.Response()
     response.status_code = status_code
-    response.json.return_value = payload
-    response.content = b""
+    response._content = body
+    response._content_consumed = True
     return response
+
+
+def _json_response(payload: Any) -> requests.Response:
+    return _response(json.dumps(payload).encode())
 
 
 # ---------------------------------------------------------------------------
@@ -94,10 +99,7 @@ class TestSubDLProvider:
     def test_query_non_json_body_returns_empty(self) -> None:
         provider = SubDLProvider(api_key="test-key")
         provider.initialize()
-        response = MagicMock()
-        response.status_code = 200
-        response.json.side_effect = ValueError("not json")
-        provider.session.get = MagicMock(return_value=response)
+        provider.session.get = MagicMock(return_value=_response(b"<html>"))
 
         assert provider.query({Language("eng")}, _movie()) == []
         provider.terminate()
@@ -215,10 +217,7 @@ class TestYifySubtitlesProvider:
     def test_query_404_returns_empty(self) -> None:
         provider = YifySubtitlesProvider()
         provider.initialize()
-        response = MagicMock()
-        response.status_code = 404
-        response.content = b""
-        provider.session.get = MagicMock(return_value=response)
+        provider.session.get = MagicMock(return_value=_response(b"", status_code=404))
 
         assert provider.query({Language("eng")}, "tt0111161") == []
         provider.terminate()

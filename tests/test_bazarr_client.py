@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+from requests.adapters import HTTPAdapter
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import Timeout
 
@@ -30,6 +33,7 @@ def test_notify_episode_files_imported_payload(client: BazarrClient) -> None:
             "episodes": [{"id": 7}],
         },
         timeout=30,
+        allow_redirects=False,
     )
 
 
@@ -46,6 +50,7 @@ def test_notify_movie_file_imported_payload(client: BazarrClient) -> None:
             "movie": {"id": 3},
         },
         timeout=30,
+        allow_redirects=False,
     )
 
 
@@ -69,7 +74,7 @@ def test_post_timeout_returns_false(client: BazarrClient) -> None:
 
 
 def test_post_http_error_returns_false(client: BazarrClient) -> None:
-    response = MagicMock()
+    response = MagicMock(status_code=500)
     response.raise_for_status.side_effect = requests.HTTPError("500")
     with patch.object(client.session, "post", return_value=response):
         assert client.notify_episode_files_imported([1], [2]) is False
@@ -80,8 +85,47 @@ def test_test_connection_success(client: BazarrClient) -> None:
         assert client.test_connection() is True
 
 
+@pytest.mark.parametrize("status_code", [302, 307])
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda client: client.test_connection(),
+        lambda client: client.notify_movie_file_imported(1, 2),
+    ],
+    ids=["get", "post"],
+)
+def test_redirect_fails_without_a_request_to_the_new_host(
+    monkeypatch: pytest.MonkeyPatch,
+    client: BazarrClient,
+    call: Callable[[BazarrClient], bool],
+    status_code: int,
+) -> None:
+    urls: list[str | None] = []
+
+    def fake_send(
+        _self: HTTPAdapter, request: requests.PreparedRequest, **_kwargs: Any
+    ) -> requests.Response:
+        urls.append(request.url)
+        response = requests.Response()
+        response.request = request
+        response.url = request.url or ""
+        response._content = b"{}"
+        response.status_code = 200
+        if len(urls) == 1:
+            response.status_code = status_code
+            response.headers["Location"] = "https://other.example.test/steal"
+        return response
+
+    monkeypatch.setattr(HTTPAdapter, "send", fake_send)
+
+    assert call(client) is False
+    assert len(urls) == 1
+    assert str(urls[0]).startswith("http://bazarr:6767/api/")
+
+
 def _ok_response(json_data: dict | None = None) -> MagicMock:
     response = MagicMock()
+    response.status_code = 200
     response.raise_for_status.return_value = None
     response.json.return_value = json_data or {}
     return response

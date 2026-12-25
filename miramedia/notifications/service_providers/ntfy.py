@@ -24,6 +24,7 @@ class NtfyNotificationServiceProvider(AbstractNotificationServiceProvider):
                 "Title": "MiraMedia - " + sanitize_notification_title(message.title),
             },
             timeout=60,
+            allow_redirects=False,
         )
         if response.status_code not in range(200, 300):
             return False

@@ -7,6 +7,8 @@ import logging
 from typing import Any
 
 import pytest
+import requests
+from requests.adapters import HTTPAdapter
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +17,11 @@ import miramedia.notifications.provider_snapshot as provider_snapshot
 import miramedia.settings.reload as settings_reload
 import miramedia.startup as startup
 from miramedia.config import MiraMediaConfig
+from miramedia.notifications.config import (
+    GotifyConfig,
+    NtfyConfig,
+    PushoverConfig,
+)
 from miramedia.notifications.delivery_health import (
     INVALID_ERROR_CLASS,
     DeliveryHealthMailbox,
@@ -41,6 +48,9 @@ from miramedia.notifications.service_providers.gotify import (
 )
 from miramedia.notifications.service_providers.ntfy import (
     NtfyNotificationServiceProvider,
+)
+from miramedia.notifications.service_providers.pushover import (
+    PushoverNotificationServiceProvider,
 )
 from miramedia.settings.mutation import (
     SettingsMutationError,
@@ -647,6 +657,94 @@ def test_send_records_each_known_adapter_result_with_captured_revision(
         _obs("ntfy", "failure", "ConnectionError", 7),
     ]
     assert _MARKER not in repr(recorded)
+
+
+@pytest.mark.parametrize("status_code", [302, 307])
+@pytest.mark.parametrize(
+    ("provider_cls", "health_id", "config", "expected_url"),
+    [
+        (
+            GotifyNotificationServiceProvider,
+            "gotify",
+            GotifyConfig(url="https://push.example.test", api_key="key"),
+            "https://push.example.test/message",
+        ),
+        (
+            NtfyNotificationServiceProvider,
+            "ntfy",
+            NtfyConfig(url="https://push.example.test/topic"),
+            "https://push.example.test/topic",
+        ),
+        (
+            PushoverNotificationServiceProvider,
+            "pushover",
+            PushoverConfig(api_key="key", user="user"),
+            "https://api.pushover.net/1/messages.json",
+        ),
+    ],
+    ids=["gotify", "ntfy", "pushover"],
+)
+def test_push_redirect_is_a_failure_and_is_not_followed(
+    monkeypatch: pytest.MonkeyPatch,
+    provider_cls: type,
+    health_id: str,
+    config: Any,
+    expected_url: str,
+    status_code: int,
+) -> None:
+    urls: list[str | None] = []
+
+    def fake_send(
+        _self: HTTPAdapter, request: requests.PreparedRequest, **_kwargs: Any
+    ) -> requests.Response:
+        urls.append(request.url)
+        response = requests.Response()
+        response.request = request
+        response.url = request.url or ""
+        response._content = b""
+        response.status_code = 200
+        if len(urls) == 1:
+            response.status_code = status_code
+            response.headers["Location"] = "https://other.example.test/steal"
+        return response
+
+    monkeypatch.setattr(HTTPAdapter, "send", fake_send)
+    provider = _bare(provider_cls)
+    provider.config = config
+    swap_provider_snapshot_for_tests(ProviderBuildCapture((), 7))
+    manager, recorded = _recording_manager(monkeypatch, [provider])
+
+    manager.send_notification("Title", "Body")
+
+    assert urls == [expected_url]
+    assert recorded == [_obs(health_id, "failure", "ProviderReturnedFalse", 7)]
+
+
+@pytest.mark.parametrize(
+    "url", ["https://push.example.test/gotify", "https://push.example.test/gotify/"]
+)
+def test_gotify_delivers_with_and_without_a_trailing_slash(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    urls: list[str | None] = []
+
+    def fake_send(
+        _self: HTTPAdapter, request: requests.PreparedRequest, **_kwargs: Any
+    ) -> requests.Response:
+        urls.append(request.url)
+        response = requests.Response()
+        response.request = request
+        response.url = request.url or ""
+        response._content = b""
+        response.status_code = 200
+        return response
+
+    monkeypatch.setattr(HTTPAdapter, "send", fake_send)
+    provider = _bare(GotifyNotificationServiceProvider)
+    provider.config = GotifyConfig(url=url, api_key="key")
+
+    assert provider.send_notification(MessageNotification(title="T", message="B"))
+    assert urls == ["https://push.example.test/gotify/message"]
 
 
 def test_suppressed_duplicate_records_only_suppression(

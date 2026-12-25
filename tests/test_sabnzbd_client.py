@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ssl
 from typing import Any
 
 import httpx2
@@ -163,6 +164,18 @@ def test_status_false_envelope_raises_sabnzbd_api_error() -> None:
     assert TEST_API_KEY not in message
 
 
+def test_api_error_is_not_a_runtime_error() -> None:
+    """Delete callers ignore RuntimeError ("no client configured") and drop the row."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(500, request=request)
+
+    client = _make_client(httpx2.MockTransport(handler))
+    with pytest.raises(SabnzbdApiError) as exc_info:
+        client.delete_job(nzo_id="x")
+    assert not isinstance(exc_info.value, RuntimeError)
+
+
 def test_non_json_body_raises_sabnzbd_api_error() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, text="<html>login</html>", request=request)
@@ -193,3 +206,20 @@ def test_status_true_passes_through() -> None:
         "status": True,
         "nzo_ids": ["x"],
     }
+
+
+@pytest.mark.parametrize(
+    ("verify_tls", "expected"),
+    [(True, ssl.CERT_REQUIRED), (False, ssl.CERT_NONE)],
+)
+def test_own_client_applies_the_verify_tls_setting(
+    verify_tls: bool, expected: ssl.VerifyMode
+) -> None:
+    client = SabnzbdHttpClient(
+        host="https://sabnzbd", port=8080, api_key="k", verify_tls=verify_tls
+    )
+    try:
+        transport: Any = client._http._transport
+        assert transport._pool._ssl_context.verify_mode == expected
+    finally:
+        client.close()

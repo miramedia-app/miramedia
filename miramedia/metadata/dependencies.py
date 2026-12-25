@@ -52,13 +52,11 @@ def resolve_metadata_provider(
 ) -> AbstractMetadataProvider | None:
     """Resolve the best available metadata provider for a media item.
 
-    Tries the original provider first, then falls back through enabled providers
-    in the shared search order: tmdb → tvdb → native.
+    Tries the original provider, then the native one. An external ID is valid
+    only for its own provider, and callers can give the native provider the
+    IMDb ID instead. No other provider can use the stored ID.
     """
-    # Try original first, then remaining in shared precedence order
-    candidates = [original_provider] + [
-        p for p in _PROVIDER_ORDER if p != original_provider
-    ]
+    candidates = dict.fromkeys([original_provider, "native"])
 
     for name in candidates:
         try:
@@ -66,7 +64,7 @@ def resolve_metadata_provider(
         except Exception:  # noqa: S112 — best-effort fallback, try next provider
             continue
 
-    log.warning("No metadata provider available (tried: %s)", candidates)
+    log.warning("No metadata provider available (tried: %s)", list(candidates))
     return None
 
 

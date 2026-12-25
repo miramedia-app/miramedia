@@ -40,6 +40,7 @@ import urllib
 import urllib.request
 import zipfile
 from collections.abc import Callable
+from pathlib import Path
 from types import ModuleType
 from typing import Any, ClassVar, NoReturn, Protocol, Self
 
@@ -442,7 +443,8 @@ def _video_to_dict(video: Video) -> dict[str, Any]:
         "streaming_service": getattr(video, "streaming_service", None),
         # On-disk path (subliminal.scan_video sets ``name`` to the full path).
         # Used by the embeddedsubtitles plugin to read in-file subtitle tracks.
-        "path": getattr(video, "name", None),
+        # Absolute: ffmpeg reads a relative name with a colon as a protocol.
+        "path": str(Path(video.name).absolute()),
     }
     if isinstance(video, Episode):
         return {

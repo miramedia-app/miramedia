@@ -14,6 +14,17 @@ log = logging.getLogger(__name__)
 # - Radarr: https://github.com/morpheus65535/bazarr/blob/master/bazarr/api/webhooks/radarr.py
 
 
+def _raise_for_failure(resp: requests.Response) -> None:
+    # raise_for_status() accepts a 3xx answer.
+    if 300 <= resp.status_code < 400:
+        msg = (
+            f"Bazarr answered with redirect {resp.status_code}; "
+            "set the Bazarr URL to its final address"
+        )
+        raise requests.HTTPError(msg, response=resp)
+    resp.raise_for_status()
+
+
 class BazarrClient:
     """Simple client for the Bazarr API."""
 
@@ -35,8 +46,10 @@ class BazarrClient:
 
     def _get(self, path: str) -> dict | None:
         try:
-            resp = self.session.get(f"{self.base_url}/api{path}", timeout=30)
-            resp.raise_for_status()
+            resp = self.session.get(
+                f"{self.base_url}/api{path}", timeout=30, allow_redirects=False
+            )
+            _raise_for_failure(resp)
             return resp.json()
         except (RequestsConnectionError, Timeout) as e:
             log.warning("Bazarr unreachable for GET %s: %s", path, e)
@@ -48,9 +61,12 @@ class BazarrClient:
     def _post(self, path: str, json: dict | None = None) -> bool:
         try:
             resp = self.session.post(
-                f"{self.base_url}/api{path}", json=json or {}, timeout=30
+                f"{self.base_url}/api{path}",
+                json=json or {},
+                timeout=30,
+                allow_redirects=False,
             )
-            resp.raise_for_status()
+            _raise_for_failure(resp)
         except (RequestsConnectionError, Timeout) as e:
             log.warning("Bazarr unreachable for POST %s: %s", path, e)
             return False

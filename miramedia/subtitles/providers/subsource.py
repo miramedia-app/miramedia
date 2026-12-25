@@ -13,6 +13,7 @@ Flow:
 
 from __future__ import annotations
 
+import json
 import logging
 from difflib import SequenceMatcher
 from typing import Any, ClassVar
@@ -26,11 +27,15 @@ from subliminal.subtitle import Subtitle, fix_line_ending
 from subliminal.video import Episode, Movie, Video
 
 from miramedia.cloudflare import CloudflareSession
-from miramedia.subtitles.bounded_decode import decode_bounded_subtitle_content
+from miramedia.subtitles.bounded_decode import (
+    bounded_get,
+    decode_bounded_subtitle_content,
+)
 
 log = logging.getLogger(__name__)
 
 API_BASE = "https://api.subsource.net/api/v1"
+_DOMAIN = "subsource.net"
 
 # Display name (lowercase) -> (alpha3, country)
 _LANGUAGE_TABLE: list[tuple[str, str, str | None]] = [
@@ -178,7 +183,9 @@ class SubsourceProvider(Provider):
     def _get_json(self, path: str, params: dict[str, Any] | None = None) -> dict | None:
         url = f"{API_BASE}{path}"
         try:
-            response = self.session.get(url, params=params, timeout=20)
+            response = bounded_get(
+                self.session, url, domain=_DOMAIN, params=params, timeout=20
+            )
         except (CurlConnectionError, Timeout) as e:
             log.warning("Subsource unreachable %s: %s", path, e)
             return None
@@ -204,7 +211,7 @@ class SubsourceProvider(Provider):
             return None
 
         try:
-            return response.json()
+            return json.loads(response.content)
         except Exception:
             log.warning("Subsource %s returned non-JSON", path)
             return None
@@ -365,7 +372,7 @@ class SubsourceProvider(Provider):
     def download_subtitle(self, subtitle: SubsourceSubtitle) -> None:
         url = f"{API_BASE}/subtitles/{subtitle.subsource_id}/download"
         try:
-            response = self.session.get(url, timeout=30, allow_redirects=True)
+            response = bounded_get(self.session, url, domain=_DOMAIN, timeout=30)
         except (CurlConnectionError, Timeout) as e:
             log.warning(
                 "Subsource download unreachable for %s: %s", subtitle.subsource_id, e
