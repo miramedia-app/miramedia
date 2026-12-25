@@ -620,6 +620,43 @@ def test_run_job_fails_without_a_real_probe(
     assert source.read_bytes() == b"keep-original"
 
 
+def test_an_encoder_without_progress_is_stopped(tmp_path: Path, monkeypatch) -> None:
+    from miramedia.encode import service as service_module
+
+    source = tmp_path / "source.mkv"
+    source.write_bytes(b"keep-original")
+    finish_calls: list[str] = []
+
+    class Backend(_Backend):
+        async def wait(self, _handle):
+            await asyncio.Event().wait()
+
+    async def analyze(_path):
+        return MediaFileInfo(
+            height=1080,
+            video_codec="h264",
+            audio_codec="aac",
+            container="matroska",
+            duration_s=10,
+            source="mediainfo",
+        )
+
+    _patch_encode_run_job(monkeypatch, source=source, finish_calls=finish_calls)
+    monkeypatch.setattr(service_module, "analyze_async", analyze)
+    monkeypatch.setattr(service_module, "_ENCODE_STALL_SECONDS", 0.0)
+
+    backend = Backend(tmp_path / "unused.mkv")
+
+    async def _run() -> None:
+        async with asyncio.timeout(10):
+            await EncodeService(None, backend).run_job(_OWNERSHIP_JOB_ID, backend)
+
+    asyncio.run(_run())
+    assert finish_calls == ["failed"]
+    assert backend.cancelled
+    assert [path.name for path in tmp_path.iterdir()] == ["source.mkv"]
+
+
 @pytest.mark.parametrize(
     ("cancel", "fail", "duration_mismatch"),
     [(True, False, False), (False, True, False), (False, False, True)],

@@ -249,6 +249,7 @@ This is the native `ffmpeg` command. It is an argument list without a shell. The
 | REQ-ENC-030 | A run must hold the title lock for the whole run and must wait for the lock. When the wait fails, the job must return to `pending` after a pause of 30 seconds. Exception: when the file row is gone, the run takes no lock and the job fails. |
 | REQ-ENC-123 | The backend must give the source and the working file to `ffmpeg` with the prefix `file:`, so that `ffmpeg` reads a name with a colon as a file name and not as a protocol. |
 | REQ-ENC-031 | A run must fail when free space is less than the source size plus the larger of 20 percent of that size and 256 MiB. |
+| REQ-ENC-134 | A run must fail when the encoder makes no progress for 30 minutes. The encoder must then stop, and the worker must take the next job. |
 | REQ-ENC-032 | A run must fail when the source now matches the claimed policy or is protected HDR. |
 | REQ-ENC-033 | A run must use only a source that resolves inside the title folder, or inside the season folder for an episode. When the inventory path is outside that folder, the run must look for a known naming stem in the folder. It must fail when it finds no source. |
 | REQ-ENC-034 | With `keep`, a run must fail when the source extension is not `.mkv` or `.mp4`. |

@@ -6,7 +6,7 @@ This spec describes the web app in `web/`: what it does now and where it goes ne
 |---|---|
 | Owner | `web/` |
 | ID prefix | FE |
-| Baseline | Version 1.2.0, `main` at `0933aa11` plus uncommitted working-tree changes |
+| Baseline | Version 1.2.0 plus the changes on `main` up to 2026-12-25 |
 | Framework | Next.js 16 static export, React 19, Tailwind CSS 4, shadcn/ui on Base UI |
 | Routes | 33 |
 | Related specs | [Architecture](architecture.md), [API](api.md), [Security](security.md), [Configuration](configuration.md), [Quality and release](quality-and-release.md) |
@@ -635,6 +635,5 @@ Status values: **Planned** means that a design exists and work started. **Candid
 
 ### Open questions
 
-- Do saved list views belong in the server or in the browser?
 - Can a user choose the row density of a list?
 - Are server pages and `content-visibility` sufficient for long lists?

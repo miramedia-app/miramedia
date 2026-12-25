@@ -181,6 +181,7 @@ The poller asks each source for its recent releases with an empty search. For a 
 | REQ-FEED-021 | The request must use the timeout `[indexers] timeout_seconds`. |
 | REQ-FEED-053 | The request must follow a redirect only to the same host. The one permitted change of scheme or port is from HTTP to HTTPS on the standard ports. Another redirect must fail the poll. The rule applies also to the request for the Prowlarr indexer list. |
 | REQ-FEED-054 | A response larger than 32 MiB must fail the poll. |
+| REQ-FEED-062 | A poll must fail when the read of one response takes more than 120 seconds in total. |
 | REQ-FEED-022 | The service must release the database session before the feed request, and run the request in a worker thread. |
 | REQ-FEED-023 | The parser must reject XML with entity declarations. |
 | REQ-FEED-024 | The parser must skip an item that has no enclosure with a `url` attribute, or no `size` element with an integer, and continue with the next item. An empty `url` value and a size of 0 must pass. |

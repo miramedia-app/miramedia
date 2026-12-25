@@ -653,6 +653,7 @@ The dependencies are in `miramedia/auth/users.py`. They try a JWT bearer token, 
 | `/api/v1/auth/request-verify-token` | 5 in 900 seconds | Client address and path, and the email and path |
 | `/api/v1/auth/verify` | 5 in 900 seconds | Client address and path |
 | `PATCH /api/v1/users/me` | 10 in 60 seconds | Client address |
+| The OpenID Connect routes below `/api/v1/auth/oauth` together | 60 in 60 seconds | Client address |
 | Codes and password checks of the second factor, also at login | 10 in 600 seconds | User ID |
 
 The service divides each limit by `MIRAMEDIA_WEB_WORKERS`, with a minimum of 1. The limits count successful attempts too.

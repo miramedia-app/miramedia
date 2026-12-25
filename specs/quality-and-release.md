@@ -391,7 +391,7 @@ The Docker build argument `VERSION` sets only the image label.
 
 ### Release workflow
 
-`.github/workflows/release.yml` runs four stages. Each stage needs the stage before it.
+`.github/workflows/release.yml` runs four stages. Each stage needs the stage before it. A small job `on-main` runs with the first stage, and `build` needs it too.
 
 1. `gates` runs the shared gates with `release_screenshots: true`.
 2. `build` makes four images: the targets `app` and `app-cf`, each for `linux/amd64` and `linux/arm64`. Each platform uses its native runner. The job puts the fresh screenshots into the bundled docs. It fails when the tag differs from `pyproject.toml` or `web/package.json`. It pushes each image by digest.
@@ -409,6 +409,7 @@ The image tags have no `v` prefix.
 |---|---|---|
 | REQ-QA-070 | A tag must not publish an image when a shared gate fails. | Enforced |
 | REQ-QA-071 | A tag must not publish an image when it differs from `pyproject.toml` or `web/package.json`. | Enforced |
+| REQ-QA-117 | A tag must not publish an image when its commit is not on `main`. | Enforced |
 | REQ-QA-072 | All image builds of one release must bundle the same set of screenshots. | Enforced by the shared artifact |
 | REQ-QA-073 | Each published image tag must support `linux/amd64` and `linux/arm64`. | Applied in the workflow file |
 | REQ-QA-074 | The release workflow must attach `docker-compose.yaml`, `config.example.toml`, and `scripts/miramedia_cli.py` to each release. A release must not be public before it has these files. A second run for the same tag must succeed. | Applied in the workflow file |
@@ -519,6 +520,3 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 |---|---|---|---|
 | FUT-QA-02 | Support Python 3.14 when `libtorrent` publishes wheels for it. Change `requires-python`, `UV_PYTHON`, the `uv` base image, and the `--python` arguments together. | Candidate | Comment in `pyproject.toml` |
 | FUT-QA-07 | Check in a running application the UI fixes that were tested only with mocked data. The records do not show whether a later manual check covered them. | Candidate | Review rounds 46 to 52 (local plan index) |
-
-### Open questions
-

@@ -534,3 +534,18 @@ def test_client_gets_the_checked_file_and_never_the_url(
     add_call = getattr(api, add_method).call_args
     assert add_call.kwargs[file_argument] == SINGLE_TORRENT_BYTES
     assert _PASSKEY not in str(add_call)
+
+
+def test_a_slow_answer_does_not_hold_the_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def send(
+        self: HTTPAdapter, request: requests.PreparedRequest, **_: object
+    ) -> requests.Response:
+        raw = HTTPResponse(io.BytesIO(b"d4:info"), status=200, preload_content=False)
+        return self.build_response(request, raw)
+
+    monkeypatch.setattr(HTTPAdapter, "send", send)
+    monkeypatch.setattr(fetch, "_MAX_TORRENT_PAYLOAD_SECONDS", -1.0)
+    with pytest.raises(ValueError, match="too long"):
+        _guarded_fetch_torrent("https://example.com/a.torrent", timeout=5)

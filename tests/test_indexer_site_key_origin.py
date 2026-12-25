@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from miramedia.exceptions import BadRequestError
 from miramedia.indexers.mirror_state import MirrorRuleError
 from miramedia.indexers.models import IndexerSite
 from miramedia.indexers.repository import IndexerRepository
@@ -79,3 +80,25 @@ def test_new_server_needs_the_key_again(data: IndexerSiteUpdate) -> None:
 )
 def test_other_changes_are_saved(api_key: str, data: IndexerSiteUpdate) -> None:
     _update(_site(api_key), data).assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("url", "ok"),
+    [
+        ("http://192.168.1.10:9117/api", True),
+        ("http://jackett:9117/api", True),
+        ("file:///etc/passwd", False),
+        ("ftp://indexer.example/api", False),
+        ("https://", False),
+        ("http://host:port/api", False),
+        ("http://169.254.169.254/latest/meta-data", False),
+        ("http://[::ffff:169.254.169.254]/", False),
+    ],
+)
+def test_a_torznab_address_must_be_a_web_server(url: str, ok: bool) -> None:
+    site = _site(api_key="")
+    if ok:
+        _update(site, IndexerSiteUpdate(url=url)).assert_awaited_once()
+        return
+    with pytest.raises(BadRequestError):
+        _update(site, IndexerSiteUpdate(url=url))

@@ -60,6 +60,7 @@ from miramedia.subtitles.bounded_decode import (
     decode_bounded_zip_with_selector,
     read_bounded_stream,
 )
+from miramedia.subtitles.builtin_limits import require_public_https
 
 # Package the per-provider loggers hang off. Each provider logs under
 # ``miramedia.subtitles.subliminal.plugins.<provider_id>`` — the same
@@ -166,6 +167,21 @@ class _ModuleView:
         return getattr(self._module, name)
 
 
+class _PublicHttpsOnly(urllib.request.BaseHandler):
+    """Check the address of each request, also of a redirect."""
+
+    def http_request(self, request: urllib.request.Request) -> urllib.request.Request:
+        require_public_https(request.full_url)
+        return request
+
+    https_request = http_request
+
+
+def _guard_opener(opener: urllib.request.OpenerDirector) -> None:
+    opener.add_handler(_PublicHttpsOnly())
+    _skip_redirect_bodies(opener)
+
+
 def _skip_redirect_bodies(opener: urllib.request.OpenerDirector) -> None:
     """Follow redirects without a read of their bodies.
 
@@ -196,7 +212,7 @@ def _open_url(
     context: ssl.SSLContext | None = None,
 ) -> Any:  # noqa: ANN401 - urllib gives a different type for each scheme
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
-    _skip_redirect_bodies(opener)
+    _guard_opener(opener)
     return opener.open(url, data, timeout)
 
 
@@ -236,7 +252,7 @@ def _bound_opener(impl: object) -> bool:
         return False
     if getattr(original, "_bounded_http", False):
         return True
-    _skip_redirect_bodies(opener)
+    _guard_opener(opener)
 
     @functools.wraps(original)
     def bounded_open(*args: object, **kwargs: object) -> _BoundedHTTPResponse:

@@ -386,7 +386,7 @@ The route returns the 10 statements with the highest mean time from `pg_stat_sta
 
 ## API
 
-"Superuser" is `current_superuser`. "User" is `current_active_user`, an active and verified user. No route in this table declares a token scope, so an API token receives 403. See [auth](auth.md).
+"Superuser" is `current_superuser`. "User" is `current_active_user`, an active and verified user. An API token needs `ops:read` for each read route in this table, and `library:write` for the two storage actions. The delete of the logs and the update check need a session. See [auth](auth.md).
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
@@ -554,10 +554,6 @@ Limits:
 - The operations summary and the budgets route have no user interface.
 - The browser sends five metrics. The server also accepts FID.
 - An interval that is not 1, 2, 3, 4, 6, 8, 12, 24, or 168 hours gives uneven gaps. The pattern starts again each day or each month. A run that the application misses during downtime does not run later.
-
-Conflicts between the docs and the code:
-
-- `web/content/docs/configuration/authentication.mdx` and the scope label in `miramedia/auth/router.py` say that `ops:read` gives access to logs, updates, and metrics. Those routes declare no scope, so they reject every API token with 403.
 
 Not verified:
 

@@ -5,7 +5,7 @@
 | Status | Shipped |
 | Owns | Vision, users and roles, capability map, user journeys, principles, non-goals, release history, glossary |
 | ID prefix | PROD |
-| Baseline | Version 1.2.0, `main` at commit `0933aa11`, plus the uncommitted changes in the working tree |
+| Baseline | Version 1.2.0 plus the changes on `main` up to 2026-12-25 |
 
 ## What MiraMedia is
 
@@ -386,7 +386,7 @@ Tag `v1.0.0` exists and has no release commit. All dates are the commit dates.
 | 1.1.7 | 2026-09-26 | Rejection of executable payloads |
 | 1.2.0 | 2026-12-16 | Library prune and encodes, own auth, DBOS, Status page, Fumadocs 17 |
 
-Four commits follow 1.2.0 on `main`. They illustrate the guides, attach the compose and config files to each release, extend Diagnose to shows, automate the documentation screenshots, and keep the Next.js reminder block in `web/AGENTS.md`. The working tree also holds uncommitted work on import retry limits and payload inspection.
+The next release has a large set of changes on `main`: fixes for security and data loss, library rules for each user, a second factor, release feeds that can start downloads, viewing-sync writes, a recycle bin, encodes on a graphics processor, saved views, and the Discover page.
 
 ### Themes over time
 

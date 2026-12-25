@@ -64,14 +64,16 @@ if [ "$(id -u)" = '0' ]; then
     chown -R miramedia:miramedia "$CONFIG_DIR"
     chown miramedia:miramedia "$CONFIG_FILE" || echo "WARNING: could not change the owner of $CONFIG_FILE" >&2
 
-    if [ -d "/data" ]; then
-        if [ "$(stat -c '%U' /data)" != "miramedia" ]; then
-            echo "Fixing ownership of /data (this may take a while for large media libraries)..."
-            chown -R miramedia:miramedia /data
+    # Docker creates a missing folder of a bind mount with the owner root.
+    for dir in /data /app/images; do
+        [ -d "$dir" ] || continue
+        if [ "$(stat -c '%U' "$dir")" != "miramedia" ]; then
+            echo "Fixing ownership of $dir (this may take a while for large media libraries)..."
+            chown -R miramedia:miramedia "$dir"
         else
-            echo "/data ownership is already correct."
+            echo "$dir ownership is already correct."
         fi
-    fi
+    done
 
     # Put the app user into the group that owns a mounted device or socket.
     # gosu takes the groups from /etc/group, so `group_add` of Compose has no effect.
@@ -85,7 +87,7 @@ if [ "$(id -u)" = '0' ]; then
             group="$new_group"
             groupadd -g "$gid" "$group"
         fi
-        if ! id -nG miramedia | tr ' ' '\n' | grep -qx "$group"; then
+        if [[ " $(id -nG miramedia) " != *" $group "* ]]; then
             echo "Adding miramedia to group '$group' (gid $gid) for access to $path..."
             usermod -aG "$group" miramedia
         fi

@@ -486,6 +486,7 @@ REQ-SYS-116 in [system](domains/system.md) gives the rule for URLs in the log li
 | Synology process user | The compose file sets the user directly, without a root step. | `docker-compose.synology.yaml` |
 | New privileges | `no-new-privileges` is set for the app and the database. | `docker-compose.yaml`, `docker-compose.synology.yaml` |
 | Linux capabilities | The compose files use the Docker default set. | `docker-compose.yaml`, `docker-compose.synology.yaml` |
+| Capabilities | The app drops all Linux capabilities. The standard file gives back `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETGID`, and `SETUID` for the start script, which then changes to the user `miramedia`. The Synology file gives back none, because its container does not run as root. | `docker-compose.yaml`, `docker-compose.synology.yaml` |
 | Seccomp | The Synology file disables the seccomp profile. The standard file keeps the Docker default. | `docker-compose.synology.yaml`, `docker-compose.yaml` |
 | Root filesystem | Docker default | `docker-compose.yaml` |
 | Docker socket | Not mounted | `docker-compose.yaml`, `docker-compose.synology.yaml`, `docker-compose.dev.yaml` |
@@ -561,7 +562,6 @@ Vendored subtitle plugins run inside the app process, so a maintainer must revie
 
 3. The standard compose file uses the default database password that the public guide `web/content/docs/configuration/database.mdx` gives. The guide tells the operator to change it. The database port is not published (`docker-compose.yaml`).
 4. The Synology compose file disables seccomp (`docker-compose.synology.yaml`).
-5. The scheduler process does not run the startup check of the directories (`miramedia/main.py`).
 
 ## Future direction
 

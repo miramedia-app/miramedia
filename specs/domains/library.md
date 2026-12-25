@@ -5,7 +5,7 @@
 | Status | Current |
 | Code | `miramedia/shows/`, `miramedia/movies/`, `miramedia/upcoming/`, `miramedia/media_service.py`, `miramedia/media_state.py`, `miramedia/media_status.py`, `miramedia/media_filters.py`, `miramedia/media_inventory.py`, `miramedia/media_mutation_lock.py`, `miramedia/media_paths.py`, `miramedia/media_preferences.py`, `miramedia/search_text.py`, `miramedia/file_status.py`, `miramedia/naming.py`, `miramedia/naming_defaults.py` |
 | API prefix | `/api/v1/shows`, `/api/v1/seasons`, `/api/v1/episodes`, `/api/v1/movies` |
-| Baseline | Version 1.2.0, `main` at `0933aa11` plus uncommitted working tree changes |
+| Baseline | Version 1.2.0 plus the changes on `main` up to 2026-12-25 |
 
 ## Purpose
 
@@ -812,15 +812,12 @@ The filter values of the lists (library, genre, and decade) can be out of date f
 
 Local plans are working files. A row with the status Planned has a design and approved or started work.
 
-| ID | Item | Status | Source |
-|---|---|---|---|
+No planned work.
 
 [Watchlists](watchlists.md) covers the calendar subscription. [Requests](requests.md) covers the discovery page. [Roadmap](../roadmap.md) gives the order of work.
 
 ### Open questions
 
 - Can a season pack replace a season when some of its episodes already have a better quality?
-- How does the server compare codec and HDR values with the quality order?
-- Can an upgrade ever delete the old file?
-- Must smart collections support quality rules, OR groups, or sharing?
+- Must saved views support quality rules, OR groups, or sharing?
 - Must an ended show keep an explicit continuous download override?

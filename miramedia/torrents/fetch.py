@@ -1,6 +1,7 @@
 import logging
 import socket
 import threading
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from urllib.parse import ParseResult, urljoin, urlparse
@@ -15,6 +16,7 @@ log = logging.getLogger(__name__)
 
 _MAX_TORRENT_PAYLOAD_BYTES = 32 * 1024 * 1024
 _MAX_TORRENT_PAYLOAD_REDIRECTS = 5
+_MAX_TORRENT_PAYLOAD_SECONDS = 120.0
 _TORRENT_URL_REDACTED = "<redacted>"
 _MAGNET_URL_REDACTED = "magnet:<redacted>"
 
@@ -151,7 +153,9 @@ def _close_redirect(response: requests.Response, **_kwargs: object) -> None:
         response.close()
 
 
-def _read_bounded_response_body(response: requests.Response) -> bytes:
+def _read_bounded_response_body(
+    response: requests.Response, *, deadline: float
+) -> bytes:
     content_length = response.headers.get("Content-Length")
     if content_length is not None:
         try:
@@ -171,6 +175,10 @@ def _read_bounded_response_body(response: requests.Response) -> bytes:
     for chunk in response.iter_content(chunk_size=1 << 16):
         if not chunk:
             continue
+        # The timeout of ``requests`` starts again with each part.
+        if time.monotonic() > deadline:
+            msg = "Torrent payload took too long"
+            raise ValueError(msg)
         total += len(chunk)
         if total > _MAX_TORRENT_PAYLOAD_BYTES:
             msg = (
@@ -199,6 +207,7 @@ def _guarded_fetch_torrent(url: str, *, timeout: float) -> bytes | str:
 
 def _fetch_following_redirects(url: str, *, timeout: float) -> bytes | str:
     current_url = url
+    deadline = time.monotonic() + _MAX_TORRENT_PAYLOAD_SECONDS
     for _ in range(_MAX_TORRENT_PAYLOAD_REDIRECTS + 1):
         hostname, pinned_ip = _validate_torrent_http_url(current_url)
         with _dns_pin(hostname, pinned_ip):
@@ -223,7 +232,7 @@ def _fetch_following_redirects(url: str, *, timeout: float) -> bytes | str:
             if not 200 <= response.status_code < 300:
                 msg = f"Unexpected torrent payload status code: {response.status_code}"
                 raise ValueError(msg)
-            return _read_bounded_response_body(response)
+            return _read_bounded_response_body(response, deadline=deadline)
         finally:
             response.close()
     msg = "Exceeded maximum number of torrent payload redirects"

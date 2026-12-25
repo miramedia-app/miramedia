@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass
 from urllib.parse import urljoin
 from xml.etree.ElementTree import ParseError
@@ -23,6 +24,7 @@ log = logging.getLogger(__name__)
 
 _FEED_RESULT_LIMIT = 500
 _MAX_FEED_BYTES = 32 * 1024 * 1024
+_MAX_FEED_SECONDS = 120.0
 _PARSER = FeedTorznabParser()
 
 
@@ -63,6 +65,7 @@ def _fetch(
     timeout: int,
 ) -> tuple[int, bytes]:
     """Return the status, and the size-limited body of a 200 answer."""
+    deadline = time.monotonic() + _MAX_FEED_SECONDS
     with (
         _FeedSession() as session,
         session.get(
@@ -75,6 +78,10 @@ def _fetch(
                 body += chunk
                 if len(body) > _MAX_FEED_BYTES:
                     raise FeedTooLargeError
+                # ``timeout`` starts again with each part.
+                if time.monotonic() > deadline:
+                    msg = "The feed took too long"
+                    raise requests.Timeout(msg)
         return response.status_code, bytes(body)
 
 

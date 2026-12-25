@@ -349,7 +349,7 @@ The router is always mounted, so the OpenAPI document always has the routes. Dep
 
 ## API
 
-All routes need the session of an active, verified user. The router uses `current_active_user` and `require_watchlists_enabled`. The routes have no token scope, so a personal API token gets 403.
+All routes need the session of an active, verified user. The router uses `current_active_user` and `require_watchlists_enabled`. A personal API token needs the scope `library:read` for a read and `library:write` for a change.
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
@@ -515,8 +515,7 @@ Technical debt:
 
 ## Future direction
 
-| ID | Item | Status | Source |
-|---|---|---|---|
+No planned work.
 
 ### Open questions
 
