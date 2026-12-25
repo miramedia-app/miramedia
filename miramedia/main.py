@@ -349,6 +349,13 @@ async def _limit_login(request: Request) -> None:
         _login_limiter.check(f"acct:{identifier}:login")
 
 
+async def _limit_own_account_update(request: Request) -> None:
+    # The route checks the current password and tells if an address is taken.
+    if request.method == "PATCH" and request.url.path.endswith("/users/me"):
+        client_host = request.client.host if request.client else "unknown"
+        _login_limiter.check(f"{client_host}:account")
+
+
 async def _guard_setup(request: Request) -> None:
     # The status route shares the router and stays open.
     if request.method != "POST":
@@ -458,6 +465,7 @@ api_app.include_router(
     get_users_router(),
     prefix="/users",
     tags=["users"],
+    dependencies=[Depends(_limit_own_account_update)],
 )
 api_app.include_router(auth_metadata_router)
 api_app.include_router(get_openid_router(), tags=["openid"], prefix="/auth/oauth")

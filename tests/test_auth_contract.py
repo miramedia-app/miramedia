@@ -217,7 +217,7 @@ def test_new_session_token_has_the_golden_shape() -> None:
     claims = jwt.decode(
         token, GOLDEN_SECRET, algorithms=["HS256"], audience=SESSION_AUDIENCE
     )
-    assert set(claims) == {"sub", "aud", "iat", "exp"}
+    assert set(claims) == {"sub", "aud", "iat", "exp", "jti"}
     assert claims["sub"] == str(GOLDEN_USER_ID)
     assert claims["aud"] == SESSION_AUDIENCE
     assert 899 <= claims["exp"] - claims["iat"] <= 901
@@ -430,7 +430,7 @@ def test_cookie_login_sets_session_cookie() -> None:
     lifetime = MiraMediaConfig().auth.session_lifetime
     assert f"max-age={lifetime}" in parts
     claims = jwt.decode(token, SECRET, algorithms=["HS256"], audience=SESSION_AUDIENCE)
-    assert set(claims) == {"sub", "aud", "iat", "exp"}
+    assert set(claims) == {"sub", "aud", "iat", "exp", "jti"}
 
 
 @pytest.mark.usefixtures("route_db")
@@ -547,7 +547,9 @@ def test_patch_me_writes_the_stored_user_after_a_cached_read(
     assert client.get("/api/v1/users/me", headers=headers).status_code == 200
 
     response = client.patch(
-        "/api/v1/users/me", json={"password": "changed-password-1"}, headers=headers
+        "/api/v1/users/me",
+        json={"password": "changed-password-1", "current_password": ROUTE_PASSWORD},
+        headers=headers,
     )
 
     assert response.status_code == 200

@@ -323,7 +323,6 @@ def _provider_login(
     return asyncio.run(
         store.manager().oauth_callback(
             "https://idp.example.com",
-            "access-token",
             account_id,
             f"{account_id}@example.com",
             is_verified_by_default=verified,
@@ -376,7 +375,6 @@ def test_provider_admin_and_setup_in_parallel_give_one_first_account(
             store.manager().create_first_admin(EMAIL, PASSWORD),
             store.manager().oauth_callback(
                 "https://idp.example.com",
-                "access-token",
                 "boss",
                 "boss@example.com",
                 is_admin=True,

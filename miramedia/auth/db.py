@@ -1,12 +1,11 @@
 """User and OAuth account tables plus the async user database.
 
-The column names, types, defaults and index names match the schema that
-``fastapi-users-db-sqlalchemy`` created, so this module owns the same tables
-without a migration.
+Provider access and refresh tokens are not stored: no code needs them after the
+login.
 """
 
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Collection
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -16,16 +15,19 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
-    Integer,
     Select,
     String,
+    delete,
     func,
     select,
     text,
 )
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from miramedia.auth.exceptions import UserAlreadyExistsError
 from miramedia.database import Base, get_session
 
 # Held while the first account is created. Unique among the advisory lock keys;
@@ -52,15 +54,21 @@ class OAuthAccount(Base):
     oauth_name: Mapped[str] = mapped_column(
         String(length=100), index=True, nullable=False
     )
-    access_token: Mapped[str] = mapped_column(String(length=4096), nullable=False)
-    expires_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    refresh_token: Mapped[str | None] = mapped_column(
-        String(length=4096), nullable=True
-    )
     account_id: Mapped[str] = mapped_column(
         String(length=320), index=True, nullable=False
     )
     account_email: Mapped[str] = mapped_column(String(length=320), nullable=False)
+
+
+class RevokedSession(Base):
+    """A session that a logout ended before its expiry time."""
+
+    __tablename__ = "revoked_session"
+
+    token_hash: Mapped[str] = mapped_column(String(length=64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=False
+    )
 
 
 class User(Base):
@@ -86,6 +94,10 @@ class User(Base):
     credentials_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+# Two spellings of one address are one account, as the lookups read them.
+Index("uq_user_email_lower", func.lower(User.email), unique=True)
 
 
 class UserDatabase:
@@ -140,10 +152,54 @@ class UserDatabase:
             return None
         return await self.create(create_dict)
 
+    async def has_other_active_superuser(self, user_ids: Collection[uuid.UUID]) -> bool:
+        """Return whether an active administrator exists outside ``user_ids``.
+
+        The row locks last until the end of the transaction. Two requests thus
+        cannot each remove the administrator that the other one counted.
+        """
+        remaining = await self.session.scalars(
+            select(User.id)
+            .where(User.is_superuser.is_(True), User.is_active.is_(True))
+            .order_by(User.id)
+            .with_for_update()
+        )
+        return any(user_id not in user_ids for user_id in remaining)
+
+    async def is_session_revoked(self, token_hash: str) -> bool:
+        return (
+            await self.session.scalar(
+                select(RevokedSession.token_hash).where(
+                    RevokedSession.token_hash == token_hash
+                )
+            )
+            is not None
+        )
+
+    async def revoke_session(self, token_hash: str, expires_at: datetime) -> None:
+        """Refuse a session from now on; also drop the entries that expired."""
+        await self.session.execute(
+            delete(RevokedSession).where(RevokedSession.expires_at < func.now())
+        )
+        await self.session.execute(
+            pg_insert(RevokedSession)
+            .values(token_hash=token_hash, expires_at=expires_at)
+            .on_conflict_do_nothing()
+        )
+        await self.session.commit()
+
+    async def _commit(self) -> None:
+        """Commit; a unique email or provider account that is taken is a user error."""
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            raise UserAlreadyExistsError from exc
+
     async def create(self, create_dict: dict[str, Any]) -> User:
         user = User(**create_dict)
         self.session.add(user)
-        await self.session.commit()
+        await self._commit()
         await self.session.refresh(user)
         return user
 
@@ -151,7 +207,7 @@ class UserDatabase:
         for key, value in update_dict.items():
             setattr(user, key, value)
         self.session.add(user)
-        await self.session.commit()
+        await self._commit()
         await self.session.refresh(user)
         return user
 
@@ -165,7 +221,7 @@ class UserDatabase:
         self.session.add(oauth_account)
         user.oauth_accounts.append(oauth_account)
         self.session.add(user)
-        await self.session.commit()
+        await self._commit()
         return user
 
     async def update_oauth_account(

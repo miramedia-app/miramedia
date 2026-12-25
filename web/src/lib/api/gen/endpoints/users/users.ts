@@ -13,6 +13,7 @@ import type {
   CreateUserRequest,
   InviteUserRequest,
   InviteUserResponse,
+  OwnUserUpdate,
   UserRead,
   UserUpdate
 } from '../../models';
@@ -273,12 +274,12 @@ export const getUsersPatchCurrentUserUrl = () => {
 /**
  * @summary Users:Patch Current User
  */
-export const usersPatchCurrentUser = async (userUpdate: UserUpdate, options?: Parameters<typeof apiFetch>[1]): Promise<UserRead> => {
+export const usersPatchCurrentUser = async (ownUserUpdate: OwnUserUpdate, options?: Parameters<typeof apiFetch>[1]): Promise<UserRead> => {
 
   return apiFetch<UserRead>(getUsersPatchCurrentUserUrl(),
   {
     ...options,
-    ...jsonRequestOptions('PATCH', userUpdate, options?.headers)
+    ...jsonRequestOptions('PATCH', ownUserUpdate, options?.headers)
   }
 );}
 

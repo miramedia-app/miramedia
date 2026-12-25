@@ -346,7 +346,6 @@ def test_oauth_provider_key_stable_across_display_name_rename(
     async def _oauth_callback(
         _self: UserManager,
         provider: str,
-        _access_token: str,
         account_id: str,
         *_args: object,
         **_kwargs: object,
@@ -835,7 +834,6 @@ def _logged_in_user(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     async def _oauth_callback(
         _self: UserManager,
         _provider: str,
-        _access_token: str,
         account_id: str,
         *_args: object,
         **_kwargs: object,

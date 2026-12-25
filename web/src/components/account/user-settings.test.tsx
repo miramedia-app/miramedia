@@ -40,6 +40,7 @@ const SUCCESS = "Account updated successfully.";
 const FAILURE = "Failed to update account";
 const EMAIL = "new@example.com";
 const PASSWORD = "correct-horse";
+const CURRENT_PASSWORD = "old-battery";
 const OTHER_PASSWORD = "other-horse";
 const TRANSPORT_FAILURE = "Failed to fetch";
 const API_FAILURE = "rejected";
@@ -88,6 +89,10 @@ function passwordField() {
 
 function confirmField() {
   return inputByPlaceholder("Confirm new password");
+}
+
+function currentPasswordField() {
+  return inputByPlaceholder("Enter current password");
 }
 
 function fill(element: HTMLInputElement, value: string) {
@@ -158,6 +163,7 @@ afterEach(() => {
 describe("UserSettings", () => {
   it("keeps Save blocked when the form is blank", () => {
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
 
     expect(screen.getByDisplayValue("ada@example.com")).toBeTruthy();
     expect(isDisabled(saveButton())).toBe(true);
@@ -169,6 +175,7 @@ describe("UserSettings", () => {
 
   it("saves an email change when the password is empty", async () => {
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fill(emailField(), EMAIL);
 
     expect(isDisabled(saveButton())).toBe(false);
@@ -182,12 +189,36 @@ describe("UserSettings", () => {
     expect(confirmField().value).toBe("");
     expect(api.patch).toHaveBeenCalledTimes(1);
     expect(api.patch).toHaveBeenCalledWith("/api/v1/users/me", {
-      body: { email: EMAIL },
+      body: { current_password: CURRENT_PASSWORD, email: EMAIL },
     });
+  });
+
+  it("keeps Save blocked without the current password", () => {
+    renderWithQuery(<UserSettings />);
+    fill(emailField(), EMAIL);
+
+    expect(isDisabled(saveButton())).toBe(true);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
+    expect(isDisabled(saveButton())).toBe(false);
+  });
+
+  it("tells the user when the current password is wrong and keeps the draft", async () => {
+    api.patch.mockResolvedValue({
+      data: undefined,
+      error: { detail: "UPDATE_USER_INVALID_CURRENT_PASSWORD" },
+    });
+    renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), "wrong");
+    fill(emailField(), EMAIL);
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByText("The current password is not correct.")).toBeTruthy();
+    expect(emailField().value).toBe(EMAIL);
   });
 
   it("saves a password when the confirmation is the same", async () => {
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fill(passwordField(), PASSWORD);
     fill(confirmField(), PASSWORD);
 
@@ -201,12 +232,13 @@ describe("UserSettings", () => {
     });
     expect(emailField().value).toBe("");
     expect(api.patch).toHaveBeenCalledWith("/api/v1/users/me", {
-      body: { password: PASSWORD },
+      body: { current_password: CURRENT_PASSWORD, password: PASSWORD },
     });
   });
 
   it("keeps Save blocked when the password confirmation does not match", () => {
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fill(passwordField(), PASSWORD);
     fill(confirmField(), OTHER_PASSWORD);
 
@@ -220,6 +252,7 @@ describe("UserSettings", () => {
 
   it("keeps Save blocked when the password confirmation is blank", () => {
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fill(passwordField(), PASSWORD);
 
     expect(isDisabled(saveButton())).toBe(true);
@@ -232,6 +265,7 @@ describe("UserSettings", () => {
 
   it("does not save an email change when the password confirmation does not match", () => {
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fill(emailField(), EMAIL);
     fill(passwordField(), PASSWORD);
     fill(confirmField(), OTHER_PASSWORD);
@@ -246,6 +280,7 @@ describe("UserSettings", () => {
 
   it("does not save an email change when the password confirmation is blank", () => {
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fill(emailField(), EMAIL);
     fill(passwordField(), PASSWORD);
 
@@ -260,6 +295,7 @@ describe("UserSettings", () => {
 
   it("saves after the password confirmation is corrected and clears the inputs", async () => {
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fill(emailField(), EMAIL);
     fill(passwordField(), PASSWORD);
     fill(confirmField(), OTHER_PASSWORD);
@@ -281,7 +317,7 @@ describe("UserSettings", () => {
     });
     expect(api.patch).toHaveBeenCalledTimes(1);
     expect(api.patch).toHaveBeenCalledWith("/api/v1/users/me", {
-      body: { password: PASSWORD, email: EMAIL },
+      body: { current_password: CURRENT_PASSWORD, password: PASSWORD, email: EMAIL },
     });
   });
 
@@ -290,6 +326,7 @@ describe("UserSettings", () => {
     api.patch.mockReturnValue(pending.promise);
 
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fill(emailField(), EMAIL);
     fireEvent.click(saveButton());
 
@@ -310,7 +347,7 @@ describe("UserSettings", () => {
     });
     expect(api.patch).toHaveBeenCalledTimes(1);
     expect(api.patch).toHaveBeenCalledWith("/api/v1/users/me", {
-      body: { email: EMAIL },
+      body: { current_password: CURRENT_PASSWORD, email: EMAIL },
     });
   });
 
@@ -319,6 +356,7 @@ describe("UserSettings", () => {
     api.patch.mockReturnValueOnce(pending.promise);
 
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fillDraft();
     fireEvent.click(saveButton());
 
@@ -346,7 +384,7 @@ describe("UserSettings", () => {
     expect(screen.queryByText(FAILURE)).toBeNull();
     expect(api.patch).toHaveBeenCalledTimes(1);
     expect(api.patch).toHaveBeenCalledWith("/api/v1/users/me", {
-      body: { password: PASSWORD, email: EMAIL },
+      body: { current_password: CURRENT_PASSWORD, password: PASSWORD, email: EMAIL },
     });
   });
 
@@ -356,6 +394,7 @@ describe("UserSettings", () => {
     api.patch.mockResolvedValueOnce({ data: {}, error: undefined });
 
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fillDraft();
     fireEvent.click(saveButton());
 
@@ -388,7 +427,7 @@ describe("UserSettings", () => {
     });
     expect(api.patch).toHaveBeenCalledTimes(2);
     expect(api.patch).toHaveBeenLastCalledWith("/api/v1/users/me", {
-      body: { password: PASSWORD, email: EMAIL },
+      body: { current_password: CURRENT_PASSWORD, password: PASSWORD, email: EMAIL },
     });
   });
 
@@ -398,6 +437,7 @@ describe("UserSettings", () => {
     api.patch.mockResolvedValueOnce({ data: {}, error: undefined });
 
     renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     fillDraft();
     fireEvent.click(saveButton());
 
@@ -429,6 +469,7 @@ describe("UserSettings", () => {
 
   it("keeps the success notice when the account cache refresh fails", async () => {
     const { qc } = renderWithQuery(<UserSettings />);
+    fill(currentPasswordField(), CURRENT_PASSWORD);
     const refresh = vi.spyOn(qc, "invalidateQueries").mockImplementationOnce(() => {
       return Promise.reject(new Error(REFRESH_FAILURE));
     });

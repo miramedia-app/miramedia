@@ -115,10 +115,7 @@ def test_reconcile_legacy_oauth_account_renames_row() -> None:
         id=uuid.uuid4(),
         account_id="acct-1",
         oauth_name="LegacyName",
-        access_token="token",
         account_email="user@example.com",
-        expires_at=None,
-        refresh_token=None,
     )
     user = SimpleNamespace(id=user_id, oauth_accounts=[account])
     user_db = AsyncMock()
@@ -153,19 +150,13 @@ def test_reconcile_legacy_oauth_account_dedupes_canonical_and_legacy_same_user()
         id=uuid.uuid4(),
         account_id="acct-1",
         oauth_name=KEY_DEFAULT,
-        access_token="token",
         account_email="user@example.com",
-        expires_at=None,
-        refresh_token=None,
     )
     legacy = SimpleNamespace(
         id=uuid.uuid4(),
         account_id="acct-1",
         oauth_name="LegacyName",
-        access_token="token",
         account_email="user@example.com",
-        expires_at=None,
-        refresh_token=None,
     )
     user = SimpleNamespace(id=user_id, oauth_accounts=[canonical, legacy])
     user_db = AsyncMock()
@@ -193,19 +184,13 @@ def test_reconcile_leaves_unprovable_legacy_when_display_name_changed() -> None:
         id=uuid.uuid4(),
         account_id="acct-1",
         oauth_name=KEY_DEFAULT,
-        access_token="token",
         account_email="user@example.com",
-        expires_at=None,
-        refresh_token=None,
     )
     legacy = SimpleNamespace(
         id=uuid.uuid4(),
         account_id="acct-1",
         oauth_name="OldDisplay",
-        access_token="token",
         account_email="user@example.com",
-        expires_at=None,
-        refresh_token=None,
     )
     user = SimpleNamespace(id=user_id, oauth_accounts=[canonical, legacy])
     user_db = AsyncMock()

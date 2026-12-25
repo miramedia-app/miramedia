@@ -222,11 +222,8 @@ async def reconcile_legacy_oauth_account(
         keep,
         {
             "oauth_name": provider_key,
-            "access_token": keep.access_token,
             "account_id": keep.account_id,
             "account_email": keep.account_email,
-            "expires_at": keep.expires_at,
-            "refresh_token": keep.refresh_token,
         },
     )
     log.info(

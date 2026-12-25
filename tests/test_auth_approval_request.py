@@ -165,7 +165,6 @@ def test_new_oidc_account_asks_only_when_unverified(
     asyncio.run(
         manager.oauth_callback(
             "oidc",
-            "access-token",
             "account-1",
             "sso@example.com",
             is_verified_by_default=verified,

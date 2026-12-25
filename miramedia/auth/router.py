@@ -8,7 +8,13 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import select
 
 from miramedia.auth.api_tokens import UserApiToken, generate_token
-from miramedia.auth.db import User
+from miramedia.auth.db import User, UserDatabase
+from miramedia.auth.errors import ErrorCode
+from miramedia.auth.exceptions import (
+    InvalidPasswordError,
+    UserAlreadyExistsError,
+    UserInactiveError,
+)
 from miramedia.auth.oauth_router import get_dynamic_oauth_router
 from miramedia.auth.runtime import (
     auth_runtime_store,
@@ -252,7 +258,13 @@ async def admin_trigger_password_reset(user_id: uuid.UUID) -> None:
                     raise HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
                     )
-                await user_manager.forgot_password(target)
+                try:
+                    await user_manager.forgot_password(target)
+                except UserInactiveError as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="The user is inactive. Activate the user first.",
+                    ) from exc
                 if not user_manager.password_reset_email_sent:
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -297,6 +309,13 @@ async def admin_bulk_user_update(
     if not target_ids:
         return BulkUserUpdateResult(updated=0)
 
+    if not body.is_active and not await UserDatabase(db).has_other_active_superuser(
+        target_ids
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=ErrorCode.LAST_SUPERUSER
+        )
+
     result = await db.execute(
         sa_update(User).where(User.id.in_(target_ids)).values(is_active=body.is_active)
     )
@@ -335,8 +354,6 @@ async def admin_invite_user(body: InviteUserRequest) -> InviteUserResponse:
     """
     import secrets as _secrets
 
-    from sqlalchemy.exc import IntegrityError
-
     from miramedia.auth.schemas import UserCreate
     from miramedia.auth.users import (
         get_async_session_context,
@@ -357,12 +374,16 @@ async def admin_invite_user(body: InviteUserRequest) -> InviteUserResponse:
                             is_superuser=body.is_superuser,
                         )
                     )
-                except IntegrityError as exc:
+                except UserAlreadyExistsError as exc:
                     raise HTTPException(
                         status_code=409, detail="A user with that email already exists"
                     ) from exc
+                except InvalidPasswordError as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST, detail=exc.reason
+                    ) from exc
                 except Exception as exc:
-                    log.exception("Admin invite failed for %s", body.email)
+                    log.exception("Admin invite failed")
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Could not create user",
@@ -406,8 +427,6 @@ async def admin_create_user(body: CreateUserRequest) -> User:
     ``is_verified`` from the payload. Admin creation must respect those switches,
     so this endpoint creates with the default ``safe=False`` (same as invite).
     """
-    from sqlalchemy.exc import IntegrityError
-
     from miramedia.auth.schemas import UserCreate
     from miramedia.auth.users import (
         get_async_session_context,
@@ -428,12 +447,16 @@ async def admin_create_user(body: CreateUserRequest) -> User:
                             is_superuser=body.is_superuser,
                         )
                     )
-                except IntegrityError as exc:
+                except UserAlreadyExistsError as exc:
                     raise HTTPException(
                         status_code=409, detail="A user with that email already exists"
                     ) from exc
+                except InvalidPasswordError as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST, detail=exc.reason
+                    ) from exc
                 except Exception as exc:
-                    log.exception("Admin create failed for %s", body.email)
+                    log.exception("Admin create failed")
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Could not create user",

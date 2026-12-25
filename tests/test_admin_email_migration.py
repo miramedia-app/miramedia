@@ -344,9 +344,7 @@ def test_new_account_with_listed_address_is_a_normal_account(
     manager = UserManager(user_db)
 
     if provider_login:
-        register = manager.oauth_callback(
-            "oidc", "access-token", "account-1", "boss@example.com"
-        )
+        register = manager.oauth_callback("oidc", "account-1", "boss@example.com")
     else:
         register = manager.create(
             UserCreate(email="boss@example.com", password="long-enough-password"),

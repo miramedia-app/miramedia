@@ -19,7 +19,7 @@ PREFIX = "/api/v1/notifications"
 def notifications_client(
     override_dependency: Callable[[Callable, object], None],
 ) -> Callable[..., tuple[TestClient, NotificationId, MagicMock]]:
-    from miramedia.auth.users import current_active_user
+    from miramedia.auth.users import current_superuser
     from miramedia.database import get_session
     from miramedia.main import app
     from miramedia.notifications.dependencies import get_notification_service
@@ -39,7 +39,7 @@ def notifications_client(
         async def _stub_session() -> None:
             yield None
 
-        async def _active_user() -> MagicMock:
+        async def _superuser() -> MagicMock:
             user = MagicMock()
             user.id = user_id
             return user
@@ -48,7 +48,7 @@ def notifications_client(
             return service
 
         override_dependency(get_session, _stub_session)
-        override_dependency(current_active_user, _active_user)
+        override_dependency(current_superuser, _superuser)
         override_dependency(get_notification_service, _notification_service)
         return TestClient(app, raise_server_exceptions=False), notification_id, service
 
@@ -91,3 +91,36 @@ def test_mark_notification_as_unread_missing_returns_404(notifications_client) -
     assert response.json()["detail"] == (
         f"Notification with id {notification_id} not found."
     )
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", ""),
+        ("GET", "/unread"),
+        ("GET", "/{id}"),
+        ("PATCH", "/{id}/read"),
+        ("PATCH", "/{id}/unread"),
+        ("DELETE", "/{id}"),
+    ],
+)
+def test_the_shared_inbox_is_for_superusers(
+    method: str,
+    path: str,
+    monkeypatch: pytest.MonkeyPatch,
+    override_dependency: Callable[[Callable, object], None],
+) -> None:
+    from miramedia.auth.users import CachedJWTStrategy
+    from miramedia.database import get_session
+    from miramedia.main import app
+
+    user = MagicMock(is_active=True, is_verified=True, is_superuser=False)
+    monkeypatch.setattr(CachedJWTStrategy, "read_token", AsyncMock(return_value=user))
+    override_dependency(get_session, lambda: AsyncMock())
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.request(
+        method,
+        PREFIX + path.format(id=uuid.uuid4()),
+        headers={"Authorization": "Bearer session"},
+    )
+    assert response.status_code == 403

@@ -239,6 +239,7 @@ The API process and the dedicated scheduler process each open one mailbox. Both 
 | REQ-NOTIF-051 | A read, unread, or delete request for an unknown ID must return 404. |
 | REQ-NOTIF-052 | A read or unread request for a row that already has that state must succeed with 204. |
 | REQ-NOTIF-053 | Every inbox route must require an active and verified user. |
+| REQ-NOTIF-055 | The inbox routes must accept only a superuser. The inbox is shared, and its messages name the activity of all users. |
 | REQ-NOTIF-054 | The inbox routes must work when native notifications are off. The flag hides the page, stops new rows, and stops the cleanup task. |
 
 ### Clean up the inbox
@@ -359,12 +360,12 @@ The stream has no event IDs and no replay.
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/notifications` | user | Newest 100 notifications |
-| GET | `/api/v1/notifications/unread` | user | Newest 100 unread notifications |
-| GET | `/api/v1/notifications/{notification_id}` | user | One notification |
-| DELETE | `/api/v1/notifications/{notification_id}` | user | Delete one notification. Returns 204. |
-| PATCH | `/api/v1/notifications/{notification_id}/read` | user | Mark as read. Returns 204. |
-| PATCH | `/api/v1/notifications/{notification_id}/unread` | user | Mark as unread. Returns 204. |
+| GET | `/api/v1/notifications` | superuser | Newest 100 notifications |
+| GET | `/api/v1/notifications/unread` | superuser | Newest 100 unread notifications |
+| GET | `/api/v1/notifications/{notification_id}` | superuser | One notification |
+| DELETE | `/api/v1/notifications/{notification_id}` | superuser | Delete one notification. Returns 204. |
+| PATCH | `/api/v1/notifications/{notification_id}/read` | superuser | Mark as read. Returns 204. |
+| PATCH | `/api/v1/notifications/{notification_id}/unread` | superuser | Mark as unread. Returns 204. |
 | GET | `/api/v1/events/stream` | user | Server-sent events |
 
 "User" is `current_active_user`: a session or JWT user who is active and verified. No route here declares a token scope, so an API token receives 403. See [auth](auth.md).

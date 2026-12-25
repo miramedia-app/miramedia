@@ -10,7 +10,15 @@ Account avatar (bottom of sidebar) → **My Account**
 
 - **Change Email** — current email shown, enter a new one.
 - **Change Password** — new + confirm (mismatch is flagged).
-- Select **Save** to apply both changes.
+- **Current Password** — required for each change of the email or the password.
+- Select **Save** to apply the changes. A new password ends all your sessions.
+
+If you do not know your current password, for example because you always log in
+with a provider, use **Forgot your password?** on the login page. An
+administrator can also set a password in **System → Users**.
+
+**Log out** ends your session on the server. A copy of the session cookie does
+not work after that. Your sessions on other devices continue.
 
 ![Account settings for email, password, viewing activity, and API tokens](../../screenshots/account.png)
 
@@ -33,6 +41,9 @@ Select **Create** and save the token in a secure place. MiraMedia shows it
 only once. Revoke the token on this page when you no longer need it.
 
 ## Notifications
+
+The inbox is for administrators, because it is shared and its messages name the
+downloads and requests of all users.
 
 The **bell** icon (top of sidebar, when notifications are enabled) →
 `/dashboard/notifications`. A list of messages with an unread dot and

@@ -139,7 +139,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                 <span className="truncate text-xs">{displayVersion}</span>
               </div>
             </SidebarMenuButton>
-            {notificationsEnabled && (
+            {isSuperuser && notificationsEnabled && (
               <SidebarMenuAction
                 render={<Link href="/dashboard/notifications" />}
                 className="top-1/2 right-0 size-7 -translate-y-1/2 peer-data-[size=lg]/menu-button:top-1/2"

@@ -134,7 +134,6 @@ def test_email_only_oauth_collision_is_rejected(
         with pytest.raises(UserAlreadyExistsError):
             await _manager(user_db).oauth_callback(
                 PROVIDER,
-                "new-access-token",
                 ACCOUNT_ID,
                 LOCAL_EMAIL,
                 associate_by_email=False,
@@ -170,7 +169,7 @@ def test_known_oauth_account_logs_in_without_email_reassociation(
             is_verified=True,
             is_superuser=True,
         )
-        account = user_db.attach_oauth_account(
+        user_db.attach_oauth_account(
             linked,
             oauth_name=PROVIDER,
             account_id=ACCOUNT_ID,
@@ -178,7 +177,6 @@ def test_known_oauth_account_logs_in_without_email_reassociation(
         )
         result = await _manager(user_db).oauth_callback(
             PROVIDER,
-            "new-access-token",
             ACCOUNT_ID,
             OTHER_EMAIL,
             associate_by_email=associate_by_email,
@@ -190,7 +188,6 @@ def test_known_oauth_account_logs_in_without_email_reassociation(
         assert linked.email == LOCAL_EMAIL
         assert linked.hashed_password == STORED_LOCAL_HASH
         assert len(linked.oauth_accounts) == 1
-        assert account.access_token == "new-access-token"
         assert other.oauth_accounts == []
         assert other.is_superuser is True
         assert other.hashed_password == STORED_LOCAL_HASH
@@ -215,7 +212,6 @@ def test_new_oauth_account_verification_follows_provider_flag(
         user_db.add_local_user(email=OTHER_EMAIL, is_superuser=True)
         created = await _manager(user_db).oauth_callback(
             PROVIDER,
-            "new-access-token",
             ACCOUNT_ID,
             NEW_EMAIL,
             associate_by_email=False,

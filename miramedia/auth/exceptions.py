@@ -43,6 +43,14 @@ class SetupCompleteError(AuthError):
     """A user exists, so the first-visit setup is over."""
 
 
+class LastSuperuserError(AuthError):
+    """The change would leave no active administrator."""
+
+
+class InvalidCurrentPasswordError(AuthError):
+    """The user did not prove the current password."""
+
+
 class InvalidPasswordError(AuthError):
     """The new password fails the password policy."""
 

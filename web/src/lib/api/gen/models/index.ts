@@ -233,6 +233,7 @@ export * from './opsSummarySlowQueriesItem';
 export * from './outsideScopeLabel';
 export * from './outsideScopeLabelRelation';
 export * from './outsideScopeLabelStage';
+export * from './ownUserUpdate';
 export * from './paginatedImports';
 export * from './paginatedIntegrityMismatches';
 export * from './paginatedResponseActivityLogRead';

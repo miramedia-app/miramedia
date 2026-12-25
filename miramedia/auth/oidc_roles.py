@@ -5,6 +5,7 @@ from typing import Any
 
 from miramedia.auth.config import OpenIdConfig
 from miramedia.auth.db import User
+from miramedia.auth.exceptions import LastSuperuserError
 from miramedia.auth.schemas import UserUpdate
 from miramedia.auth.users import UserManager
 
@@ -58,4 +59,11 @@ async def sync_superuser_from_groups(
         "grant" if is_admin else "remove",
         user.id,
     )
-    return await user_manager.update(UserUpdate(is_superuser=is_admin), user)
+    try:
+        return await user_manager.update(UserUpdate(is_superuser=is_admin), user)
+    except LastSuperuserError:
+        log.warning(
+            "User %s keeps superuser: the OIDC groups would leave no administrator",
+            user.id,
+        )
+        return user

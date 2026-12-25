@@ -23,10 +23,12 @@ from pydantic import EmailStr
 from miramedia.auth.db import User
 from miramedia.auth.errors import ErrorCode, ErrorModel
 from miramedia.auth.exceptions import (
+    InvalidCurrentPasswordError,
     InvalidPasswordError,
     InvalidResetPasswordTokenError,
     InvalidUserIdError,
     InvalidVerifyTokenError,
+    LastSuperuserError,
     SetupCompleteError,
     SetupRequiredError,
     UserAlreadyExistsError,
@@ -36,6 +38,7 @@ from miramedia.auth.exceptions import (
 )
 from miramedia.auth.runtime import auth_runtime_store, password_accounts_enabled
 from miramedia.auth.schemas import (
+    OwnUserUpdate,
     SetupRequest,
     SetupStatus,
     UserCreate,
@@ -93,6 +96,23 @@ _UPDATE_ERRORS = _bad_request(
         ),
     }
 )
+_OWN_UPDATE_ERRORS = _bad_request(
+    {
+        **_UPDATE_ERRORS[status.HTTP_400_BAD_REQUEST]["content"]["application/json"][
+            "examples"
+        ],
+        ErrorCode.UPDATE_USER_INVALID_CURRENT_PASSWORD: {
+            "summary": "A new email or password needs the current password.",
+            "value": {"detail": ErrorCode.UPDATE_USER_INVALID_CURRENT_PASSWORD},
+        },
+    }
+)
+_LAST_SUPERUSER: OpenAPIResponses = {
+    status.HTTP_409_CONFLICT: {
+        "model": ErrorModel,
+        "description": "The change would leave no active administrator.",
+    }
+}
 
 
 def get_auth_router(backend: AuthenticationBackend) -> APIRouter:
@@ -135,7 +155,13 @@ def get_auth_router(backend: AuthenticationBackend) -> APIRouter:
         dependencies=[Depends(current_user_allow_unverified)],
         responses={**_UNAUTHORIZED, **backend.transport.openapi_logout_responses()},
     )
-    async def logout() -> Response:
+    async def logout(
+        user_manager: UserManagerDep,
+        token: Annotated[str | None, Depends(backend.transport.scheme)],
+        strategy: Annotated[CachedJWTStrategy, Depends(backend.get_strategy)],
+    ) -> Response:
+        if token is not None:
+            await strategy.destroy_token(token, user_manager)
         return await backend.logout()
 
     return router
@@ -389,6 +415,15 @@ TargetUserDep = Annotated[User, Depends(_get_user_or_404)]
 
 
 def _update_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, LastSuperuserError):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=ErrorCode.LAST_SUPERUSER
+        )
+    if isinstance(exc, InvalidCurrentPasswordError):
+        return HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ErrorCode.UPDATE_USER_INVALID_CURRENT_PASSWORD,
+        )
     if isinstance(exc, InvalidPasswordError):
         return HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -418,10 +453,10 @@ def get_users_router() -> APIRouter:
         "/me",
         dependencies=[Depends(current_user_allow_unverified)],
         name="users:patch_current_user",
-        responses={**_UNAUTHORIZED, **_UPDATE_ERRORS},
+        responses={**_UNAUTHORIZED, **_OWN_UPDATE_ERRORS},
     )
     async def update_me(
-        user_update: UserUpdate,
+        user_update: OwnUserUpdate,
         user: AccountUserDep,
         user_manager: UserManagerDep,
     ) -> UserRead:
@@ -432,8 +467,12 @@ def get_users_router() -> APIRouter:
         except UserNotFoundError as exc:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED) from exc
         try:
-            updated = await user_manager.update(user_update, stored, safe=True)
-        except (InvalidPasswordError, UserAlreadyExistsError) as exc:
+            updated = await user_manager.update_own(user_update, stored)
+        except (
+            InvalidCurrentPasswordError,
+            InvalidPasswordError,
+            UserAlreadyExistsError,
+        ) as exc:
             raise _update_error(exc) from exc
         return UserRead.model_validate(updated)
 
@@ -450,7 +489,7 @@ def get_users_router() -> APIRouter:
         "/{id}",
         dependencies=[Depends(current_superuser_allow_unverified)],
         name="users:patch_user",
-        responses={**_ADMIN_TARGET, **_UPDATE_ERRORS},
+        responses={**_ADMIN_TARGET, **_UPDATE_ERRORS, **_LAST_SUPERUSER},
     )
     async def update_user(
         user_update: UserUpdate,
@@ -459,7 +498,11 @@ def get_users_router() -> APIRouter:
     ) -> UserRead:
         try:
             updated = await user_manager.update(user_update, user, safe=False)
-        except (InvalidPasswordError, UserAlreadyExistsError) as exc:
+        except (
+            InvalidPasswordError,
+            LastSuperuserError,
+            UserAlreadyExistsError,
+        ) as exc:
             raise _update_error(exc) from exc
         return UserRead.model_validate(updated)
 
@@ -469,9 +512,12 @@ def get_users_router() -> APIRouter:
         response_class=Response,
         dependencies=[Depends(current_superuser_allow_unverified)],
         name="users:delete_user",
-        responses=_ADMIN_TARGET,
+        responses={**_ADMIN_TARGET, **_LAST_SUPERUSER},
     )
     async def delete_user(user: TargetUserDep, user_manager: UserManagerDep) -> None:
-        await user_manager.delete(user)
+        try:
+            await user_manager.delete(user)
+        except LastSuperuserError as exc:
+            raise _update_error(exc) from exc
 
     return router

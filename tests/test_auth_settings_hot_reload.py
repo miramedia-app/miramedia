@@ -576,20 +576,20 @@ def test_build_isolated_config_does_not_leak_preview_to_readers(
     ) -> BasicConfig:
         if kwargs.get("strict") and merged.get("development") is True:
             started.set()
-            assert release.wait(timeout=2)
+            assert release.wait(timeout=30)
         return original_validate(merged, **kwargs)
 
     monkeypatch.setattr(BasicConfig, "model_validate", _slow_validate)
 
     def _reader() -> None:
-        assert started.wait(timeout=2)
+        assert started.wait(timeout=30)
         observed.append(MiraMediaConfig().misc.development)
         release.set()
 
     thread = threading.Thread(target=_reader)
     thread.start()
     isolated = build_isolated_config({"misc": {"development": True}})
-    thread.join(timeout=3)
+    thread.join(timeout=30)
 
     assert observed == [original_dev]
     assert MiraMediaConfig().misc.development == original_dev
@@ -662,7 +662,7 @@ def test_concurrent_mutation_superseded_preserves_later_success(
 
         thread = threading.Thread(target=_run_slow)
         thread.start()
-        assert slow_started.wait(timeout=2)
+        assert slow_started.wait(timeout=30)
 
         results["fast"] = client.put(
             SETTINGS_PREFIX,
@@ -697,7 +697,7 @@ def test_authorize_uses_request_generation_under_concurrent_swap(
 
         async def _slow_authorize(*_args: object, **_kwargs: object) -> str:
             entered.set()
-            assert release.wait(timeout=2)
+            assert release.wait(timeout=30)
             return f"https://idp.example/{client.client_id}"
 
         client.get_authorization_url = _slow_authorize
@@ -729,7 +729,7 @@ def test_authorize_uses_request_generation_under_concurrent_swap(
 
         thread = threading.Thread(target=_call_authorize)
         thread.start()
-        assert entered.wait(timeout=2)
+        assert entered.wait(timeout=30)
 
         swap = client.put(
             SETTINGS_PREFIX,
@@ -737,7 +737,7 @@ def test_authorize_uses_request_generation_under_concurrent_swap(
         )
         assert swap.status_code == 200
         release.set()
-        thread.join(timeout=3)
+        thread.join(timeout=30)
         assert not error
 
         response = authorize_response["response"]

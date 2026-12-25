@@ -1,13 +1,15 @@
 from fastapi import APIRouter, Depends, status
 
-from miramedia.auth.users import current_active_user
+from miramedia.auth.users import current_superuser
 from miramedia.notifications.dependencies import notification_service_dep
 from miramedia.notifications.schemas import Notification, NotificationId
 
 router = APIRouter(
     prefix="/notifications",
     tags=["notifications"],
-    dependencies=[Depends(current_active_user)],
+    # One shared inbox without an owner column. Its messages name downloads,
+    # failures, and requests of all users.
+    dependencies=[Depends(current_superuser)],
 )
 
 

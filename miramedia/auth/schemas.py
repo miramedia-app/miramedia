@@ -6,13 +6,14 @@ from pydantic import BaseModel, ConfigDict, EmailStr
 
 from miramedia.core.schemas import ResponseModel
 
-# Fields a user may not set on their own account (register, PATCH /users/me).
+# Fields that a self-service update never writes to the account row.
 _PRIVILEGED_FIELDS = {
     "id",
     "is_superuser",
     "is_active",
     "is_verified",
     "oauth_accounts",
+    "current_password",
 }
 
 
@@ -51,6 +52,12 @@ class UserUpdate(_CreateUpdateDictModel):
     is_active: bool | None = None
     is_superuser: bool | None = None
     is_verified: bool | None = None
+
+
+class OwnUserUpdate(UserUpdate):
+    """``PATCH /users/me``: a new email or password needs the current password."""
+
+    current_password: str | None = None
 
 
 class SetupStatus(ResponseModel):

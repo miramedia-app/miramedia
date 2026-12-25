@@ -23,10 +23,12 @@ from starlette import status
 import miramedia.notifications.utils
 from miramedia.auth.db import OAuthAccount, User, UserDatabase, get_user_db
 from miramedia.auth.exceptions import (
+    InvalidCurrentPasswordError,
     InvalidPasswordError,
     InvalidResetPasswordTokenError,
     InvalidUserIdError,
     InvalidVerifyTokenError,
+    LastSuperuserError,
     SetupCompleteError,
     SetupRequiredError,
     UserAlreadyExistsError,
@@ -45,7 +47,7 @@ from miramedia.auth.runtime import (
     get_live_auth_config,
     join_frontend_path,
 )
-from miramedia.auth.schemas import UserCreate, UserUpdate
+from miramedia.auth.schemas import OwnUserUpdate, UserCreate, UserUpdate
 from miramedia.auth.tokens import (
     RESET_PASSWORD_TOKEN_AUDIENCE,
     SESSION_AUDIENCE,
@@ -190,11 +192,8 @@ class UserManager:
     async def oauth_callback(
         self,
         oauth_name: str,
-        access_token: str,
         account_id: str,
         account_email: str,
-        expires_at: int | None = None,
-        refresh_token: str | None = None,
         *,
         associate_by_email: bool = False,
         is_verified_by_default: bool = False,
@@ -211,11 +210,8 @@ class UserManager:
         """
         oauth_account_dict = {
             "oauth_name": oauth_name,
-            "access_token": access_token,
             "account_id": account_id,
             "account_email": account_email,
-            "expires_at": expires_at,
-            "refresh_token": refresh_token,
         }
         user = await self.user_db.get_by_oauth_account(oauth_name, account_id)
         if user is not None:
@@ -273,7 +269,27 @@ class UserManager:
         await self.on_after_update(updated_user, updated_user_data)
         return updated_user
 
+    async def update_own(self, user_update: OwnUserUpdate, user: User) -> User:
+        """Apply a self-service update. An open session alone cannot take the account."""
+        new_email = user_update.email is not None and user_update.email != user.email
+        if new_email or user_update.password is not None:
+            verified, _ = await verify_and_update_password(
+                self.password_helper,
+                user_update.current_password or "",
+                user.hashed_password,
+            )
+            if not verified:
+                raise InvalidCurrentPasswordError
+        return await self.update(user_update, user, safe=True)
+
+    async def _require_other_superuser(self, user: User) -> None:
+        if not (user.is_superuser and user.is_active):
+            return
+        if not await self.user_db.has_other_active_superuser({user.id}):
+            raise LastSuperuserError
+
     async def delete(self, user: User) -> None:
+        await self._require_other_superuser(user)
         user_id = user.id
         await self.user_db.delete(user)
         invalidate_auth_cache(user_id)
@@ -281,17 +297,23 @@ class UserManager:
     async def _update(self, user: User, update_dict: dict[str, Any]) -> User:
         validated: dict[str, Any] = {}
         for field, value in update_dict.items():
+            if value is None:
+                continue
             if field == "email" and value != user.email:
-                if await self.user_db.get_by_email(value) is not None:
+                owner = await self.user_db.get_by_email(value)
+                if owner is not None and owner.id != user.id:
                     raise UserAlreadyExistsError
                 validated["email"] = value
-                # A new address is not proven yet.
-                validated["is_verified"] = False
-            elif field == "password" and value is not None:
+                if owner is None:
+                    # A new address is not proven yet.
+                    validated["is_verified"] = False
+            elif field == "password":
                 email = update_dict.get("email") or user.email
                 validated |= await self._new_password_columns(value, user, email)
             else:
                 validated[field] = value
+        if False in (validated.get("is_superuser"), validated.get("is_active")):
+            await self._require_other_superuser(user)
         return await self.user_db.update(user, validated)
 
     async def _new_password_columns(
@@ -415,6 +437,7 @@ class UserManager:
         if user.is_verified:
             raise UserAlreadyVerifiedError
         verified_user = await self._update(user, {"is_verified": True})
+        invalidate_auth_cache(verified_user.id)
         await self.on_after_verify(verified_user)
         return verified_user
 
@@ -569,6 +592,8 @@ class UserManager:
             str(MiraMediaConfig().misc.frontend_url), "dashboard/system/users"
         )
         email = html_escape(user.email)
+        # A slow mail server must not hold the transaction open.
+        await release_session_before_external_io(self.user_db.session)
         subject = "MiraMedia - Account waiting for approval"
         html = f"""\
         <html>
@@ -596,10 +621,11 @@ class UserManager:
         log.info("User %s has been verified", user.id)
 
     async def on_after_login(self, user: User) -> None:
+        user_id = user.id  # A failed write expires the attributes of ``user``.
         try:
             await self.user_db.update(user, {"last_login_at": datetime.now(UTC)})
         except Exception:
-            log.exception("Failed to update last_login_at for user %s", user.id)
+            log.exception("Failed to update last_login_at for user %s", user_id)
 
 
 async def get_user_manager(
@@ -794,11 +820,27 @@ class CachedJWTStrategy:
         self.lifetime_seconds = lifetime_seconds
 
     async def write_token(self, user: User) -> str:
-        claims = {"sub": str(user.id), "aud": SESSION_AUDIENCE, "iat": int(time.time())}
+        claims = {
+            "sub": str(user.id),
+            "aud": SESSION_AUDIENCE,
+            "iat": int(time.time()),
+            # Two logins in one second must give two sessions, so that the
+            # logout of one does not end the other.
+            "jti": uuid.uuid4().hex,
+        }
         return encode_jwt(claims, self.secret, self.lifetime_seconds)
 
-    async def destroy_token(self, token: str, user: User) -> None:
-        """A JWT stays valid until it expires; logout only drops the cookie."""
+    async def destroy_token(self, token: str, user_manager: "UserManager") -> None:
+        """End the session of ``token``, also for a copy of the token."""
+        key = hashlib.sha256(token.encode("utf-8", "ignore")).digest()
+        exp = _token_exp_epoch(token)
+        expires_at = (
+            datetime.fromtimestamp(exp, UTC)
+            if exp is not None
+            else datetime.max.replace(tzinfo=UTC)
+        )
+        await user_manager.user_db.revoke_session(key.hex(), expires_at)
+        _user_cache.pop(key, None)
 
     async def read_token(
         self,
@@ -820,6 +862,8 @@ class CachedJWTStrategy:
         if user is not None and key is not None and token is not None:
             iat = _token_iat_epoch(token)
             if _issued_before_credentials_change(iat, user):
+                return None
+            if await user_manager.user_db.is_session_revoked(key.hex()):
                 return None
             _user_cache[key] = (
                 _detached_user_copy(user),
