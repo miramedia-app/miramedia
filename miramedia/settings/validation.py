@@ -130,8 +130,11 @@ CONNECTION_IDENTITY_FIELDS: frozenset[str] = frozenset(
         "base_path",
         "path",
         "https_enabled",
+        "configuration_endpoint",
     }
 )
+# Keys that other apps send to MiraMedia. MiraMedia never sends them to a target.
+_INCOMING_CREDENTIAL_PATHS = frozenset({("subtitles", "bazarr", "shim_api_key")})
 # Options that protect a credential in transit, with their safe value.
 TRANSPORT_SAFE_VALUES: dict[str, bool] = {
     "use_tls": True,
@@ -286,6 +289,50 @@ def masked_credential_with_changed_target(
     )
 
 
+def _target_changed(before: dict, after: dict) -> bool:
+    """True when *after* names another target or drops a check of the connection."""
+    return any(
+        before.get(field) != after.get(field) for field in CONNECTION_IDENTITY_FIELDS
+    ) or any(
+        before.get(field) is safe and after.get(field) is not safe
+        for field, safe in TRANSPORT_SAFE_VALUES.items()
+    )
+
+
+def credentials_with_new_target(
+    before: dict, after: dict, supplied: dict
+) -> list[tuple[str, ...]]:
+    """Return stored credentials that a change would send to another target.
+
+    *before* and *after* are effective settings. A credential in *supplied* is a
+    new entry by the administrator, so it can go to the new target.
+    """
+    result: list[tuple[str, ...]] = []
+    for path in sorted(SECRET_OVERRIDE_PATHS - _INCOMING_CREDENTIAL_PATHS):
+        if LIST_PATH_WILDCARD in path:
+            continue  # List items get a stored credential only for the same address.
+        value = _get_path(before, path)
+        if (
+            _holds_credential(path, value)
+            and _get_path(after, path) == value
+            and _get_path(supplied, path) is None
+            and _target_changed(
+                _get_path(before, path[:-1]) or {}, _get_path(after, path[:-1]) or {}
+            )
+        ):
+            result.append(path)
+    return result
+
+
+def _stored_list_item(stored: list, item: dict, index: int) -> dict | None:
+    """Return the stored item with the address of *item*, first at the same index."""
+    same_index = stored[index : index + 1]
+    for candidate in (*same_index, *stored):
+        if isinstance(candidate, dict) and candidate.get("url") == item.get("url"):
+            return candidate
+    return None
+
+
 def resolve_masked_config(
     config: dict,
     effective_section: dict,
@@ -360,17 +407,15 @@ def _restore_masked_list_secrets(
     if not isinstance(existing_node, list) or not isinstance(patch_node, list):
         return
 
-    # List reorder/resize matches by index; stored secrets restore per index.
+    # A stored secret goes back only to the item with the same address.
     leaf_key = suffix[-1]
     for index, patch_item in enumerate(patch_node):
         if not isinstance(patch_item, dict):
             continue
         if patch_item.get(leaf_key) != SECRET_MASK:
             continue
-        if index >= len(existing_node):
-            continue
-        existing_item = existing_node[index]
-        if not isinstance(existing_item, dict):
+        existing_item = _stored_list_item(existing_node, patch_item, index)
+        if existing_item is None:
             continue
         stored = existing_item.get(leaf_key)
         if isinstance(stored, str) and stored:
@@ -455,6 +500,14 @@ def _set_path(root: dict, path: tuple[str, ...], value: Any) -> None:  # noqa: A
     node[path[-1]] = copy.deepcopy(value)
 
 
+def clear_paths(overrides: dict, paths: list[tuple[str, ...]]) -> dict:
+    """Return *overrides* with an empty text at each path."""
+    result = copy.deepcopy(overrides)
+    for path in paths:
+        _set_path(result, path, "")
+    return result
+
+
 def _carry_forward_list_secrets(
     existing: dict,
     merged: dict,
@@ -481,17 +534,15 @@ def _carry_forward_list_secrets(
     if not isinstance(existing_node, list) or not isinstance(merged_node, list):
         return
 
-    # List reorder/resize matches by index; stored secrets restore per index.
+    # A stored secret goes back only to the item with the same address.
     leaf_key = suffix[-1]
     for index, merged_item in enumerate(merged_node):
         if not isinstance(merged_item, dict):
             continue
         if merged_item.get(leaf_key):
             continue
-        if index >= len(existing_node):
-            continue
-        existing_item = existing_node[index]
-        if not isinstance(existing_item, dict):
+        existing_item = _stored_list_item(existing_node, merged_item, index)
+        if existing_item is None:
             continue
         stored = existing_item.get(leaf_key)
         if stored:

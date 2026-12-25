@@ -5,12 +5,10 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import { stubApiFetch, type ApiReply } from "@/test-utils/api-fetch";
-import { useSettingsEditor, type SettingsSnapshot } from "./use-settings-editor";
+import { useSettingsEditor, type ImportMode, type SettingsSnapshot } from "./use-settings-editor";
 
 const IMPORT_FAILED = "Failed to import settings";
 const SERVER_REJECTED = "Import rejected — see server logs.";
-const CONFIRM_PROMPT =
-  "Click OK to REPLACE all current overrides with this file, or Cancel to MERGE.";
 const SECRET = "credential-do-not-leak";
 
 const beforeSettings = { marker: "settings-before" };
@@ -153,6 +151,14 @@ async function chooseFile(pickImportFile: () => void, file: { text: () => Promis
   });
 }
 
+async function answer(
+  result: { current: ReturnType<typeof useSettingsEditor> },
+  mode: ImportMode | null,
+) {
+  await waitFor(() => expect(result.current.answerImport).not.toBeNull());
+  await act(async () => result.current.answerImport?.(mode));
+}
+
 function expectSecretHidden() {
   const rendered = JSON.stringify([
     ...mocks.toastError.mock.calls,
@@ -195,7 +201,6 @@ describe("useSettingsEditor import", () => {
       return element;
     });
     vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => undefined);
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     process.on("unhandledRejection", onUnhandledRejection);
   });
 
@@ -221,7 +226,7 @@ describe("useSettingsEditor import", () => {
 
     expect(mocks.toastError).toHaveBeenCalledWith(IMPORT_FAILED);
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(result.current.answerImport).toBeNull();
     expect(api.callsTo(IMPORT)).toHaveLength(0);
     expectSecretHidden();
     expectQueriesUnchanged(qc, settingsBaseline, featuresBaseline);
@@ -233,10 +238,10 @@ describe("useSettingsEditor import", () => {
     await act(async () => {
       succeeded.resolveText(validText);
     });
+    await answer(result, "merge");
     await waitFor(() => expect(result.current.importing).toBe(false));
 
     expect(result.current.importing).toBe(false);
-    expect(window.confirm).toHaveBeenCalledWith(CONFIRM_PROMPT);
     expect(api.callsTo(IMPORT)).toHaveLength(1);
     expect(api.callsTo(IMPORT)[0].body).toEqual({ overrides: validOverrides, mode: "merge" });
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Settings imported (merge)");
@@ -246,6 +251,24 @@ describe("useSettingsEditor import", () => {
     expect(settingsReads).toBe(settingsBaseline + 1);
     expect(featuresReads).toBe(featuresBaseline + 1);
     expectSecretHidden();
+  });
+
+  it("imports nothing when the administrator cancels", async () => {
+    const { result, qc, settingsBaseline, featuresBaseline } = await readyEditor();
+    const gate = gateFile();
+    await chooseFile(() => result.current.pickImportFile(), gate.file);
+    await act(async () => {
+      gate.resolveText(validText);
+    });
+    await answer(result, null);
+    await waitFor(() => expect(result.current.importing).toBe(false));
+
+    expect(result.current.mutationPending).toBe(false);
+    expect(result.current.answerImport).toBeNull();
+    expect(api.callsTo(IMPORT)).toHaveLength(0);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    expectQueriesUnchanged(qc, settingsBaseline, featuresBaseline);
   });
 
   it("releases pending state when the file is not an overrides object", async () => {
@@ -260,7 +283,7 @@ describe("useSettingsEditor import", () => {
 
     expect(mocks.toastError).toHaveBeenCalledWith('File missing "overrides" object');
     expect(mocks.toastError).not.toHaveBeenCalledWith(IMPORT_FAILED);
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(result.current.answerImport).toBeNull();
     expect(api.callsTo(IMPORT)).toHaveLength(0);
     expectQueriesUnchanged(qc, settingsBaseline, featuresBaseline);
   });
@@ -275,6 +298,7 @@ describe("useSettingsEditor import", () => {
     await act(async () => {
       gate.resolveText(validText);
     });
+    await answer(result, "merge");
     await waitFor(() => expect(api.callsTo(IMPORT)).toHaveLength(1));
     expect(result.current.importing).toBe(true);
     expect(api.callsTo(IMPORT)[0].body).toEqual({ overrides: validOverrides, mode: "merge" });
@@ -292,7 +316,6 @@ describe("useSettingsEditor import", () => {
 
   it("shows the server error, keeps settings data, and stays usable", async () => {
     const { result, qc, settingsBaseline, featuresBaseline } = await readyEditor();
-    vi.mocked(window.confirm).mockReturnValue(true);
     const post = deferred<ApiReply>();
     api.routes[IMPORT] = () => post.promise;
     const gate = gateFile();
@@ -301,6 +324,7 @@ describe("useSettingsEditor import", () => {
     await act(async () => {
       gate.resolveText(validText);
     });
+    await answer(result, "replace");
     await waitFor(() => expect(api.callsTo(IMPORT)).toHaveLength(1));
     expect(result.current.importing).toBe(true);
 
@@ -309,7 +333,6 @@ describe("useSettingsEditor import", () => {
     });
     await waitFor(() => expect(result.current.importing).toBe(false));
 
-    expect(window.confirm).toHaveBeenCalledWith(CONFIRM_PROMPT);
     expect(api.callsTo(IMPORT)[0].body).toEqual({ overrides: validOverrides, mode: "replace" });
     expect(mocks.toastError).toHaveBeenCalledWith(SERVER_REJECTED);
     expect(mocks.toastSuccess).not.toHaveBeenCalled();

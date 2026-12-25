@@ -1113,7 +1113,9 @@ All other editable keys apply at run time.
 | REQ-CFG-066 | Each stored value of a field named `password`, `api_key`, `api_token`, `client_secret`, `smtp_password`, or `shim_api_key` must be shown as `********` in the effective values, the overrides, and the defaults. The same rule applies to `notifications.pushover.user`, and to `cloudflare.proxy` when the address contains a credential. |
 | REQ-CFG-067 | An empty secret must not be masked, so that the page can show that no value is stored. |
 | REQ-CFG-068 | A masked value in an update must keep the stored secret. For a secret in a list, REQ-CFG-069 applies. |
-| REQ-CFG-069 | A masked secret in a list must be restored from the entry with the same index in the stored overrides. When the overrides have no secret at that index, the masked value must be removed. |
+| REQ-CFG-069 | A masked secret in a list must be restored from the stored entry with the same `url`. When no stored entry has that address, the masked value must be removed. |
+| REQ-CFG-110 | An update must answer 400 with the code `CREDENTIAL_REQUIRED` when it would send a stored secret to another target. This applies when a field of REQ-CFG-085 or `configuration_endpoint` changes, or when the update turns off a transport check of REQ-CFG-101, and the request has no new value for the secret. |
+| REQ-CFG-111 | An update with a `revision` that is not the stored revision must answer 409 with the code `SETTINGS_CHANGED` and change nothing. `GET /api/v1/system/settings` returns the revision, and the settings page sends it with each save. |
 | REQ-CFG-070 | `auth.token_secret` must not be in a response of the settings API. |
 
 ### Export and import
@@ -1123,7 +1125,8 @@ All other editable keys apply at run time.
 | REQ-CFG-071 | `GET /api/v1/system/settings/export` must return `schema_version` (1), `exported_at`, and the overrides without `auth.token_secret` and the values that REQ-CFG-066 masks. |
 | REQ-CFG-072 | `POST /api/v1/system/settings/import` must accept `overrides` and `mode`. The mode is `merge` (default) or `replace`. |
 | REQ-CFG-073 | `merge` must keep the overrides that are not in the file. `replace` must remove them, except the stored secrets of REQ-CFG-074. |
-| REQ-CFG-074 | `replace` must keep a stored secret that the file does not contain, because an export does not contain the fields of REQ-CFG-066. A secret in a list stays only when the file has a list entry with the same index. |
+| REQ-CFG-074 | `replace` must keep a stored secret that the file does not contain, because an export does not contain the fields of REQ-CFG-066. A secret in a list stays only when the file has a list entry with the same `url`. |
+| REQ-CFG-112 | An import must clear a stored secret when the file changes the target of its connection, as REQ-CFG-110 defines. |
 | REQ-CFG-075 | An unknown section in an import must give 400. |
 
 An export contains overrides only. It does not contain the TOML file, the environment, or other database data.
@@ -1276,14 +1279,12 @@ Defects:
 - `miramedia/torrents/backends/native.py`: the native client keeps the old port, limits, and resume folder until a restart.
 - `miramedia/indexers/config.py`: `indexers.native.disabled_sites` and `indexers.native.custom_torznab_sites` are accepted and documented, but no code uses them. The site list comes from the database.
 - `miramedia/torrents/config.py`: the code default `localhost` for `torrents.sabnzbd.host` has no scheme, so the SABnzbd client refuses it.
-- `miramedia/settings/mutation.py`: the client does not send a revision. An old browser tab can replace newer values without a 409. The compare and swap protects only requests that run at the same time.
 - `miramedia/settings/validation.py`: a masked secret in a list is restored by index. A list secret that is only in the TOML file is lost, because the restore reads only the stored overrides. The only secret in a list is `api_key` in `indexers.native.custom_torznab_sites`, which no code uses.
 - Many numbers have no limits. `misc.log_retention_days = -5`, `imports.auto_import_min_confidence = 5`, and an unknown `cloudflare.solver` are accepted. The settings page sends 0 for an empty number field.
 - `misc.timezone` is checked only in `PUT /api/v1/system/settings`. An import accepts an unknown zone.
 - An import does not check `schema_version`.
 - `miramedia/library_watcher.py`: the watcher stops at startup when no extra library is configured, although the default folders `misc.show_directory` and `misc.movie_directory` exist.
 - `scripts/startup.sh` does not use `MIRAMEDIA_CONFIG_FILE`. With that variable, the script prepares a file that the app does not read.
-- The import dialog of the settings page uses the browser confirm box. "Cancel" means merge, so the user cannot stop the import there.
 - `web/src/app/(dashboard)/dashboard/system/settings/tabs/`: many fields have no badge "overridden" and no reset control. The tabs Scores, Playback, and Watchlists have none. Authentication, Requests, Metadata, Notifications, Indexers, and Subtitles have them for one or two keys only.
 - `web/src/app/(dashboard)/dashboard/system/settings/use-settings-editor.ts` (`settingsTabForPath`): most `[misc]` keys on the tabs Torrents, Indexers, and Imports belong to General. A change to one of these keys shows the dot on General, and the search opens General, which does not have the field.
 - The settings page shows "Failed to save settings" and does not show the reason for a 409.
@@ -1321,7 +1322,6 @@ Conflicts between the docs and the code:
 | FUT-CFG-10 | Add a configuration section for an outbound webhook provider, with a masked secret. | Planned | Design 239 and Plan 360 (local plans) |
 | FUT-CFG-11 | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | Plan 366 (local plan) |
 | FUT-CFG-13 | Make the keys that are read at import follow the overrides, or remove them from the editable sections. | Proposal | Defect in "Known gaps" |
-| FUT-CFG-14 | Accept a revision from the client in an update, so that an old browser tab gets 409. | Proposal | Defect in "Known gaps" |
 
 ### Open questions
 

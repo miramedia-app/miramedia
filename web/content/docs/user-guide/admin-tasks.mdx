@@ -32,11 +32,21 @@ Authentication**. A search box filters fields across all tabs.
   does not contain passwords, API keys, the Pushover user key, or a proxy address
   with a user name and password. The settings page also hides these values. After
   you import the file on a new instance, enter them again.
-- **Import** asks via a confirm dialog: **OK** = replace all overrides with
-  the file, **Cancel** = merge. Toast confirms `Settings imported (replace)`
-  or `(merge)`. MiraMedia refuses a file that contains `auth.admin_emails` or
+- **Import** asks what to do with the file. **Replace** deletes the saved
+  overrides and uses only the file. **Merge** keeps them and adds the values of
+  the file. **Cancel** changes nothing. Toast confirms
+  `Settings imported (replace)` or `(merge)`. Saved passwords and API keys stay.
+  When the file changes the address of a connection, MiraMedia clears its
+  password or API key, and you enter it again.
+  MiraMedia refuses a file that contains `auth.admin_emails` or
   `auth.token_secret` and changes nothing. Remove the key from the file and
   import it again.
+- **Save** refuses a new address of a connection until you enter its password or
+  API key again. The same rule applies when you turn off TLS or the certificate
+  check. A stored credential thus never goes to another server.
+- **Save** also refuses when another tab or administrator changed the settings
+  after you opened the page. Your draft stays. Reload the page, then make your
+  change again.
 - **Test connection** in a card uses the values on the page. If you
   change the address of a saved connection, or turn off TLS or the certificate
   check for the mail server, enter the password or API key again before you test.

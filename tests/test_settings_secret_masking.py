@@ -240,33 +240,94 @@ def test_get_settings_masks_credentials() -> None:
     assert "tmdb-key-123" not in response.text
 
 
-def test_put_with_mask_sentinel_keeps_stored_secret() -> None:
-    repo = FakeSettingsRepository(
+def _smtp_repo() -> FakeSettingsRepository:
+    return FakeSettingsRepository(
         overrides={
             "notifications": {
                 "smtp_config": {
                     "smtp_password": "stored-password",
                     "smtp_host": "mail.example.com",
+                    "use_tls": True,
                 }
             }
         }
     )
-    with settings_client(repo=repo) as (client, fake_repo):
-        response = client.put(
-            SETTINGS_PREFIX,
+
+
+def _put_smtp(client, **values):
+    return client.put(SETTINGS_PREFIX, json={"notifications": {"smtp_config": values}})
+
+
+def test_put_with_mask_sentinel_keeps_stored_secret() -> None:
+    with settings_client(repo=_smtp_repo()) as (client, fake_repo):
+        response = _put_smtp(client, smtp_password=SECRET_MASK, smtp_user="mailer")
+    assert response.status_code == 200
+    stored = fake_repo.overrides["notifications"]["smtp_config"]
+    assert stored["smtp_password"] == "stored-password"
+    assert stored["smtp_user"] == "mailer"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"smtp_password": SECRET_MASK, "smtp_host": "mail.other.example"},
+        # A client can also leave the credential out.
+        {"smtp_host": "mail.other.example"},
+        {"smtp_port": 2525},
+        {"use_tls": False},
+        {"allow_self_signed": True},
+    ],
+)
+def test_put_refuses_a_stored_credential_for_a_new_target(change: dict) -> None:
+    with settings_client(repo=_smtp_repo()) as (client, fake_repo):
+        response = _put_smtp(client, **change)
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert detail["code"] == "CREDENTIAL_REQUIRED"
+    assert "notifications.smtp_config.smtp_password" in detail["reason"]
+    assert "stored-password" not in response.text
+    assert fake_repo.overrides == _smtp_repo().overrides
+
+
+@pytest.mark.parametrize("password", ["stored-password", "new-password", ""])
+def test_put_accepts_a_new_target_with_an_entered_credential(password: str) -> None:
+    with settings_client(repo=_smtp_repo()) as (client, fake_repo):
+        response = _put_smtp(
+            client, smtp_password=password, smtp_host="mail.other.example"
+        )
+    assert response.status_code == 200
+    stored = fake_repo.overrides["notifications"]["smtp_config"]
+    assert stored["smtp_host"] == "mail.other.example"
+    assert stored.get("smtp_password", "") == password
+
+
+@pytest.mark.parametrize("mode", ["merge", "replace"])
+def test_import_clears_a_credential_when_its_target_changes(mode: str) -> None:
+    config = {"smtp_host": "mail.other.example", "use_tls": True}
+    with settings_client(repo=_smtp_repo()) as (client, fake_repo):
+        response = client.post(
+            f"{SETTINGS_PREFIX}/import",
             json={
-                "notifications": {
-                    "smtp_config": {
-                        "smtp_password": SECRET_MASK,
-                        "smtp_host": "mail.updated.example.com",
-                    }
-                }
+                "overrides": {"notifications": {"smtp_config": config}},
+                "mode": mode,
             },
         )
     assert response.status_code == 200
     stored = fake_repo.overrides["notifications"]["smtp_config"]
-    assert stored["smtp_password"] == "stored-password"
-    assert stored["smtp_host"] == "mail.updated.example.com"
+    assert stored["smtp_host"] == "mail.other.example"
+    assert not stored.get("smtp_password")
+
+
+def test_put_with_an_old_revision_changes_nothing() -> None:
+    with settings_client(repo=_smtp_repo()) as (client, fake_repo):
+        revision = client.get(SETTINGS_PREFIX).json()["revision"]
+        body = {"streams": {"max_transcodes": 3}, "revision": revision}
+        assert client.put(SETTINGS_PREFIX, json=body).status_code == 200
+        body["streams"]["max_transcodes"] = 4
+        stale = client.put(SETTINGS_PREFIX, json=body)
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "SETTINGS_CHANGED"
+    assert fake_repo.overrides["streams"] == {"max_transcodes": 3}
 
 
 def test_derived_secret_paths_are_superset_of_legacy_literals() -> None:
@@ -402,7 +463,7 @@ def test_export_omits_custom_torznab_site_api_keys() -> None:
     assert FAKE_TORZNAB_KEY not in str(exported)
 
 
-def test_put_with_mask_sentinel_keeps_custom_torznab_site_api_keys() -> None:
+def test_put_keeps_a_torznab_key_only_for_the_same_address() -> None:
     repo = FakeSettingsRepository(overrides=TORZNAB_SITES_OVERRIDE)
     with settings_client(repo=repo) as (client, fake_repo):
         response = client.get(SETTINGS_PREFIX)
@@ -426,7 +487,7 @@ def test_put_with_mask_sentinel_keeps_custom_torznab_site_api_keys() -> None:
         )
     assert response.status_code == 200
     stored_sites = fake_repo.overrides["indexers"]["native"]["custom_torznab_sites"]
-    assert stored_sites[0]["api_key"] == FAKE_TORZNAB_KEY
+    assert not stored_sites[0].get("api_key")
     assert stored_sites[1]["api_key"] == FAKE_TORZNAB_KEY
     assert stored_sites[0]["url"] == "http://one.updated.example/torznab"
 

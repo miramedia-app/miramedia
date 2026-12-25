@@ -7852,7 +7852,7 @@
           "system"
         ],
         "summary": "Import Settings",
-        "description": "Restore overrides from a previously exported snapshot.\n\n``mode='replace'`` overwrites the entire override blob; ``'merge'`` deep-merges into\nthe existing overrides (incoming values win on conflicts). Section names are validated\nagainst the known set so a malformed file can't poison the singleton.",
+        "description": "Restore overrides from a previously exported snapshot.\n\n``mode='replace'`` overwrites the entire override blob; ``'merge'`` deep-merges into\nthe existing overrides (incoming values win on conflicts). Section names are validated\nagainst the known set so a malformed file can't poison the singleton. An export has no\ncredentials, so the import clears a stored credential when its address changes.",
         "operationId": "import_settings_api_v1_system_settings_import_post",
         "requestBody": {
           "content": {
@@ -25030,6 +25030,17 @@
               }
             ],
             "title": "Defaults"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
           }
         },
         "type": "object",
@@ -25051,7 +25062,8 @@
           "prune",
           "encode",
           "overrides",
-          "defaults"
+          "defaults",
+          "revision"
         ],
         "title": "SystemSettingsRead",
         "description": "Full effective config (TOML + DB overrides merged)."
@@ -25217,6 +25229,18 @@
                 "type": "null"
               }
             ]
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
           }
         },
         "additionalProperties": false,

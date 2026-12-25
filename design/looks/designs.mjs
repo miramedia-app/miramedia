@@ -28,7 +28,7 @@ export const GROUPS = [
   ] },
   { key: 'settings', label: 'Settings', pages: [
     ['set-general', 'General'], ['set-updates', 'Updates'], ['set-metadata', 'Metadata'], ['set-torrents', 'Torrents'], ['set-indexers', 'Indexers'], ['set-scores', 'Scores'], ['set-subtitles', 'Subtitles'], ['set-imports', 'Imports'], ['set-libraries', 'Libraries'],
-    ['set-playback', 'Playback'], ['set-encodes', 'Encodes'], ['set-watchlists', 'Watchlists'], ['set-requests', 'Requests'], ['set-notifications', 'Notifications'], ['set-authentication', 'Authentication'], ['set-reset', 'Reset all settings'],
+    ['set-playback', 'Playback'], ['set-encodes', 'Encodes'], ['set-watchlists', 'Watchlists'], ['set-requests', 'Requests'], ['set-notifications', 'Notifications'], ['set-authentication', 'Authentication'], ['set-reset', 'Reset all settings'], ['set-import', 'Import settings'],
   ] },
   { key: 'signin', label: 'Sign in', pages: [
     ['first-visit', 'First visit, create the administrator'], ['login', 'Login'], ['login-error', 'Login, wrong password'], ['signup', 'Sign up'], ['activation', 'Waiting for approval'], ['forgot', 'Forgot password'], ['forgot-sent', 'Reset email sent'], ['reset', 'Reset password'],

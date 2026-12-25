@@ -275,7 +275,7 @@ describe("useIndexerSites pending state", () => {
       api_key: "test-key",
       priority: 40,
     });
-    expect(mocks.toastError).toHaveBeenCalledWith("Failed to update site");
+    expect(mocks.toastError).toHaveBeenCalledWith("bad key");
     expect(api.callsTo(UPDATE)[0]!.body).toEqual(
       expect.objectContaining({ name: "Renamed Indexer", api_key: "test-key" }),
     );
