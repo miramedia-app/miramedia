@@ -47,6 +47,8 @@ Authentication**. A search box filters fields across all tabs.
 - **Save** also refuses when another tab or administrator changed the settings
   after you opened the page. Your draft stays. Reload the page, then make your
   change again.
+- MiraMedia refuses an integration address that is link-local, for example
+  `169.254.169.254`. Private addresses such as `192.168.1.5` work.
 - **Test connection** in a card uses the values on the page. If you
   change the address of a saved connection, or turn off TLS or the certificate
   check for the mail server, enter the password or API key again before you test.

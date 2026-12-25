@@ -19,6 +19,10 @@ from miramedia.auth.users import SuperuserDep, current_superuser
 from miramedia.config import MiraMediaConfig
 from miramedia.core.schemas import ResponseModel
 from miramedia.movies.cleanup import cleanup_stale_movie_preferences
+from miramedia.notifications.destination_policy import (
+    UnsafeTargetError,
+    check_integration_target,
+)
 from miramedia.rate_limit import SlidingWindowLimiter
 from miramedia.settings.composition import deep_merge
 from miramedia.settings.dependencies import settings_repository_dep
@@ -27,6 +31,7 @@ from miramedia.settings.integration_tests import (
     INTEGRATION_EFFECTIVE_PATHS,
     IntegrationTestResult,
     _format_config_errors,
+    integration_target,
 )
 from miramedia.settings.mutation import (
     SETTINGS_MUTATION_FAILED_DETAIL,
@@ -529,7 +534,12 @@ def test_integration(
     except ValidationError as exc:
         return IntegrationTestResult(ok=False, message=_format_config_errors(exc))
     try:
+        target = integration_target(cfg)
+        if target:
+            check_integration_target(target)
         return handler(cfg)
+    except UnsafeTargetError as exc:
+        return IntegrationTestResult(ok=False, message=str(exc))
     except Exception:
         log.exception("Integration test handler crashed for %s", integration)
         return IntegrationTestResult(

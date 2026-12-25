@@ -242,3 +242,41 @@ def validate_redirect_chain(
         if not decision.allowed:
             return decision
     return DestinationDecision(True)
+
+
+class UnsafeTargetError(ValueError):
+    """The address of an integration leads to a host that no service uses."""
+
+
+def check_integration_target(
+    target: str, *, resolver: AddrInfoResolver | None = None
+) -> None:
+    """Refuse an address (URL or host name) that is link-local or multicast.
+
+    An administrator sets these addresses, and the services usually run in the
+    private network, so private and loopback addresses are permitted. Link-local
+    addresses give access to the metadata service of a cloud host. A name that
+    does not resolve passes, because the connection then gives a clear error.
+    """
+    if "://" in target:
+        parsed = urlparse(target)
+        if parsed.scheme not in ("http", "https"):
+            msg = "Only http and https addresses are permitted"
+            raise UnsafeTargetError(msg)
+        host = parsed.hostname
+    else:
+        host = target
+    if not host:
+        return
+    try:
+        infos = (resolver or socket.getaddrinfo)(host, None)
+    except (OSError, UnicodeError):
+        return
+    addresses = {str(info[4][0]) for info in infos}
+    # A local name can also have a link-local IPv6 address next to a usable one.
+    if addresses and not any(
+        validate_resolved_address(address, allow_private_network=True).allowed
+        for address in addresses
+    ):
+        msg = f"The address of {host} is link-local or reserved, so it is not permitted"
+        raise UnsafeTargetError(msg)

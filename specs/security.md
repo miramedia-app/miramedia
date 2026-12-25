@@ -273,10 +273,10 @@ This table shows the URL sources and their rules.
 | Jellyfin URL | Superuser | Same policy as webhooks, with HTTP and private addresses allowed (`miramedia/viewing_sync/jellyfin/client.py`) | Link-local, multicast, and unspecified refused |
 | Native mirror URL | Superuser | Bare HTTPS origin without credentials, path, or query, when a person creates a native site or adds a mirror to it (`miramedia/indexers/mirror_state.py`) | The superuser selects the address |
 | Indexer, Jackett, Prowlarr, and Torznab URLs | Superuser | Only a superuser can change the value (`miramedia/indexers/router.py`, `miramedia/settings/router.py`) | The superuser selects the address |
-| Gotify and ntfy URLs | Superuser | Only a superuser can change the value (`miramedia/settings/router.py`) | The superuser selects the address |
-| Bazarr and Seerr URLs | Superuser | Only a superuser can change the value (`miramedia/settings/router.py`) | The superuser selects the address |
-| OpenID Connect configuration endpoint | Operator or superuser | The issuer must use HTTPS or a loopback address (`miramedia/auth/oauth_identity.py`). An `https` discovery URL needs `https` endpoints (`miramedia/auth/oidc_client.py`). | The operator selects the address |
-| Connection test targets in Settings | Superuser | URL or host syntax, 8 second limit (`miramedia/settings/integration_tests.py`) | The superuser selects the address |
+| Gotify, ntfy, Bazarr, and Seerr URLs | Superuser | HTTP or HTTPS, integration rule at each request (REQ-SEC-132) | Link-local, multicast, and unspecified refused |
+| Mail server, qBittorrent, Transmission, and SABnzbd hosts | Superuser | Integration rule at the connection (REQ-SEC-132) | Link-local, multicast, and unspecified refused |
+| OpenID Connect configuration endpoint | Operator or superuser | The issuer must use HTTPS or a loopback address (`miramedia/auth/oauth_identity.py`). An `https` discovery URL needs `https` endpoints (`miramedia/auth/oidc_client.py`). | Link-local, multicast, and unspecified refused for the discovery URL |
+| Connection test targets in Settings | Superuser | URL or host syntax, 8 second limit (`miramedia/settings/integration_tests.py`) | Link-local, multicast, and unspecified refused |
 
 ### Rules
 
@@ -297,6 +297,7 @@ This table shows the URL sources and their rules.
 | REQ-SEC-120 | A provider with an `https` discovery URL must be refused when its authorization, token, user information, or key endpoint does not use `https`. | `miramedia/auth/oidc_client.py` |
 | REQ-SEC-121 | The feed poller must refuse a redirect to another host or port and a body above 32 MiB. | `miramedia/feeds/poller.py` |
 | REQ-SEC-122 | The providers `subdl`, `subsource`, and `yifysubtitles` must download only over HTTPS on port 443 from the domain of the provider. They must stop at 10 MiB, at 5 redirects, and at 120 seconds in total. | `bounded_get` in `miramedia/subtitles/bounded_decode.py`, `miramedia/subtitles/providers/` |
+| REQ-SEC-132 | A connection to an integration that a superuser configures, and its connection test, must use HTTP or HTTPS for a URL. It must be refused when each address of the host is link-local, multicast, or unspecified. Private and loopback addresses are permitted. | `check_integration_target` in `miramedia/notifications/destination_policy.py` |
 | REQ-SEC-070 | Only a superuser must be able to start a connection test. | `miramedia/settings/router.py` |
 | REQ-SEC-071 | The SABnzbd client must refuse redirects, because each request contains the API key. | `miramedia/torrents/backends/sabnzbd_http.py` |
 
@@ -584,7 +585,6 @@ No entry.
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-SEC-01 | Give each notification an audience and a state for each user. See FUT-NOTIF-02 in [notifications and events](domains/notifications-and-events.md#future-direction). | Candidate | Design 311 (local plan) |
-| FUT-SEC-05 | Apply address rules to the Settings test buttons, and allow LAN addresses for known self-hosted services. | Candidate | Plan 495 (local plan) |
 | FUT-SEC-09 | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | Plans 470 and 516, Design 388 (local plans) |
 | FUT-SEC-10 | Improve the session cache. | Candidate | Plan 697 follow-up (local plan) |
 | FUT-SEC-11 | Add a registration switch to the Settings page. | Candidate | Plan 515 (local plan) |
@@ -595,12 +595,10 @@ No entry.
 | FUT-SEC-16 | Let a superuser approve one release that the executable title check rejects. | Candidate | Design 536 (local plan) |
 | FUT-SEC-17 | Let other clients use the Bazarr shim with a scoped token. | Candidate | Plan 568 (local plan) |
 | FUT-SEC-18 | Define a tag policy for the images in the compose files. | Candidate | Plan 384 (local plan) |
-| FUT-SEC-19 | Use one rule for connection targets and stored credentials in all integrations. | Proposal | This spec |
 
 [Roadmap](roadmap.md) gives the order of work across domains.
 
 ## Open questions
 
 - Which session controls does a self-hosted app need?
-- Which services need private address access in the address rules for connection tests?
 - Can the Synology compose file use the default seccomp profile?

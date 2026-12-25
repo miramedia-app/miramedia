@@ -306,7 +306,7 @@ def _send_connection_test(
         return response
 
     def _handle(_transport: object, request: httpx2.Request) -> httpx2.Response:
-        sent.append(str(request.url))
+        sent.append(f"{request.url} {request.content.decode()}")
         return httpx2.Response(200, json={"version": "1"}, request=request)
 
     monkeypatch.setattr("requests.Session.request", _request)
@@ -325,6 +325,28 @@ def _send_connection_test(
         )
     assert response.status_code == 200
     return response.json(), " ".join(sent)
+
+
+@pytest.mark.parametrize(
+    ("integration", "config"),
+    [
+        ("seerr", {"url": "http://169.254.169.254/latest"}),
+        ("smtp", {"smtp_host": "169.254.169.254"}),
+        ("qbittorrent", {"host": "http://[fe80::1]"}),
+        ("sabnzbd", {"host": "ftp://sab.example"}),
+    ],
+)
+def test_connection_test_refuses_an_unsafe_address(
+    monkeypatch: pytest.MonkeyPatch, integration: str, config: dict[str, object]
+) -> None:
+    monkeypatch.setattr("socket.socket.connect", MagicMock(side_effect=AssertionError))
+    with settings_client() as (client, _repo):
+        response = client.post(
+            f"{SETTINGS_PREFIX}/integrations/{integration}/test",
+            json={"config": config},
+        )
+    assert response.json()["ok"] is False
+    assert "permitted" in response.json()["message"]
 
 
 @pytest.mark.parametrize(

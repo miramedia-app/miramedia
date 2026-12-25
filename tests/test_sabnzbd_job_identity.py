@@ -13,6 +13,7 @@ from miramedia.torrents.backends.sabnzbd import SabnzbdDownloadClient
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdHttpClient
 from miramedia.torrents.schemas import Quality, Torrent, TorrentStatus
 from miramedia.torrents.service import TorrentService
+from tests.fakes.sabnzbd import form
 
 API_URL = "http://localhost:8080/api"
 TEST_API_KEY = "test-api-key"
@@ -94,11 +95,11 @@ def test_add_preserves_long_nzo_id_through_poll_and_remove() -> None:
     removed: list[str] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        mode = request.url.params["mode"]
+        mode = form(request)["mode"]
         if mode == "addurl":
             return _json_response({"status": True, "nzo_ids": [LONG_NZO_ID]})
-        if mode == "queue" and request.url.params.get("name") == "delete":
-            removed.append(request.url.params["value"])
+        if mode == "queue" and form(request).get("name") == "delete":
+            removed.append(form(request)["value"])
             return _json_response({"status": True})
         if mode == "queue":
             return _json_response(
