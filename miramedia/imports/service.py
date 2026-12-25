@@ -639,17 +639,16 @@ class ImportsService:
                     )
             # The imports page is queue-backed: prune the queue rows in-request
             # so the entry is gone by the time the UI refetches.
-            from sqlalchemy import delete as sa_delete
+            from miramedia.imports.queue.refresh import remove_import_queue_reference
+            from miramedia.imports.queue.tickets import take_queue_ticket
 
-            from miramedia.imports.models import ImportQueueItem
-
-            await self.repository.db.execute(
-                sa_delete(ImportQueueItem).where(
-                    ImportQueueItem.kind == "torrent",
-                    ImportQueueItem.ref_id == str(torrent_id),
-                )
+            db = self.repository.db
+            await remove_import_queue_reference(
+                db,
+                kind="torrent",
+                ref_id=str(torrent_id),
+                ticket=await take_queue_ticket(db),
             )
-            await self.repository.db.commit()
             return ResolveResult(ok=True, detail="torrent removed")
         if body.kind == "scan":
             await self.repository.add_ignored_path(body.id)

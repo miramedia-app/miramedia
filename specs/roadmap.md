@@ -64,7 +64,7 @@ The 228 items form 14 themes. Each item belongs to exactly one theme. The order 
 |---|---|---|---|---|---|
 | FUT-ROAD-01 | Safe defaults, access, and secrets | An install has strict defaults, narrow access, and one rule for each stored secret. | [FUT-SEC-11](security.md#future-direction), [FUT-SEC-13](security.md#future-direction), [FUT-AUTH-06](domains/auth.md#future-direction), [FUT-AUTH-07](domains/auth.md#future-direction), [FUT-AUTH-09](domains/auth.md#future-direction), [FUT-CFG-08](configuration.md#future-direction), [FUT-DATA-09](data-model.md#future-direction) | None on other themes. | D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-18, D-19 |
 | FUT-ROAD-02 | API tokens and outside clients | A script or another program can do each task that its token scope names, and nothing else. | [FUT-API-01](api.md#future-direction), [FUT-API-02](api.md#future-direction), [FUT-API-04](api.md#future-direction), [FUT-AUTH-01](domains/auth.md#future-direction), [FUT-AUTH-02](domains/auth.md#future-direction), [FUT-AUTH-03](domains/auth.md#future-direction), [FUT-CFG-09](configuration.md#future-direction), [FUT-LIB-12](domains/library.md#future-direction), [FUT-PLAY-05](domains/streaming-and-playback.md#future-direction), [FUT-PROD-09](product.md#future-direction), [FUT-SEC-09](security.md#future-direction), [FUT-SEC-17](security.md#future-direction), [FUT-SUB-02](domains/subtitles.md#future-direction), [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction), [FUT-SYS-06](domains/system.md#future-direction) | None on other themes. | D-20, D-21, D-22 |
-| FUT-ROAD-03 | Safe jobs and imports across processes | A crash, a restart, or a second process never leaves an import, a scan, or a schedule in a wrong state. | [FUT-IMP-02](domains/imports.md#future-direction), [FUT-IMP-07](domains/imports.md#future-direction), [FUT-JOB-02](background-jobs.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction), [FUT-JOB-05](background-jobs.md#future-direction), [FUT-JOB-06](background-jobs.md#future-direction), [FUT-JOB-07](background-jobs.md#future-direction), [FUT-DATA-10](data-model.md#future-direction), [FUT-ARCH-08](architecture.md#future-direction), [FUT-ENC-04](domains/encode.md#future-direction), [FUT-PRUNE-02](domains/prune.md#future-direction) | None on other themes. | D-46, D-48, D-49, D-50, D-56, D-57 |
+| FUT-ROAD-03 | Safe jobs and imports across processes | A crash, a restart, or a second process never leaves an import, a scan, or a schedule in a wrong state. | [FUT-IMP-07](domains/imports.md#future-direction), [FUT-JOB-02](background-jobs.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction), [FUT-JOB-05](background-jobs.md#future-direction), [FUT-JOB-06](background-jobs.md#future-direction), [FUT-JOB-07](background-jobs.md#future-direction), [FUT-DATA-10](data-model.md#future-direction), [FUT-ARCH-08](architecture.md#future-direction), [FUT-ENC-04](domains/encode.md#future-direction), [FUT-PRUNE-02](domains/prune.md#future-direction) | None on other themes. | D-46, D-48, D-49, D-50, D-56, D-57 |
 | FUT-ROAD-04 | Clear and recoverable downloads | The user always knows why a download was refused, stopped, or lost, and can recover it. | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-DL-07](domains/downloads.md#future-direction), [FUT-DL-08](domains/downloads.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-11](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-DL-15](domains/downloads.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-FE-11](frontend.md#future-direction), [FUT-FE-18](frontend.md#future-direction), [FUT-SEC-16](security.md#future-direction), [FUT-PROD-11](product.md#future-direction) | None on other themes. | D-44, D-45, D-46, D-47 |
 | FUT-ROAD-05 | Quality upgrades | The user can turn on better copies for movies and shows in the web app, without a loss of the old file. | [FUT-DL-01](domains/downloads.md#future-direction), [FUT-DL-02](domains/downloads.md#future-direction), [FUT-DL-03](domains/downloads.md#future-direction), [FUT-LIB-01](domains/library.md#future-direction), [FUT-LIB-02](domains/library.md#future-direction), [FUT-LIB-03](domains/library.md#future-direction), [FUT-CFG-02](configuration.md#future-direction), [FUT-FE-10](frontend.md#future-direction), [FUT-PROD-01](product.md#future-direction), [FUT-PROD-02](product.md#future-direction), [FUT-PROD-10](product.md#future-direction) | FUT-ROAD-04 for the active torrent rule (FUT-LIB-11). | D-03, D-05, D-08 |
 | FUT-ROAD-06 | Release feed pilot | The operator can see if feeds would find releases earlier than the scheduled searches. | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction), [FUT-FEED-06](domains/feeds.md#future-direction), [FUT-FEED-07](domains/feeds.md#future-direction), [FUT-CFG-03](configuration.md#future-direction), [FUT-FE-09](frontend.md#future-direction), [FUT-PROD-03](product.md#future-direction) | FUT-ROAD-08 for the shared explanation report (FUT-DL-09). | D-01, D-08 |
@@ -143,7 +143,7 @@ Theme FUT-ROAD-03. Owner decisions: D-46, D-48, D-49, D-50, D-56, D-57.
 **Designed target.**
 
 - An operating system file lock covers scan imports and manual imports until the file work ends. File work finishes safely after a cancel. `scan_run` records its owner. Then a new worker can take over a stale scan.
-- A queue write that starts from an old read cannot replace newer data ([FUT-IMP-02](domains/imports.md#future-direction)).
+- A queue write that starts from an old read cannot replace newer data.
 - One process owns the native torrent session ([FUT-ARCH-08](architecture.md#future-direction)).
 - Disk calls on a dead mount have a deadline ([FUT-JOB-02](background-jobs.md#future-direction)).
 
@@ -152,7 +152,6 @@ Theme FUT-ROAD-03. Owner decisions: D-46, D-48, D-49, D-50, D-56, D-57.
 **Dependency order.**
 
 - The file lock comes first. Next comes file work that survives a cancel. Run ownership in `scan_run` follows, and the takeover rule is last. A database lease alone is not safe, because the old worker can still link files.
-- [FUT-IMP-02](domains/imports.md#future-direction) needs a new protocol for slow reads. The investigation is blocked, so no build can start.
 - [FUT-JOB-02](background-jobs.md#future-direction) also gives the rule for [FUT-ENC-04](domains/encode.md#future-direction) and [FUT-PRUNE-02](domains/prune.md#future-direction). A deadline must not release a title lock while a disk step can still change files.
 
 **Risks.**
@@ -713,7 +712,7 @@ Hardening work, defects with a data-loss impact, and the unfinished changes of t
 
 | Work | Items |
 |---|---|
-| Reliable imports and downloads | [FUT-IMP-02](domains/imports.md#future-direction), [FUT-ARCH-08](architecture.md#future-direction) |
+| Reliable imports and downloads | [FUT-ARCH-08](architecture.md#future-direction) |
 
 ### Next
 
@@ -1025,7 +1024,6 @@ Spec: [imports](domains/imports.md#future-direction). Items: 9.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-IMP-02](domains/imports.md#future-direction) | Order queue writes so that an old read cannot replace newer data. | Candidate | FUT-ROAD-03 |
 | [FUT-IMP-05](domains/imports.md#future-direction) | Use one pipeline for the import of a single file. The episode and movie versions are separate today, so each fix needs two changes. | Candidate | FUT-ROAD-14 |
 | [FUT-IMP-06](domains/imports.md#future-direction) | Move the rules of the resolve route into the service and use domain errors. | Candidate | FUT-ROAD-14 |
 | [FUT-IMP-07](domains/imports.md#future-direction) | Start an import when a download client reports a finished download. | Candidate | FUT-ROAD-03 |

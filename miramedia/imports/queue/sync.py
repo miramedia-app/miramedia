@@ -14,7 +14,6 @@ from sqlalchemy import (
     func,
     literal,
     select,
-    text,
     true,
 )
 from sqlalchemy.dialects.postgresql import Insert, insert
@@ -22,9 +21,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.base import ReadOnlyColumnCollection
 
 from miramedia.database import release_session_before_external_io
-from miramedia.imports.models import ImportQueueBootstrap, ImportQueueItem
+from miramedia.imports.models import (
+    ImportQueueBootstrap,
+    ImportQueueItem,
+    ImportQueueWrite,
+)
 from miramedia.imports.queue.projector import project_queue_rows
 from miramedia.imports.queue.search_text import search_needle
+from miramedia.imports.queue.tickets import (
+    acquire_import_queue_advisory_lock,
+    is_newest_rebuild,
+    take_queue_ticket,
+)
 from miramedia.imports.schemas import (
     ImportTab,
     IntegrityImportItem,
@@ -35,9 +43,6 @@ from miramedia.imports.service import ImportsService
 
 log = logging.getLogger(__name__)
 
-# Transaction-scoped advisory lock for import-queue rebuilds and incremental
-# reference syncs. Distinct from the scheduler singleton lock (4871260042).
-IMPORT_QUEUE_REBUILD_ADVISORY_LOCK_KEY = 4871260043
 _BOOTSTRAP_ROW_ID = "current"
 
 _rebuild_lock = asyncio.Lock()
@@ -51,17 +56,6 @@ def _import_queue_bootstrap_exists() -> ColumnElement[bool]:
     )
 
 
-async def acquire_import_queue_advisory_lock(db: AsyncSession) -> None:
-    await db.execute(
-        text("SELECT pg_advisory_xact_lock(:key)"),
-        {"key": IMPORT_QUEUE_REBUILD_ADVISORY_LOCK_KEY},
-    )
-
-
-async def _acquire_import_queue_rebuild_advisory_lock(db: AsyncSession) -> None:
-    await acquire_import_queue_advisory_lock(db)
-
-
 async def import_queue_is_bootstrapped(db: AsyncSession) -> bool:
     """True once a full rebuild has committed (row count cannot tell)."""
     marker = await db.scalar(
@@ -72,12 +66,13 @@ async def import_queue_is_bootstrapped(db: AsyncSession) -> bool:
     return marker is not None
 
 
-def _mark_import_queue_bootstrapped() -> Insert:
+def _mark_import_queue_bootstrapped(ticket: int) -> Insert:
     stmt = insert(ImportQueueBootstrap).values(
-        id=_BOOTSTRAP_ROW_ID, built_at=func.now()
+        id=_BOOTSTRAP_ROW_ID, built_at=func.now(), ticket=ticket
     )
     return stmt.on_conflict_do_update(
-        index_elements=["id"], set_={"built_at": stmt.excluded.built_at}
+        index_elements=["id"],
+        set_={"built_at": stmt.excluded.built_at, "ticket": stmt.excluded.ticket},
     )
 
 
@@ -133,23 +128,48 @@ async def rebuild_import_queue(
     await release_session_before_external_io(db)
     async with _rebuild_lock:
         if only_if_unbootstrapped:
-            await _acquire_import_queue_rebuild_advisory_lock(db)
+            await acquire_import_queue_advisory_lock(db)
             if await import_queue_is_bootstrapped(db):
                 await db.rollback()
                 return 0
             await db.rollback()
 
+        ticket = await take_queue_ticket(db)
         items = _dedupe_import_items(await service._collect_items())
 
-        await _acquire_import_queue_rebuild_advisory_lock(db)
+        await acquire_import_queue_advisory_lock(db)
         try:
             if only_if_unbootstrapped and await import_queue_is_bootstrapped(db):
                 await db.rollback()
                 return 0
 
-            await db.execute(delete(ImportQueueItem))
+            if not await is_newest_rebuild(db, ticket):
+                await db.rollback()
+                return 0
+
+            # A reference that was written after the collection started keeps
+            # its rows.
+            await db.execute(
+                delete(ImportQueueWrite).where(ImportQueueWrite.ticket <= ticket)
+            )
+            newer = {
+                (kind, ref_id)
+                for kind, ref_id in await db.execute(
+                    select(ImportQueueWrite.kind, ImportQueueWrite.ref_id)
+                )
+            }
+            await db.execute(
+                delete(ImportQueueItem).where(
+                    ~exists().where(
+                        ImportQueueWrite.kind == ImportQueueItem.kind,
+                        ImportQueueWrite.ref_id == ImportQueueItem.ref_id,
+                    )
+                )
+            )
             row_by_key: dict[tuple[str, str, str], dict] = {}
             for item in items:
+                if (item.kind, item.id) in newer:
+                    continue
                 row_by_key.update(_queue_rows_for_item(service, item))
             rows = list(row_by_key.values())
             if rows:
@@ -164,7 +184,7 @@ async def rebuild_import_queue(
                     },
                 )
                 await db.execute(stmt, rows)
-            await db.execute(_mark_import_queue_bootstrapped())
+            await db.execute(_mark_import_queue_bootstrapped(ticket))
             await db.commit()
         except Exception:
             await db.rollback()

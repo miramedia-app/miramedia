@@ -62,6 +62,25 @@ class ImportQueueItem(Base):
     search_fields: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
 
 
+# Each queue write takes a number before it reads its data. The write is dropped
+# when a write with a higher number was first (see queue/tickets.py).
+import_queue_ticket_seq = sa.Sequence("import_queue_ticket_seq", metadata=Base.metadata)
+
+
+class ImportQueueWrite(Base):
+    """The newest write of one queue reference since the last full rebuild.
+
+    The row stays after the reference left the queue, so that an old read
+    cannot bring it back. A full rebuild deletes the rows that it covers.
+    """
+
+    __tablename__ = "import_queue_write"
+
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    ref_id: Mapped[str] = mapped_column(primary_key=True)
+    ticket: Mapped[int] = mapped_column(sa.BigInteger, nullable=False)
+
+
 class ImportQueueBootstrap(Base):
     """Singleton marker row, present once a full queue rebuild has committed.
 
@@ -78,6 +97,10 @@ class ImportQueueBootstrap(Base):
 
     id: Mapped[str] = mapped_column(String(16), primary_key=True)
     built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # The number of the last full rebuild. Writes with a lower number are old.
+    ticket: Mapped[int] = mapped_column(
+        sa.BigInteger, nullable=False, server_default="0"
+    )
 
 
 class ScanRun(Base):

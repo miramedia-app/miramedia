@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.imports.queue.refresh import sync_import_queue_item
 from miramedia.imports.queue.sync import import_queue_is_bootstrapped
+from miramedia.imports.queue.tickets import take_queue_ticket
 from miramedia.imports.repository import ImportsRepository
 from miramedia.imports.schemas import ImportTab, MediaImportItem, TorrentImportItem
 from miramedia.imports.service import ImportsService
@@ -106,14 +107,16 @@ async def _incremental_rows_do_not_skip_first_full_build(db: AsyncSession) -> No
     review, done = _review_torrent(), _done_media()
 
     # A queued import completes after the purge, before any full build.
-    await sync_import_queue_item(db, service, done)
+    await sync_import_queue_item(db, service, done, ticket=await take_queue_ticket(db))
     assert await import_queue_is_bootstrapped(db) is False
 
     collect = AsyncMock(return_value=[review, done])
     with patch.object(ImportsService, "_collect_items", collect):
         page = await service.list_imports(tab=ImportTab.review, offset=0, limit=50)
         counts = await service.get_counts()
-        await sync_import_queue_item(db, service, done)
+        await sync_import_queue_item(
+            db, service, done, ticket=await take_queue_ticket(db)
+        )
 
     assert [item.id for item in page.items] == [review.id]
     assert page.total == 1

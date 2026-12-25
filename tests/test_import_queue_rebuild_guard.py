@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -44,6 +44,9 @@ class _FakeResult:
     def all(self) -> list[SimpleNamespace]:
         return self._rows
 
+    def __iter__(self) -> Iterator[SimpleNamespace]:
+        return iter(self._rows)
+
 
 class _FakeQueueDb:
     """Session stand-in: queue row count plus a marker that only commit persists."""
@@ -69,6 +72,9 @@ class _FakeQueueDb:
         raise AssertionError(msg)
 
     async def scalar(self, stmt: object) -> object:
+        sql = self._sql(stmt)
+        if "import_queue_ticket_seq" in sql or "import_queue_bootstrap.ticket" in sql:
+            return 1
         if "import_queue_bootstrap" in self._sql(stmt):
             return "current" if self.bootstrapped else None
         return self.rows
@@ -135,7 +141,7 @@ class _FakeQueueDb:
         if "import_queue_bootstrap" in sql and "INSERT" in sql.upper():
             self._marker_pending = True
             return _FakeResult([])
-        if "import_queue_item" in sql and "DELETE" in sql.upper():
+        if sql.startswith("DELETE FROM import_queue_item"):
             self._stored_rows.clear()
             self.written_tabs.clear()
             self.rows = 0

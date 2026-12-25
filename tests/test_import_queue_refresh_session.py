@@ -38,7 +38,8 @@ def test_sync_torrent_import_queue_releases_session_before_rpc(
     calls: list[str] = []
 
     db = MagicMock()
-    db.execute = AsyncMock()
+    db.execute = AsyncMock(return_value=MagicMock())
+    db.scalar = AsyncMock(return_value=1)
     db.commit = AsyncMock()
 
     torrent_service = MagicMock()
@@ -84,7 +85,8 @@ def test_sync_torrent_import_queue_not_found_skips_release(monkeypatch) -> None:
     calls: list[str] = []
 
     db = MagicMock()
-    db.execute = AsyncMock()
+    db.execute = AsyncMock(return_value=MagicMock())
+    db.scalar = AsyncMock(return_value=1)
     db.commit = AsyncMock()
 
     torrent_service = MagicMock()
@@ -109,5 +111,5 @@ def test_sync_torrent_import_queue_not_found_skips_release(monkeypatch) -> None:
     _run(sync_torrent_import_queue(db, service, torrent_id))
 
     assert calls == []
-    assert db.execute.await_count == 2
+    assert db.execute.await_count == 3
     db.commit.assert_awaited_once()

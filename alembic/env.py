@@ -37,6 +37,7 @@ from miramedia.imports.models import (  # noqa: E402, F401
     ImportBatch,
     ImportQueueBootstrap,
     ImportQueueItem,
+    ImportQueueWrite,
     ScanResultCache,
     ScanRun,
 )
