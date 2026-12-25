@@ -20254,7 +20254,9 @@
           "upcoming_default_past_days": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 183.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -20265,7 +20267,9 @@
           "upcoming_default_future_days": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 183.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -27695,7 +27699,9 @@
           "max_lists_per_user": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 500.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -27706,7 +27712,9 @@
           "max_items_per_list": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"

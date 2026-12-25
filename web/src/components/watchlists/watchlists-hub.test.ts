@@ -3,11 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildHubCards,
   filterAndSortHubCards,
-  filterWatchlistSummaries,
   getMyListsViewState,
   HUB_DEFAULT_SORT,
-  upcomingCardMatchesSearch,
-  watchNextCardMatchesSearch,
 } from "@/components/watchlists/watchlists-hub";
 import { getWatchNextViewState } from "@/components/watchlists/watch-next-detail";
 import { canSaveWatchlistSettings } from "@/components/watchlists/watchlist-settings-sheet";
@@ -26,27 +23,6 @@ function summary(
     ...partial,
   };
 }
-
-describe("hub list search", () => {
-  it("filters user lists by name and description", () => {
-    const lists = [
-      summary({ id: "1", name: "Weekend", description: "Friday night" }),
-      summary({ id: "2", name: "Kids", description: null }),
-    ];
-    expect(filterWatchlistSummaries(lists, "week")).toEqual([lists[0]]);
-    expect(filterWatchlistSummaries(lists, "friday")).toEqual([lists[0]]);
-    expect(filterWatchlistSummaries(lists, "kids")).toEqual([lists[1]]);
-  });
-
-  it("keeps pinned cards visible unless search excludes them", () => {
-    expect(watchNextCardMatchesSearch("")).toBe(true);
-    expect(watchNextCardMatchesSearch("watch")).toBe(true);
-    expect(watchNextCardMatchesSearch("weekend")).toBe(false);
-    expect(upcomingCardMatchesSearch("")).toBe(true);
-    expect(upcomingCardMatchesSearch("upcom")).toBe(true);
-    expect(upcomingCardMatchesSearch("weekend")).toBe(false);
-  });
-});
 
 describe("hub filter and sort", () => {
   const lists = [

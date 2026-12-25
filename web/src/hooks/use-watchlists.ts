@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { apiErrorDetail } from "@/lib/api/error-detail";
 import { apiFetchResponse } from "@/lib/api/fetch";
 import { listWatchNext } from "@/lib/api/gen/endpoints/playback/playback";
 import * as watchlistsApi from "@/lib/api/gen/endpoints/watchlists/watchlists";
@@ -145,8 +146,8 @@ export function useCreateWatchlist() {
       toast.success("Watchlist created");
       await invalidateWatchlistQueries(queryClient, detail.id);
     },
-    onError: () => {
-      toast.error("Failed to create watchlist");
+    onError: (error) => {
+      toast.error(apiErrorDetail(error, "Failed to create watchlist"));
     },
   });
 }
@@ -161,8 +162,8 @@ export function useUpdateWatchlist() {
       queryClient.setQueryData(watchlistKeys.detail(detail.id), detail);
       await invalidateWatchlistQueries(queryClient, detail.id);
     },
-    onError: () => {
-      toast.error("Failed to update watchlist");
+    onError: (error) => {
+      toast.error(apiErrorDetail(error, "Failed to update watchlist"));
     },
   });
 }
@@ -176,8 +177,8 @@ export function useDeleteWatchlist() {
       queryClient.removeQueries({ queryKey: watchlistKeys.detail(watchlistId) });
       await invalidateWatchlistQueries(queryClient);
     },
-    onError: () => {
-      toast.error("Failed to delete watchlist");
+    onError: (error) => {
+      toast.error(apiErrorDetail(error, "Failed to delete watchlist"));
     },
   });
 }
@@ -193,8 +194,8 @@ export function useAddToWatchlist() {
       await invalidateWatchlistQueries(queryClient, variables.watchlistId);
       await queryClient.invalidateQueries({ queryKey: watchNextQueryKey });
     },
-    onError: () => {
-      toast.error("Failed to add to watchlist");
+    onError: (error) => {
+      toast.error(apiErrorDetail(error, "Failed to add to watchlist"));
     },
   });
 }
@@ -216,7 +217,7 @@ export function buildRemoveWatchlistItemMutationOptions(queryClient: QueryClient
       return { previous, key };
     },
     onError: (
-      _error: unknown,
+      error: unknown,
       _variables: { watchlistId: string; itemId: string },
       context:
         | { previous?: WatchlistDetail; key: ReturnType<typeof watchlistKeys.detail> }
@@ -225,7 +226,7 @@ export function buildRemoveWatchlistItemMutationOptions(queryClient: QueryClient
       if (context?.previous) {
         queryClient.setQueryData(context.key, context.previous);
       }
-      toast.error("Failed to remove item");
+      toast.error(apiErrorDetail(error, "Failed to remove item"));
     },
     onSettled: async (
       _data: void | undefined,
@@ -259,7 +260,7 @@ export function buildReorderWatchlistItemsMutationOptions(queryClient: QueryClie
       return { previous, key };
     },
     onError: (
-      _error: unknown,
+      error: unknown,
       _variables: ReorderMutationVariables,
       context:
         | { previous?: WatchlistDetail; key: ReturnType<typeof watchlistKeys.detail> }
@@ -268,7 +269,7 @@ export function buildReorderWatchlistItemsMutationOptions(queryClient: QueryClie
       if (context?.previous) {
         queryClient.setQueryData(context.key, context.previous);
       }
-      toast.error("Failed to reorder watchlist");
+      toast.error(apiErrorDetail(error, "Failed to reorder watchlist"));
     },
     onSuccess: (detail: WatchlistDetail) => {
       queryClient.setQueryData(watchlistKeys.detail(detail.id), detail);

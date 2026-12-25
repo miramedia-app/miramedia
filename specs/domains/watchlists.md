@@ -121,7 +121,7 @@ All list operations take the user ID from the authenticated user. The client can
 1. The schema rejects a name outside 1 to 255 characters and a description over 2000 characters.
 2. The service trims the name and the description.
 3. The service checks the tighter limits and the unique name.
-4. When `max_lists_per_user` is above 0, the repository locks the `user` row, checks the name again, and counts the lists.
+4. The repository locks the `user` row, checks the name again, and counts the lists.
 5. The repository inserts the row and commits. A unique violation at commit becomes a conflict.
 6. The response is the full list detail with status 201.
 
@@ -132,10 +132,10 @@ All list operations take the user ID from the authenticated user. The client can
 | REQ-WL-022 | A description that is empty after the trim must be stored as null. |
 | REQ-WL-023 | A name that the same user already uses, without regard to case, must return 409. |
 | REQ-WL-024 | Two users must be able to use the same list name. |
-| REQ-WL-025 | When `max_lists_per_user` is above 0 and the user has at least that many lists, a create with a new name must return 422. |
+| REQ-WL-025 | When the user has as many lists as the effective limit, a create with a new name must return 422. The effective limit is `max_lists_per_user`, or 500 when the value is 0. |
 | REQ-WL-026 | Parallel creates by one user must not pass the list limit. The lock on the `user` row enforces this. |
 | REQ-WL-027 | At the list limit, a duplicate name must return 409 and not the limit error. |
-| REQ-WL-028 | A limit of 0 or less must mean no limit. |
+| REQ-WL-028 | A limit of 0 must mean only the technical limit. A value outside the range must be changed to the nearest permitted value at startup, and the settings API must reject it with 422. |
 
 ### Rename a list and change the description
 
@@ -170,7 +170,7 @@ All list operations take the user ID from the authenticated user. The client can
 1. The service checks that the movie, show, or episode exists in the library.
 2. The repository locks the list row.
 3. If the target is already on the list, the route returns the existing item with status 200.
-4. If `max_items_per_list` is above 0, the repository checks the item count.
+4. The repository checks the item count.
 5. The new item gets the highest position plus 1. The first item gets position 0.
 6. The repository sets `updated_at` on the list and commits. The route returns 201.
 
@@ -180,7 +180,7 @@ All list operations take the user ID from the authenticated user. The client can
 | REQ-WL-051 | A new item must go to the end of the list. |
 | REQ-WL-052 | An add of a target that is already on the list must not create a second item. It must return the existing item with status 200. |
 | REQ-WL-053 | An add that creates an item must return status 201. |
-| REQ-WL-054 | When `max_items_per_list` is above 0 and the list has at least that many items, an add of a new target must return 422. A repeated add of an existing target must still return 200. |
+| REQ-WL-054 | When the list has as many items as the effective limit, an add of a new target must return 422. The effective limit is `max_items_per_list`, or 10,000 when the value is 0. A repeated add of an existing target must still return 200. |
 | REQ-WL-055 | The add, the reorder, and the remove of items on one list through the item routes must run one at a time. The lock on the list row enforces this. Automatic removal does not take this lock. |
 | REQ-WL-056 | One list must be able to hold movies, shows, and episodes together. |
 
@@ -282,8 +282,9 @@ The result covers the whole library of the instance. It is the same for every us
 | REQ-WL-104 | A requested window longer than 366 days must be cut to 366 days after `start`. |
 | REQ-WL-105 | The result must exclude skipped movies, skipped shows, skipped seasons, skipped episodes, and items without a date. |
 | REQ-WL-106 | The result must sort by date and then by title, without regard to case. |
-| REQ-WL-107 | The result must have at most 100 items. `truncated` must be true when the service cut the result, and also when one source returns exactly 100 rows. |
-| REQ-WL-108 | When a source returns 100 rows, the service must drop all items from the date of its last row onward, also items of the other source. When both sources return 100 rows, the earlier of the two dates applies. When no item is before that date, the service must keep the items of that date and drop only later items. |
+| REQ-WL-107 | The result must have at most 100 items. `truncated` must be true only when more items exist than the result can hold. |
+| REQ-WL-108 | When a source has more than 100 rows, the service must drop all items from the date of its row 101 onward, also items of the other source. When both sources have more than 100 rows, the earlier of the two dates applies. When no item is before that date, the service must keep the items of that date and drop only later items. |
+| REQ-WL-109 | `upcoming_default_past_days` and `upcoming_default_future_days` must each be from 0 to 183. Thus the default window stays inside 366 days. |
 
 ### Automatic removal of watched items
 
@@ -320,6 +321,7 @@ The router is always mounted, so the OpenAPI document always has the routes. Dep
 | REQ-WL-122 | With `upcoming` off, only the Upcoming route must return 503. |
 | REQ-WL-123 | The master switch must also disable Watch Next. |
 | REQ-WL-124 | A disabled feature must not delete stored lists. |
+| REQ-WL-125 | With `custom_lists` off, the page of a list must say that custom lists are off. |
 
 ## API
 
@@ -357,15 +359,15 @@ Source: `miramedia/watchlists/config.py`. A superuser can change the keys in Sys
 | Key | Default | Effect |
 |---|---|---|
 | `[watchlists] auto_remove_watched` | `false` | Removes watched items from custom lists. |
-| `[watchlists] max_lists_per_user` | `0` | Maximum number of custom lists per user. 0 means no limit. |
-| `[watchlists] max_items_per_list` | `0` | Maximum number of items per list. 0 means no limit. |
+| `[watchlists] max_lists_per_user` | `0` | Maximum number of custom lists per user, 0 to 500. 0 means 500. |
+| `[watchlists] max_items_per_list` | `0` | Maximum number of items per list, 0 to 10,000. 0 means 10,000. |
 | `[watchlists.native] enabled` | `true` | Master switch for all watchlist features. |
 | `[watchlists.native] custom_lists` | `true` | Turns on custom lists. |
 | `[watchlists.native] watch_next` | `true` | Turns on Watch Next. |
 | `[watchlists.native] watch_next_include_specials` | `false` | Includes season 0 in Watch Next by default. |
 | `[watchlists.native] upcoming` | `true` | Turns on Upcoming. |
-| `[watchlists.native] upcoming_default_past_days` | `0` | Days before today in the default window. |
-| `[watchlists.native] upcoming_default_future_days` | `30` | Days after today in the default window. |
+| `[watchlists.native] upcoming_default_past_days` | `0` | Days before today in the default window, 0 to 183. |
+| `[watchlists.native] upcoming_default_future_days` | `30` | Days after today in the default window, 0 to 183. |
 
 A lower limit does not delete lists or items that already exist. It only blocks new ones. The old key `watchlists.continue_watching` moves to `[playback]` (`miramedia/settings/normalize.py`). The route `/api/v1/features` returns the flags and the Upcoming defaults to the UI.
 
@@ -465,34 +467,23 @@ See [security](../security.md) for the rules that apply to all routes.
 
 Gaps:
 
-- No test in the files above covers the item limit `max_items_per_list`.
 - No test measures the queries on a large library.
 
 ## Known gaps
 
 Conflicts between the docs and the code:
 
-- `web/content/docs/user-guide/watchlists.mdx` says that a show appears in Watch Next after the user adds it to a list. The query uses only viewing activity, so a list entry has no effect.
-- The same page says that show menus can mark every downloaded episode at once. The component `ShowWatchedMenu` in `web/src/components/watchlists/watched-batch-menu.tsx` exists, but no page uses it. Only the season menu is available. As a result, the UI has no action that removes a show item automatically.
 - The authentication docs and the scope text in `miramedia/auth/router.py` say that `library:write` covers watchlists. The watchlist routes reject all API tokens. See [auth](auth.md).
 
 Limits:
 
-- `UpcomingService.fetch_upcoming_items` in `miramedia/upcoming/service.py` treats exactly 100 rows from one source as a cut result. When no more rows exist, it still sets `truncated` and drops the last day, although that day is complete.
-- A list with more than 10,000 items cannot be reordered, because `item_ids` accepts at most 10,000 entries. The default limits allow such a list.
-- List limits are off by default.
 - The list route and the detail route have no pagination.
 - Upcoming returns at most 100 items and has no "load more".
 - The UI always sends the window dates from the browser. When the browser and the server are in different time zones, "today" can differ.
-- The default window from the settings has no upper limit. The 366-day cap applies only when the client sends `start` or `end`. The settings schema also accepts negative day counts.
-- The detail page does not check the `custom_lists` flag. A direct link shows a load error when custom lists are off.
-- The UI shows a general error text for a duplicate or long name. It does not show the reason from the server.
 
 Technical debt:
 
 - `WatchlistRepository` commits inside its own methods. The position of automatic removal in the playback transaction depends on this.
-- `WatchlistService.remove_watched_media_from_lists` in `miramedia/watchlists/service.py` has no caller. `miramedia/watchlists/auto_remove.py` does the same work.
-- `filterWatchlistSummaries` in `web/src/components/watchlists/watchlists-hub.ts` is marked as deprecated and stays for old tests.
 - The next-episode query exists twice, in `miramedia/watchlists/repository.py` and in `miramedia/playback/repository.py`.
 
 ## Future direction

@@ -1048,3 +1048,31 @@ def test_integrity_error_rollback_releases_owner_lock(
         await verify.close()
 
     run_async(_run())
+
+
+def test_item_limit_rejects_only_a_new_target(db, run_async, monkeypatch) -> None:
+    from miramedia.config import MiraMediaConfig
+
+    async def body() -> None:
+        user_id = await _seed_user(db)
+        service = await _service(db)
+        watchlist_id = await _create_list(db, user_id=user_id)
+        first, _ = await _insert_unique_movie_file(db)
+        second, _ = await _insert_unique_movie_file(db)
+        monkeypatch.setattr(MiraMediaConfig().watchlists, "max_items_per_list", 1)
+
+        async def add(movie_id: uuid.UUID) -> bool:
+            _item, created = await service.add_item(
+                user_id=user_id,
+                watchlist_id=watchlist_id,
+                data=WatchlistItemCreate(media_kind="movie", media_id=movie_id),
+            )
+            return created
+
+        first_id, second_id = first.id, second.id
+        assert await add(first_id) is True
+        assert await add(first_id) is False
+        with pytest.raises(UnprocessableEntityError, match="Maximum of 1 items"):
+            await add(second_id)
+
+    run_async(body())

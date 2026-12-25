@@ -215,33 +215,6 @@ export function filterAndSortHubCards(
   return [...pinned, ...lists];
 }
 
-/** @deprecated Prefer filterAndSortHubCards; kept for older call sites/tests. */
-export function filterWatchlistSummaries(
-  lists: WatchlistSummary[],
-  search: string,
-): WatchlistSummary[] {
-  const q = search.trim().toLowerCase();
-  if (!q) return lists;
-  return lists.filter(
-    (list) =>
-      list.name.toLowerCase().includes(q) || (list.description ?? "").toLowerCase().includes(q),
-  );
-}
-
-export function pinnedCardMatchesSearch(label: string, search: string): boolean {
-  const q = search.trim().toLowerCase();
-  if (!q) return true;
-  return label.toLowerCase().includes(q);
-}
-
-export function watchNextCardMatchesSearch(search: string): boolean {
-  return pinnedCardMatchesSearch(WATCH_NEXT_LABEL, search);
-}
-
-export function upcomingCardMatchesSearch(search: string): boolean {
-  return pinnedCardMatchesSearch(UPCOMING_LABEL, search);
-}
-
 export function getMyListsViewState(opts: { isPending: boolean; isError: boolean; count: number }) {
   return asyncListViewState({
     isPending: opts.isPending,

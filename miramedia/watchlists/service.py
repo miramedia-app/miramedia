@@ -81,7 +81,7 @@ class WatchlistService:
         name = self._normalize_name(data.name)
         description = self._normalize_description(data.description)
         await self._ensure_unique_name(user_id=user_id, name=name)
-        max_lists = MiraMediaConfig().watchlists.max_lists_per_user
+        max_lists = MiraMediaConfig().watchlists.effective_max_lists_per_user
         row = await self.repository.create(
             user_id=user_id,
             name=name,

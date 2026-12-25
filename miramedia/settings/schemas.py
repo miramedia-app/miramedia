@@ -11,6 +11,11 @@ from miramedia.settings.normalize import (
     migrate_requests_section,
     migrate_subtitles_section,
 )
+from miramedia.watchlists.config import (
+    HARD_MAX_ITEMS_PER_LIST,
+    HARD_MAX_LISTS_PER_USER,
+    MAX_UPCOMING_DEFAULT_DAYS,
+)
 
 
 class SettingsSectionSchema(BaseModel):
@@ -438,14 +443,22 @@ class NativeWatchlistsSettingsSchema(SettingsSectionSchema):
     watch_next: bool | None = None
     watch_next_include_specials: bool | None = None
     upcoming: bool | None = None
-    upcoming_default_past_days: int | None = None
-    upcoming_default_future_days: int | None = None
+    upcoming_default_past_days: int | None = Field(
+        default=None, ge=0, le=MAX_UPCOMING_DEFAULT_DAYS
+    )
+    upcoming_default_future_days: int | None = Field(
+        default=None, ge=0, le=MAX_UPCOMING_DEFAULT_DAYS
+    )
 
 
 class WatchlistsSettingsSchema(SettingsSectionSchema):
     auto_remove_watched: bool | None = None
-    max_lists_per_user: int | None = None
-    max_items_per_list: int | None = None
+    max_lists_per_user: int | None = Field(
+        default=None, ge=0, le=HARD_MAX_LISTS_PER_USER
+    )
+    max_items_per_list: int | None = Field(
+        default=None, ge=0, le=HARD_MAX_ITEMS_PER_LIST
+    )
     native: NativeWatchlistsSettingsSchema | None = None
 
     @model_validator(mode="before")

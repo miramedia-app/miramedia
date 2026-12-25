@@ -261,8 +261,8 @@ api_key = ""    # Seerr -> Settings -> General -> API Key
 # while the master remains on. Continue Watching now lives under [playback].
 [watchlists]
 auto_remove_watched = false
-max_lists_per_user = 0   # 0 = unlimited
-max_items_per_list = 0   # 0 = unlimited
+max_lists_per_user = 0   # 0 = only the technical limit (500)
+max_items_per_list = 0   # 0 = only the technical limit (10,000)
 
 [watchlists.native]
 enabled = true

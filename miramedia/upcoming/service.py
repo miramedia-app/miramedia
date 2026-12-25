@@ -82,8 +82,12 @@ class UpcomingService:
         self, window: UpcomingWindow, *, limit: int = UPCOMING_HARD_CAP
     ) -> tuple[list[UpcomingItem], bool]:
         """Two set-based queries (episodes + movies); merge in process. No N+1."""
-        episode_rows = await self.repository.fetch_episode_rows(window, limit=limit)
-        movie_rows = await self.repository.fetch_movie_rows(window, limit=limit)
+        # One extra row shows if a source has more. Without it, a source with exactly
+        # ``limit`` rows looks cut, and the last complete day is dropped.
+        episode_rows = await self.repository.fetch_episode_rows(window, limit=limit + 1)
+        movie_rows = await self.repository.fetch_movie_rows(window, limit=limit + 1)
+        episodes_truncated = len(episode_rows) > limit
+        movies_truncated = len(movie_rows) > limit
 
         items: list[UpcomingItem] = []
         for (
@@ -131,8 +135,6 @@ class UpcomingService:
                 )
             )
 
-        episodes_truncated = len(episode_rows) == limit
-        movies_truncated = len(movie_rows) == limit
         source_truncated = episodes_truncated or movies_truncated
         items = merge_upcoming(items, limit=max(len(items), 1))
         truncated = source_truncated or len(items) > limit

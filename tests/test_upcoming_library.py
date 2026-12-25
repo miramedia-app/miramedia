@@ -298,7 +298,7 @@ def test_fetch_upcoming_items_clamps_movies_past_episode_cutoff_when_episodes_tr
             title=f"E{i}",
             episode_number=i,
         )
-        for i in range(1, limit + 1)
+        for i in range(1, limit + 2)
     ]
     late_movie_id = uuid4()
     episode_result = MagicMock()
@@ -320,8 +320,8 @@ def test_fetch_upcoming_items_clamps_movies_past_episode_cutoff_when_episodes_tr
     titles = [item.title for item in items]
     assert "Early Film" in titles
     assert "Late Film" not in titles
-    assert "E3" not in titles
-    assert all(item.date < date(2026, 8, 3) for item in items)
+    assert "E4" not in titles
+    assert all(item.date < date(2026, 8, 4) for item in items)
 
 
 def test_fetch_upcoming_items_keeps_movie_before_truncated_episode_cutoff() -> None:
@@ -329,6 +329,7 @@ def test_fetch_upcoming_items_keeps_movie_before_truncated_episode_cutoff() -> N
     episode_rows = [
         _episode_row(uuid4(), air_date=date(2026, 8, 5), title="E1", episode_number=1),
         _episode_row(uuid4(), air_date=date(2026, 8, 8), title="E2", episode_number=2),
+        _episode_row(uuid4(), air_date=date(2026, 8, 9), title="E3", episode_number=3),
     ]
     early_movie_id = uuid4()
     episode_result = MagicMock()
@@ -350,7 +351,7 @@ def test_fetch_upcoming_items_keeps_movie_before_truncated_episode_cutoff() -> N
 
 
 def test_fetch_upcoming_items_drops_partial_final_day() -> None:
-    limit = 3
+    limit = 2
     episode_rows = [
         _episode_row(uuid4(), air_date=date(2026, 8, 1), title="E1", episode_number=1),
         _episode_row(uuid4(), air_date=date(2026, 8, 2), title="E2", episode_number=2),
@@ -374,11 +375,36 @@ def test_fetch_upcoming_items_drops_partial_final_day() -> None:
     assert items[0].episode_number == 1
 
 
+def test_fetch_upcoming_items_exactly_at_the_limit_is_complete() -> None:
+    """A source with exactly ``limit`` rows is complete: its last day stays."""
+    limit = 2
+    episode_result = MagicMock()
+    episode_result.all.return_value = [
+        _episode_row(
+            uuid4(), air_date=date(2026, 8, day), title=f"E{day}", episode_number=day
+        )
+        for day in (1, 2)
+    ]
+    movie_result = MagicMock()
+    movie_result.all.return_value = []
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[episode_result, movie_result])
+    window = UpcomingWindow(
+        start=date(2026, 8, 1), end=date(2026, 9, 1), today=date(2026, 8, 7)
+    )
+
+    items, truncated = run_async(_fetch_upcoming_items(db, window, limit=limit))
+
+    assert truncated is False
+    assert [item.date.day for item in items] == [1, 2]
+
+
 def test_fetch_upcoming_items_single_date_fallback_keeps_truncated_prefix() -> None:
     limit = 2
     episode_rows = [
         _episode_row(uuid4(), air_date=date(2026, 8, 5), title="E1", episode_number=1),
         _episode_row(uuid4(), air_date=date(2026, 8, 5), title="E2", episode_number=2),
+        _episode_row(uuid4(), air_date=date(2026, 8, 5), title="E3", episode_number=3),
     ]
     episode_result = MagicMock()
     episode_result.all.return_value = episode_rows
