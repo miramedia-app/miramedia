@@ -85,14 +85,14 @@ async def get_all_users(db: DbSessionDependency) -> list[UserRead]:
 
 @auth_metadata_router.get("/auth/metadata", status_code=status.HTTP_200_OK)
 def get_auth_metadata() -> AuthMetadata:
-    allow_registration = (
-        MiraMediaConfig().auth.allow_registration and password_accounts_enabled()
-    )
+    config = MiraMediaConfig().auth
+    accounts_enabled = password_accounts_enabled()
     generation = auth_runtime_store.get_active()
     return AuthMetadata(
         oauth_providers=[generation.provider_name] if generation.oidc_enabled else [],
-        allow_registration=allow_registration,
+        allow_registration=config.allow_registration and accounts_enabled,
         password_login=password_login_enabled(),
+        password_reset=config.email_password_resets and accounts_enabled,
     )
 
 
@@ -371,7 +371,8 @@ async def admin_invite_user(body: InviteUserRequest) -> InviteUserResponse:
                         status_code=status.HTTP_400_BAD_REQUEST, detail=exc.reason
                     ) from exc
                 except Exception as exc:
-                    log.exception("Admin invite failed")
+                    # The traceback can contain the email address.
+                    log.error("Admin invite failed (%s)", type(exc).__name__)  # noqa: TRY400
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Could not create user",
@@ -445,7 +446,8 @@ async def admin_create_user(body: CreateUserRequest) -> User:
                         status_code=status.HTTP_400_BAD_REQUEST, detail=exc.reason
                     ) from exc
                 except Exception as exc:
-                    log.exception("Admin create failed")
+                    # The traceback can contain the email address.
+                    log.error("Admin create failed (%s)", type(exc).__name__)  # noqa: TRY400
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Could not create user",

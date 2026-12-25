@@ -20,6 +20,8 @@ from joserfc.jwk import OctKey, RSAKey
 
 from miramedia.auth import oidc_client
 from miramedia.auth.oidc_client import (
+    GetAccessTokenError,
+    GetProfileError,
     IDTokenError,
     OIDCConfigurationError,
     OpenID,
@@ -289,7 +291,7 @@ def test_discovery_that_never_ends_stops_at_the_deadline(
                 yield b" "
 
     _answer_with(monkeypatch, lambda _request: httpx2.Response(200, stream=_Drip()))
-    monkeypatch.setattr(oidc_client, "_DISCOVERY_DEADLINE_SECONDS", 0.05)
+    monkeypatch.setattr(oidc_client, "_REQUEST_DEADLINE_SECONDS", 0.05)
     with pytest.raises(OIDCConfigurationError):
         _client()
 
@@ -359,3 +361,30 @@ def test_identity_falls_back_to_id_token_claims_without_userinfo() -> None:
         "a@b.c",
         False,
     )
+
+
+def test_a_slow_provider_answer_has_a_total_time_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _slow(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/.well-known/openid-configuration":
+            return httpx2.Response(200, json=DISCOVERY)
+        await asyncio.sleep(30)
+        return httpx2.Response(200, json={})
+
+    _answer_with(monkeypatch, _slow)
+    client = _client()
+    client.openid_configuration["userinfo_endpoint"] = f"{ISSUER}/userinfo"
+    monkeypatch.setattr(oidc_client, "_REQUEST_DEADLINE_SECONDS", 0.05)
+    with pytest.raises(GetAccessTokenError):
+        asyncio.run(client.get_access_token("code", "https://app.example/callback"))
+    with pytest.raises(GetProfileError):
+        asyncio.run(client.get_profile("token"))
+
+
+def test_a_link_local_endpoint_of_the_provider_is_refused(provider: _Provider) -> None:
+    client = _client()
+    client.openid_configuration["token_endpoint"] = "https://169.254.169.254/token"
+    with pytest.raises(GetAccessTokenError):
+        asyncio.run(client.get_access_token("code", "https://app.example/callback"))
+    assert provider.token_requests == []

@@ -699,7 +699,9 @@ export default function UsersPage() {
                 <div className="flex items-center justify-between gap-4">
                   <div className="space-y-0.5">
                     <Label htmlFor="new-verified">Verified</Label>
-                    <p className="text-xs text-muted-foreground">Email address confirmed.</p>
+                    <p className="text-xs text-muted-foreground">
+                      An administrator approved the account.
+                    </p>
                   </div>
                   <Switch
                     id="new-verified"
@@ -802,7 +804,9 @@ export default function UsersPage() {
                 <div className="flex items-center justify-between gap-4">
                   <div className="space-y-0.5">
                     <Label htmlFor="edit-verified">Verified</Label>
-                    <p className="text-xs text-muted-foreground">Email address confirmed.</p>
+                    <p className="text-xs text-muted-foreground">
+                      An administrator approved the account.
+                    </p>
                   </div>
                   <Switch
                     id="edit-verified"

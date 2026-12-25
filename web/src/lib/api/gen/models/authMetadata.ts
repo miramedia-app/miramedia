@@ -9,4 +9,5 @@ export interface AuthMetadata {
   oauth_providers: string[];
   allow_registration: boolean;
   password_login: boolean;
+  password_reset: boolean;
 }

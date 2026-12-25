@@ -154,14 +154,29 @@ class UserDatabase:
         The lock lasts until the commit. A request that waited for it then reads
         with a new snapshot (READ COMMITTED), so it sees the committed user.
         """
-        await self.session.execute(
-            text("SELECT pg_advisory_xact_lock(:lock_id)"),
-            {"lock_id": FIRST_USER_LOCK_KEY},
-        )
+        await self._lock_empty_state()
         if not await self.is_empty():
             await self.session.rollback()
             return None
         return await self.create(create_dict)
+
+    async def create_later(self, create_dict: dict[str, Any]) -> User | None:
+        """Create a user only while the table has one; else return ``None``.
+
+        A sign-up in parallel with the deletion of the last user would else close
+        the setup with an account that is not an administrator.
+        """
+        await self._lock_empty_state()
+        if await self.is_empty():
+            await self.session.rollback()
+            return None
+        return await self.create(create_dict)
+
+    async def _lock_empty_state(self) -> None:
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_id)"),
+            {"lock_id": FIRST_USER_LOCK_KEY},
+        )
 
     async def has_other_active_superuser(self, user_ids: Collection[uuid.UUID]) -> bool:
         """Return whether an active administrator exists outside ``user_ids``.
@@ -223,6 +238,7 @@ class UserDatabase:
         return user
 
     async def delete(self, user: User) -> None:
+        await self._lock_empty_state()
         await self.session.delete(user)
         await self.session.commit()
 

@@ -252,6 +252,7 @@ At startup, `migrate_admin_emails_to_superuser_flag` handles the deprecated `[au
 | REQ-AUTH-053 | The startup promotion from `admin_emails` must write its marker at the first start with a nonempty list, also when no user matches. It must not run again after the marker exists, and a demotion after that time must survive a restart. |
 | REQ-AUTH-054 | When an account exists, `POST /api/v1/auth/setup` must return 409 with `SETUP_ALREADY_COMPLETE` and must not change an account. |
 | REQ-AUTH-055 | Parallel setup requests and provider logins must create at most one first administrator. `UserDatabase.create_first` holds the transaction lock 4871260045 until the commit. Not verified on PostgreSQL: `tests/integration/test_admin_setup.py` covers this rule, and it has no recorded run. |
+| REQ-AUTH-213 | A sign-up must not create an account while no account exists, also when it runs in parallel with the deletion of the last account. The sign-up and the deletion hold the lock of the setup. |
 | REQ-AUTH-056 | `POST /api/v1/auth/setup` must return 403 when password accounts are disabled (REQ-AUTH-203). |
 | REQ-AUTH-057 | The setup must apply REQ-AUTH-007 and REQ-AUTH-008 to the password and must answer 400 with `SETUP_INVALID_PASSWORD` when a rule fails. It must ignore all body fields other than `email` and `password`. |
 | REQ-AUTH-058 | `GET /api/v1/auth/setup` must return only `setup_required`. The value must be true only when no account exists and a person can do the setup now. That is the case when password accounts are enabled or a provider is active. |
@@ -474,6 +475,8 @@ When `admin_groups` is not empty, each OpenID Connect login sets the role. The `
 | REQ-AUTH-150 | Password login with an existing password must stay available when no OpenID Connect provider is active, also when the enabled provider does not load and `disable_password_login` is on. |
 | REQ-AUTH-151 | `MIRAMEDIA_FORCE_PASSWORD_LOGIN=1` must override `disable_password_login`. |
 | REQ-AUTH-203 | Password accounts are enabled when `disable_password_login` is false or `MIRAMEDIA_FORCE_PASSWORD_LOGIN` is `1` (`password_accounts_enabled` in `miramedia/auth/runtime.py`). The setup form, registration, and password resets must follow this rule. A provider that does not load must not enable them. |
+| REQ-AUTH-211 | The login page must show "Forgot your password?" only when password accounts are enabled and `[auth] email_password_resets` is on. |
+| REQ-AUTH-212 | Each request to the provider must pass the address check of integrations and must end after 10 seconds in total. |
 | REQ-AUTH-152 | `/api/v1/auth/metadata` must report the active provider name, the effective registration state (REQ-AUTH-060), and the effective password login state. |
 
 ### API tokens
@@ -591,7 +594,7 @@ The service divides each limit by `MIRAMEDIA_WEB_WORKERS`, with a minimum of 1. 
 | POST | `/api/v1/auth/reset-password` | Public, with a reset token | Set a new password. |
 | POST | `/api/v1/auth/request-verify-token` | Public | Ask administrators for approval. Returns 202. |
 | POST | `/api/v1/auth/verify` | Public, with a verify token | Mark a user verified. |
-| GET | `/api/v1/auth/metadata` | Public | Return `oauth_providers`, `allow_registration`, and `password_login`. |
+| GET | `/api/v1/auth/metadata` | Public | Return `oauth_providers`, `allow_registration`, `password_login`, and `password_reset`. |
 | GET | `/api/v1/auth/oauth/authorize` | Public | Start a provider login. The optional `scopes` parameter replaces the configured scopes. Returns 503 when no provider is active. |
 | GET | `/api/v1/auth/oauth/callback` | Public | Finish a provider login. Takes `code`, `state`, and `error`. Redirects with 302. |
 | GET | `/api/v1/users` | Superuser | List all users without pagination. |
@@ -751,30 +754,17 @@ Gaps in the tests:
 
 ## Known gaps
 
-### Defects
-
-These items come from a code review. They were not fixed.
-
-| Path | Defect |
-|---|---|
-| `web/src/components/auth/login-card.tsx` | While a provider on a provider-only install does not load, the login page still shows "Forgot your password?". The reset routes answer 403. |
-
 ### Limits
 
+- The cache clear works only in the current process. That is sufficient, because one API process is the only supported number (see [architecture](../architecture.md)).
+- An `http` discovery address permits `http` endpoints. The operator selects that address, for example for a provider in the same private network.
 - There is no two-factor login and no list of active sessions.
 - An invited email cannot use a new provider login, because the email already belongs to a user.
-
-### Conflicts between the docs and the code
-
-| Docs | Code |
-|---|---|
-| The users page describes **Verified** as "Email address confirmed." | An administrator sets the flag as approval. No email check exists. |
 
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-AUTH-05 | Improve the session cache. | Candidate | Plan 697 (local plan) |
 | FUT-AUTH-07 | Remove the `admin_emails` startup code after a deprecation period. | Candidate | Recorded technical debt |
 
 Open questions:

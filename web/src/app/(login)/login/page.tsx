@@ -27,6 +27,7 @@ export default function LoginPage() {
         oauthProviderNames={metadataQuery.data?.oauth_providers ?? []}
         allowRegistration={metadataQuery.data?.allow_registration ?? false}
         passwordLogin={metadataQuery.data?.password_login ?? true}
+        passwordReset={metadataQuery.data?.password_reset ?? false}
       />
     </div>
   );

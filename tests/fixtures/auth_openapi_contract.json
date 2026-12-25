@@ -1663,12 +1663,18 @@
           "default": true,
           "title": "Password Login",
           "type": "boolean"
+        },
+        "password_reset": {
+          "default": false,
+          "title": "Password Reset",
+          "type": "boolean"
         }
       },
       "required": [
         "oauth_providers",
         "allow_registration",
-        "password_login"
+        "password_login",
+        "password_reset"
       ],
       "title": "AuthMetadata",
       "type": "object"

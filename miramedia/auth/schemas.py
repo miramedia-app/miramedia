@@ -73,3 +73,5 @@ class AuthMetadata(ResponseModel):
     oauth_providers: list[str]
     allow_registration: bool = False
     password_login: bool = True
+    # False when a request for a reset email has no effect.
+    password_reset: bool = False

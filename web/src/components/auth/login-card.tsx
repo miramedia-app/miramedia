@@ -22,12 +22,15 @@ type Props = {
   allowRegistration?: boolean;
   /** False when the server accepts only OpenID Connect sign-in. */
   passwordLogin?: boolean;
+  /** False when the server sends no password reset emails. */
+  passwordReset?: boolean;
 };
 
 export function LoginCard({
   oauthProviderNames,
   allowRegistration = false,
   passwordLogin = true,
+  passwordReset = false,
 }: Props) {
   const qc = useQueryClient();
   const [email, setEmail] = React.useState("");
@@ -111,13 +114,15 @@ export function LoginCard({
               <div className="grid gap-2">
                 <div className="flex items-center">
                   <Label htmlFor="password">Password</Label>
-                  <Link
-                    className="ml-auto inline-block text-sm underline"
-                    href="/login/forgot-password"
-                    tabIndex={-1}
-                  >
-                    Forgot your password?
-                  </Link>
+                  {passwordReset && (
+                    <Link
+                      className="ml-auto inline-block text-sm underline"
+                      href="/login/forgot-password"
+                      tabIndex={-1}
+                    >
+                      Forgot your password?
+                    </Link>
+                  )}
                 </div>
                 <Input
                   id="password"

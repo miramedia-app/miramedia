@@ -14203,13 +14203,19 @@
             "type": "boolean",
             "title": "Password Login",
             "default": true
+          },
+          "password_reset": {
+            "type": "boolean",
+            "title": "Password Reset",
+            "default": false
           }
         },
         "type": "object",
         "required": [
           "oauth_providers",
           "allow_registration",
-          "password_login"
+          "password_login",
+          "password_reset"
         ],
         "title": "AuthMetadata"
       },

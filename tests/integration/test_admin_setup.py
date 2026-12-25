@@ -36,3 +36,18 @@ def test_parallel_setup_gives_one_account(
         assert len(emails) == 1
 
     run_async(_run())
+
+
+def test_a_sign_up_cannot_create_the_first_account(
+    session_factory: async_sessionmaker[AsyncSession], run_async: Callable
+) -> None:
+    async def _run() -> None:
+        guest = {"email": "guest@example.com", "hashed_password": "x"}
+        async with session_factory() as session:
+            users = UserDatabase(session)
+            assert await users.create_later(guest) is None
+            owner = await users.create_first({**guest, "email": "owner@example.com"})
+            assert owner is not None
+            assert await users.create_later(guest) is not None
+
+    run_async(_run())
