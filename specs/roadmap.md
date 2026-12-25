@@ -64,7 +64,7 @@ The 228 items form 14 themes. Each item belongs to exactly one theme. The order 
 |---|---|---|---|---|---|
 | FUT-ROAD-02 | API tokens and outside clients | A script or another program can do each task that its token scope names, and nothing else. | [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction) | None on other themes. | D-20, D-21, D-22 |
 | FUT-ROAD-03 | Safe jobs and imports across processes | A crash, a restart, or a second process never leaves an import, a scan, or a schedule in a wrong state. | [FUT-IMP-07](domains/imports.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction) | None on other themes. | D-46, D-48, D-49, D-50, D-56, D-57 |
-| FUT-ROAD-04 | Clear and recoverable downloads | The user always knows why a download was refused, stopped, or lost, and can recover it. | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-DL-07](domains/downloads.md#future-direction), [FUT-DL-08](domains/downloads.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-FE-11](frontend.md#future-direction), [FUT-FE-18](frontend.md#future-direction), [FUT-SEC-16](security.md#future-direction), [FUT-PROD-11](product.md#future-direction) | None on other themes. | D-44, D-45, D-46, D-47 |
+| FUT-ROAD-04 | Clear and recoverable downloads | The user always knows why a download was refused, stopped, or lost, and can recover it. | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-DL-07](domains/downloads.md#future-direction), [FUT-DL-08](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction), [FUT-FE-11](frontend.md#future-direction), [FUT-FE-18](frontend.md#future-direction), [FUT-SEC-16](security.md#future-direction), [FUT-PROD-11](product.md#future-direction) | None on other themes. | D-44, D-45, D-46, D-47 |
 | FUT-ROAD-05 | Quality upgrades | The user can turn on better copies for movies and shows in the web app, without a loss of the old file. | [FUT-DL-01](domains/downloads.md#future-direction), [FUT-DL-02](domains/downloads.md#future-direction), [FUT-DL-03](domains/downloads.md#future-direction), [FUT-LIB-02](domains/library.md#future-direction), [FUT-LIB-03](domains/library.md#future-direction), [FUT-PROD-02](product.md#future-direction), [FUT-PROD-10](product.md#future-direction) | FUT-ROAD-04 for the active torrent rule (FUT-LIB-11). | D-03, D-05, D-08 |
 | FUT-ROAD-07 | Viewing sync pilot | The operator can configure the comparison with a media server and inspect each result. | [FUT-VS-04](domains/viewing-sync.md#future-direction), [FUT-VS-05](domains/viewing-sync.md#future-direction), [FUT-VS-06](domains/viewing-sync.md#future-direction), [FUT-VS-07](domains/viewing-sync.md#future-direction), [FUT-PROD-04](product.md#future-direction) | None on other themes. | D-02, D-06, D-07, D-08 |
 | FUT-ROAD-08 | Search sources and metadata | A failing site, indexer, or provider removes only its own results, and the user can see why. | [FUT-META-02](domains/metadata.md#future-direction) | None on other themes. | D-54, D-55 |
@@ -163,14 +163,12 @@ Theme FUT-ROAD-04. Owner decisions: D-44, D-45, D-46, D-47.
 - A move that always fails gives the status `error`, one notification, and a way to try again ([FUT-DL-08](domains/downloads.md#future-direction)).
 - A Usenet result without a client returns 409 with a clear message, and the Download button is off ([FUT-DL-04](domains/downloads.md#future-direction)). A later slice adds upload of an `.nzb` file of up to 5 MiB ([FUT-DL-05](domains/downloads.md#future-direction)).
 - A superuser can confirm one download that the executable title check refuses. The content checks still apply, and the log records the override ([FUT-DL-07](domains/downloads.md#future-direction)).
-- The server searches, sorts, and filters the torrent list with a matching total ([FUT-DL-10](domains/downloads.md#future-direction)).
 - The open browser tab shows a message when screening removes a download.
 
 **Constraints.** A torrent release name with one of 12 executable file extensions as a separate word is refused (REQ-PROD-031). The content check refuses a torrent when it finds no meaningful video in the file list (REQ-PROD-032). Automatic download must never use the title override.
 
 **Dependency order.**
 
-- [FUT-DL-10](domains/downloads.md#future-direction) comes before [FUT-API-06](api.md#future-direction). The web app must stop its use of the full list before the server removes that response.
 - [FUT-DL-04](domains/downloads.md#future-direction) comes before [FUT-DL-05](domains/downloads.md#future-direction). Design 319 orders the slices this way.
 - [FUT-DL-07](domains/downloads.md#future-direction) needs its error code in the API before the confirmation dialog in [FUT-FE-11](frontend.md#future-direction).
 - [FUT-LIB-11](domains/library.md#future-direction) must be complete before quality upgrades work with `[misc] cleanup_after_import` off.
@@ -618,7 +616,7 @@ None of the criteria above selects these items. The owner can place each one.
 | Theme | Items |
 |---|---|
 | Safe jobs and imports across processes | [FUT-JOB-03](background-jobs.md#future-direction) |
-| Clear and recoverable downloads | [FUT-PROD-11](product.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction) |
+| Clear and recoverable downloads | [FUT-PROD-11](product.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction) |
 | Search sources and metadata | [FUT-META-02](domains/metadata.md#future-direction) |
 | Discovery, collections, and personal views | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) |
 | Playback and subtitles | [FUT-SUB-01](domains/subtitles.md#future-direction) |
@@ -678,8 +676,6 @@ Spec: [api](api.md#future-direction). Items: 9.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-API-05](api.md#future-direction) | Add search, sort, and state filters to `/api/v1/torrents` with a matching total. | Candidate | FUT-ROAD-04 |
-| [FUT-API-06](api.md#future-direction) | Remove the full torrent list for requests without `limit`. All callers must page first. | Candidate | FUT-ROAD-04 |
 | [FUT-API-08](api.md#future-direction) | Add a private calendar feed for upcoming titles. A separate secret opens only that route. | Candidate | FUT-ROAD-10 |
 
 ### configuration.md
@@ -783,7 +779,6 @@ Spec: [downloads](domains/downloads.md#future-direction). Items: 15.
 | [FUT-DL-05](domains/downloads.md#future-direction) | Upload of an `.nzb` file of up to 5 MiB in the manual add. The file goes to SABnzbd. | Planned | FUT-ROAD-04 |
 | [FUT-DL-07](domains/downloads.md#future-direction) | An override for the executable title check. A superuser confirms it for one download. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-08](domains/downloads.md#future-direction) | Detection of a native move that always fails. The client reads the failure alert of libtorrent, or counts 5 failed attempts. | Candidate | FUT-ROAD-04 |
-| [FUT-DL-10](domains/downloads.md#future-direction) | Search, sort, and a status filter in the list API, with a matching total. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-12](domains/downloads.md#future-direction) | File selection in the client. The client downloads only the necessary files of a release. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-14](domains/downloads.md#future-direction) | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | FUT-ROAD-04 |
 

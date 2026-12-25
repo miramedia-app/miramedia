@@ -13,7 +13,6 @@ import {
   fetchTorrentsPage,
   torrentsListRefetchInterval,
   useTorrentsList,
-  useTorrentsSearchAll,
   type RichTorrent,
 } from "@/hooks/use-torrents-list";
 import { qk } from "@/lib/query-keys";
@@ -34,11 +33,14 @@ describe("fetchTorrentsPage", () => {
       [TORRENTS]: () => ({ body: items, headers: { "x-total-count": "123" } }),
     });
 
-    const result = await fetchTorrentsPage(3, 50);
+    const result = await fetchTorrentsPage(3, 50, { q: "one", status: [2, 3] });
 
     expect(api.calls).toHaveLength(1);
     expect(api.calls[0]!.path).toBe("/api/v1/torrents");
-    expect(Object.fromEntries(api.calls[0]!.query)).toEqual({
+    const query = api.calls[0]!.query;
+    expect(query.getAll("status")).toEqual(["2", "3"]);
+    expect(Object.fromEntries(query)).toMatchObject({
+      q: "one",
       limit: "50",
       offset: "100",
       live: "true",
@@ -95,31 +97,19 @@ function namedTorrent(id: string, title: string): RichTorrent {
   return { ...torrent(3), id, title, hash: id };
 }
 
-describe("active torrent search refresh", () => {
+describe("list refresh", () => {
   let qc: QueryClient;
-  let pageRows: RichTorrent[];
-  let dbRows: RichTorrent[];
   let api: ReturnType<typeof stubApiFetch>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.mocked(useEventStream).mockClear();
-    pageRows = [namedTorrent("page", "Page title")];
-    dbRows = [namedTorrent("db-next", "Next title")];
     api = stubApiFetch({
-      [TORRENTS]: (call) => {
-        const items = call.query.get("live") === "false" ? dbRows : pageRows;
-        return { body: items, headers: { "x-total-count": String(items.length) } };
-      },
+      [TORRENTS]: () => ({ body: [namedTorrent("a", "A")], headers: { "x-total-count": "1" } }),
     });
     qc = new QueryClient({
       defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
     });
-    qc.setQueryData(qk.torrents.list(1, 50), {
-      items: [namedTorrent("page-old", "Old page")],
-      total: 1,
-    });
-    qc.setQueryData(qk.torrents.searchAll(), [namedTorrent("db-old", "Old title")]);
     qc.setQueryData(qk.torrents.detail("tor-1"), { id: "tor-1" });
   });
 
@@ -128,16 +118,6 @@ describe("active torrent search refresh", () => {
     qc.clear();
     vi.useRealTimers();
   });
-
-  function wrapper({ children }: { children: ReactNode }) {
-    return createElement(QueryClientProvider, { client: qc }, children);
-  }
-
-  function useProbe(searchEnabled: boolean) {
-    const list = useTorrentsList(1, 50);
-    const search = useTorrentsSearchAll(searchEnabled);
-    return { list, search };
-  }
 
   function emit(type: string, data: unknown = null) {
     const handler = vi.mocked(useEventStream).mock.lastCall?.[0].handlers[type];
@@ -153,108 +133,44 @@ describe("active torrent search refresh", () => {
     });
   }
 
-  function gets(live: boolean) {
-    return api.calls.filter((call) => call.query.get("live") === String(live)).length;
-  }
-
-  function ids(items: { id?: string }[] | undefined) {
-    return items?.map((row) => row.id);
-  }
-
-  async function mount(searchEnabled: boolean) {
-    const rendered = renderHook(({ enabled }: { enabled: boolean }) => useProbe(enabled), {
-      wrapper,
-      initialProps: { enabled: searchEnabled },
+  async function mount() {
+    renderHook(() => useTorrentsList(1, 50, { q: "a" }), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: qc }, children),
     });
     await flush(0);
-    expect(gets(false)).toBe(0);
-    expect(gets(true)).toBeGreaterThan(0);
-    return rendered;
+    expect(api.calls).toHaveLength(1);
   }
 
-  it("refreshes active DB search once after a burst of status events", async () => {
-    const { result } = await mount(true);
-    const pageBaseline = gets(true);
-    expect(ids(result.current.search.data)).toEqual(["db-old"]);
-    const searchQuery = qc.getQueryCache().find({ queryKey: qk.torrents.searchAll() });
-    const { refetchInterval } = searchQuery!.options as { refetchInterval?: unknown };
-    expect(refetchInterval).toBeFalsy();
-
+  it("reads the list one time after a burst of status events", async () => {
+    await mount();
     emit("torrent.updated", { id: "tor-1" });
     emit("torrent.updated", { id: "tor-1" });
-    emit("import.updated", { torrent_id: "tor-1" });
     emit("import.updated", { torrent_id: "tor-1" });
 
     await flush(TORRENT_LIST_COALESCE_MS - 1);
-    expect(gets(false)).toBe(0);
-    expect(ids(result.current.search.data)).toEqual(["db-old"]);
-
-    await flush(1);
-    // The query notification is a zero-delay timer queued at the debounce instant.
-    await flush(1);
-    expect(gets(false)).toBe(1);
-    expect(gets(true)).toBe(pageBaseline + 1);
-    expect(ids(result.current.search.data)).toEqual(["db-next"]);
-    expect(qc.getQueryData(qk.torrents.detail("tor-1"))).toEqual({ id: "tor-1" });
+    expect(api.calls).toHaveLength(1);
+    await flush(2);
+    expect(api.calls).toHaveLength(2);
     expect(qc.getQueryState(qk.torrents.detail("tor-1"))?.isInvalidated).toBe(true);
-
-    const searchCall = api.calls.find((call) => call.query.get("live") === "false");
-    expect(searchCall?.path).toBe("/api/v1/torrents");
-    expect(searchCall?.signal).toEqual(expect.any(AbortSignal));
-    expect(Object.fromEntries(searchCall!.query)).toEqual({ live: "false" });
   });
 
   it.each(["torrent.created", "torrent.refresh"] as const)(
-    "%s refreshes active DB search immediately and leaves detail cached",
+    "%s reads the list now",
     async (type) => {
-      const { result } = await mount(true);
-      const pageBaseline = gets(true);
-
-      emit(type, null);
+      await mount();
+      emit(type);
       await flush(0);
-
-      expect(gets(false)).toBe(1);
-      expect(gets(true)).toBe(pageBaseline + 1);
-      expect(ids(result.current.search.data)).toEqual(["db-next"]);
-      expect(qc.getQueryData(qk.torrents.detail("tor-1"))).toEqual({ id: "tor-1" });
+      expect(api.calls).toHaveLength(2);
       expect(qc.getQueryState(qk.torrents.detail("tor-1"))?.isInvalidated).toBe(false);
-
-      await flush(TORRENT_LIST_COALESCE_MS);
-      expect(gets(false)).toBe(1);
     },
   );
 
-  it("torrent.deleted removes the detail cache and refreshes active DB search", async () => {
-    const { result } = await mount(true);
-    const pageBaseline = gets(true);
-
+  it("torrent.deleted removes the cached detail", async () => {
+    await mount();
     emit("torrent.deleted", { id: "tor-1" });
     expect(qc.getQueryData(qk.torrents.detail("tor-1"))).toBeUndefined();
-
     await flush(0);
-    expect(gets(false)).toBe(1);
-    expect(gets(true)).toBe(pageBaseline + 1);
-    expect(ids(result.current.search.data)).toEqual(["db-next"]);
-    expect(qc.getQueryData(qk.torrents.detail("tor-1"))).toBeUndefined();
-  });
-
-  it("marks an inactive search stale and fetches it on the next enable", async () => {
-    const { result, rerender } = await mount(false);
-    const pageBaseline = gets(true);
-    expect(ids(result.current.search.data)).toEqual(["db-old"]);
-
-    emit("torrent.updated", { id: "tor-1" });
-    await flush(TORRENT_LIST_COALESCE_MS);
-    expect(gets(false)).toBe(0);
-    expect(gets(true)).toBe(pageBaseline + 1);
-    expect(ids(result.current.search.data)).toEqual(["db-old"]);
-    const inactive = qc.getQueryCache().find({ queryKey: qk.torrents.searchAll() });
-    expect(inactive?.state.isInvalidated).toBe(true);
-    expect(inactive?.isStaleByTime(10_000)).toBe(true);
-
-    rerender({ enabled: true });
-    await flush(0);
-    expect(gets(false)).toBe(1);
-    expect(ids(result.current.search.data)).toEqual(["db-next"]);
+    expect(api.calls).toHaveLength(2);
   });
 });

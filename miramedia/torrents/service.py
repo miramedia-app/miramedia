@@ -44,6 +44,7 @@ from miramedia.torrents.schemas import (
     Torrent,
     TorrentAcquisition,
     TorrentId,
+    TorrentListQuery,
     TorrentMediaContext,
     TorrentStatus,
 )
@@ -1113,23 +1114,6 @@ class TorrentService(TorrentScreeningMixin):
             single_season_episodes_only=single_season_episodes_only,
         )
 
-    async def get_all_torrents_with_context(
-        self, *, live_status: bool = False
-    ) -> list[RichTorrent]:
-        """Build the full torrents list payload with batched queries.
-
-        Defaults to DB-only (``live_status=False``): live status RPC over the
-        entire torrent list thrashes the download client and threadpool, so the
-        unbounded path relies on the scheduler's periodic refresh for liveness.
-        Live RPC stays available for the bounded paginated path or behind an
-        explicit ``live=true`` opt-in.
-        """
-        # DB-only fetch from the repository — never the service ``get_all_torrents``,
-        # which fans out a live client RPC per torrent. ``_rich_torrents_for_ids``
-        # performs the bounded live fan-out itself only when ``live_status`` is true.
-        torrents = await self.torrent_repository.get_all_torrents()
-        return await self._rich_torrents_for_ids(torrents, live_status=live_status)
-
     async def get_paginated_torrents_with_context(
         self,
         *,
@@ -1137,6 +1121,7 @@ class TorrentService(TorrentScreeningMixin):
         limit: int,
         cursor: str | None = None,
         live_status: bool = True,
+        query: TorrentListQuery | None = None,
     ) -> tuple[list[RichTorrent], int, str | None]:
         """SQL page + optional live RPC only for rows on that page."""
         (
@@ -1144,7 +1129,7 @@ class TorrentService(TorrentScreeningMixin):
             total,
             next_cursor,
         ) = await self.torrent_repository.get_torrents_paginated(
-            offset=offset, limit=limit, cursor=cursor
+            offset=offset, limit=limit, cursor=cursor, query=query
         )
         if not db_torrents:
             return [], total, None

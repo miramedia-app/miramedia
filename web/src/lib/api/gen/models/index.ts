@@ -416,6 +416,7 @@ export * from './torrentImportItem';
 export * from './torrentMediaContext';
 export * from './torrentResolveAction';
 export * from './torrentSettingsSchema';
+export * from './torrentSort';
 export * from './torrentSourceFile';
 export * from './torrentStatus';
 export * from './transmissionSettingsSchema';

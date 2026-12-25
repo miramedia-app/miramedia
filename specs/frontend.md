@@ -350,7 +350,7 @@ flowchart TD
 
 | ID | Requirement |
 |---|---|
-| REQ-FE-140 | The URL must be the only committed list state of a URL-synced list. A component must not keep a second committed copy. The Torrents page breaks this rule and copies the page and page size into its own state. |
+| REQ-FE-140 | The URL must be the only committed list state of a URL-synced list. A component must not keep a second committed copy. |
 | REQ-FE-141 | A pending navigation must use `useOptimistic` inside `startTransition`, so that the control reacts at once. |
 | REQ-FE-142 | A `popstate` event must mean history traversal. It must discard search text that the user typed but the app did not commit. |
 | REQ-FE-143 | A committed list change that differs from the state on the screen must count as external and must discard uncommitted search text. A `popstate` event must do this for every URL. |
@@ -591,7 +591,6 @@ No code enforces a bundle size limit or a target value for a web vital.
 - After a login with a provider (OAuth or OpenID Connect), the app opens the dashboard and not the page that the visitor asked for.
 - The Logs page uses its own URL parameters and adds history entries. It does not use the shared list state.
 - The watchlist hub keeps its filters in component state.
-- Torrent search loads the full list in the browser.
 - Many older queries use literal key arrays instead of the key factories.
 - A touch device with a viewport of 1024 px or more gets the mobile layout without the tab bar. The header button opens the sidebar there.
 - 14 production files import the desktop dialog directly. New dialogs use the responsive dialog.

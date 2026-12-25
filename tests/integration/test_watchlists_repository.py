@@ -378,7 +378,7 @@ def test_remove_item_miss_leaves_session_clean(db, run_async) -> None:
 class _CommittingRepository(WatchlistRepository):
     """The repository with the commit of the service after a create."""
 
-    async def create(self, **values) -> "Watchlist":
+    async def create(self, **values):
         row = await super().create(**values)
         await self.db.commit()
         return row

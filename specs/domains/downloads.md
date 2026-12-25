@@ -540,7 +540,7 @@ All routes need a signed-in user. The column "Access" gives the stricter rule.
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/torrents` | user | List the downloads. Query: `limit`, `offset`, `cursor`, `live`. |
+| GET | `/api/v1/torrents` | user | List the downloads. Query: `q`, `status`, `quality`, `media_type`, `sort`, `limit`, `offset`, `cursor`, `live`. |
 | GET | `/api/v1/torrents/count` | user | Count the downloads that are not finished. |
 | GET | `/api/v1/torrents/{torrent_id}` | user | Read one download with its live status. |
 | DELETE | `/api/v1/torrents/{torrent_id}` | superuser | Delete a download. Query: `block_hash`, default false. |
@@ -649,7 +649,7 @@ The route `/dashboard/torrents` is in `web/src/app/(dashboard)/dashboard/torrent
 
 - The list shows the linked title, type, season and episode, quality, progress, and status. An active row shows speed, seeds, and peers. Another row shows the number of imported files.
 - The page asks for 50 rows with live values. It polls every 5 seconds while a row downloads, and every 60 seconds otherwise. Torrent events refresh it earlier.
-- A search loads all rows from the database and filters them in the browser. Sort, filters, and groups are available only when the browser has all rows.
+- The server applies the search, the filters (type, status, and quality), and the sort. The search matches a part of the release name or of the linked title. The groups are available only when one page holds all rows.
 - A superuser can pause, resume, retry, and delete a row. Pause, resume, and delete also work on a selection.
 - The delete dialog has the option "Add to deny-list".
 
@@ -757,7 +757,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-05 | Upload of an `.nzb` file of up to 5 MiB in the manual add. The file goes to SABnzbd. | Planned | Design 319 and plan 361 (local plans) |
 | FUT-DL-07 | An override for the executable title check. A superuser confirms it for one download. The request has a field `allow_flagged_title`. Without it, the API returns 422 with the code `executable_title_flagged`. The log records each override. The content checks still apply. Automatic download never uses it. | Candidate | Design 536 (local plan) |
 | FUT-DL-08 | Detection of a native move that always fails. The client reads the failure alert of libtorrent, or counts 5 failed attempts. The torrent gets the status `error`, and the user gets one notification and a way to try again. | Candidate | Design 541 (local plan) |
-| FUT-DL-10 | Search, sort, and a status filter in the list API, with a matching total. The browser then does not load all rows. | Candidate | Plan 282 (local plan) |
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
 | FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |
 

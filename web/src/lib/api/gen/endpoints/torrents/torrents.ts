@@ -261,6 +261,14 @@ export const getGetAllTorrentsUrl = (params?: GetAllTorrentsParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status","quality"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
@@ -273,15 +281,12 @@ export const getGetAllTorrentsUrl = (params?: GetAllTorrentsParams,) => {
 }
 
 /**
- * List torrents with media context and download status.
+ * One page of downloads with their titles.
  *
- * Omit ``limit`` for the legacy full-list response; that path is DB-only by
- * default (live status comes from the scheduler's periodic refresh) because
- * live RPC over every torrent thrashes the download client and threadpool.
- * When ``limit`` is set, pagination runs in SQL and live status RPC runs only
- * for that bounded page (default on). Pass ``live=true``/``live=false`` to
- * force or suppress live RPC on either path. Supplying ``cursor`` switches
- * from offset pagination to the keyset cursor returned in ``X-Next-Cursor``.
+ * ``X-Total-Count`` is the number of rows that match the filters. ``q`` matches a
+ * part of the release name or of the linked title. With ``live``, the page has the
+ * present values of the download client. ``cursor`` is the value of
+ * ``X-Next-Cursor`` from the page before, only for the sort ``newest``.
  * @summary Get All Torrents
  */
 export const getAllTorrents = async (params?: GetAllTorrentsParams, options?: Parameters<typeof apiFetch>[1]): Promise<RichTorrent[]> => {

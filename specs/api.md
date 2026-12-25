@@ -177,7 +177,7 @@ Most lists use `limit` and `offset`. Two response shapes exist.
 
 | Shape | Total | Routes |
 |---|---|---|
-| JSON array | `X-Total-Count` header | `/api/v1/shows`, `/api/v1/movies`, `/api/v1/requests`, `/api/v1/torrents` when `limit` is set |
+| JSON array | `X-Total-Count` header | `/api/v1/shows`, `/api/v1/movies`, `/api/v1/requests`, `/api/v1/torrents` |
 | Object with `items`, `total`, `offset`, `limit` | `total` field | `/api/v1/imports`, `/api/v1/system/logs`, `/api/v1/encode/jobs`, `/api/v1/feeds/items`, `/api/v1/diagnostics/storage/files`, `/api/v1/torrents/integrity/mismatches` |
 
 The last two object lists also have `next_offset`. Encode previews and preview items also use `limit` and `offset`. See [encode](domains/encode.md).
@@ -185,7 +185,7 @@ The last two object lists also have `next_offset`. Encode previews and preview i
 | Route | Default limit | Maximum limit |
 |---|---|---|
 | `/api/v1/shows`, `/api/v1/movies`, `/api/v1/requests` | 100 | 500 |
-| `/api/v1/torrents` | None, full list from `offset` | 500 |
+| `/api/v1/torrents` | 50 | 500 |
 | `/api/v1/imports`, `/api/v1/system/logs`, `/api/v1/encode/jobs` | 50 | 200 |
 | `/api/v1/encode/previews` | 20 | 20 |
 | `/api/v1/encode/previews/{preview_id}/items` | 50 | 200 |
@@ -204,9 +204,9 @@ The last two object lists also have `next_offset`. Encode previews and preview i
 | REQ-API-041 | `offset` must be 0 or more. |
 | REQ-API-042 | The total must count the rows after filters and before pagination. |
 | REQ-API-043 | The CORS setup must expose `X-Total-Count` to browser code from another origin. |
-| REQ-API-044 | An invalid torrent cursor must give HTTP 400 when `limit` is set. Without `limit`, the route ignores the cursor. |
-| REQ-API-045 | A torrent request with `limit` and a cursor must ignore `offset`. |
-| REQ-API-046 | A torrent request without `limit` must return all torrents from `offset` to the end, and no `X-Total-Count`. The default `offset` of 0 gives the full list. |
+| REQ-API-044 | An invalid torrent cursor must give HTTP 400. A cursor with a sort other than `newest` must also give HTTP 400. |
+| REQ-API-045 | A torrent request with a cursor must ignore `offset`. |
+| REQ-API-046 | The torrent list must always be paged. It must filter with `q`, `status`, `quality`, and `media_type`, and sort with `sort`: `newest`, `title`, `-title`, `media`, or `-media`. |
 
 ## Filters and sorting
 
@@ -481,8 +481,6 @@ Limits:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-API-05 | Add search, sort, and state filters to `/api/v1/torrents` with a matching total. The browser now loads the full list to search. | Candidate | Plan 282 (local plan) |
-| FUT-API-06 | Remove the full torrent list for requests without `limit`. All callers must page first. | Candidate | Code comment in `miramedia/torrents/router.py` |
 | FUT-API-08 | Add a private calendar feed for upcoming titles. A separate secret opens only that route. The user can rotate and revoke it. The route has a rate limit, an `ETag`, and no secret in logs. Open decision: the place of the controls in the web app. | Candidate | Design 320 (local plan). See [watchlists](domains/watchlists.md). |
 
 Open questions:

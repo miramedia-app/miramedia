@@ -2,8 +2,10 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import (
+    ColumnElement,
     and_,
     delete,
     exists,
@@ -41,9 +43,12 @@ from miramedia.torrents.models import (
 )
 from miramedia.torrents.schemas import (
     HashConflictMode,
+    MediaType,
     SaveTorrentOutcome,
     TorrentHistoryOutcome,
     TorrentId,
+    TorrentListQuery,
+    TorrentSort,
     TorrentStatus,
 )
 from miramedia.torrents.schemas import Torrent as TorrentSchema
@@ -402,22 +407,91 @@ class TorrentRepository:
         )
         return list((await self.db.execute(stmt)).scalars().all())
 
+    @staticmethod
+    def _list_filters(query: TorrentListQuery) -> list[ColumnElement[bool]]:
+        filters: list[ColumnElement[bool]] = []
+        if query.status:
+            filters.append(Torrent.status.in_(query.status))
+        if query.quality:
+            filters.append(Torrent.quality.in_(query.quality))
+        show_names = (
+            select(Show.name)
+            .join(Season, Season.show_id == Show.id)
+            .join(Episode, Episode.season_id == Season.id)
+            .join(EpisodeFile, EpisodeFile.episode_id == Episode.id)
+            .where(EpisodeFile.torrent_id == Torrent.id)
+        )
+        movie_names = (
+            select(Movie.name)
+            .join(MovieFile, MovieFile.movie_id == Movie.id)
+            .where(MovieFile.torrent_id == Torrent.id)
+        )
+        if query.media_type is not None:
+            names = show_names if query.media_type is MediaType.show else movie_names
+            filters.append(names.exists())
+        if query.q and (text := query.q.strip()):
+            filters.append(
+                or_(
+                    Torrent.title.icontains(text, autoescape=True),
+                    show_names.where(
+                        Show.name.icontains(text, autoescape=True)
+                    ).exists(),
+                    movie_names.where(
+                        Movie.name.icontains(text, autoescape=True)
+                    ).exists(),
+                )
+            )
+        return filters
+
+    @staticmethod
+    def _list_order(sort: TorrentSort) -> list[Any]:
+        if sort is TorrentSort.newest:
+            return [Torrent.created_at.desc(), Torrent.id.desc()]
+        if sort in (TorrentSort.title, TorrentSort.title_desc):
+            key: Any = func.lower(Torrent.title)
+        else:
+            movie = (
+                select(func.min(Movie.name))
+                .join(MovieFile, MovieFile.movie_id == Movie.id)
+                .where(MovieFile.torrent_id == Torrent.id)
+                .scalar_subquery()
+            )
+            show = (
+                select(func.min(Show.name))
+                .join(Season, Season.show_id == Show.id)
+                .join(Episode, Episode.season_id == Season.id)
+                .join(EpisodeFile, EpisodeFile.episode_id == Episode.id)
+                .where(EpisodeFile.torrent_id == Torrent.id)
+                .scalar_subquery()
+            )
+            key = func.lower(func.coalesce(movie, show))
+        descending = sort in (TorrentSort.title_desc, TorrentSort.media_desc)
+        ordered = key.desc() if descending else key.asc()
+        return [ordered.nulls_last(), Torrent.id.desc()]
+
     async def get_torrents_paginated(
         self,
         *,
         offset: int = 0,
         limit: int = 50,
         cursor: str | None = None,
+        query: TorrentListQuery | None = None,
     ) -> tuple[list[TorrentSchema], int, str | None]:
-        """Paginated variant of :meth:`get_all_torrents` for list endpoints.
+        """One page, the number of matching rows, and the cursor of the next page.
 
-        ``cursor`` enables keyset pagination on ``(created_at DESC, id DESC)``.
-        ``offset`` remains supported for the current numbered-page UI.
+        ``cursor`` enables keyset pagination on ``(created_at DESC, id DESC)``, so
+        it works only with the newest-first order.
         """
-        count_stmt = select(func.count()).select_from(Torrent)
+        query = query or TorrentListQuery()
+        if cursor and query.sort is not TorrentSort.newest:
+            msg = "A cursor works only with the sort 'newest'"
+            raise ValueError(msg)
+        filters = self._list_filters(query)
+        count_stmt = select(func.count()).select_from(Torrent).where(*filters)
         stmt = (
             select(Torrent)
-            .order_by(Torrent.created_at.desc(), Torrent.id.desc())
+            .where(*filters)
+            .order_by(*self._list_order(query.sort))
             .limit(limit + 1)
         )
         if cursor:
@@ -440,7 +514,7 @@ class TorrentRepository:
         rows = (await self.db.execute(stmt)).scalars().all()
         page_rows = rows[:limit]
         next_cursor = None
-        if len(rows) > limit and page_rows:
+        if len(rows) > limit and page_rows and query.sort is TorrentSort.newest:
             last = page_rows[-1]
             next_cursor = encode_cursor(
                 {"created_at": last.created_at.isoformat(), "id": str(last.id)}

@@ -4095,7 +4095,7 @@
           "torrents"
         ],
         "summary": "Get All Torrents",
-        "description": "List torrents with media context and download status.\n\nOmit ``limit`` for the legacy full-list response; that path is DB-only by\ndefault (live status comes from the scheduler's periodic refresh) because\nlive RPC over every torrent thrashes the download client and threadpool.\nWhen ``limit`` is set, pagination runs in SQL and live status RPC runs only\nfor that bounded page (default on). Pass ``live=true``/``live=false`` to\nforce or suppress live RPC on either path. Supplying ``cursor`` switches\nfrom offset pagination to the keyset cursor returned in ``X-Next-Cursor``.",
+        "description": "One page of downloads with their titles.\n\n``X-Total-Count`` is the number of rows that match the filters. ``q`` matches a\npart of the release name or of the linked title. With ``live``, the page has the\npresent values of the download client. ``cursor`` is the value of\n``X-Next-Cursor`` from the page before, only for the sort ``newest``.",
         "operationId": "get_all_torrents_api_v1_torrents_get",
         "security": [
           {
@@ -4110,20 +4110,81 @@
         ],
         "parameters": [
           {
-            "name": "limit",
+            "name": "q",
             "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer",
-                  "maximum": 500,
-                  "exclusiveMinimum": 0
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TorrentStatus"
+              },
+              "title": "Status"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Quality"
+              },
+              "title": "Quality"
+            }
+          },
+          {
+            "name": "media_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/miramedia__torrents__schemas__MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Media Type"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TorrentSort",
+              "default": "newest"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "exclusiveMinimum": 0,
+              "default": 50,
               "title": "Limit"
             }
           },
@@ -4159,14 +4220,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "boolean",
+              "default": true,
               "title": "Live"
             }
           }
@@ -27982,6 +28037,17 @@
         "additionalProperties": false,
         "type": "object",
         "title": "TorrentSettingsSchema"
+      },
+      "TorrentSort": {
+        "type": "string",
+        "enum": [
+          "newest",
+          "title",
+          "-title",
+          "media",
+          "-media"
+        ],
+        "title": "TorrentSort"
       },
       "TorrentSourceFile": {
         "properties": {
