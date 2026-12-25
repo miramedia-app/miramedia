@@ -189,7 +189,7 @@ export const getGetAllMoviesUrl = (params?: GetAllMoviesParams,) => {
  *
  * Pagination is always pushed into SQL so only the requested page is
  * eager-loaded. ``limit`` defaults to 100 (max 500); ``X-Total-Count``
- * reports the filtered total.
+ * reports the filtered total. ``watched`` compares the state of the caller.
  * @summary Get All Movies
  */
 export const getAllMovies = async (params?: GetAllMoviesParams, options?: Parameters<typeof apiFetch>[1]): Promise<PublicMovie[]> => {

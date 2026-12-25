@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any, cast, overload
 from uuid import UUID
 
+from sqlalchemy import ColumnElement
+
 from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import invalidate_disk_scan_cache, scan_rows_for_files
@@ -658,6 +660,7 @@ class MovieService(MediaService[Movie, MovieId]):
         excluded_decades: list[int] | None = None,
         statuses: list[str] | None = None,
         excluded_statuses: list[str] | None = None,
+        watched: ColumnElement[bool] | None = None,
     ) -> tuple[list[PublicMovie], int]:
         """Paginated list view using SQL LIMIT/OFFSET and denormalized counters."""
         movies, total = await self.movie_repository.get_movies_paginated(
@@ -673,33 +676,9 @@ class MovieService(MediaService[Movie, MovieId]):
             excluded_decades=excluded_decades,
             statuses=statuses,
             excluded_statuses=excluded_statuses,
+            watched=watched,
         )
         return self._movies_to_public_list(movies), total
-
-    async def count_public_movies(
-        self,
-        *,
-        query: str | None = None,
-        libraries: list[str] | None = None,
-        excluded_libraries: list[str] | None = None,
-        genres: list[str] | None = None,
-        excluded_genres: list[str] | None = None,
-        decades: list[int] | None = None,
-        excluded_decades: list[int] | None = None,
-        statuses: list[str] | None = None,
-        excluded_statuses: list[str] | None = None,
-    ) -> int:
-        return await self.movie_repository.count_movies_filtered(
-            query=query,
-            libraries=libraries,
-            excluded_libraries=excluded_libraries,
-            genres=genres,
-            excluded_genres=excluded_genres,
-            decades=decades,
-            excluded_decades=excluded_decades,
-            statuses=statuses,
-            excluded_statuses=excluded_statuses,
-        )
 
     def _movies_to_public_list(self, movies: list[Movie]) -> list[PublicMovie]:
         """Fast list transform using denormalized ``movie.downloaded``."""

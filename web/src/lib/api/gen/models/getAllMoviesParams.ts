@@ -23,4 +23,5 @@ export type GetAllMoviesParams = {
   exclude_decade?: number[] | null;
   status?: string[] | null;
   exclude_status?: string[] | null;
+  watched?: boolean | null;
 };

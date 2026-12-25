@@ -12,6 +12,7 @@ from miramedia.auth.token_scopes import (
     token_scope,
 )
 from miramedia.auth.users import (
+    CurrentUserDep,
     current_active_user,
     current_superuser,
     require_can_add_media,
@@ -39,6 +40,7 @@ from miramedia.movies.schemas import (
     PublicMovie,
     PublicMovieFile,
 )
+from miramedia.playback.filters import movie_watched
 from miramedia.recommended_discovery_cache import (
     _RECOMMENDED_MOVIES_CACHE,
     recommended_cache_key,
@@ -158,6 +160,7 @@ async def get_popular_movies(
 async def get_all_movies(
     movie_service: movie_service_dep,
     response: Response,
+    user: CurrentUserDep,
     limit: Annotated[int, Query(gt=0, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
     q: Annotated[str | None, Query()] = None,
@@ -170,12 +173,13 @@ async def get_all_movies(
     exclude_decade: Annotated[list[int] | None, Query()] = None,
     status_filter: Annotated[list[str] | None, Query(alias="status")] = None,
     exclude_status: Annotated[list[str] | None, Query()] = None,
+    watched: Annotated[bool | None, Query()] = None,
 ) -> list[PublicMovie]:
     """List movies with bounded SQL pagination and computed download/status fields.
 
     Pagination is always pushed into SQL so only the requested page is
     eager-loaded. ``limit`` defaults to 100 (max 500); ``X-Total-Count``
-    reports the filtered total.
+    reports the filtered total. ``watched`` compares the state of the caller.
     """
     page, total = await movie_service.get_paginated_public_movies(
         offset=offset,
@@ -190,6 +194,7 @@ async def get_all_movies(
         excluded_decades=exclude_decade,
         statuses=status_filter,
         excluded_statuses=exclude_status,
+        watched=None if watched is None else movie_watched(user.id, watched),
     )
     response.headers["X-Total-Count"] = str(total)
     return page

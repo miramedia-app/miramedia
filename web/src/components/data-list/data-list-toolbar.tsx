@@ -37,6 +37,8 @@ export interface DataListToolbarProps<T> {
   onGroupChange?: (id: string) => void;
   /** Optional left-side slot (rare; breadcrumb usually carries the title). */
   leading?: React.ReactNode;
+  /** Menu with the saved views, after sort and group. */
+  views?: React.ReactNode;
   /** Page-level actions (Invite, Add, etc). Separated by divider on the right. */
   trailing?: React.ReactNode;
   className?: string;
@@ -92,6 +94,7 @@ export function DataListToolbar<T>({
   group,
   onGroupChange,
   leading,
+  views,
   trailing,
   className,
 }: DataListToolbarProps<T>) {
@@ -204,6 +207,8 @@ export function DataListToolbar<T>({
           )}
         </>
       )}
+
+      {views}
 
       {trailing && (
         <>

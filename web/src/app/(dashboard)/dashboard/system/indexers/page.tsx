@@ -144,6 +144,7 @@ export default function IndexersPage() {
           />
         ) : (
           <DataList<Site>
+            savedViews="indexers"
             data={sites}
             getId={(s) => s.id}
             searchPlaceholder="Search or filter indexers…"

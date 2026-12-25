@@ -1771,7 +1771,7 @@
           "shows"
         ],
         "summary": "Get All Shows",
-        "description": "List shows with bounded SQL pagination and computed download/status fields.\n\nPagination is always pushed into SQL so only the requested page is\neager-loaded. ``limit`` defaults to 100 (max 500); ``X-Total-Count``\nreports the filtered total.",
+        "description": "List shows with bounded SQL pagination and computed download/status fields.\n\nPagination is always pushed into SQL so only the requested page is\neager-loaded. ``limit`` defaults to 100 (max 500); ``X-Total-Count``\nreports the filtered total. ``watched`` compares the state of the caller.",
         "operationId": "get_all_shows_api_v1_shows_get",
         "security": [
           {
@@ -2028,6 +2028,22 @@
                 }
               ],
               "title": "Exclude Status"
+            }
+          },
+          {
+            "name": "watched",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Watched"
             }
           }
         ],
@@ -5389,7 +5405,7 @@
           "movies"
         ],
         "summary": "Get All Movies",
-        "description": "List movies with bounded SQL pagination and computed download/status fields.\n\nPagination is always pushed into SQL so only the requested page is\neager-loaded. ``limit`` defaults to 100 (max 500); ``X-Total-Count``\nreports the filtered total.",
+        "description": "List movies with bounded SQL pagination and computed download/status fields.\n\nPagination is always pushed into SQL so only the requested page is\neager-loaded. ``limit`` defaults to 100 (max 500); ``X-Total-Count``\nreports the filtered total. ``watched`` compares the state of the caller.",
         "operationId": "get_all_movies_api_v1_movies_get",
         "security": [
           {
@@ -5608,6 +5624,22 @@
                 }
               ],
               "title": "Exclude Status"
+            }
+          },
+          {
+            "name": "watched",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Watched"
             }
           }
         ],
@@ -10913,6 +10945,223 @@
         ],
         "responses": {
           "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/saved-views": {
+      "get": {
+        "tags": [
+          "saved-views"
+        ],
+        "summary": "List Saved Views",
+        "operationId": "list_saved_views_api_v1_saved_views_get",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "list_name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z-]{0,39}$",
+              "title": "List Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SavedViewRead"
+                  },
+                  "title": "Response List Saved Views Api V1 Saved Views Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "saved-views"
+        ],
+        "summary": "Save View",
+        "operationId": "save_view_api_v1_saved_views_post",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/saved-views/{view_id}": {
+      "patch": {
+        "tags": [
+          "saved-views"
+        ],
+        "summary": "Rename Saved View",
+        "operationId": "rename_saved_view_api_v1_saved_views__view_id__patch",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "view_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "View Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewRename"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "saved-views"
+        ],
+        "summary": "Delete Saved View",
+        "operationId": "delete_saved_view_api_v1_saved_views__view_id__delete",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "view_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "View Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -26220,6 +26469,77 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SabnzbdSettingsSchema"
+      },
+      "SavedViewCreate": {
+        "properties": {
+          "list_name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z-]{0,39}$",
+            "title": "List Name"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Query"
+          },
+          "replace": {
+            "type": "boolean",
+            "title": "Replace",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "list_name",
+          "name",
+          "query"
+        ],
+        "title": "SavedViewCreate"
+      },
+      "SavedViewRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "query"
+        ],
+        "title": "SavedViewRead"
+      },
+      "SavedViewRename": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "SavedViewRename"
       },
       "ScanCandidate": {
         "properties": {

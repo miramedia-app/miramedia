@@ -91,6 +91,10 @@ export interface ListFiltersState {
   pageSize: number;
   setPageSize: (next: number) => void;
   clearAll: () => void;
+  /** The filters, search, sort and group as URL parameters, without the page. */
+  viewQuery: string;
+  /** Show the list as a `viewQuery` tells, from page 1. An empty text gives the defaults. */
+  applyView: (query: string) => void;
   /**
    * Href for this page with the list's intended params (including an own
    * navigation still in flight), changed by `mutate`. Build every in-page
@@ -342,6 +346,18 @@ export function useListFilters(opts: UseListFiltersOptions = {}): ListFiltersSta
       ),
     [commit],
   );
+  const applyView = React.useCallback(
+    (query: string) =>
+      commit((prev) => ({
+        ...readList(new URLSearchParams(query), latest.current.config),
+        page: 1,
+        pageSize: prev.pageSize,
+      })),
+    [commit],
+  );
+  const viewParams = new URLSearchParams();
+  writeList(viewParams, { ...values, page: 1, pageSize: config.defaultPageSize }, config);
+  const viewQuery = viewParams.toString();
   const buildHref = React.useCallback(
     (mutate: (params: URLSearchParams) => void) => {
       const params = new URLSearchParams(optimistic);
@@ -366,6 +382,8 @@ export function useListFilters(opts: UseListFiltersOptions = {}): ListFiltersSta
     pageSize: values.pageSize,
     setPageSize,
     clearAll,
+    viewQuery,
+    applyView,
     buildHref,
   };
 }

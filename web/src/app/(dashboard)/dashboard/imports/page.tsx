@@ -193,6 +193,7 @@ export default function ImportsPage() {
           />
         )}
         <DataList<ImportItem>
+          savedViews="imports"
           data={items}
           getId={(it) => it.id}
           columns={columns}

@@ -10,6 +10,7 @@ import { MediaPicture } from "@/components/media-picture";
 import { DownloadedBadge } from "@/components/downloaded-badge";
 import { DataListEmpty, DataListRefreshError, useListFilters } from "@/components/data-list";
 import { MediaGridSkeleton } from "@/components/media-grid-skeleton";
+import { SavedViewsMenu } from "@/components/data-list/saved-views-menu";
 import { MediaGridControls } from "@/components/media-grid-controls";
 import type { FacetDef } from "@/components/data-list";
 import { MediaPagination } from "@/components/media-pagination";
@@ -69,6 +70,7 @@ function showDownloadProgress(show: Show): Progress {
 export default function ShowsPage() {
   const { prefetch: prefetchShow, cancel: cancelShowPrefetch } = useShowPrefetch();
   // The URL holds the list state, so a reload and a shared link show the same rows.
+  const list = useListFilters({ defaultSort: "name-asc" });
   const {
     search: searchQuery,
     setSearch,
@@ -80,14 +82,18 @@ export default function ShowsPage() {
     setPage,
     pageSize,
     setPageSize,
-  } = useListFilters({ defaultSort: "name-asc" });
+  } = list;
   const deferredSearchQuery = React.useDeferredValue(searchQuery);
 
   const filterParams = React.useMemo(() => {
-    const params: Record<string, string[] | number[]> = {};
+    const params: Record<string, string[] | number[] | boolean> = {};
     for (const f of filters) {
       const excluded = f.operator === "excludes" || f.operator === "is_not";
       const prefix = excluded ? "exclude_" : "";
+      // Both values together mean each title.
+      if (f.facetId === "watched" && f.values.length === 1) {
+        params.watched = (f.values[0] === "watched") !== excluded;
+      }
       if (f.facetId === "status") params[`${prefix}status`] = f.values;
       if (f.facetId === "airing") {
         params[`${prefix}airing`] = f.values;
@@ -171,6 +177,16 @@ export default function ShowsPage() {
           return op === "excludes" ? !hit : hit;
         },
       },
+      {
+        id: "watched",
+        label: "Watched",
+        options: [
+          { value: "watched", label: "Watched" },
+          { value: "unwatched", label: "Not watched" },
+        ],
+        // The server knows the watched state. The page has only its answer.
+        predicate: () => true,
+      },
       ...(libraries.length > 1
         ? [
             {
@@ -234,6 +250,7 @@ export default function ShowsPage() {
           facets={facets}
           filters={filters}
           onFiltersChange={setFilters}
+          views={<SavedViewsMenu list="shows" state={list} />}
         />
 
         {showsQuery.isError && showsQuery.data && (

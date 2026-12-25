@@ -15,6 +15,7 @@ export * from './ops/ops';
 export * from './playback/playback';
 export * from './prune/prune';
 export * from './requests/requests';
+export * from './saved-views/saved-views';
 export * from './seasons/seasons';
 export * from './shows/shows';
 export * from './streams/streams';

@@ -583,6 +583,20 @@ It works for a movie, a season, specials, or an episode, also with a custom sear
 The route `/api/v1/torrents/acquisition-explanations` is part of [Downloads](downloads.md).
 The show and movie services accept an observer in their search functions and pass it to the indexers.
 
+### Saved views
+
+A user can save the search, the filters, the sort, and the group of a list under a name, and open them again on each device. In the Movies and Shows grids, a saved view is a collection that follows its rules: a new title that matches appears without more work. All filters must match. Custom watchlists stay the place for a manual choice and order.
+
+A view stores the URL parameters `f`, `q`, `s`, and `g` of the list, not the titles. The list reads them as if the user opened a link, so a view has the same result as the filters on the page. `miramedia/saved_views/` stores the views, and the menu is `web/src/components/data-list/saved-views-menu.tsx`. The lists are `movies`, `shows`, `torrents`, `requests`, `imports`, `encodes`, `indexers`, and `users`.
+
+| ID | Requirement |
+|---|---|
+| REQ-LIB-215 | A user must see, change, and delete only their own views. A view of another user must give 404. |
+| REQ-LIB-216 | A user can have at most 50 views for each list. The next one must give 409. |
+| REQ-LIB-217 | A name must have 1 to 80 characters and must be unique for the user and the list, without regard to letter case. A save with a used name must give 409, unless the request asks to replace the view. The web app must ask the user first. |
+| REQ-LIB-218 | The server must accept only the parameters `f`, `q`, `s`, and `g`, each at most one time, with at most 4,000 characters in total. |
+| REQ-LIB-219 | The filter `watched` of the Movies and Shows lists must use the watched state of the caller, with the rules of [streaming and playback](streaming-and-playback.md). A show is watched when it has a regular episode that aired and is not skipped, and all these episodes are watched. |
+
 ## API
 
 Access values:
@@ -598,6 +612,10 @@ The API returns status 404 for an unknown title, season, or episode, unless this
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
+| GET | `/api/v1/saved-views` | User, or an API token with `library:read` | List the own views of the list `list_name`. |
+| POST | `/api/v1/saved-views` | User, or an API token with `library:write` | Save a view. Body: `list_name`, `name`, `query`, `replace`. Returns 201 or 409. |
+| PATCH | `/api/v1/saved-views/{view_id}` | User, or an API token with `library:write` | Rename an own view. |
+| DELETE | `/api/v1/saved-views/{view_id}` | User, or an API token with `library:write` | Delete an own view. Returns 204. |
 | GET | `/api/v1/shows` | User | List shows with filters, sort, and pages. |
 | POST | `/api/v1/shows` | Add rule | Add a show. Returns status 202. |
 | GET | `/api/v1/shows/facets` | User | Get filter values. |
@@ -795,7 +813,6 @@ Local plans are working files. A row with the status Planned has a design and ap
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-LIB-04 | Add smart collections. A user saves a filter of 1 to 32 rules, and all rules must match. A user can have 50 collections. | Candidate | Design 313 and Plan 364 (local plans) |
 | FUT-LIB-08 | Split the show service into smaller modules. | Candidate | Plan 510 (local plan) |
 | FUT-LIB-09 | Use one import pipeline for shows and movies. | Candidate | Plan 511 (local plan) |
 | FUT-LIB-10 | Split the movie detail page into smaller components. | Candidate | Plan 501 (local plan) |

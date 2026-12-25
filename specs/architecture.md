@@ -160,6 +160,7 @@ Python is fixed to 3.13 because the libtorrent package has wheels for CPython 3.
 | `miramedia/updates/` | Update check and application update | [system](domains/system.md) |
 | `miramedia/viewing_sync/` | Viewing state comparison with media servers | [viewing sync](domains/viewing-sync.md) |
 | `miramedia/watchlists/` | Watchlists | [watchlists](domains/watchlists.md) |
+| `miramedia/saved_views/` | Saved views of the lists | [library](domains/library.md#saved-views) |
 
 ### Top-level files
 

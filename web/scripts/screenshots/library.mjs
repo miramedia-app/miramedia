@@ -751,6 +751,11 @@ const data = {
     created_at: ago(3000),
     updated_at: ago(120),
   })),
+  "saved-views": [
+    { id: id(2650), name: "Comedies of the 1920s", query: "f=genre%3AComedy%26decade%3A1920" },
+    { id: id(2651), name: "Not watched yet", query: "f=watched%3Aunwatched" },
+    { id: id(2652), name: "Oldest first", query: "s=year-asc" },
+  ],
   "users/me/calendar-feed-tokens": [
     {
       id: id(2600),

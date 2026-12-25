@@ -58,6 +58,7 @@ export function MediaGridControls<T = any>({
   facets,
   filters,
   onFiltersChange,
+  views,
 }: {
   searchQuery: string;
   onSearchChange: (v: string) => void;
@@ -69,6 +70,8 @@ export function MediaGridControls<T = any>({
   facets?: FacetDef<T>[];
   filters?: ActiveFilter[];
   onFiltersChange?: (next: ActiveFilter[]) => void;
+  /** Menu with the saved views, after the sort order. */
+  views?: React.ReactNode;
 }) {
   const sortLabel = sortOptions.find((o) => o.value === sortBy)?.label ?? "Sort";
   const useFacets = facets != null && filters != null && onFiltersChange != null;
@@ -131,6 +134,8 @@ export function MediaGridControls<T = any>({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {views}
 
       <span className="hidden h-6 w-px bg-border sm:block" />
 

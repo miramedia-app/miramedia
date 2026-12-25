@@ -125,6 +125,12 @@ export const scenes = [
     },
   }),
   shot("movies.jpg", "/dashboard/movies", 1350, 695, "The Lost World"),
+  shot("saved-views.jpg", "/dashboard/movies", 1350, 695, "The Lost World", {
+    async open(page) {
+      await click("Views")(page);
+      await page.getByRole("menuitemradio", { name: "Not watched yet" }).waitFor();
+    },
+  }),
   shot("library-filters.jpg", "/dashboard/movies", 1350, 695, "Decade", {
     open: (page) => page.getByPlaceholder("Search or filter movies…").click(),
   }),

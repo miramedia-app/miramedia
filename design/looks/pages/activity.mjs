@@ -1,9 +1,10 @@
 // Requests, torrents, imports, encodes, notifications.
 import { circus, cross, elaine, general, houdini, pauline, phantom, raider, train, world } from '../library.mjs';
-import { badge, btn, bulk, dialog, field, icon, input, list, more, pager, progress, select, textarea, toolbar, two } from '../parts.mjs';
+import { badge, btn, bulk, dialog, field, icon, input, list, menu, more, pager, progress, select, textarea, toolbar, two } from '../parts.mjs';
 
 export const wide = (html) => `<span class="wide-only">${html}</span>`;
 export const touch = (html) => `<span class="touch-only">${html}</span>`;
+export const VIEWS = btn('Views', { v: 'outline', icon: 'bookmark' });
 export const sep = '<i class="toolbar-sep"></i>';
 const status = (label) => badge(label, ['Pending', 'Downloading', 'Running'].includes(label) ? 'soft' : 'solid');
 const strong = (text) => `<span class="name">${text}</span>`;
@@ -31,7 +32,7 @@ const request = (state) => ([m, kind, quality, user, date, note]) => ({
 const requests = () => [
   bar('Search titles on this page', {
     pre: [select('all', { label: 'Status for the full list' }), select('all', { label: 'Type for the full list' })],
-    filters: [btn('Newest on this page', { v: 'outline', icon: 'arrow-up-down' }), btn('Status (this page)', { v: 'outline', icon: 'layers' })], count: 2,
+    filters: [btn('Newest on this page', { v: 'outline', icon: 'arrow-up-down' }), btn('Status (this page)', { v: 'outline', icon: 'layers' }), VIEWS], count: 2,
   }),
   bulk('Select all 6', [bulkBtn('Approve', 'check'), bulkBtn('Reject', 'x'), bulkBtn('Delete', 'trash-2', 'danger')]),
   list({
@@ -57,7 +58,7 @@ const down = ([m, file, kind, ep, q, pct, speed, peers], picked) => ({
 });
 const done = ([m, q]) => ({ cells: [two(title(m), `${m.name} ${m.year} ${q}`), badge('Movie', 'line'), '', badge(q, 'line'), `${badge('1/1', 'line')} <span class="tiny">imported</span>`, status('Finished')], actions: [more()] });
 const torrents = ({ picked = 0 } = {}) => [
-  toolbar('Search or filter torrents…', { filters: [btn('Title A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Status', { v: 'outline', icon: 'layers' })], actions: [sep], primary: btn('Add Torrent', { icon: 'plus', href: 'add-torrent.html' }) }),
+  toolbar('Search or filter torrents…', { filters: [btn('Title A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Status', { v: 'outline', icon: 'layers' }), VIEWS], actions: [sep], primary: btn('Add Torrent', { icon: 'plus', href: 'add-torrent.html' }) }),
   bulk(picked ? `${picked} selected` : 'Select all 5', [bulkBtn('Pause', 'pause'), bulkBtn('Resume', 'play'), bulkBtn('Delete', 'trash-2', 'danger')], { picked: !!picked }),
   list({
     label: 'Torrents',
@@ -103,7 +104,7 @@ const importRow = ([m, pct]) => ({
   actions: [btn('Import', { v: 'secondary', size: 'sm' }), more()],
 });
 const imports = () => [
-  toolbar('Search or filter imports…', { filters: [btn('Status', { v: 'outline', icon: 'layers' })], actions: [sep, btn('Scan', { v: 'outline', icon: 'scan-line' }), btn('Refresh', { v: 'outline', icon: 'refresh-cw' })] }),
+  toolbar('Search or filter imports…', { filters: [btn('Status', { v: 'outline', icon: 'layers' }), VIEWS], actions: [sep, btn('Scan', { v: 'outline', icon: 'scan-line' }), btn('Refresh', { v: 'outline', icon: 'refresh-cw' })] }),
   bulk('Select all 5', [bulkBtn('Import', 'folder-input'), bulkBtn('Retry', 'rotate-ccw')]),
   list({
     label: 'Imports',
@@ -123,7 +124,7 @@ const encode = (label, kind, state, result, pct) => ({
   actions: result ? [] : [btn('Cancel encode', { v: 'ghost', icon: 'ban', only: true, size: 'sm' })],
 });
 const encodes = () => [
-  toolbar('Search or filter encodes…', { filters: [btn('Status', { v: 'outline', icon: 'layers' })], actions: [sep, btn('Scan', { v: 'outline', icon: 'scan-line' }), btn('Pause', { v: 'outline', icon: 'pause' })] }),
+  toolbar('Search or filter encodes…', { filters: [btn('Status', { v: 'outline', icon: 'layers' }), VIEWS], actions: [sep, btn('Scan', { v: 'outline', icon: 'scan-line' }), btn('Pause', { v: 'outline', icon: 'pause' })] }),
   bulk('Select page', [bulkBtn('Retry', 'rotate-ccw'), bulkBtn('Cancel', 'ban', 'danger')]),
   list({
     label: 'Encodes',
@@ -154,9 +155,16 @@ const notifications = () => [
 
 const page = (titleText, nav, last, body, over = '') => ({ title: titleText, nav, crumbs: [['Dashboard', 'dashboard'], [last]], body, over });
 
+/* ---------- Saved views ---------- */
+const savedViews = () => menu([
+  ['bookmark', 'Default'], ['bookmark', 'Active downloads', { on: true }], ['bookmark', 'Finished'],
+  '-', ['plus', 'Save current view…'], ['pencil', 'Rename “Active downloads”'], ['trash-2', 'Delete “Active downloads”', { danger: true }],
+], { head: 'Saved views' }).replace('class="menu"', 'class="menu pl-views"');
+
 export default {
   requests: () => page('Requests', 'requests', 'Requests', requests()),
   torrents: () => page('Torrents', 'torrents', 'Torrents', torrents()),
+  'saved-views': () => page('Torrents', 'torrents', 'Torrents', torrents(), savedViews()),
   'torrents-selected': () => page('Torrents', 'torrents', 'Torrents', torrents({ picked: 2 })),
   'add-torrent': () => page('Torrents', 'torrents', 'Torrents', torrents(), addTorrent()),
   'manual-map': () => page('Torrents', 'torrents', 'Torrents', torrents(), manualMap()),

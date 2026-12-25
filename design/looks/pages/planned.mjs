@@ -1,7 +1,7 @@
 // Planned pages: the future direction of specs/ (FUT-… items). They use the parts and the page shapes of the present app.
-import { circus, elaine, general, houdini, raider, train, SHOWS } from '../library.mjs';
-import { badge, btn, card, check, code, dialog, facts, field, fields, icon, input, list, menu, more, note, pager, poster, posterCard, mediaGrid, section, select, sideTabs, stat, stats, switchRow, toggle, toolbar, two } from '../parts.mjs';
-import { moviesBody, movieBody } from './library.mjs';
+import { general, SHOWS } from '../library.mjs';
+import { badge, btn, card, check, code, dialog, facts, field, fields, icon, input, list, note, posterCard, mediaGrid, section, select, sideTabs, switchRow, toggle, toolbar, two } from '../parts.mjs';
+import { movieBody } from './library.mjs';
 import activity from './activity.mjs';
 import system from './system.mjs';
 
@@ -26,36 +26,8 @@ const status = (tab, body, over = '') => app('Status', 'storage', [['System', 'u
 const sec = (title, body) => section(title, body).replace('<h2>', '<h2 class="is-small">');
 const tiny = (text) => `<p class="tiny">${text}</p>`;
 
-/* ---------- Discover and collections ---------- */
+/* ---------- Discover ---------- */
 const tabs = (active) => `<div class="pl-tabs" role="tablist" aria-label="Media type">${['Shows', 'Movies'].map((t) => `<button type="button" role="tab" aria-selected="${t === active}">${t}</button>`).join('')}</div>`;
-const COLLECTIONS = [
-  ['Unwatched westerns', 'Movies', [train], ['Genre is Western', 'Decade is 1900s or 1920s', 'Watch state is unwatched']],
-  ['Silent comedies', 'Movies', [general, circus], ['Genre is Comedy', 'Decade is 1920s']],
-  ['Serials to finish', 'Shows', [elaine, houdini, raider], ['List progress is partial', 'Airing is ended']],
-];
-const collection = ([name, kind, items, rules]) => `<li>${card({
-  title: name, desc: `${kind} · ${items.length} ${items.length === 1 ? 'title' : 'titles'}`, action: more('Collection actions'),
-  body: [`<div class="stack"><div class="pl-strip">${items.map((m) => poster(m)).join('')}</div><p class="chips">${rules.map((r) => badge(r)).join('')}</p></div>`, btn('Open', { v: 'outline', cls: 'btn-wide', href: 'movies.html' })],
-})}</li>`;
-
-const RULES = [['Genre', 'is any of', 'Western'], ['Decade', 'is any of', '1900s, 1920s'], ['Watch state', 'is', 'unwatched']];
-const ruleRow = ([f, op, v]) => `<div class="pl-rule">${select(f, { label: 'Field' })}${select(op, { label: 'Operator' })}${select(v, { label: 'Value' })}${small('Remove rule', 'x')}</div>`;
-const saveCollection = () => dialog({
-  title: 'Save as Collection', desc: 'Save this filter as a private collection of movies. A title must match every rule.', w: 560,
-  body: [
-    field('Name', input({ value: 'Unwatched westerns', label: 'Name' }), '3 of 50 collections saved.'),
-    S('Sort', 'Name A–Z'),
-    field('Rules', `<div class="pl-rules">${RULES.map(ruleRow).join('')}</div>${btn('Add rule', { v: 'outline', icon: 'plus', size: 'sm', cls: 'pl-add' })}`, 'Use 1 to 32 rules.', { aside: '<span class="tiny">3 of 32</span>' }),
-  ],
-  foot: [cancel, btn('Save collection')],
-});
-
-/* ---------- Saved views ---------- */
-const savedViews = () => menu([
-  ['bookmark', 'Default', { note: 'Title A–Z' }], ['bookmark', 'Active downloads', { on: true, note: 'Downloading' }], ['bookmark', 'Finished', { note: 'Finished' }],
-  '-', ['plus', 'Save current view…'], ['pencil', 'Rename “Active downloads”'], ['trash-2', 'Delete “Active downloads”', { danger: true }],
-], { head: 'Saved views' }).replace('class="menu"', 'class="menu pl-views"');
-
 /* ---------- Mirror health ---------- */
 const MIRRORS = [['archive.example.org', true, true, true, 0], ['mirror-1.archive.example.org', false, true, true, 4], ['mirror-2.archive.example.org', false, true, false, 1]];
 const mirrorRow = ([host, active, on, builtIn, fails], i) => {
@@ -153,9 +125,6 @@ const editAccess = () => dialog({
 
 export default {
   discover: () => app('Discover', 'discover', [['Discover']], [tabs('Shows'), toolbar('Search for a show…', { count: 0, primary: btn('Search', { v: 'secondary', icon: 'search' }) }), section('Trending', mediaGrid(SHOWS.map((m) => posterCard(m, m.missing ? { action: 'Request', v: 'secondary' } : {}))))], { admin: false, extra: [['discover', 'Discover', 'compass']] }),
-  collections: () => app('Collections', 'collections', [['Collections']], [toolbar('Search or filter collections…', { count: 0 }), `<ul class="pl-cards">${COLLECTIONS.map(collection).join('')}</ul>`, tiny('3 of 50 collections')], { extra: [['collections', 'Collections', 'bookmark']] }),
-  'collection-rules': () => app('Movies', 'movies', [['Movies']], moviesBody(), { over: saveCollection() }),
-  'saved-views': () => app('Torrents', 'torrents', [['Torrents']], [toolbar('Search or filter torrents…', { filters: [btn('Title A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Status', { v: 'outline', icon: 'layers' })], actions: [btn('Views', { v: 'outline', icon: 'bookmark' })], primary: btn('Add Torrent', { icon: 'plus', href: 'add-torrent.html' }) }), ...activity.torrents().body.slice(1)], { over: savedViews() }),
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),

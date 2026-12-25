@@ -523,6 +523,7 @@ api_app.include_router(viewing_sync_router)
 api_app.include_router(updates_router)
 
 from miramedia.playback.router import router as playback_router  # noqa: E402
+from miramedia.saved_views.router import router as saved_views_router  # noqa: E402
 from miramedia.streams.router import router as streams_router  # noqa: E402
 from miramedia.subtitles.router import router as subtitles_router  # noqa: E402
 from miramedia.upcoming.router import router as calendar_router  # noqa: E402
@@ -531,6 +532,7 @@ from miramedia.watchlists.router import router as watchlists_router  # noqa: E40
 api_app.include_router(playback_router)
 api_app.include_router(watchlists_router)
 api_app.include_router(calendar_router)
+api_app.include_router(saved_views_router)
 api_app.include_router(streams_router)
 api_app.include_router(subtitles_router)
 

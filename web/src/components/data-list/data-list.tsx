@@ -23,6 +23,7 @@ import { DataListPagination } from "./data-list-pagination";
 import { DataListHeaderRow, DataListRow } from "./data-list-row";
 import { DataListSearchFilter } from "./data-list-search-filter";
 import { DataListSkeleton } from "./data-list-skeleton";
+import { SavedViewsMenu } from "./saved-views-menu";
 import { DataListToolbar } from "./data-list-toolbar";
 import { isRowExpanded, nextExpandedRows } from "./expand-utils";
 import { nextFocusId } from "./focus-utils";
@@ -149,6 +150,8 @@ export interface DataListProps<T> {
    * `defaultGroupId` and the default `pageSize` for state purposes.
    */
   listState?: ListFiltersState;
+  /** Name of the list on the server. Adds the menu with the saved views of the user. */
+  savedViews?: string;
   /** localStorage key for collapsed group state. */
   collapseStorageKey?: string;
   /** Default rows per page (default 50). Pass 0 or false to disable pagination. */
@@ -236,6 +239,7 @@ function DataListView<T>({
   emptyIcon,
   emptyAction,
   errorContent,
+  savedViews,
   collapseStorageKey,
   pageSize: defaultPageSize = 50,
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
@@ -634,6 +638,7 @@ function DataListView<T>({
         group={group || "none"}
         onGroupChange={(id) => setGroup(id === "none" ? "" : id)}
         leading={toolbarLeading}
+        views={savedViews ? <SavedViewsMenu list={savedViews} state={listState} /> : null}
         trailing={
           cardMode && selectable && bulkActions && bulkActions.length > 0 && sorted.length > 0 ? (
             <>

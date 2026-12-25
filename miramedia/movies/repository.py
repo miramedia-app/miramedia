@@ -6,7 +6,17 @@ from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
 
-from sqlalchemy import Row, delete, exists, func, or_, select, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.exc import (
     IntegrityError,
     SQLAlchemyError,
@@ -409,6 +419,7 @@ class MovieRepository:
         excluded_decades: list[int] | None = None,
         statuses: list[str] | None = None,
         excluded_statuses: list[str] | None = None,
+        watched: ColumnElement[bool] | None = None,
     ) -> tuple[list[MovieSchema], int]:
         """Paginated variant of :meth:`get_movies` for list endpoints."""
         try:
@@ -443,45 +454,15 @@ class MovieRepository:
                 ),
                 sort,
             )
+            if watched is not None:
+                count_stmt = count_stmt.where(watched)
+                stmt = stmt.where(watched)
             stmt = stmt.offset(offset).limit(limit)
             total = (await self.db.scalar(count_stmt)) or 0
             rows = (await self.db.execute(stmt)).scalars().unique().all()
             return [MovieSchema.model_validate(m) for m in rows], int(total)
         except SQLAlchemyError:
             log.exception("Database error while paginating movies")
-            raise
-
-    async def count_movies_filtered(
-        self,
-        *,
-        query: str | None = None,
-        libraries: list[str] | None = None,
-        excluded_libraries: list[str] | None = None,
-        genres: list[str] | None = None,
-        excluded_genres: list[str] | None = None,
-        decades: list[int] | None = None,
-        excluded_decades: list[int] | None = None,
-        statuses: list[str] | None = None,
-        excluded_statuses: list[str] | None = None,
-    ) -> int:
-        try:
-            stmt = _apply_movie_status_filters(
-                _apply_movie_list_filters(
-                    select(func.count()).select_from(Movie),
-                    query=query,
-                    libraries=libraries,
-                    excluded_libraries=excluded_libraries,
-                    genres=genres,
-                    excluded_genres=excluded_genres,
-                    decades=decades,
-                    excluded_decades=excluded_decades,
-                ),
-                statuses=statuses,
-                excluded_statuses=excluded_statuses,
-            )
-            return int((await self.db.scalar(stmt)) or 0)
-        except SQLAlchemyError:
-            log.exception("Database error while counting movies")
             raise
 
     async def get_movie_facets(self) -> dict[str, list]:

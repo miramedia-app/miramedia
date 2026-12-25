@@ -612,6 +612,7 @@ export default function UsersPage() {
           </>
         ) : (
           <DataList<UserRead>
+            savedViews="users"
             data={users}
             getId={(u) => u.id}
             columns={columns}

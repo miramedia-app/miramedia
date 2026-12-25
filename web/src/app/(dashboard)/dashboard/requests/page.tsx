@@ -549,6 +549,7 @@ export default function RequestsPage() {
           />
         ) : (
           <DataList<MediaRequest>
+            savedViews="requests"
             key={`${statusFilter}:${typeFilter}`}
             data={requests}
             getId={(r) => r.id}
