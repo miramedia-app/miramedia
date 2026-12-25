@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  STATUS_ERROR_MESSAGE,
   STORAGE_HEALTH_COPY,
   STORAGE_HEALTH_ERROR_MESSAGE,
   formatBytes,
