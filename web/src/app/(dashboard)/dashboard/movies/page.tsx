@@ -242,7 +242,7 @@ export default function MoviesPage() {
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         {movie.year != null && <span>{movie.year}</span>}
                         {movie.vote_average != null && (
-                          <span className="ml-auto flex items-center font-medium text-yellow-600">
+                          <span className="ml-auto flex items-center font-medium text-yellow-800 dark:text-yellow-400">
                             {STAR_ICON}
                             {Math.round(movie.vote_average)}/10
                           </span>

@@ -6,7 +6,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { SectionTabsList, SectionTabsTrigger } from "@/components/section-tabs";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { useUser } from "@/components/providers/user-provider";
 import { parseStatusTab, type StatusTab } from "@/lib/status";
 
 import { StatusBlockedReleasesPanel } from "./blocked-releases-panel";
@@ -31,7 +30,6 @@ const TAB_DEFS: ReadonlyArray<{ value: StatusTab; label: string }> = [
 ];
 
 export default function StatusPage() {
-  const { user } = useUser();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -52,17 +50,6 @@ export default function StatusPage() {
     { label: "System", href: "/dashboard/system/users" },
     { label: "Status" },
   ];
-
-  if (!user?.is_superuser) {
-    return (
-      <>
-        <DashboardHeader crumbs={crumbs} />
-        <main className="flex w-full flex-col gap-4 p-4 pt-0">
-          <p className="text-sm text-muted-foreground">Admin access required.</p>
-        </main>
-      </>
-    );
-  }
 
   return (
     <>

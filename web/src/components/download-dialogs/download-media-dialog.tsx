@@ -611,7 +611,7 @@ export function DownloadMediaDialog({
           </div>
         </div>
 
-        {error && <div className="my-2 w-full text-center text-sm text-red-500">{error}</div>}
+        {error && <div className="my-2 w-full text-center text-sm text-destructive">{error}</div>}
 
         {results && (
           <div className="max-h-[55vh] overflow-y-auto">

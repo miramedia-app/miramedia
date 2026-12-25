@@ -291,9 +291,9 @@ function levelTextColor(level?: string): string {
   switch (level?.toUpperCase()) {
     case "ERROR":
     case "CRITICAL":
-      return "text-red-500";
+      return "text-destructive";
     case "WARNING":
-      return "text-yellow-500";
+      return "text-yellow-800 dark:text-yellow-400";
     case "DEBUG":
       return "text-muted-foreground";
     default:

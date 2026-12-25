@@ -439,7 +439,7 @@ class UserManager:
             <p>Hi {user.email},
             <br>
             <br>
-            if you forgot your password, <a href=\"{link}\">reset you password here</a>.<br>
+            if you forgot your password, <a href=\"{link}\">reset your password here</a>.<br>
             If you did not request a password reset, you can ignore this email.</p>
             <br>
             <br>

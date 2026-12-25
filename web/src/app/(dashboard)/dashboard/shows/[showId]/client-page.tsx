@@ -171,7 +171,7 @@ export default function ShowDetailClientPage() {
             { label: "Error" },
           ]}
         />
-        <main className="p-4 text-red-500">Error loading show.</main>
+        <main className="p-4 text-destructive">Error loading show.</main>
       </>
     );
   }

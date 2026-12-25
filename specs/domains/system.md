@@ -407,7 +407,7 @@ The [configuration](../configuration.md) spec owns the config file and the other
 
 ### Status
 
-Route: `/dashboard/system/status` (`web/src/app/(dashboard)/dashboard/system/status/page.tsx`). The `tab` URL parameter selects a tab. Storage is the default. A user who is not a superuser sees "Admin access required."
+Route: `/dashboard/system/status` (`web/src/app/(dashboard)/dashboard/system/status/page.tsx`). The `tab` URL parameter selects a tab. Storage is the default. A user who is not a superuser sees "Admin access required" and a button to the dashboard.
 
 | Tab | `tab` value | Refresh |
 |---|---|---|

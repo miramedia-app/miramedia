@@ -380,7 +380,7 @@ export function SubtitleSearchDialog(props: Props) {
                     </span>
                     <span className="flex-1 truncate text-sm">{ep.title}</span>
                     {ok ? (
-                      <Captions className="h-4 w-4 text-green-500" />
+                      <Captions className="h-4 w-4 text-green-800 dark:text-green-400" />
                     ) : (
                       <CaptionsOff className="h-4 w-4 text-muted-foreground" />
                     )}

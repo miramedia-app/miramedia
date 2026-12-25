@@ -481,7 +481,6 @@ All specs use these names. The names follow the UI and the docs.
 | `README.md` | Native parts are enabled by default. | This is true only with `config.example.toml`. The code defaults are off. |
 | `web/content/docs/index.mdx` | The feature name is "Auto-update". | The name is wrong. MiraMedia checks and notifies only (`miramedia/updates/config.py`). |
 | `web/content/docs/configuration/authentication.mdx` | The six token scopes give broad access. | 20 route handlers accept a token. No handler uses `playback:write` or `settings:write`. |
-| `web/content/docs/user-guide/admin-tasks.mdx` | Other users see "Admin access required." on admin pages. | Only the Encodes, Status, and Users pages show this text. |
 | `web/content/docs/user-guide/requesting-media.mdx` | Approved requests are fulfilled every 2 hours. | An approval also starts the task at once (`miramedia/requests/router.py`). |
 | `web/content/docs/user-guide/importing-media.mdx` | Due imports retry automatically. | A file with no match stops after 5 attempts (`miramedia/file_status.py`). |
 | `config.example.toml` | Continuous download searches for upgrades. | Upgrades need `quality_upgrades`, which is off (`miramedia/config.py`). |

@@ -607,7 +607,7 @@ The specs record these defects in their "Known gaps" sections. The backlog has c
 |---|---|---|---|
 | (b) | Data loss or wrong file operations | 64 | 53 |
 | (c) | Wrong behavior that a user sees | 268 | 5 most important |
-| (d) | Documentation that conflicts with the code | 115 | 4 most important |
+| (d) | Documentation that conflicts with the code | 114 | 4 most important |
 
 Most entries come from a reading of the code. "Not verified" in the last column means that the writer of the spec put this label on the entry. An empty cell means that the entry has no such label. It does not mean that a person saw the defect in a running app.
 
@@ -702,7 +702,7 @@ The rows below can cause a wrong access, download, or deletion choice. The class
 
 | Spec | Class (c) | Class (d) |
 |---|---|---|
-| [product](product.md#known-gaps) | 4 | 10 |
+| [product](product.md#known-gaps) | 4 | 9 |
 | [architecture](architecture.md#known-gaps) | 3 | 6 |
 | [data-model](data-model.md#known-gaps) | 4 | 3 |
 | [background-jobs](background-jobs.md#known-gaps) | 7 | 2 |
@@ -727,7 +727,7 @@ The rows below can cause a wrong access, download, or deletion choice. The class
 | [notifications-and-events](domains/notifications-and-events.md#known-gaps) | 8 | 4 |
 | [auth](domains/auth.md#known-gaps) | 14 | 5 |
 | [system](domains/system.md#known-gaps) | 15 | 7 |
-| Total | 268 | 115 |
+| Total | 268 | 114 |
 
 ## Proposed horizons
 

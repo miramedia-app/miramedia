@@ -766,7 +766,7 @@ export default function MovieDetailClientPage() {
             { label: "Error" },
           ]}
         />
-        <main className="p-4 text-red-500">Error loading movie.</main>
+        <main className="p-4 text-destructive">Error loading movie.</main>
       </>
     );
   }

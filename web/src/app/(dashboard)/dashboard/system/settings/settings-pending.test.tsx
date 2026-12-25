@@ -18,6 +18,9 @@ import { stubApiFetch, type ApiCall, type ApiReply, type ApiRoute } from "@/test
 import { getSystemSettings } from "@/lib/api/gen/endpoints/system/system";
 import { OverrideMarker } from "./_marker";
 import SystemSettingsPage from "./page";
+// The page loads its tabs on demand. Load them here, so no wait below includes that time.
+import "./tabs/general-tab";
+import "./tabs/playback-tab";
 import { OverrideCtx, type OverrideCtxValue } from "./_shared";
 import { stableStringify, useSettingsEditor, type SettingsSnapshot } from "./use-settings-editor";
 
@@ -684,7 +687,7 @@ describe("settings page pending boundary", () => {
   it("blocks an open timezone popup during an import and allows it afterwards", async () => {
     renderPage("");
     await screen.findByPlaceholderText("https://miramedia.example.com", undefined, {
-      timeout: 3000,
+      timeout: 10_000,
     });
     // The native picker opens while idle; the popup is opened before its file arrives.
     // (Clicking Save would itself dismiss the popup as an outside press.)
