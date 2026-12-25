@@ -63,7 +63,7 @@ get started. Plug in external services later if you want them.
 **Operations**
 - System status for storage, database connections, scheduled tasks, and notification delivery
 - OAuth/OIDC + email-password auth, dashboard-managed superusers
-- Notifications: email, Pushover, Gotify, Ntfy
+- An inbox for each user, and notifications to email, Pushover, Gotify, ntfy, and a webhook
 - Database-backed system logs with filtering, viewable in-app
 - In-app update checks for new releases; applying updates is done on the host with Docker Compose
 - Designed to be deployed with Docker

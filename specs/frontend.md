@@ -133,7 +133,7 @@ Access levels:
 | `/dashboard/movies` | `web/src/app/(dashboard)/dashboard/movies/page.tsx` | Lists the movie library. | User | MediaGridControls, VirtualMediaGrid, MediaPagination | [Library](domains/library.md) |
 | `/dashboard/movies/[movieId]` | `web/src/app/(dashboard)/dashboard/movies/[movieId]/page.tsx` | Shows one movie with files, subtitles, and torrents. Admin controls are for superusers. | User | MediaDetailHero, MovieSettingsSheet, DataListSection, VideoPlayerDialog | [Library](domains/library.md) |
 | `/dashboard/movies/add` | `web/src/app/(dashboard)/dashboard/movies/add/page.tsx` | Browses and searches providers for movies. Superusers add. Other users request when requests are on. | User | AddMediaSearch, AddMediaCard | [Metadata](domains/metadata.md) |
-| `/dashboard/notifications` | `web/src/app/(dashboard)/dashboard/notifications/page.tsx` | Lists in-app notifications and marks them read or unread. | User, feature flag | DataList | [Notifications and events](domains/notifications-and-events.md) |
+| `/dashboard/notifications` | `web/src/app/(dashboard)/dashboard/notifications/page.tsx` | Lists the notifications of the user, marks them as read or unread, and deletes them. | User, feature flag | DataList | [Notifications and events](domains/notifications-and-events.md) |
 | `/dashboard/requests` | `web/src/app/(dashboard)/dashboard/requests/page.tsx` | Lists media requests. Superusers approve and reject. | User. The sidebar link needs the feature flag. | DataList | [Requests](domains/requests.md) |
 | `/dashboard/shows` | `web/src/app/(dashboard)/dashboard/shows/page.tsx` | Lists the show library. | User | MediaGridControls, VirtualMediaGrid, MediaPagination | [Library](domains/library.md) |
 | `/dashboard/shows/[showId]` | `web/src/app/(dashboard)/dashboard/shows/[showId]/page.tsx` | Shows one show with seasons, episodes, files, and torrents. Admin controls are for superusers. | User | ShowDetailHero, ShowTreeSection, DeleteConfirmDialog | [Library](domains/library.md) |
@@ -202,7 +202,7 @@ The sidebar is in `web/src/components/nav/app-sidebar.tsx`. The mobile tab bar i
 | Torrents, Imports | Superusers |
 | Encodes | Superusers when the feature is on |
 | Users, Indexers, Settings, Status, Logs | Superusers, in the System group |
-| Notification bell | All users when notifications are on |
+| Notification bell with the number of unread messages | All users when notifications are on |
 | Version update card | Superusers when an update exists |
 
 | ID | Requirement |
@@ -280,7 +280,7 @@ The app uses server-sent events for changes and slow polling as a backup. The ev
 | Imports | Yes | 10 s while a scan runs, 5 s while imports wait, no poll otherwise |
 | Encodes | Yes | 5 s while an encode runs, 60 s otherwise |
 | Prune settings | No | 10 s while the panel is active |
-| Notifications | No | 30 s |
+| Notifications, bell and page | Yes | 60 s for the bell, 30 s for the page |
 | Status, Scheduled Tasks tab | No | 15 s while the tab is open |
 | Status, Notifications tab | No | 5 s while the tab is open |
 | Status, Encodes tab | No | 5 s while an encode runs, 60 s otherwise, only while the tab is open |
@@ -288,9 +288,9 @@ The app uses server-sent events for changes and slow polling as a backup. The ev
 
 | ID | Requirement |
 |---|---|
-| REQ-FE-110 | The torrent, import, and encode list hooks must subscribe through `web/src/hooks/use-event-stream.ts` to `/api/v1/events/stream`. Other lists have no subscription. |
+| REQ-FE-110 | The torrent, import, and encode list hooks and the notification bell must subscribe through `web/src/hooks/use-event-stream.ts` to `/api/v1/events/stream`. All subscribers must use one connection. Other lists have no subscription. |
 | REQ-FE-111 | The stream must reconnect with a delay that starts at 1 second and grows to a maximum of 16 seconds. |
-| REQ-FE-338 | After a reconnect the torrent and import list hooks must fetch their data one time. The server does not replay events. |
+| REQ-FE-338 | After a reconnect the torrent, import, and encode list hooks and the inbox must fetch their data one time. The server does not replay events. |
 | REQ-FE-112 | The torrent and import hooks must combine update events that arrive within 250 ms into one refetch. Torrent create, delete, and refresh events and import refresh events cause a refetch at once. Every encode event also causes a refetch at once. |
 | REQ-FE-113 | List and detail polling must stop while the browser tab is in the background. |
 | REQ-FE-114 | A download search must read `/api/v1/torrents/search/stream` through `web/src/lib/managed-event-source.ts`. |
@@ -684,8 +684,6 @@ Status values: **Planned** means that a design exists and work started. **Candid
 | FUT-FE-09 | Operator view for release feeds. A superuser sees feed items and the decision for each one. Feeds observe releases now, and the browser has no view of them. [Feeds](domains/feeds.md) owns the rules. | Planned | Design 385 (local plan) |
 | FUT-FE-11 | Confirmation for a flagged release title. The API rejects a release name that looks like an executable. A superuser can confirm a dialog and override the check for one download. File content checks still apply. [Downloads](domains/downloads.md) owns the rule. | Candidate | Design 536 (local plan) |
 | FUT-FE-12 | Private calendar subscriptions. A user creates, rotates, and revokes a calendar link for the upcoming list. The app shows the full link one time. [Watchlists](domains/watchlists.md) owns the rules. Open decision: place the controls in Account settings or on the Upcoming page. | Candidate | Design 320 (local plan) |
-| FUT-FE-13 | Notifications per user. Each user gets a separate read and deleted state, live updates, and an unread count. [Notifications and events](domains/notifications-and-events.md) owns the rules. | Candidate | Design 311 (local plan) |
-| FUT-FE-14 | Webhook settings form. The notifications tab gets a form with a hidden secret and a test action. Status gets a delivery health row. The backend transport exists, but the provider does not. [Notifications and events](domains/notifications-and-events.md) owns the rules. | Planned | Plan 239 (local plan) |
 | FUT-FE-16 | CSV export of the encode preflight result. [Encode](domains/encode.md) owns the content. Open decision: whether the slice is worth the extra file reads. | Planned | Design 578 (local plan) |
 | FUT-FE-17 | Storage repairs. The Storage tab in Status offers one repair at a time, with a fresh check, a confirmation, and an audit record. Integrity rows then leave the Imports page. [System](domains/system.md) owns the rules. Open decision: which repairs to allow. | Planned | Design 387 (local plan) |
 | FUT-FE-18 | Usenet controls. The Download button is disabled for a Usenet result when no client exists. A later slice lets the user upload an `.nzb` file of up to 5 MiB. [Downloads](domains/downloads.md) owns the rules. | Planned | Design 319 (local plan) |

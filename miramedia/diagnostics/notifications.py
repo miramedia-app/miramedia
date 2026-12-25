@@ -134,6 +134,7 @@ def _enabled_provider_ids() -> frozenset[ProviderId]:
         "gotify": config.gotify.enabled,
         "ntfy": config.ntfy.enabled,
         "pushover": config.pushover.enabled,
+        "webhook": config.webhook.enabled,
     }
     return frozenset(pid for pid, enabled in flags.items() if enabled)
 

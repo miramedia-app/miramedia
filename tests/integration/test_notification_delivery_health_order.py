@@ -187,7 +187,7 @@ def test_two_sessions_on_same_id_keep_last_committed_update(
 @pytest.mark.parametrize(
     ("provider_id", "outcome", "error_class", "revision", "generation"),
     [
-        ("webhook", "success", None, 0, 1),
+        ("discord", "success", None, 0, 1),
         ("email", "suppressed", None, 0, 1),
         ("suppression", "success", None, 0, 1),
         ("email", "failure", None, 0, 1),

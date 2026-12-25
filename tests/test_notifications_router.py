@@ -1,126 +1,128 @@
-"""Route-level tests for /api/v1/notifications read-state endpoints."""
+"""Route-level tests for /api/v1/notifications, the inbox of the caller."""
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from miramedia.exceptions import NotFoundError
-from miramedia.notifications.schemas import NotificationId
+from miramedia.notifications.schemas import (
+    Notification,
+    NotificationCategory,
+    NotificationId,
+    NotificationPreferences,
+)
 
 PREFIX = "/api/v1/notifications"
 
 
 @pytest.fixture
-def notifications_client(
+def user() -> MagicMock:
+    return MagicMock(id=uuid.uuid4(), is_superuser=False)
+
+
+@pytest.fixture
+def service() -> MagicMock:
+    return MagicMock(
+        list_notifications=AsyncMock(return_value=([], 0)),
+        count_unread=AsyncMock(return_value=3),
+        get_notification=AsyncMock(),
+        set_read=AsyncMock(),
+        mark_all_read=AsyncMock(),
+        delete_notification=AsyncMock(),
+        get_preferences=AsyncMock(return_value=NotificationPreferences(muted=[])),
+        set_preferences=AsyncMock(side_effect=lambda _user, value: value),
+    )
+
+
+@pytest.fixture
+def client(
+    user: MagicMock,
+    service: MagicMock,
     override_dependency: Callable[[Callable, object], None],
-) -> Callable[..., tuple[TestClient, NotificationId, MagicMock]]:
-    from miramedia.auth.users import current_superuser
-    from miramedia.database import get_session
+) -> TestClient:
+    from miramedia.auth.users import current_active_user
     from miramedia.main import app
     from miramedia.notifications.dependencies import get_notification_service
 
-    def make(
-        *,
-        user_id: uuid.UUID | None = None,
-        service: MagicMock | None = None,
-    ) -> tuple[TestClient, NotificationId, MagicMock]:
-        notification_id = NotificationId(uuid.uuid4())
-        user_id = user_id or uuid.uuid4()
-        if service is None:
-            service = MagicMock()
-            service.mark_notification_as_read = AsyncMock(return_value=None)
-            service.mark_notification_as_unread = AsyncMock(return_value=None)
-
-        async def _stub_session() -> None:
-            yield None
-
-        async def _superuser() -> MagicMock:
-            user = MagicMock()
-            user.id = user_id
-            return user
-
-        def _notification_service() -> MagicMock:
-            return service
-
-        override_dependency(get_session, _stub_session)
-        override_dependency(current_superuser, _superuser)
-        override_dependency(get_notification_service, _notification_service)
-        return TestClient(app, raise_server_exceptions=False), notification_id, service
-
-    return make
+    override_dependency(current_active_user, lambda: user)
+    override_dependency(get_notification_service, lambda: service)
+    return TestClient(app, raise_server_exceptions=False)
 
 
-def test_mark_notification_as_read_returns_204(notifications_client) -> None:
-    client, notification_id, service = notifications_client()
-    response = client.patch(f"{PREFIX}/{notification_id}/read")
-    assert response.status_code == 204
-    service.mark_notification_as_read.assert_awaited_once_with(nid=notification_id)
-
-
-def test_mark_notification_as_read_missing_returns_404(notifications_client) -> None:
-    client, notification_id, service = notifications_client()
-    service.mark_notification_as_read.side_effect = NotFoundError(
-        f"Notification with id {notification_id} not found."
+def test_a_user_without_the_administrator_role_reads_the_own_inbox(
+    client: TestClient, service: MagicMock, user: MagicMock
+) -> None:
+    row = Notification(
+        id=NotificationId(uuid.uuid4()),
+        read=False,
+        message="Request approved: Metropolis was approved.",
+        timestamp=datetime.now(UTC),
+        category=NotificationCategory.requests,
     )
-    response = client.patch(f"{PREFIX}/{notification_id}/read")
-    assert response.status_code == 404
-    assert response.json()["detail"] == (
-        f"Notification with id {notification_id} not found."
+    service.list_notifications.return_value = ([row], 41)
+
+    response = client.get(PREFIX, params={"unread": True, "limit": 1, "offset": 2})
+
+    assert response.status_code == 200
+    assert response.headers["X-Total-Count"] == "41"
+    assert response.json()[0]["category"] == "requests"
+    service.list_notifications.assert_awaited_once_with(
+        user, unread_only=True, limit=1, offset=2
     )
 
 
-def test_mark_notification_as_unread_returns_204(notifications_client) -> None:
-    client, notification_id, service = notifications_client()
-    response = client.patch(f"{PREFIX}/{notification_id}/unread")
-    assert response.status_code == 204
-    service.mark_notification_as_unread.assert_awaited_once_with(nid=notification_id)
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 501}, {"offset": -1}])
+def test_page_limits(client: TestClient, params: dict[str, int]) -> None:
+    assert client.get(PREFIX, params=params).status_code == 422
 
 
-def test_mark_notification_as_unread_missing_returns_404(notifications_client) -> None:
-    client, notification_id, service = notifications_client()
-    service.mark_notification_as_unread.side_effect = NotFoundError(
-        f"Notification with id {notification_id} not found."
-    )
-    response = client.patch(f"{PREFIX}/{notification_id}/unread")
-    assert response.status_code == 404
-    assert response.json()["detail"] == (
-        f"Notification with id {notification_id} not found."
-    )
+def test_fixed_paths_are_not_read_as_an_id(
+    client: TestClient, service: MagicMock, user: MagicMock
+) -> None:
+    assert client.get(f"{PREFIX}/unread-count").json() == {"unread": 3}
+    assert client.get(f"{PREFIX}/preferences").json() == {"muted": []}
+    assert client.post(f"{PREFIX}/read-all").status_code == 204
+    service.mark_all_read.assert_awaited_once_with(user)
+
+
+def test_preferences_accept_known_categories_only(client: TestClient) -> None:
+    good = client.put(f"{PREFIX}/preferences", json={"muted": ["requests"]})
+    assert good.json() == {"muted": ["requests"]}
+    bad = client.put(f"{PREFIX}/preferences", json={"muted": ["other"]})
+    assert bad.status_code == 422
 
 
 @pytest.mark.parametrize(
-    ("method", "path"),
+    ("method", "suffix", "call"),
     [
-        ("GET", ""),
-        ("GET", "/unread"),
-        ("GET", "/{id}"),
-        ("PATCH", "/{id}/read"),
-        ("PATCH", "/{id}/unread"),
-        ("DELETE", "/{id}"),
+        ("GET", "", "get_notification"),
+        ("PATCH", "/read", "set_read"),
+        ("PATCH", "/unread", "set_read"),
+        ("DELETE", "", "delete_notification"),
     ],
 )
-def test_the_shared_inbox_is_for_superusers(
-    method: str,
-    path: str,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_message_of_another_user_is_not_found(
+    client: TestClient, service: MagicMock, user: MagicMock, method, suffix, call
+) -> None:
+    nid = NotificationId(uuid.uuid4())
+    getattr(service, call).side_effect = NotFoundError("Notification not found.")
+    response = client.request(method, f"{PREFIX}/{nid}{suffix}")
+    assert response.status_code == 404
+    assert getattr(service, call).await_args.args == (nid, user)
+
+
+def test_the_inbox_needs_a_login(
     override_dependency: Callable[[Callable, object], None],
 ) -> None:
-    from miramedia.auth.users import CachedJWTStrategy
     from miramedia.database import get_session
     from miramedia.main import app
 
-    user = MagicMock(is_active=True, is_verified=True, is_superuser=False)
-    monkeypatch.setattr(CachedJWTStrategy, "read_token", AsyncMock(return_value=user))
     override_dependency(get_session, lambda: AsyncMock())
     client = TestClient(app, raise_server_exceptions=False)
-    response = client.request(
-        method,
-        PREFIX + path.format(id=uuid.uuid4()),
-        headers={"Authorization": "Bearer session"},
-    )
-    assert response.status_code == 403
+    assert client.get(PREFIX).status_code == 401

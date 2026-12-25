@@ -28,7 +28,11 @@ from miramedia.indexers.models import IndexerQueryResult, IndexerSite  # noqa: F
 from miramedia.logs.models import ActivityLog  # noqa: F401
 from miramedia.media_inventory import MediaFileInventory  # noqa: F401
 from miramedia.movies.models import Movie, MovieFile  # noqa: F401
-from miramedia.notifications.models import Notification  # noqa: F401
+from miramedia.notifications.models import (  # noqa: F401
+    Notification,
+    NotificationMute,
+    NotificationReceipt,
+)
 from miramedia.playback.models import MediaWatchState, PlaybackProgress  # noqa: F401
 from miramedia.requests.models import MediaRequest  # noqa: F401
 from miramedia.settings.models import SystemConfigOverride  # noqa: F401

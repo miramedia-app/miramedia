@@ -269,7 +269,7 @@ This table shows the URL sources and their rules.
 |---|---|---|---|
 | Torrent download URL | Indexer site or superuser | HTTP or HTTPS, no user info, 5 redirects at most (`miramedia/torrents/fetch.py`) | Private, shared, loopback, link-local, multicast, and reserved addresses refused. Switches permit private addresses (REQ-SEC-125) |
 | Poster URL | Metadata provider | HTTP or HTTPS, 5 redirects at most, 120 seconds in total (`miramedia/metadata/utils.py`) | Private, loopback, and link-local addresses refused |
-| Webhook URL | Superuser. No provider uses it yet. | HTTPS, no user info, webhook destination policy (`miramedia/notifications/destination_policy.py`, `miramedia/notifications/webhook_client.py`) | Private addresses need an opt-in |
+| Webhook URL | Superuser | HTTPS, no user info, webhook destination policy (`miramedia/notifications/destination_policy.py`, `miramedia/notifications/webhook_client.py`) | Private addresses need an opt-in |
 | Jellyfin URL | Superuser | Same policy as webhooks, with HTTP and private addresses allowed (`miramedia/viewing_sync/jellyfin/client.py`) | Link-local, multicast, and unspecified refused |
 | Native mirror URL | Superuser | Bare HTTPS origin without credentials, path, or query, when a person creates a native site or adds a mirror to it (`miramedia/indexers/mirror_state.py`) | The superuser selects the address |
 | Indexer, Jackett, Prowlarr, and Torznab URLs | Superuser | Only a superuser can change the value (`miramedia/indexers/router.py`, `miramedia/settings/router.py`) | The superuser selects the address |
@@ -287,7 +287,7 @@ This table shows the URL sources and their rules.
 | REQ-SEC-066 | When the app fetches a torrent file, it must connect to the address that passed the check. Each thread must have its own pin. | `_dns_pin` in `miramedia/torrents/fetch.py` |
 | REQ-SEC-067 | The HTML, JSON, and magnet fetches of the native sites and the connection test of a native site must refuse an answer when the final origin is not a configured mirror or its `www.` form. A request to an `https` mirror must not accept an answer over plain HTTP. | `_require_tracker_origin` in `miramedia/indexers/sites/base.py`, `is_allowed_mirror_origin` in `miramedia/indexers/mirrors.py`, `miramedia/indexers/site_test.py` |
 | REQ-SEC-068 | The webhook policy must refuse link-local, multicast, and unspecified addresses, also when private addresses are allowed. | `validate_webhook_url` in `miramedia/notifications/destination_policy.py` |
-| REQ-SEC-069 | The webhook client must ignore proxy environment variables, connect only to the address that passed the policy, and follow only 307 and 308 redirects on the same origin. It must refuse a request without a matching pin. No product code calls the client yet. | `miramedia/notifications/webhook_client.py` |
+| REQ-SEC-069 | The webhook client must ignore proxy environment variables, connect only to the address that passed the policy, and follow only 307 and 308 redirects on the same origin. It must refuse a request without a matching pin. | `miramedia/notifications/webhook_client.py` |
 | REQ-SEC-116 | With `use_tls`, a mail server connection must check the certificate and the host name before it sends the password, unless `allow_self_signed` is true. | `open_smtp` in `miramedia/notifications/utils.py` |
 | REQ-SEC-117 | The shared address rule must treat an IPv6 form of an IPv4 address in the same way as that IPv4 address. The forms are IPv4-mapped, IPv4-compatible, IPv4-translated, NAT64 with the well-known prefix, and 6to4. A site-local address must count as a private address. Webhooks, posters, torrent files, and the Jellyfin client use this rule. | `validate_resolved_address` in `miramedia/notifications/destination_policy.py` |
 | REQ-SEC-118 | A poster download must connect only to an address that passed the check, and it must stop after 120 seconds in total. | `miramedia/metadata/utils.py` |
@@ -562,7 +562,7 @@ The numbers are labels, not priorities.
 
 ### Outbound requests
 
-5. The webhook client is complete, but no notification provider uses it (`miramedia/notifications/webhook_client.py`).
+5. The address check of a webhook runs again for each attempt, so a receiver in the local network needs the opt-in `allow_private_network`.
 
 ### Untrusted content
 
@@ -584,13 +584,11 @@ No entry.
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-SEC-01 | Give each notification an audience and a state for each user. See FUT-NOTIF-02 in [notifications and events](domains/notifications-and-events.md#future-direction). | Candidate | Design 311 (local plan) |
 | FUT-SEC-09 | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | Plans 470 and 516, Design 388 (local plans) |
 | FUT-SEC-10 | Improve the session cache. | Candidate | Plan 697 follow-up (local plan) |
 | FUT-SEC-11 | Add a registration switch to the Settings page. | Candidate | Plan 515 (local plan) |
 | FUT-SEC-12 | Add an optional access limit for libraries and streams for each user. | Candidate | Plan 513 (local plan) |
 | FUT-SEC-13 | Add a second login factor and a list of active sessions. | Candidate | Feature backlog (local plan) |
-| FUT-SEC-14 | Connect the webhook client to a webhook notification provider. | Planned | Design 239 (local plan) |
 | FUT-SEC-15 | Add private calendar subscriptions with a separate token for each user. | Candidate | Plans 320 and 365 (local plans) |
 | FUT-SEC-16 | Let a superuser approve one release that the executable title check rejects. | Candidate | Design 536 (local plan) |
 | FUT-SEC-17 | Let other clients use the Bazarr shim with a scoped token. | Candidate | Plan 568 (local plan) |

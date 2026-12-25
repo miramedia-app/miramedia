@@ -1,38 +1,55 @@
 "use client";
 
 import * as React from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Bell, BellOff, Check, CheckCheck, Undo2 } from "lucide-react";
-import { DashboardHeader } from "@/components/dashboard-header";
+import { Bell, BellOff, Check, CheckCheck, Trash2, Undo2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DataList, DataListEmpty } from "@/components/data-list";
 import type { BulkAction, ColumnDef, FacetDef, GroupByDef } from "@/components/data-list";
 import { useFeatures, useFeaturesStatus } from "@/components/providers/features-provider";
+import { useUser } from "@/components/providers/user-provider";
+import { useUnreadNotifications } from "@/hooks/use-notifications";
 import {
+  deleteNotification,
   getAllNotifications,
+  markAllNotificationsAsRead,
   markNotificationAsRead,
   markNotificationAsUnread,
 } from "@/lib/api/gen/endpoints/notifications/notifications";
 import type { Notification } from "@/lib/api/gen/models";
 import { bulkMutate } from "@/lib/bulk-mutate";
+import { NOTIFICATION_CATEGORIES, notificationCategoryLabel } from "@/lib/notification-categories";
+import { qk } from "@/lib/query-keys";
+
+const PAGE_SIZE = 100;
 
 export default function NotificationsPage() {
   const qc = useQueryClient();
   const { notifications: notificationsEnabled } = useFeatures();
   const { isError: featuresError } = useFeaturesStatus();
 
-  const allQuery = useQuery({
-    queryKey: ["notifications", "all"],
-    queryFn: ({ signal }) => getAllNotifications({ signal }),
+  const { user } = useUser();
+  const unreadCount = useUnreadNotifications(notificationsEnabled);
+
+  const allQuery = useInfiniteQuery({
+    queryKey: qk.notifications.list(),
+    queryFn: ({ signal, pageParam }) =>
+      getAllNotifications({ limit: PAGE_SIZE, offset: pageParam }, { signal }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) =>
+      last.length === PAGE_SIZE ? pages.length * PAGE_SIZE : undefined,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
     enabled: notificationsEnabled,
   });
 
-  const notifications = allQuery.data ?? [];
-  const unread = notifications.filter((n) => !n.read);
+  // A new message moves the rows, so two pages can have the same row.
+  const notifications = React.useMemo(
+    () => [...new Map((allQuery.data?.pages.flat() ?? []).map((n) => [n.id, n])).values()],
+    [allQuery.data],
+  );
   // With cached rows a read failure sits above the still-usable list; without
   // rows it replaces the list body so a failure never reads as "All caught up".
   // A retry with no rows shows the skeleton instead.
@@ -61,7 +78,7 @@ export default function NotificationsPage() {
   );
 
   const refresh = React.useCallback(() => {
-    void qc.invalidateQueries({ queryKey: ["notifications"] });
+    void qc.invalidateQueries({ queryKey: qk.notifications.all });
   }, [qc]);
 
   async function setRead(id: string, read: boolean) {
@@ -79,8 +96,6 @@ export default function NotificationsPage() {
       const targets = items.filter((n) => n.read !== read);
       if (targets.length === 0) return;
       const verbLabel = read ? "marked as read" : "marked as unread";
-      // Cap concurrency so "mark all read" with 100+ items doesn't flood
-      // the backend.
       const { ok, failed } = await bulkMutate(targets, async (n) => {
         await (read ? markNotificationAsRead(n.id) : markNotificationAsUnread(n.id));
       });
@@ -90,6 +105,26 @@ export default function NotificationsPage() {
       if (failed > 0) {
         toast.error(`${failed} notification(s) could not be ${verbLabel}`);
       }
+      refresh();
+    },
+    [refresh],
+  );
+
+  async function markAllRead() {
+    try {
+      await markAllNotificationsAsRead();
+    } catch {
+      toast.error("Could not mark the notifications as read");
+      return;
+    }
+    refresh();
+  }
+
+  const remove = React.useCallback(
+    async (items: Notification[]) => {
+      const { ok, failed } = await bulkMutate(items, (n) => deleteNotification(n.id));
+      if (ok > 0) toast.success(`${ok} notification${ok === 1 ? "" : "s"} deleted`);
+      if (failed > 0) toast.error(`${failed} notification(s) could not be deleted`);
       refresh();
     },
     [refresh],
@@ -127,7 +162,7 @@ export default function NotificationsPage() {
                 {n.message}
               </span>
               <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                {new Date(n.timestamp).toLocaleString()}
+                {notificationCategoryLabel(n.category)} · {new Date(n.timestamp).toLocaleString()}
               </span>
             </div>
           ),
@@ -140,7 +175,7 @@ export default function NotificationsPage() {
               {n.message}
             </span>
             <span className="truncate text-xs text-muted-foreground tabular-nums">
-              {new Date(n.timestamp).toLocaleString()}
+              {notificationCategoryLabel(n.category)} · {new Date(n.timestamp).toLocaleString()}
             </span>
           </div>
         ),
@@ -164,8 +199,20 @@ export default function NotificationsPage() {
           return op === "excludes" ? !hit : hit;
         },
       },
+      // Only administrators get more than one category.
+      ...(user?.is_superuser
+        ? [
+            {
+              id: "category",
+              label: "Category",
+              options: NOTIFICATION_CATEGORIES.map(({ value, label }) => ({ value, label })),
+              predicate: (n: Notification, values: string[], op?: string) =>
+                values.includes(n.category) !== (op === "excludes"),
+            },
+          ]
+        : []),
     ],
-    [],
+    [user?.is_superuser],
   );
 
   const groupings = React.useMemo<GroupByDef<Notification>[]>(
@@ -198,8 +245,15 @@ export default function NotificationsPage() {
         variant: "secondary",
         onRun: (items) => bulkMark(items, false),
       },
+      {
+        id: "delete",
+        label: "Delete",
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        variant: "destructive",
+        onRun: remove,
+      },
     ],
-    [bulkMark],
+    [bulkMark, remove],
   );
 
   const renderRowActions = React.useCallback(
@@ -231,63 +285,60 @@ export default function NotificationsPage() {
 
   if (!notificationsEnabled) {
     return (
-      <>
-        <DashboardHeader
-          crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Notifications" }]}
-        />
-        <main className="flex w-full flex-col gap-4 p-4 pt-0">
-          <DataListEmpty
-            icon={<BellOff />}
-            title={featuresError ? "Features could not be loaded" : "Notifications disabled"}
-            description={
-              featuresError
-                ? "The feature settings request failed. Check that the backend is reachable."
-                : "Enable them in System → Settings → Notifications."
-            }
-          />
-        </main>
-      </>
+      <DataListEmpty
+        icon={<BellOff />}
+        title={featuresError ? "Features could not be loaded" : "Notifications disabled"}
+        description={
+          featuresError
+            ? "The feature settings request failed. Check that the backend is reachable."
+            : user?.is_superuser
+              ? "Enable them in System → Settings → Notifications."
+              : "An administrator turned off the notification inbox."
+        }
+      />
     );
   }
 
   return (
     <>
-      <DashboardHeader
-        crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Notifications" }]}
+      {allQuery.isError && hasRows && readError}
+      <DataList<Notification>
+        data={notifications}
+        getId={(n) => n.id}
+        columns={columns}
+        searchPlaceholder="Search or filter notifications…"
+        searchMatch={(n, q) => n.message.toLowerCase().includes(q)}
+        facets={facets}
+        groupings={groupings}
+        defaultGroupId="state"
+        collapseStorageKey="notifications"
+        bulkActions={bulkActions}
+        loading={allQuery.isLoading || (allQuery.isError && allQuery.isFetching && !hasRows)}
+        errorContent={readErrorInBody ? readError : undefined}
+        emptyIcon={<Bell />}
+        emptyTitle="All caught up"
+        emptyDescription="No notifications."
+        toolbarTrailing={
+          unreadCount > 0 ? (
+            <Button size="default" className="text-xs" onClick={() => void markAllRead()}>
+              <CheckCheck className="mr-1 h-4 w-4" />
+              Mark all read
+            </Button>
+          ) : null
+        }
+        rowActions={renderRowActions}
       />
-      <main className="flex w-full flex-col gap-4 p-4 pt-0">
-        {allQuery.isError && hasRows && readError}
-        <DataList<Notification>
-          data={notifications}
-          getId={(n) => n.id}
-          columns={columns}
-          searchPlaceholder="Search or filter notifications…"
-          searchMatch={(n, q) => n.message.toLowerCase().includes(q)}
-          facets={facets}
-          groupings={groupings}
-          defaultGroupId="state"
-          collapseStorageKey="notifications"
-          bulkActions={bulkActions}
-          loading={allQuery.isLoading || (allQuery.isError && allQuery.isFetching && !hasRows)}
-          errorContent={readErrorInBody ? readError : undefined}
-          emptyIcon={<Bell />}
-          emptyTitle="All caught up"
-          emptyDescription="No notifications."
-          toolbarTrailing={
-            unread.length > 0 ? (
-              <Button
-                size="default"
-                className="text-xs"
-                onClick={() => void bulkMark(notifications, true)}
-              >
-                <CheckCheck className="mr-1 h-4 w-4" />
-                Mark all read
-              </Button>
-            ) : null
-          }
-          rowActions={renderRowActions}
-        />
-      </main>
+      {allQuery.hasNextPage && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-center"
+          disabled={allQuery.isFetchingNextPage}
+          onClick={() => void allQuery.fetchNextPage()}
+        >
+          Load more
+        </Button>
+      )}
     </>
   );
 }

@@ -31,6 +31,7 @@ from miramedia.requests.backends.seerr import (
     seerr_fallback_title,
 )
 from miramedia.requests.models import SeerrActionKind
+from miramedia.requests.notices import tell_requester
 from miramedia.requests.repository import ClaimedSeerrAction, RequestRepository
 from miramedia.requests.schemas import (
     MediaRequest,
@@ -400,7 +401,9 @@ class SeerrSyncService:
             seerr_request_id=effective_sr.request_id,
             seerr_media_id=effective_sr.media_id,
         )
-        await self.repository.upsert_seerr_request(row)
+        saved = await self.repository.upsert_seerr_request(row)
+        if existing is not None and existing.status != saved.status:
+            await tell_requester(self.repository.db, saved)
 
     # ---- push: native -> Seerr ----------------------------------------
 

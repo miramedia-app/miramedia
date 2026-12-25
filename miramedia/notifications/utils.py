@@ -1,8 +1,12 @@
 import logging
 import smtplib
 import ssl
+import time
+from collections.abc import Callable
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+
+import requests
 
 from miramedia.config import MiraMediaConfig
 from miramedia.notifications.destination_policy import check_integration_target
@@ -10,6 +14,28 @@ from miramedia.notifications.destination_policy import check_integration_target
 log = logging.getLogger(__name__)
 
 IMPLICIT_TLS_PORT = 465
+POST_TIMEOUT_S = 20
+_RETRY_DELAYS_S = (1, 5)
+_RETRY_STATUSES = frozenset({429, 502, 503, 504})
+
+
+def post_with_retry(post: Callable[[], requests.Response]) -> bool:
+    """Send a message. Try again when the server did not take it.
+
+    A read timeout is no reason to try again: the server can have the message.
+    """
+    for delay in (*_RETRY_DELAYS_S, None):
+        try:
+            response = post()
+        except requests.ConnectionError:
+            if delay is None:
+                raise
+        else:
+            if delay is None or response.status_code not in _RETRY_STATUSES:
+                return response.ok and not response.is_redirect
+        time.sleep(delay)
+    msg = "unreachable"
+    raise AssertionError(msg)
 
 
 def sanitize_notification_title(title: str) -> str:
@@ -65,7 +91,9 @@ def send_email(subject: str, html: str, addressee: str) -> None:
         allow_self_signed=email_conf.allow_self_signed,
         timeout=60,
     ) as server:
-        server.login(email_conf.smtp_user, email_conf.smtp_password)
+        # A relay in the local network can accept mail without a login.
+        if email_conf.smtp_user:
+            server.login(email_conf.smtp_user, email_conf.smtp_password)
         server.sendmail(email_conf.from_email, addressee, message.as_string())
 
     # The recipient address shows who has an account, so keep it out of the log.

@@ -5,7 +5,11 @@ from miramedia.notifications.schemas import MessageNotification
 from miramedia.notifications.service_providers.abstract_notification_service_provider import (
     AbstractNotificationServiceProvider,
 )
-from miramedia.notifications.utils import sanitize_notification_title
+from miramedia.notifications.utils import (
+    POST_TIMEOUT_S,
+    post_with_retry,
+    sanitize_notification_title,
+)
 
 
 class PushoverNotificationServiceProvider(AbstractNotificationServiceProvider):
@@ -13,17 +17,17 @@ class PushoverNotificationServiceProvider(AbstractNotificationServiceProvider):
         self.config = MiraMediaConfig().notifications.pushover
 
     def send_notification(self, message: MessageNotification) -> bool:
-        response = requests.post(
-            url="https://api.pushover.net/1/messages.json",
-            data={
-                "token": self.config.api_key,
-                "user": self.config.user,
-                "message": message.message,
-                "title": "MiraMedia - " + sanitize_notification_title(message.title),
-            },
-            timeout=60,
-            allow_redirects=False,
+        return post_with_retry(
+            lambda: requests.post(
+                url="https://api.pushover.net/1/messages.json",
+                data={
+                    "token": self.config.api_key,
+                    "user": self.config.user,
+                    "message": message.message,
+                    "title": "MiraMedia - "
+                    + sanitize_notification_title(message.title),
+                },
+                timeout=POST_TIMEOUT_S,
+                allow_redirects=False,
+            )
         )
-        if response.status_code not in range(200, 300):
-            return False
-        return True

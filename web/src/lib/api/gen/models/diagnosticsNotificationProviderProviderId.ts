@@ -13,4 +13,5 @@ export const DiagnosticsNotificationProviderProviderId = {
   gotify: 'gotify',
   ntfy: 'ntfy',
   pushover: 'pushover',
+  webhook: 'webhook',
 } as const;

@@ -39,6 +39,15 @@ class PushoverConfig(SettingsSection):
     user: str | None = None
 
 
+class WebhookConfig(SettingsSection):
+    enabled: bool = False
+    url: str | None = None
+    # Signs each message, so that the receiver can check the sender.
+    signing_secret: str | None = None
+    allow_private_network: bool = False
+    allow_insecure_transport: bool = False
+
+
 class NativeNotificationConfig(SettingsSection):
     enabled: bool = True  # In-app notifications page and bell icon
     retention_days: int = 30  # Delete read notifications older than this
@@ -54,3 +63,4 @@ class NotificationConfig(SettingsSection):
     gotify: GotifyConfig = GotifyConfig()
     ntfy: NtfyConfig = NtfyConfig()
     pushover: PushoverConfig = PushoverConfig()
+    webhook: WebhookConfig = WebhookConfig()

@@ -202,6 +202,7 @@ function shellRoutes(): Record<string, ApiHandler> {
     "GET /api/v1/system/updates": () => ({ body: { enabled: false } }),
     // web-vitals beacon fired on load; accept and ignore.
     "POST /api/v1/analytics/vitals": () => ({ status: 204 }),
+    "GET /api/v1/notifications/unread-count": () => ({ body: { unread: 0 } }),
     // The live event stream: answer with an empty, closed SSE response so the
     // EventSource opens without hanging the route handler.
     "GET /api/v1/events/stream": () => ({

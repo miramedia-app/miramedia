@@ -250,6 +250,7 @@ def test_unaligned_reader_reports_nothing_current(
         "gotify",
         "ntfy",
         "pushover",
+        "webhook",
     ]
     for provider in report.providers:
         assert provider.configuration == "unknown"
@@ -433,11 +434,12 @@ def test_superuser_gets_exact_field_allowlist_and_derived_once(
         "gotify",
         "ntfy",
         "pushover",
+        "webhook",
     ]
     for provider in body["providers"]:
         assert set(provider) == _PROVIDER_FIELDS
     assert set(body["suppression"]) == _SUPPRESSION_FIELDS
-    email, gotify, ntfy, _pushover = body["providers"]
+    email, gotify, ntfy, _pushover, _webhook = body["providers"]
     assert (email["configuration"], email["delivery"]) == ("disabled", "unknown")
     assert email["error_class"] is None
     assert (gotify["configuration"], gotify["delivery"]) == ("configured", "success")

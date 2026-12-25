@@ -11,6 +11,12 @@
 // the round-2 frontend refactor) should use this factory.
 
 export const qk = {
+  notifications: {
+    all: ["notifications"] as const,
+    list: () => ["notifications", "all"] as const,
+    unreadCount: () => ["notifications", "unread-count"] as const,
+    preferences: () => ["notifications", "preferences"] as const,
+  },
   torrents: {
     all: ["torrents"] as const,
     list: (page?: number, pageSize?: number) =>

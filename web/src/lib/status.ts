@@ -350,6 +350,7 @@ const NOTIFICATION_PROVIDER_LABELS: Record<string, string> = {
   gotify: "Gotify",
   ntfy: "ntfy",
   pushover: "Pushover",
+  webhook: "Webhook",
 };
 
 const NOTIFICATION_DELIVERY_LABELS: Record<NotificationDelivery, string> = {

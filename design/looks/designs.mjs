@@ -39,7 +39,7 @@ export const GROUPS = [
   { key: 'planned', label: 'Planned pages', pages: [
     ['discover', 'Discover (FUT-FE-01)'], ['collections', 'Smart collections (FUT-FE-02)'], ['collection-rules', 'Collection rules (FUT-FE-02)'], ['saved-views', 'Saved list views (FUT-FE-04)'], ['calendar-link', 'Calendar subscription (FUT-FE-12)'],
     ['upgrades', 'Quality upgrades (FUT-FE-10)'], ['release-feeds', 'Release feeds (FUT-FE-09)'], ['mirror-health', 'Mirror health (FUT-FE-08)'], ['flagged-release', 'Flagged release (FUT-FE-11)'], ['usenet', 'Usenet downloads (FUT-FE-18)'],
-    ['my-notifications', 'Notifications for each user (FUT-FE-13)'], ['webhook', 'Webhook (FUT-FE-14)'], ['storage-repair', 'Storage repairs (FUT-FE-17)'], ['recovery', 'Backup and recovery (FUT-ARCH-01)'],
+    ['storage-repair', 'Storage repairs (FUT-FE-17)'], ['recovery', 'Backup and recovery (FUT-ARCH-01)'],
     ['sessions', 'Second factor and sessions (FUT-SEC-13)'], ['user-access', 'Library access per user (FUT-SEC-12)'],
   ] },
   { key: 'mail', label: 'Emails', pages: [

@@ -61,6 +61,11 @@ const account = () => {
     box('Confirm the change', 'A new email or password needs your current password.', `<div class="fields" style="--n:2">${field('Current Password', input({ placeholder: 'Enter current password', type: 'password' }))}</div>`),
     box('Viewing activity', 'Clear watched status and playback progress. Your custom watchlists are not removed.', `<p>${btn('Delete', { v: 'danger', icon: 'trash-2', size: 'sm' })}</p>`),
   ] }),
+  card({ title: 'Notifications', desc: 'Select the messages that go to your inbox.', body: [
+    switchRow('Requests', 'Your request was approved or rejected, or the title is ready to watch.', true),
+    switchRow('Library', 'Downloads, imports, and titles that could not be added.', true),
+    switchRow('System', 'Updates and problems with a service that MiraMedia uses.', true),
+  ] }),
   card({ title: 'API Tokens', desc: 'Personal access tokens for headless API use. Send as <code>Authorization: Bearer mm_…</code>. Choose scopes at creation — existing tokens without scopes no longer work after upgrade.', action: btn('Add Token', { v: 'outline', icon: 'plus', size: 'sm' }), body: [empty('No API tokens yet.')] })];
 };
 const userMenu = () => menu([['user-cog', 'My Account'], '-', ['book-open', 'Documentation'], ['life-buoy', 'Support'], '-', ['sun', 'Light Mode'], '-', ['log-out', 'Log Out']], { head: userCard() }).replace('class="menu"', 'class="menu user-menu"');

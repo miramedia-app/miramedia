@@ -110,7 +110,7 @@ SafeErrorClass = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 class DiagnosticsNotificationProvider(ResponseModel):
     model_config = ConfigDict(extra="forbid")
 
-    provider_id: Literal["email", "gotify", "ntfy", "pushover"]
+    provider_id: Literal["email", "gotify", "ntfy", "pushover", "webhook"]
     configuration: Literal["configured", "disabled", "enabled_unbuilt", "unknown"]
     delivery: Literal["success", "failure", "stale", "unknown"]
     attempted: bool

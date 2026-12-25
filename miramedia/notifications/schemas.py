@@ -1,38 +1,41 @@
 import typing
-import uuid
-from datetime import UTC, datetime
+from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from miramedia.core.schemas import ResponseModel
 
 NotificationId = typing.NewType("NotificationId", UUID)
 
 
-class Notification(ResponseModel):
-    model_config = ConfigDict(from_attributes=True)
+class NotificationCategory(StrEnum):
+    library = "library"
+    requests = "requests"
+    system = "system"
 
-    id: NotificationId = Field(
-        default_factory=lambda: NotificationId(uuid.uuid4()),
-        description="Unique identifier for the notification",
-    )
-    read: bool = Field(False, description="Whether the notification has been read")
-    message: str = Field(description="The content of the notification")
-    timestamp: datetime = Field(
-        # tz-aware UTC: stored in a TIMESTAMPTZ column. A naive datetime.now()
-        # (local wall clock) gets written as if it were UTC, skewing the value
-        # by the host's offset and breaking the retention sweep that compares
-        # against a tz-aware UTC cutoff.
-        default_factory=lambda: datetime.now(UTC),
-        description="The timestamp of the notification",
+
+class Notification(ResponseModel):
+    id: NotificationId
+    read: bool = Field(description="Whether the caller has read the notification")
+    message: str
+    timestamp: datetime
+    category: NotificationCategory
+
+
+class UnreadCount(ResponseModel):
+    unread: int
+
+
+class NotificationPreferences(BaseModel):
+    muted: list[NotificationCategory] = Field(
+        description="The categories that do not go to the inbox of the caller"
     )
 
 
 class MessageNotification(BaseModel):
-    """
-    Notification type for messages.
-    """
+    """A message for the external providers."""
 
     message: str
     title: str

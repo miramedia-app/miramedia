@@ -473,17 +473,19 @@ const data = {
   "requests/count": { pending: 2 },
   torrents: downloads,
   notifications: [
-    "The Circus (1928) is ready to watch.",
-    "The Phantom of the Opera (1925) was approved.",
-    "The Exploits of Elaine S01E06 was imported.",
-    "The Great Train Robbery (1903) is ready to watch.",
+    "Request complete: The Circus (1928) is ready to watch.",
+    "Request approved: The Phantom of the Opera (1925) was approved.",
+    "TV Show imported successfully: The Exploits of Elaine S01E06 was imported.",
+    "Request complete: The Great Train Robbery (1903) is ready to watch.",
   ].map((message, i) => ({
     id: id(700 + i),
     message,
+    category: i === 2 ? "library" : "requests",
     read: i > 1,
     timestamp: ago([5, 67, 165, 1222][i]),
   })),
-  "notifications/unread": 2,
+  "notifications/unread-count": { unread: 2 },
+  "notifications/preferences": { muted: [] },
   "users/me/tokens": [],
   "playback/progress": null,
   "playback/progress/all": [],
@@ -647,7 +649,7 @@ const data = {
     settings_revision: 1,
     reader_revision: 1,
     reader_aligned: true,
-    providers: ["email", "gotify", "ntfy", "pushover"].map((provider_id, i) => ({
+    providers: ["email", "gotify", "ntfy", "pushover", "webhook"].map((provider_id, i) => ({
       provider_id,
       configuration: i ? "disabled" : "configured",
       delivery: i ? "unknown" : "success",

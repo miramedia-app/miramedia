@@ -65,6 +65,7 @@ def _run(*, fail: set[str] = frozenset(), session_available: bool = True):
         patch("miramedia.shows.repository.ShowRepository", return_value=show_repo),
         patch("miramedia.movies.repository.MovieRepository", return_value=movie_repo),
         patch("miramedia.torrents.screening.get_event_bus", return_value=bus),
+        patch("miramedia.notifications.service.notify_administrators", AsyncMock()),
     ):
         asyncio.run(svc._block_and_remove(torrent, reason="no_meaningful_video"))
     return calls, torrent, torrent_repo, show_repo, movie_repo, manager, bus

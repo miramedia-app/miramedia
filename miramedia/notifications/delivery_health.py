@@ -1,6 +1,6 @@
 """Last external notification adapter result per provider.
 
-Provider threads publish into a process-local, five-slot mailbox. One drain task
+Provider threads publish into a process-local mailbox with one slot for each ID. One drain task
 on the owning event loop upserts the newest slots. A health write never blocks or
 resends a notification. Rows hold only provider id, outcome, a safe exception
 class name, the settings revision, a generation and a database timestamp.
@@ -35,11 +35,17 @@ from miramedia.scheduler_leadership import LEADERSHIP_CHECK_TIMEOUT_SECONDS
 
 log = logging.getLogger(__name__)
 
-ProviderId = Literal["email", "gotify", "ntfy", "pushover"]
-HealthId = Literal["email", "gotify", "ntfy", "pushover", "suppression"]
+ProviderId = Literal["email", "gotify", "ntfy", "pushover", "webhook"]
+HealthId = Literal["email", "gotify", "ntfy", "pushover", "webhook", "suppression"]
 HealthOutcome = Literal["success", "failure", "suppressed"]
 
-PROVIDER_IDS: tuple[ProviderId, ...] = ("email", "gotify", "ntfy", "pushover")
+PROVIDER_IDS: tuple[ProviderId, ...] = (
+    "email",
+    "gotify",
+    "ntfy",
+    "pushover",
+    "webhook",
+)
 SUPPRESSION_ID: Literal["suppression"] = "suppression"
 HEALTH_IDS: tuple[HealthId, ...] = (*PROVIDER_IDS, SUPPRESSION_ID)
 
@@ -48,7 +54,7 @@ INVALID_ERROR_CLASS = "InvalidErrorClass"
 PROVIDER_RETURNED_FALSE = "ProviderReturnedFalse"
 
 _PROVIDER_OUTCOME_CHECK = (
-    "(provider_id IN ('email', 'gotify', 'ntfy', 'pushover') "
+    "(provider_id IN ('email', 'gotify', 'ntfy', 'pushover', 'webhook') "
     "AND outcome IN ('success', 'failure')) OR "
     "(provider_id = 'suppression' AND outcome = 'suppressed')"
 )
@@ -319,6 +325,11 @@ class DeliveryHealthMailbox:
 
 
 _mailbox: DeliveryHealthMailbox | None = None
+
+
+def delivery_health_loop() -> asyncio.AbstractEventLoop | None:
+    """The event loop of the running app, or None outside its lifespan."""
+    return _mailbox.loop if _mailbox is not None else None
 
 
 def publish_delivery_observation(observation: DeliveryObservation) -> None:

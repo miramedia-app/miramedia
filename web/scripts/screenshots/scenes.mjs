@@ -77,7 +77,10 @@ export const scenes = [
   login("forgot-password.png", "/login/forgot-password", "Send Reset Email"),
   login("reset-password.png", "/login/reset-password", "Request New Reset Link", 720),
 
-  shot("account.png", account, 1360, 855, "No API tokens yet."),
+  shot("account.png", account, 1360, 1080, "No API tokens yet."),
+  shot("notification-preferences.png", account, 1360, 1080, "Select the messages", {
+    focus: (page) => card(page, "Notifications"),
+  }),
   shot("account-menu.png", account, 1360, 840, "Light Mode", {
     open: (page) => page.getByRole("button", { name: /demo@film/ }).click(),
     focus: (page) => page.getByRole("menu"),
@@ -103,7 +106,7 @@ export const scenes = [
     "/dashboard/notifications",
     1340,
     565,
-    "The Circus (1928) is ready to watch.",
+    "Request complete: The Circus (1928) is ready to watch.",
   ),
 
   shot("shows.jpg", "/dashboard/shows", 1188, 750, "The Master Mystery"),
@@ -243,5 +246,8 @@ export const scenes = [
   setting("watchlist-settings.png", "Watchlists", "Watchlist Settings", 936),
   setting("request-settings.png", "Requests", "Request Settings", 637),
   setting("notification-settings.png", "Notifications", "Notification Settings", 920),
+  setting("notification-webhook.png", "Notifications", "Notification Settings", 1500, {
+    focus: (p) => card(p, "Webhook"),
+  }),
   setting("authentication.png", "Authentication", "Authentication Settings", 906),
 ];

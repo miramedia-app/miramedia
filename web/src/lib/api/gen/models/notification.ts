@@ -4,14 +4,13 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
+import type { NotificationCategory } from './notificationCategory';
 
 export interface Notification {
-  /** Unique identifier for the notification */
   id: string;
-  /** Whether the notification has been read */
+  /** Whether the caller has read the notification */
   read: boolean;
-  /** The content of the notification */
   message: string;
-  /** The timestamp of the notification */
   timestamp: string;
+  category: NotificationCategory;
 }

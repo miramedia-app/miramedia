@@ -33,7 +33,9 @@ from miramedia.auth.oauth_identity import (
 )
 from miramedia.auth.oidc_client import OIDCConfigurationError, OpenID
 from miramedia.core.schemas import ResponseModel
+from miramedia.notifications.destination_policy import validate_webhook_url
 from miramedia.notifications.utils import open_smtp
+from miramedia.notifications.webhook_client import WebhookDestination, deliver_webhook
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdApiError, SabnzbdHttpClient
 from miramedia.viewing_sync.config import JellyfinViewingSyncConfig
 from miramedia.viewing_sync.jellyfin.client import JellyfinClient, JellyfinError
@@ -170,6 +172,15 @@ class PushoverTestConfig(BaseModel):
 
     api_key: str = ""
     user: str = ""
+
+
+class WebhookTestConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    url: str = ""
+    signing_secret: str = ""
+    allow_private_network: bool = False
+    allow_insecure_transport: bool = False
 
 
 class SeerrTestConfig(BaseModel):
@@ -490,6 +501,26 @@ def test_pushover(cfg: PushoverTestConfig) -> IntegrationTestResult:
         return _err(_request_failure_message("Pushover", exc), started)
 
 
+def test_webhook(cfg: WebhookTestConfig) -> IntegrationTestResult:
+    destination = WebhookDestination(
+        url=cfg.url,
+        signing_secret=cfg.signing_secret,
+        allow_private_network=cfg.allow_private_network,
+        allow_insecure_transport=cfg.allow_insecure_transport,
+    )
+    started = time.monotonic()
+    decision = validate_webhook_url(
+        cfg.url,
+        allow_private_network=cfg.allow_private_network,
+        allow_insecure_transport=cfg.allow_insecure_transport,
+    )
+    if not decision.allowed:
+        return _err(f"The URL is not permitted: {decision.reason}", started)
+    if deliver_webhook("Test", "This is a test message.", destination=destination):
+        return _ok("The webhook accepted the test message", started)
+    return _err("The webhook did not accept the test message", started)
+
+
 # --- Subtitles / Requests / OIDC ------------------------------------------------------
 def test_bazarr(cfg: BazarrTestConfig) -> IntegrationTestResult:
     url = str(cfg.url).rstrip("/")
@@ -594,6 +625,7 @@ INTEGRATION_EFFECTIVE_PATHS: dict[str, tuple[str, ...]] = {
     "gotify": ("notifications", "gotify"),
     "ntfy": ("notifications", "ntfy"),
     "pushover": ("notifications", "pushover"),
+    "webhook": ("notifications", "webhook"),
     "seerr": ("requests", "seerr"),
     "jellyfin": ("viewing_sync", "jellyfin"),
     "oidc": ("auth", "openid_connect"),
@@ -610,6 +642,7 @@ HANDLERS: dict[str, tuple[type[BaseModel], Any]] = {
     "gotify": (UrlTestConfig, test_gotify),
     "ntfy": (UrlTestConfig, test_ntfy),
     "pushover": (PushoverTestConfig, test_pushover),
+    "webhook": (WebhookTestConfig, test_webhook),
     "seerr": (SeerrTestConfig, test_seerr),
     "jellyfin": (JellyfinViewingSyncConfig, test_jellyfin),
     "oidc": (OidcTestConfig, test_oidc),

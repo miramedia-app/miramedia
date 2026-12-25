@@ -3,6 +3,7 @@
 import { DashboardHeader } from "@/components/dashboard-header";
 import { UserSettings } from "@/components/account/user-settings";
 import { ApiTokens } from "@/components/account/api-tokens";
+import { NotificationPreferencesCard } from "@/components/account/notification-preferences";
 
 export default function AccountSettingsPage() {
   return (
@@ -16,6 +17,7 @@ export default function AccountSettingsPage() {
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
         <UserSettings />
+        <NotificationPreferencesCard />
         <ApiTokens />
       </main>
     </>

@@ -334,7 +334,8 @@ class TorrentScreeningMixin:
             SessionLocalBackground,
             release_session_before_external_io,
         )
-        from miramedia.notifications.manager import notification_manager
+        from miramedia.notifications.schemas import NotificationCategory
+        from miramedia.notifications.service import notify_administrators
         from miramedia.torrents.repository import ACTIVE_TORRENT_STATUSES
 
         if SessionLocalBackground is None:
@@ -358,12 +359,12 @@ class TorrentScreeningMixin:
         get_event_bus().publish(
             Event(type="torrent.updated", data={"id": str(torrent.id)})
         )
-        await asyncio.to_thread(
-            notification_manager.send_notification,
+        await notify_administrators(
             "Download paused",
             f"{torrent.title!r} gave no file list in {int(timeout_seconds // 60)} "
             "minutes, so its files could not be checked. Resume it in Torrents to "
             "try again, or delete it.",
+            category=NotificationCategory.library,
         )
 
     @staticmethod
@@ -558,18 +559,13 @@ class TorrentScreeningMixin:
                 },
             )
         )
-        try:
-            from miramedia.notifications.repository import NotificationRepository
-            from miramedia.notifications.service import NotificationService
+        from miramedia.notifications.schemas import NotificationCategory
+        from miramedia.notifications.service import notify_administrators
 
-            notifications = NotificationService(
-                NotificationRepository(self.torrent_repository.db)
-            )
-            await notifications.send_notification_to_all_providers(
-                title="Download removed by screening",
-                message=f"Removed {torrent.title!r}: no real video in payload "
-                f"(reason={reason}). The release is now blocked. "
-                "Review in System → Status → Blocked Releases.",
-            )
-        except Exception:
-            log.debug("Failed to send screening notification", exc_info=True)
+        await notify_administrators(
+            "Download removed by screening",
+            f"Removed {torrent.title!r}: no real video in payload "
+            f"(reason={reason}). The release is now blocked. "
+            "Review in System → Status → Blocked Releases.",
+            category=NotificationCategory.library,
+        )

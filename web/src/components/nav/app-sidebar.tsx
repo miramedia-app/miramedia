@@ -7,7 +7,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   Film,
-  Bell,
   Clapperboard,
   Download,
   FolderInput,
@@ -26,7 +25,6 @@ import {
   SidebarFooter,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
@@ -37,6 +35,7 @@ import { getVersion } from "@/lib/api/gen/endpoints/system/system";
 import { NavMain, type NavItem } from "./nav-main";
 import { NavSystem, type NavSystemItem } from "./nav-system";
 import { NavUser } from "./nav-user";
+import { NotificationsBell } from "./notifications-bell";
 import { VersionUpdate } from "./version-update";
 
 const SYSTEM_ITEMS: NavSystemItem[] = [
@@ -139,15 +138,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                 <span className="truncate text-xs">{displayVersion}</span>
               </div>
             </SidebarMenuButton>
-            {isSuperuser && notificationsEnabled && (
-              <SidebarMenuAction
-                render={<Link href="/dashboard/notifications" />}
-                className="top-1/2 right-0 size-7 -translate-y-1/2 peer-data-[size=lg]/menu-button:top-1/2"
-              >
-                <Bell />
-                <span className="sr-only">Notifications</span>
-              </SidebarMenuAction>
-            )}
+            {notificationsEnabled && <NotificationsBell />}
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>

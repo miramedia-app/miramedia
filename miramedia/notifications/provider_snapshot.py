@@ -29,6 +29,9 @@ from miramedia.notifications.service_providers.ntfy import (
 from miramedia.notifications.service_providers.pushover import (
     PushoverNotificationServiceProvider,
 )
+from miramedia.notifications.service_providers.webhook import (
+    WebhookNotificationServiceProvider,
+)
 from miramedia.settings.service import _live_apply_lock
 
 logger = logging.getLogger(__name__)
@@ -38,6 +41,7 @@ _PROVIDER_IDS_BY_CLASS: dict[type, ProviderId] = {
     GotifyNotificationServiceProvider: "gotify",
     NtfyNotificationServiceProvider: "ntfy",
     PushoverNotificationServiceProvider: "pushover",
+    WebhookNotificationServiceProvider: "webhook",
 }
 
 
@@ -58,39 +62,23 @@ def provider_id_for(provider: object) -> ProviderId | None:
 
 def _build_providers() -> tuple[AbstractNotificationServiceProvider, ...]:
     config = MiraMediaConfig().notifications
+    enabled: list[type[AbstractNotificationServiceProvider]] = [
+        provider
+        for provider, section in (
+            (EmailNotificationServiceProvider, config.email_notifications),
+            (GotifyNotificationServiceProvider, config.gotify),
+            (NtfyNotificationServiceProvider, config.ntfy),
+            (PushoverNotificationServiceProvider, config.pushover),
+            (WebhookNotificationServiceProvider, config.webhook),
+        )
+        if section.enabled
+    ]
     providers: list[AbstractNotificationServiceProvider] = []
-
-    # Email provider
-    if config.email_notifications.enabled:
+    for provider in enabled:
         try:
-            providers.append(EmailNotificationServiceProvider())
-            logger.debug("Email notification provider initialized")
+            providers.append(provider())
         except Exception:
-            logger.exception("Failed to initialize Email provider")
-
-    # Gotify provider
-    if config.gotify.enabled:
-        try:
-            providers.append(GotifyNotificationServiceProvider())
-            logger.debug("Gotify notification provider initialized")
-        except Exception:
-            logger.exception("Failed to initialize Gotify provider")
-
-    # Ntfy provider
-    if config.ntfy.enabled:
-        try:
-            providers.append(NtfyNotificationServiceProvider())
-            logger.debug("Ntfy notification provider initialized")
-        except Exception:
-            logger.exception("Failed to initialize Ntfy provider")
-
-    # Pushover provider
-    if config.pushover.enabled:
-        try:
-            providers.append(PushoverNotificationServiceProvider())
-            logger.debug("Pushover notification provider initialized")
-        except Exception:
-            logger.exception("Failed to initialize Pushover provider")
+            logger.exception("Failed to initialize %s", provider.__name__)
 
     logger.debug("Initialized %d notification providers", len(providers))
     return tuple(providers)

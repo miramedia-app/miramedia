@@ -243,11 +243,12 @@ const pages = {
   ])),
   'set-notifications': tab('Notifications', () => cards([
     ['Notification Settings', 'Shared settings applied to all notification providers.', [T('Subject Prefix', '', 'Optional. Prepended to every external notification title. Empty = no prefix.', { ph: '[MiraMedia]' })]],
-    ['Native Notifications', 'In-app notifications page and bell icon. Disabling hides the page and stops storing internal notification records.', [g(N('Retention (days)', 30, 'Read notifications older than this are auto-deleted daily. Unread notifications are never deleted. 0 keeps all notifications.'))], toggle('Native Notifications', true)],
+    ['Native Notifications', 'In-app notifications page and bell icon. Each user has an own inbox. Disabling hides the page and stops storing messages.', [g(N('Retention (days)', 30, 'Read notifications older than this are auto-deleted daily. Unread notifications are never deleted. 0 keeps all notifications.'))], toggle('Native Notifications', true)],
     ['Email', '', [g(T('SMTP Host'), N('SMTP Port'), T('SMTP User'), T('SMTP Password', '', '', { ph: 'unchanged' }), T('From Email')), inline(toggle('Use TLS', true), 'Use TLS'), `<div>${inline(toggle('Allow self-signed certificate'), 'Allow self-signed certificate')}<p class="hint">Skips the check of the certificate and the host name. The connection stays encrypted. Use it only for a mail server that you trust.</p></div>`, '<hr>', T('Recipient Emails (comma-separated)')], test('Email')],
     ['Gotify', '', [g(T('URL', '', '', { ph: 'https://gotify.example.com' }), T('API Key', '', '', { ph: 'unchanged' }))], test('Gotify')],
     ['ntfy', '', [T('URL', '', '', { ph: 'https://ntfy.sh/your-topic' })], test('ntfy')],
     ['Pushover', '', [g(T('API Key', '', '', { ph: 'unchanged' }), T('User Key', '', '', { ph: 'unchanged' }))], test('Pushover')],
+    ['Webhook', 'Sends each notification as a JSON request to a URL that you select.', [g(T('URL', '', '', { ph: 'https://hooks.example.com/miramedia' }), T('Signing secret', '', 'Optional. MiraMedia signs each request with it, so that the receiver can check the sender.')), `<div>${inline(toggle('Allow an address in the local network'), 'Allow an address in the local network')}${inline(toggle('Allow http'), 'Allow http')}<p class="hint">With http, other devices on the network can read the message and its signature.</p></div>`], test('Webhook')],
   ])),
   'set-authentication': tab('Authentication', () => cards([
     ['Authentication Settings', 'Session and password reset configuration', [g(N('Session Lifetime (seconds)', 86400)), switchRow('Email Password Resets', '')]],

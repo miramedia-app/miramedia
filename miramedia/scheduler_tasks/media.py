@@ -19,6 +19,7 @@ from miramedia.scheduler_tasks.locks import import_sweep_lock, run_unless_locked
 if TYPE_CHECKING:
     from miramedia.movies.schemas import Movie, MovieFile
     from miramedia.shows.schemas import EpisodeFile, Season, Show
+    from miramedia.updates.schemas import UpdateInfo
 
 log = logging.getLogger(__name__)
 
@@ -188,7 +189,7 @@ async def add_show(
         log.exception(
             "Failed to add show %s via %s", external_id, metadata_provider_name
         )
-        notify_add_failure("show", external_id, exc)
+        await notify_add_failure("show", external_id, exc)
         return
 
     if saved_id is not None and should_auto_download:
@@ -233,31 +234,30 @@ async def add_movie(
         log.exception(
             "Failed to add movie %s via %s", external_id, metadata_provider_name
         )
-        notify_add_failure("movie", external_id, exc)
+        await notify_add_failure("movie", external_id, exc)
         return
 
     if saved_id is not None and should_auto_download:
         await _try_auto_download_movie_id_impl(saved_id)
 
 
-def notify_add_failure(kind: str, external_id: str, exc: Exception) -> None:
-    """Send a background add failure to the notification providers.
+async def notify_add_failure(kind: str, external_id: str, exc: Exception) -> None:
+    """Tell the administrators that a background add failed.
 
     Other people can read these messages, so the exception text stays in the log.
     """
-    try:
-        from miramedia.notifications.manager import notification_manager
-        from miramedia.torrents.route_orchestration import safe_bulk_item_error_message
+    from miramedia.notifications.schemas import NotificationCategory
+    from miramedia.notifications.service import notify_administrators
+    from miramedia.torrents.route_orchestration import safe_bulk_item_error_message
 
-        reason = safe_bulk_item_error_message(
-            exc, fallback="the add failed, see the server log"
-        )
-        notification_manager.send_notification(
-            title=f"Could not add {kind}",
-            message=f"{external_id}: {reason}",
-        )
-    except Exception:
-        log.debug("Failed to surface add-failure notification", exc_info=True)
+    reason = safe_bulk_item_error_message(
+        exc, fallback="the add failed, see the server log"
+    )
+    await notify_administrators(
+        f"Could not add {kind}",
+        f"{external_id}: {reason}",
+        category=NotificationCategory.library,
+    )
 
 
 async def check_for_updates() -> None:
@@ -276,21 +276,19 @@ async def check_for_updates() -> None:
             info.release_url,
         )
         if cfg.notify_on_new_version:
-            notify_update_available(info)
+            await notify_update_available(info)
 
 
-def notify_update_available(info) -> None:  # noqa: ANN001
-    try:
-        from miramedia.notifications.manager import notification_manager
+async def notify_update_available(info: UpdateInfo) -> None:
+    """Tell the administrators about a new version, one time for each version."""
+    from miramedia.notifications.service import notify_administrators
 
-        title = "MiraMedia update available"
-        message = (
-            f"New version {info.latest_version} available "
-            f"(current {info.current_version}). {info.release_url or ''}"
-        ).strip()
-        notification_manager.send_notification(title=title, message=message)
-    except Exception:
-        log.exception("failed to dispatch update-available notification")
+    await notify_administrators(
+        "MiraMedia update available",
+        f"New version {info.latest_version} available "
+        f"(current {info.current_version}). {info.release_url or ''}".strip(),
+        event_key=f"update:{info.latest_version}",
+    )
 
 
 async def scan_missing_subtitles() -> None:

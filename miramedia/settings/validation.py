@@ -18,7 +18,7 @@ RESTART_ONLY_OVERRIDE_PATHS: frozenset[tuple[str, ...]] = frozenset(
 
 SECRET_MASK = "********"  # noqa: S105 — mask sentinel, not a credential
 
-# New config fields named password/api_key/api_token/client_secret/smtp_password/
+# New config fields named password/api_key/api_token/client_secret/signing_secret/smtp_password/
 # shim_api_key are auto-collected as secret override paths below.
 CREDENTIAL_FIELD_NAMES: frozenset[str] = frozenset(
     {
@@ -26,6 +26,7 @@ CREDENTIAL_FIELD_NAMES: frozenset[str] = frozenset(
         "api_key",
         "api_token",
         "client_secret",
+        "signing_secret",
         "smtp_password",
         "shim_api_key",
     }
