@@ -411,6 +411,8 @@ The metric is `torrent_screening_rejections` with the label `gate`.
 | REQ-DL-107 | A release without a video file, or with only samples of less than 50 MiB, must not count as a release with meaningful video. |
 | REQ-DL-108 | The suspicious suffixes must be `.exe`, `.msi`, `.lnk`, `.pif`, `.scr`, `.bat`, `.cmd`, `.com`, `.vbs`, `.vbe`, `.js`, `.jse`, `.wsf`, `.wsh`, `.ps1`, `.jar`, and `.apk`. |
 | REQ-DL-109 | The log warning about suspicious files must give the title of the release and the number of the files. |
+| REQ-DL-201 | With `[torrents] skip_unneeded_files`, the post-add check must tell the client not to download the files that are no video, no subtitle, and no archive. It must also skip a sample or an extra below 50 MiB. It must keep all episodes of a pack, and it must skip nothing when no video or archive would stay. | |
+| REQ-DL-202 | A failure of the file selection must not stop or remove the download. SABnzbd has no file selection. | |
 | REQ-DL-110 | The title check of preflight must run before the service fetches a `.torrent` file. |
 | REQ-DL-194 | The API must return 422 with the code `executable_title_flagged` for a title that the title check rejects. The field `allow_flagged_title` of a download request must skip only this check, for one download. The log must record the user ID and the title. The automatic download must never skip the check. |
 | REQ-DL-111 | Preflight must block the info-hash of a release that has no meaningful video, and return 422. |
@@ -604,10 +606,11 @@ The import tasks `import_all_movie_torrents_task` and `import_all_show_torrents_
 
 ## Configuration
 
-See [Configuration](../configuration.md) for the file format, environment variables, and runtime overrides. `[torrents]` holds only the four client sections.
+See [Configuration](../configuration.md) for the file format, environment variables, and runtime overrides. `[torrents]` holds the four client sections and one key.
 
 | Key | Default | Effect |
 |---|---|---|
+| `[torrents] skip_unneeded_files` | `false` | Downloads only the videos, subtitles, and archives of a torrent (REQ-DL-201) |
 | `[torrents.native] enabled` | `false` in code, `true` in `config.example.toml` | Turns on the native client |
 | `[torrents.native] listen_port_start` | `6881` | Listen port |
 | `[torrents.native] max_download_rate` | `0` | Limit in KB per second. 0 is no limit. |
@@ -732,7 +735,7 @@ These rules must stay true:
 | Manual add | `tests/test_manual_parse_route.py`, `tests/test_import_candidate_matching.py` |
 | Diagnose | `tests/test_acquisition_explanation.py`, `tests/test_acquisition_explanation_contract.py` |
 | Automatic download and upgrades | `tests/test_auto_download.py`, `tests/test_auto_download_id_impl.py`, `tests/test_auto_download_overlap_guard.py`, `tests/test_auto_download_sweep_candidates.py`, `tests/test_movie_quality_upgrades.py`, `tests/test_episode_quality_upgrades.py` |
-| Screening and blocks | `tests/test_malware_release_screening.py`, `tests/test_torrent_inspection_meaningful_video.py`, `tests/test_torrent_suspicious_payload_files.py`, `tests/test_torrent_post_add_verifier.py`, `tests/test_torrent_completion_gate.py`, `tests/test_torrent_screened_notice.py`, `tests/test_block_and_remove.py`, `tests/test_source_torrent_blocking.py`, `tests/test_torrent_blocks_api.py`, `tests/test_torrent_block_normalize.py`, `tests/test_torrent_denylist_batch.py`, `tests/integration/test_torrent_block_repository.py` |
+| Screening and blocks | `tests/test_malware_release_screening.py`, `tests/test_torrent_inspection_meaningful_video.py`, `tests/test_torrent_suspicious_payload_files.py`, `tests/test_torrent_post_add_verifier.py`, `tests/test_torrent_skip_unneeded_files.py`, `tests/test_torrent_completion_gate.py`, `tests/test_torrent_screened_notice.py`, `tests/test_block_and_remove.py`, `tests/test_source_torrent_blocking.py`, `tests/test_torrent_blocks_api.py`, `tests/test_torrent_block_normalize.py`, `tests/test_torrent_denylist_batch.py`, `tests/integration/test_torrent_block_repository.py` |
 | Paths and fetch | `tests/test_torrent_filepath.py`, `tests/test_torrent_path_containment.py`, `tests/test_torrent_paths_sanitize.py`, `tests/test_torrent_dir_cleanup.py`, `tests/test_torrent_source_files.py`, `tests/test_torrent_payload_fetch.py`, `tests/test_torrent_url_redaction.py`, `tests/test_torrent_parsing_bencode.py` |
 | Detector and retry rules | `tests/test_scheduler_torrents.py`, `tests/test_import_backoff.py` |
 | Integrity and probing | `tests/test_integrity_audit_task.py`, `tests/test_integrity_compare_and_set.py`, `tests/test_integrity_mismatch_api.py`, `tests/test_integrity_pagination_sql.py`, `tests/test_integrity_path_resolve.py`, `tests/test_integrity_repository_lookups.py`, `tests/test_mediainfo.py`, `tests/test_quality_naming.py` |
@@ -761,7 +764,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
 
 Open questions:
 

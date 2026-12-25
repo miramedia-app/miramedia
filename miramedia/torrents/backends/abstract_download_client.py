@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from miramedia.indexers.schemas import IndexerQueryResult
@@ -86,6 +87,15 @@ class AbstractDownloadClient(ABC):
         backends without a file-listing API stay backward-compatible.
         """
         return None
+
+    def skip_files(self, torrent: Torrent, paths: set[Path]) -> None:
+        """Do not download these files of the torrent.
+
+        ``paths`` holds paths from :meth:`get_torrent_files`. A client without a
+        file selection raises ``NotImplementedError``.
+        """
+        msg = f"{self.name} has no file selection"
+        raise NotImplementedError(msg)
 
     def close(self) -> None:  # noqa: B027 — optional override; default is no-op
         """Release transport resources held by this client."""

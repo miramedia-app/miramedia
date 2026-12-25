@@ -213,6 +213,32 @@ def suspicious_payload_files(files: list["TorrentFile"]) -> list["TorrentFile"]:
     return [f for f in files if f.path.suffix.lower() in SUSPICIOUS_FILE_SUFFIXES]
 
 
+def unneeded_files(files: list["TorrentFile"]) -> list["TorrentFile"]:
+    """Return the files that an import never uses.
+
+    Videos, subtitles and archives stay. A sample or an extra goes only below the
+    size of a real video, because the name filter also matches normal titles. The
+    result is empty when no video or archive would stay.
+    """
+    from miramedia.torrents.parsing import (
+        is_archive_file,
+        is_sample_or_extra,
+        is_subtitle_file,
+        is_video_file,
+    )
+
+    def is_payload(file: TorrentFile) -> bool:
+        if is_video_file(file.path):
+            return file.size >= MIN_MEANINGFUL_VIDEO_BYTES or not is_sample_or_extra(
+                file.path
+            )
+        return is_archive_file(file.path)
+
+    if not any(is_payload(f) for f in files):
+        return []
+    return [f for f in files if not is_payload(f) and not is_subtitle_file(f.path)]
+
+
 def parse_nzb_file(content: bytes, filename: str) -> tuple[str, int]:
     """Return the release name and the size of an .nzb file.
 

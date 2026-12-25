@@ -1,6 +1,7 @@
 import logging
 import threading
 from enum import Enum
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from miramedia.config import MiraMediaConfig
@@ -183,6 +184,10 @@ class DownloadManager:
         """Return the file list known to the download client, or None."""
         client = self._get_appropriate_client(torrent)
         return client.get_torrent_files(torrent)
+
+    def skip_files(self, torrent: Torrent, paths: set[Path]) -> None:
+        """Tell the client not to download these files of the torrent."""
+        self._get_appropriate_client(torrent).skip_files(torrent, paths)
 
 
 _manager_lock = threading.Lock()

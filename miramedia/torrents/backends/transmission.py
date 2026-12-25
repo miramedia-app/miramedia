@@ -231,3 +231,10 @@ class TransmissionDownloadClient(AbstractDownloadClient):
                 size = 0
             out.append(TorrentFile(path=Path(name), size=size))
         return out or None
+
+    def skip_files(self, torrent: Torrent, paths: set[Path]) -> None:
+        files = self._client.get_torrent(torrent.hash).get_files()
+        unwanted = [i for i, f in enumerate(files) if Path(f.name) in paths]
+        # An empty list means "all files" in this API.
+        if unwanted:
+            self._client.change_torrent(torrent.hash, files_unwanted=unwanted)

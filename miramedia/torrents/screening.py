@@ -316,6 +316,7 @@ class TorrentScreeningMixin:
                     self._warn_suspicious_side_files(
                         "Post-add verifier", torrent.title, files
                     )
+                    await self._skip_unneeded_files(torrent, files)
                     log.info(
                         "Post-add verifier: %s OK (%d files: %s)",
                         torrent.title,
@@ -342,6 +343,33 @@ class TorrentScreeningMixin:
                 await self._pause_unchecked(torrent, timeout_seconds=timeout_seconds)
                 return
             await asyncio.sleep(poll_interval_seconds)
+
+    async def _skip_unneeded_files(
+        self, torrent: Torrent, files: "list[TorrentFile]"
+    ) -> None:
+        """Download only the useful files, when the administrator wants that."""
+        from miramedia.config import MiraMediaConfig
+        from miramedia.torrents.inspection import unneeded_files
+
+        if not MiraMediaConfig().torrents.skip_unneeded_files:
+            return
+        unneeded = unneeded_files(files)
+        if not unneeded:
+            return
+        try:
+            await asyncio.to_thread(
+                self.download_manager.skip_files, torrent, {f.path for f in unneeded}
+            )
+        except Exception:
+            # The download is still good. It only has more files.
+            log.exception("Could not skip the unneeded files of %s", torrent.title)
+            return
+        log.info(
+            "Skipped %d unneeded file(s) of %s: %s",
+            len(unneeded),
+            torrent.title,
+            self._format_file_preview(unneeded),
+        )
 
     async def _pause_unchecked(
         self, torrent: Torrent, *, timeout_seconds: float

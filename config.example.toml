@@ -306,6 +306,10 @@ upcoming_default_past_days = 0
 upcoming_default_future_days = 30
 
 [torrents]
+# Download only the videos, subtitles and archives of a torrent. Samples, extras,
+# images, text files and programs stay out. SABnzbd has no such selection.
+skip_unneeded_files = false
+
 # qBittorrent settings
 [torrents.qbittorrent]
 enabled = false

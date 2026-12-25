@@ -42,6 +42,8 @@ class NativeTorrentConfig(SettingsSection):
 
 
 class TorrentConfig(SettingsSection):
+    # Download only the videos, subtitles and archives of a torrent.
+    skip_unneeded_files: bool = False
     qbittorrent: QbittorrentConfig = QbittorrentConfig()
     transmission: TransmissionConfig = TransmissionConfig()
     sabnzbd: SabnzbdConfig = SabnzbdConfig()

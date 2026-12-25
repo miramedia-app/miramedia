@@ -308,3 +308,23 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
                 size = 0
             out.append(TorrentFile(path=Path(name), size=size))
         return out or None
+
+    def skip_files(self, torrent: Torrent, paths: set[Path]) -> None:
+        self.api_client.auth_log_in()
+        try:
+            files = self.api_client.torrents_files(torrent_hash=torrent.hash)
+            # The API gives the ID of a file as ``index`` only since version 2.8.2.
+            ids = [
+                f.get("index", position)
+                for position, f in enumerate(files)
+                if Path(f.get("name") or "") in paths
+            ]
+            if ids:
+                self.api_client.torrents_file_priority(
+                    torrent_hash=torrent.hash, file_ids=ids, priority=0
+                )
+        finally:
+            try:
+                self.api_client.auth_log_out()
+            except Exception:  # noqa: BLE001, S110
+                pass
