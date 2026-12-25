@@ -72,3 +72,29 @@ def test_failed_job_is_recoverable_until_a_later_job_starts(db, run_async) -> No
         assert await repository.recoverable_failed_job(db, failed.id) is None
 
     run_async(_run())
+
+
+def test_last_finished_attempt_needs_a_recorded_source(db, run_async) -> None:
+    async def _run() -> None:
+        now = datetime.now(UTC)
+        file_id = uuid4()
+        old = _job("failed", file_id, now, finished_at=now, source_mtime_ns=1)
+        new = _job(
+            "cancelled",
+            file_id,
+            now,
+            finished_at=now + timedelta(minutes=1),
+            source_mtime_ns=1_790_000_000_123_456_789,
+        )
+        no_source = _job("failed", file_id, now, finished_at=now + timedelta(minutes=2))
+        active = _job("running", file_id, now, source_mtime_ns=3)
+        db.add_all([old, new, no_source, active])
+        await db.commit()
+
+        last = await repository.last_finished_attempt(db, "movie", file_id)
+        assert last is not None
+        assert last.id == new.id
+        assert last.source_mtime_ns == 1_790_000_000_123_456_789
+        assert await repository.last_finished_attempt(db, "episode", file_id) is None
+
+    run_async(_run())

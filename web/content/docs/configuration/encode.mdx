@@ -59,11 +59,17 @@ crf = 20
 preset = "medium"
 ```
 
+A scan does not repeat an attempt that failed, was cancelled, or completed.
+It queues the file again only when the file changes, or when you change a
+setting that changes the output (codec, container, height, HDR, CRF, preset,
+or the size rule). The schedule settings do not count. To try the same file
+again, use **Retry** on the Encodes page.
+
 ## File safety and track limits
 
 MiraMedia verifies the encoded file before it replaces the library file. If
-ffmpeg fails or the output does not pass verification, the original stays in
-place. When the replacement succeeds, the library path points to a new file.
+ffmpeg fails, or the output is not readable, has a different duration, or does
+not match the profile, the original stays in place. When the replacement succeeds, the library path points to a new file.
 
 Imports can use hardlinks to keep the torrent copy and library copy on the
 same disk without duplicating data. Encoding replaces the **library name**

@@ -49,6 +49,22 @@ async def enqueue(
     return job
 
 
+async def last_finished_attempt(
+    db: AsyncSession, kind: str, file_id: UUID
+) -> EncodeJob | None:
+    return await db.scalar(
+        select(EncodeJob)
+        .where(
+            EncodeJob.kind == kind,
+            EncodeJob.file_id == file_id,
+            EncodeJob.status.in_(("completed", "failed", "cancelled")),
+            EncodeJob.source_mtime_ns.is_not(None),
+        )
+        .order_by(EncodeJob.finished_at.desc().nulls_last())
+        .limit(1)
+    )
+
+
 async def claim_next(db: AsyncSession, snapshot: dict) -> EncodeJob | None:
     candidate = await db.scalar(
         select(EncodeJob)
@@ -79,6 +95,7 @@ async def set_progress(
     speed: str | None,
     working: str | None = None,
     source_size: int | None = None,
+    source_mtime_ns: int | None = None,
     source_path: str | None = None,
 ) -> None:
     await db.execute(
@@ -94,6 +111,11 @@ async def set_progress(
             else EncodeJob.source_path,
             source_size_bytes=(
                 source_size if source_size is not None else EncodeJob.source_size_bytes
+            ),
+            source_mtime_ns=(
+                source_mtime_ns
+                if source_mtime_ns is not None
+                else EncodeJob.source_mtime_ns
             ),
             heartbeat_at=datetime.now(UTC),
         )

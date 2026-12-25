@@ -200,6 +200,19 @@ def policy_snapshot(cfg: EncodeConfig) -> dict:
     }
 
 
+# These settings control when a job runs, not what the encode makes.
+_TIMING_KEYS = frozenset(
+    {"max_concurrent", "window_start", "window_end", "scan_interval_hours"}
+)
+
+
+def _same_encode_rules(first: dict, second: dict) -> bool:
+    def rules(snapshot: dict) -> dict:
+        return {k: v for k, v in snapshot.items() if k not in _TIMING_KEYS}
+
+    return rules(first) == rules(second)
+
+
 def _library_root(library_name: str, *, movie: bool) -> Path:
     cfg = MiraMediaConfig().misc
     libraries = cfg.movie_libraries if movie else cfg.show_libraries
@@ -295,10 +308,23 @@ class EncodeService:
             matches, reason = file_matches_policy(info, self.config)
             if matches or reason == "hdr":
                 continue
+            try:
+                stat = await asyncio.to_thread(source.stat)
+            except OSError:
+                log.warning("Encode scan could not read %s", source, exc_info=True)
+                continue
+            snapshot = policy_snapshot(self.config)
             async with _background_sessionmaker()() as db:
-                job = await repository.enqueue(
-                    db, kind, file_id, policy_snapshot(self.config)
-                )
+                last = await repository.last_finished_attempt(db, kind, file_id)
+                if (
+                    last is not None
+                    and last.source_size_bytes == stat.st_size
+                    and last.source_mtime_ns == stat.st_mtime_ns
+                    and _same_encode_rules(last.policy_snapshot, snapshot)
+                ):
+                    # The same work gives the same result; only a person repeats it.
+                    continue
+                job = await repository.enqueue(db, kind, file_id, snapshot)
                 if job:
                     queued += 1
         if queued:
@@ -578,6 +604,7 @@ class EncodeService:
                     speed=None,
                     working=str(working),
                     source_size=source_stat.st_size,
+                    source_mtime_ns=source_stat.st_mtime_ns,
                     source_path=str(source),
                 )
                 await db.commit()
@@ -635,6 +662,12 @@ class EncodeService:
                 > max(1.0, 0.02 * source_info.duration_s)
             ):
                 msg = "Encoded output duration does not match source"
+                raise RuntimeError(msg)  # noqa: TRY301
+            output_matches, output_reason = file_matches_policy(output, claimed_config)
+            if not output_matches and output_reason != "hdr":
+                msg = (
+                    f"Encoded output does not match the encode policy ({output_reason})"
+                )
                 raise RuntimeError(msg)  # noqa: TRY301
             if (
                 snapshot.get("replace_only_if_smaller")
