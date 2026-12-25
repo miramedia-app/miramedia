@@ -15,44 +15,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import type { DeleteTarget } from "@/lib/show-detail";
+import type { DeleteDialogState } from "@/hooks/use-delete-dialog";
 
 export interface DeleteConfirmDialogProps {
-  target: DeleteTarget | null;
-  confirmText: string;
-  onConfirmTextChange: (value: string) => void;
-  confirmed: boolean;
-  deleting: boolean;
-  blockSource: boolean;
-  onBlockSourceChange: (checked: boolean) => void;
+  dialog: DeleteDialogState;
   selectedFilesCount: number;
   selectedTorrentsCount: number;
-  onClose: () => void;
   onConfirm: () => void;
 }
 
-/**
- * "Type delete to confirm" modal for every destructive show-detail action.
- * Copy is keyed off the discriminated `DeleteTarget` type.
- */
+/** "Type delete to confirm" modal for each deletion on a show or movie page. */
 export function DeleteConfirmDialog({
-  target,
-  confirmText,
-  onConfirmTextChange,
-  confirmed,
-  deleting,
-  blockSource,
-  onBlockSourceChange,
+  dialog,
   selectedFilesCount,
   selectedTorrentsCount,
-  onClose,
   onConfirm,
 }: DeleteConfirmDialogProps) {
+  const { target, confirmText, confirmed, deleting, blockSource, close } = dialog;
   return (
     <AlertDialog
       open={target !== null}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) close();
       }}
     >
       <AlertDialogContent>
@@ -60,7 +44,8 @@ export function DeleteConfirmDialog({
           <AlertDialogTitle>
             {target?.type === "season" && "Delete season files?"}
             {target?.type === "episode" && "Delete episode files?"}
-            {target?.type === "subtitle" && "Delete subtitle file?"}
+            {(target?.type === "subtitle" || target?.type === "movie-subtitle") &&
+              "Delete subtitle file?"}
             {target?.type === "torrent" && "Delete torrent?"}
             {target?.type === "bulk-files" && (
               <>
@@ -86,7 +71,9 @@ export function DeleteConfirmDialog({
               "This will permanently delete the selected files from disk. This cannot be undone."}
             {target?.type === "bulk-torrents" &&
               "This will delete the selected torrents and their downloaded files. This cannot be undone."}
-            {(target?.type === "file" || target?.type === "subtitle") &&
+            {(target?.type === "file" ||
+              target?.type === "subtitle" ||
+              target?.type === "movie-subtitle") &&
               "This will permanently delete the file from disk. This cannot be undone."}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -94,11 +81,11 @@ export function DeleteConfirmDialog({
           {target?.type === "file" && target.sourceInfoHash && (
             <div className="flex items-center gap-2">
               <Checkbox
-                id="block-source-episode"
+                id="block-source"
                 checked={blockSource}
-                onCheckedChange={(checked) => onBlockSourceChange(checked === true)}
+                onCheckedChange={(checked) => dialog.setBlockSource(checked === true)}
               />
-              <Label htmlFor="block-source-episode">Add source torrent to deny list</Label>
+              <Label htmlFor="block-source">Add source torrent to deny list</Label>
             </div>
           )}
           <Label htmlFor="delete-confirm">
@@ -107,13 +94,13 @@ export function DeleteConfirmDialog({
           <Input
             id="delete-confirm"
             value={confirmText}
-            onChange={(e) => onConfirmTextChange(e.target.value)}
+            onChange={(e) => dialog.setConfirmText(e.target.value)}
             placeholder="delete"
             autoComplete="off"
           />
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={onClose}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel onClick={close}>Cancel</AlertDialogCancel>
           <Button variant="destructive" disabled={!confirmed || deleting} onClick={onConfirm}>
             {deleting ? "Deleting…" : "Delete"}
           </Button>

@@ -39,10 +39,11 @@ export type TreeRow =
       episodeId: string;
     };
 
-/** Discriminated target for the delete-confirmation modal. */
+/** What the delete dialog of a show or movie page deletes. */
 export type DeleteTarget =
   | { type: "file"; fileId: string; sourceInfoHash?: string | null }
   | { type: "subtitle"; episodeId: string; fileName: string }
+  | { type: "movie-subtitle"; fileName: string }
   | { type: "episode"; episodeId: string; seasonId: string }
   | { type: "season"; seasonId: string }
   | { type: "torrent"; torrentId: string; torrentName: string }

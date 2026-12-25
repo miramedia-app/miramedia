@@ -181,8 +181,8 @@ describe("useShowDetail confirmDelete", () => {
     await waitFor(() => expect(result.current.show).toBeDefined());
 
     act(() => {
-      result.current.openDeleteModal({ type: "file", fileId: "file-a" });
-      result.current.setDeleteConfirmText("delete");
+      result.current.deleteDialog.open({ type: "file", fileId: "file-a" });
+      result.current.deleteDialog.setConfirmText("delete");
     });
 
     await act(async () => {
@@ -195,7 +195,7 @@ describe("useShowDetail confirmDelete", () => {
     expect(deletes[0]!.query.get("block_source")).toBe("false");
     expect(mocks.toastSuccess).toHaveBeenCalledWith("File deleted");
     expect(mocks.toastError).not.toHaveBeenCalled();
-    expect(result.current.deleteTarget).toBeNull();
+    expect(result.current.deleteDialog.target).toBeNull();
   });
 
   const BUSY = "These files are in use. Try again later.";
@@ -212,8 +212,8 @@ describe("useShowDetail confirmDelete", () => {
       );
     }
     act(() => {
-      result.current.openDeleteModal(target);
-      result.current.setDeleteConfirmText("delete");
+      result.current.deleteDialog.open(target);
+      result.current.deleteDialog.setConfirmText("delete");
     });
     await act(async () => {
       await result.current.confirmDelete();

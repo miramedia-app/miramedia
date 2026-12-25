@@ -3,7 +3,24 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import type { BulkAction } from "@/components/data-list/types";
 import { cn } from "@/lib/utils";
+
+/** The buttons of a `SelectionBar`, from the same list as the bulk bar on mobile. */
+export function BulkActionButtons({ actions }: { actions: BulkAction<string>[] }) {
+  return actions.map((action) => (
+    <Button
+      key={action.id}
+      size="sm"
+      variant={action.variant ?? "secondary"}
+      disabled={action.disabled}
+      onClick={() => void action.onRun([])}
+    >
+      {action.icon}
+      {action.label}
+    </Button>
+  ));
+}
 
 export interface SelectionBarProps {
   allChecked: boolean;

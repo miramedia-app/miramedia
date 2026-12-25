@@ -754,7 +754,7 @@ See [Frontend](../frontend.md) for shared rules.
 - "Diagnose" is in the search dialog of a title.
 - The Libraries tab in the settings has the roots, the named libraries, and the naming templates.
 
-The main components are `web/src/components/shows/show-settings-sheet.tsx`, `web/src/components/movies/movie-settings-sheet.tsx`, `web/src/hooks/use-show-detail.ts`, and `web/src/hooks/use-media-preferences.ts`.
+The main components are `web/src/components/shows/show-settings-sheet.tsx`, `web/src/components/movies/movie-settings-sheet.tsx`, `web/src/hooks/use-show-detail.ts`, `web/src/hooks/use-movie-detail.ts`, and `web/src/hooks/use-media-preferences.ts`. Both pages use `web/src/components/torrents/media-torrents-section.tsx` for the torrents and `web/src/components/shows/delete-confirm-dialog.tsx` for each deletion.
 
 ## Failure handling and invariants
 
@@ -814,7 +814,6 @@ Local plans are working files. A row with the status Planned has a design and ap
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-LIB-10 | Split the movie detail page into smaller components. | Candidate | Plan 501 (local plan) |
 
 [Watchlists](watchlists.md) covers the calendar subscription. [Requests](requests.md) covers the discovery page. [Roadmap](../roadmap.md) gives the order of work.
 
