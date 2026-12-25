@@ -13,15 +13,18 @@ export function WatchlistsPageShell({
   crumbs,
   children,
   mainClassName,
+  pageHasHeading,
 }: {
   /** Crumbs after Dashboard › Watchlists (e.g. playlist name on detail). */
   crumbs?: Crumb[];
   children: React.ReactNode;
   mainClassName?: string;
+  pageHasHeading?: boolean;
 }) {
   return (
     <>
       <DashboardHeader
+        pageHasHeading={pageHasHeading}
         crumbs={[
           { label: "Dashboard", href: "/dashboard" },
           { label: "Watchlists", href: WATCHLISTS_BASE },

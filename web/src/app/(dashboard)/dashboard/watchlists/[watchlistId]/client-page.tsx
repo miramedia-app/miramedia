@@ -11,7 +11,7 @@ export default function WatchlistDetailClientPage() {
   const listName = detailQuery.data?.name ?? "List";
 
   return (
-    <WatchlistsPageShell crumbs={[{ label: listName }]}>
+    <WatchlistsPageShell pageHasHeading crumbs={[{ label: listName }]}>
       {watchlistId ? <WatchlistDetail watchlistId={watchlistId} /> : null}
     </WatchlistsPageShell>
   );

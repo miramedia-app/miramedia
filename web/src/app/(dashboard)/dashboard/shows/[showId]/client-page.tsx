@@ -172,6 +172,7 @@ export default function ShowDetailClientPage() {
   return (
     <>
       <DashboardHeader
+        pageHasHeading
         crumbs={[
           { label: "Dashboard", href: "/dashboard" },
           { label: "Shows", href: "/dashboard/shows" },

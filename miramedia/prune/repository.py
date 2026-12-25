@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from pydantic import TypeAdapter
-from sqlalchemy import or_, select, update
+from sqlalchemy import inspect, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.auth.db import User
@@ -147,8 +147,8 @@ class PruneRepository:
     ) -> list[PruneCandidate]:
         """Load imported-title facts, release the transaction, then stat files."""
         # A person whose account is off cannot watch, so they cannot stop a rule.
-        users = await self.db.execute(select(User).where(User.is_active.is_(True)))
-        user_ids = [user.id for user in users.scalars()]
+        users = await self.db.execute(select(User.id).where(User.is_active.is_(True)))
+        user_ids = list(users.scalars())
         now = datetime.now(UTC)
         watch_query = select(MediaWatchState)
         if media_id is not None:
@@ -384,6 +384,15 @@ class PruneRepository:
             )
             from miramedia.torrents.integrity import batch_resolve_episode_paths_async
 
+            # The paths need only the columns. ``Show.seasons`` is not loaded, and a
+            # read of it here would fail.
+            show_columns = inspect(Show).column_attrs
+            show_schemas = {
+                ShowId(show.id): ShowSchema.model_validate(
+                    {column.key: getattr(show, column.key) for column in show_columns}
+                )
+                for _, _, show, _ in grouped.values()
+            }
             for episode, season, show, files in grouped.values():
                 # Resolver takes canonical episode/show maps and does not retain a DB session.
                 ctx = EpisodeIntegrityContext(
@@ -393,7 +402,7 @@ class PruneRepository:
                 path_map = await batch_resolve_episode_paths_async(
                     [EpisodeFileSchema.model_validate(f) for f in files],
                     {EpisodeId(episode.id): ctx},
-                    {ShowId(show.id): ShowSchema.model_validate(show)},
+                    show_schemas,
                     layout,
                 )
                 file_ids = tuple(f.id for f in files)
