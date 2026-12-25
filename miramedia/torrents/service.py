@@ -15,7 +15,7 @@ from miramedia.exceptions import (
     NotFoundError,
     NoVideoFilesError,
 )
-from miramedia.file_status import ImportOutcome
+from miramedia.file_status import ImportOutcome, can_auto_retry_import
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.movies.schemas import Movie, MovieFile
 from miramedia.shows.schemas import Episode, EpisodeFile, EpisodeNumber, Show
@@ -781,7 +781,11 @@ class TorrentService(TorrentScreeningMixin):
         movie_files = await self.torrent_repository.get_movie_files_of_torrent(
             torrent_id=torrent.id
         )
-        files = list(episode_files) + list(movie_files)
+        files = [
+            f
+            for f in [*episode_files, *movie_files]
+            if can_auto_retry_import(f.import_status, f.attempt_count)
+        ]
         if not files:
             return False
 
@@ -789,8 +793,6 @@ class TorrentService(TorrentScreeningMixin):
         latest_attempt: datetime | None = None
         any_unattempted = False
         for f in files:
-            if f.import_status == ImportOutcome.imported:
-                continue
             attempts = getattr(f, "attempt_count", 0) or 0
             last = getattr(f, "last_attempt_at", None)
             if attempts == 0 or last is None:

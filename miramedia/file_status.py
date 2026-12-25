@@ -14,6 +14,8 @@ Four status enums cover distinct facts on public episode/movie rows:
 
 from enum import StrEnum
 
+STUCK_IMPORT_ATTEMPTS = 5
+
 
 class FileStatus(StrEnum):
     imported = "imported"
@@ -35,3 +37,10 @@ class ImportOutcome(StrEnum):
     failed_no_match = "failed_no_match"
     failed_io = "failed_io"
     ambiguous = "ambiguous"
+
+
+def can_auto_retry_import(status: ImportOutcome, attempts: int) -> bool:
+    """Unmatched files need a manual pick once stuck. I/O can still recover."""
+    if status == ImportOutcome.imported:
+        return False
+    return status != ImportOutcome.failed_no_match or attempts < STUCK_IMPORT_ATTEMPTS

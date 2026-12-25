@@ -52,7 +52,7 @@ def _import_entry(
     import_status: ImportOutcome = ImportOutcome.failed_io,
 ) -> ImportStatusEntry:
     return ImportStatusEntry(
-        torrent_id=TorrentId("11111111-1111-1111-1111-111111111111"),
+        torrent_id=TorrentId(uuid.UUID("11111111-1111-1111-1111-111111111111")),
         torrent_title="Test Release",
         torrent_status=TorrentStatus.finished,
         progress=ImportProgress(total=1, failed=1),
@@ -148,7 +148,7 @@ class TestBackoffSeconds:
         latest = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
         now = latest + timedelta(seconds=30)
         entry = ImportStatusEntry(
-            torrent_id=TorrentId("11111111-1111-1111-1111-111111111111"),
+            torrent_id=TorrentId(uuid.UUID("11111111-1111-1111-1111-111111111111")),
             torrent_title="Test Release",
             torrent_status=TorrentStatus.finished,
             progress=ImportProgress(total=2, failed=1, imported=1),
@@ -248,6 +248,37 @@ class TestMarkTorrentImportFailed:
 
 
 class TestIsDueForRetryBackoff:
+    def test_repeated_no_match_waits_for_review_but_does_not_block_other_files(
+        self,
+    ) -> None:
+        torrent = make_torrent()
+        episode = make_show().seasons[0].episodes[0]
+        last = datetime.now(UTC) - timedelta(hours=3)
+        row = _episode_file_row(episode_id=episode.id, torrent_id=torrent.id)
+        row.import_status = ImportOutcome.failed_no_match
+        row.last_attempt_at = last
+        row.attempt_count = 4
+        svc, repo = build_torrent_service()
+        repo.episode_files[torrent.id] = [row]
+        assert run_async(svc.is_due_for_retry(torrent)) is True
+
+        row.attempt_count = 5
+        assert run_async(svc.is_due_for_retry(torrent)) is False
+        entry = _import_entry(
+            attempt_count=5,
+            last_attempt_at=last,
+            import_status=ImportOutcome.failed_no_match,
+        )
+        assert ImportsService._backoff_seconds(entry) is None
+
+        other = row.model_copy(update={"import_status": ImportOutcome.failed_io})
+        repo.episode_files[torrent.id].append(other)
+        assert run_async(svc.is_due_for_retry(torrent)) is True
+        entry.files.append(
+            _import_entry(attempt_count=5, last_attempt_at=last).files[0]
+        )
+        assert ImportsService._backoff_seconds(entry) == 0
+
     def test_unattempted_files_are_always_due(self) -> None:
         torrent = make_torrent()
         show = make_show()

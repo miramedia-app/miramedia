@@ -1481,6 +1481,17 @@ async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> Non
 
         raw_results = await svc.get_all_available_torrents_for_movie(movie=fresh)
         results = await svc.torrent_service.filter_deny_listed(raw_results)
+        # A missing or renamed path can leave a file row behind. Auto-download
+        # uses the empty variant, and _link_movie rejects an occupied pair.
+        occupied = {mf.quality for mf in movie_files if mf.variant == ""}
+        if occupied and results:
+            results = [r for r in results if r.quality not in occupied]
+            if not results:
+                log.info(
+                    "Auto-download: all eligible qualities already linked for movie id=%s",
+                    fresh.id,
+                )
+                return
         if upgrade_mode:
             if best_library is None or cutoff is None:
                 return

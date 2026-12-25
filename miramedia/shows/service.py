@@ -1736,7 +1736,7 @@ class ShowService(MediaService[Show, ShowId]):
             quality=chosen_quality,
             parts=parts,
         )
-        target_video = (season_dir / stem).with_suffix(source_file.suffix)
+        target_video = season_dir / f"{stem}{source_file.suffix}"
 
         # The source already lives in the destination dir when scan drops files
         # straight into the canonical show folder. Hardlinking a new canonical

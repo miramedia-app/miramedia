@@ -167,30 +167,24 @@ def _show_with_two_seasons() -> Show:
     )
 
 
-def _wrap_show_repo_lookup_counters(show_repo: FakeShowRepository) -> None:
-    show_repo.get_episode_calls = 0
-    show_repo.get_season_by_episode_calls = 0
-    show_repo.get_episode_files_by_season_id_calls = 0
+class _CountingShowRepository(FakeShowRepository):
+    get_episode_calls = 0
+    get_season_by_episode_calls = 0
+    get_episode_files_by_season_id_calls = 0
 
-    original_get_episode = show_repo.get_episode
-    original_get_season = show_repo.get_season_by_episode
-    original_get_season_files = show_repo.get_episode_files_by_season_id
+    async def get_episode(self, *, episode_id: EpisodeId) -> Episode:
+        self.get_episode_calls += 1
+        return await super().get_episode(episode_id=episode_id)
 
-    async def counting_get_episode(*, episode_id: EpisodeId) -> Episode:
-        show_repo.get_episode_calls += 1
-        return await original_get_episode(episode_id=episode_id)
+    async def get_season_by_episode(self, *, episode_id: EpisodeId) -> Season:
+        self.get_season_by_episode_calls += 1
+        return await super().get_season_by_episode(episode_id=episode_id)
 
-    async def counting_get_season(*, episode_id: EpisodeId) -> Season:
-        show_repo.get_season_by_episode_calls += 1
-        return await original_get_season(episode_id=episode_id)
-
-    async def counting_get_season_files(*, season_id: SeasonId) -> list[EpisodeFile]:
-        show_repo.get_episode_files_by_season_id_calls += 1
-        return await original_get_season_files(season_id=season_id)
-
-    show_repo.get_episode = counting_get_episode  # type: ignore[method-assign]
-    show_repo.get_season_by_episode = counting_get_season  # type: ignore[method-assign]
-    show_repo.get_episode_files_by_season_id = counting_get_season_files  # type: ignore[method-assign]
+    async def get_episode_files_by_season_id(
+        self, *, season_id: SeasonId
+    ) -> list[EpisodeFile]:
+        self.get_episode_files_by_season_id_calls += 1
+        return await super().get_episode_files_by_season_id(season_id=season_id)
 
 
 _SCAN_IDENTITY_INO = 0x0603_0603
@@ -244,7 +238,7 @@ def _patch_scan_identity_stat(
 
 class TestImportEpisodeFromFile:
     def test_matched_file_imports_and_links(self, tmp_path: Path) -> None:
-        show = make_show(name="Test Show", year=2020)
+        show = make_show(name="Dr. Test Show", year=2020)
         season = show.seasons[0]
         episode = season.episodes[0]
         repo = FakeShowRepository()
@@ -274,6 +268,7 @@ class TestImportEpisodeFromFile:
         assert err is None
         linked = list((tmp_path / "shows").rglob("*.mkv"))
         assert len(linked) == 1
+        assert linked[0].name == "Dr. Test Show S01E01 - 1080p [h264].mkv"
         assert linked[0].stat().st_ino == source.stat().st_ino
         assert linked[0].stat().st_dev == source.stat().st_dev
 
@@ -455,11 +450,10 @@ class TestImportShowFromTorrent:
             torrent_id=torrent.id,
         )
 
-        show_repo = FakeShowRepository()
+        show_repo = _CountingShowRepository()
         show_repo.add_show(show)
         show_repo.episode_files[ef1.id] = ef1
         show_repo.episode_files[ef2.id] = ef2
-        _wrap_show_repo_lookup_counters(show_repo)
         torrent_repo = FakeTorrentRepository()
         torrent_repo.torrents[torrent.id] = torrent
         torrent_repo.episode_files[torrent.id] = [ef1, ef2]
@@ -506,11 +500,10 @@ class TestImportShowFromTorrent:
             torrent_id=torrent.id,
         )
 
-        show_repo = FakeShowRepository()
+        show_repo = _CountingShowRepository()
         show_repo.add_show(show)
         show_repo.episode_files[ef1.id] = ef1
         show_repo.episode_files[ef2.id] = ef2
-        _wrap_show_repo_lookup_counters(show_repo)
         torrent_repo = FakeTorrentRepository()
         torrent_repo.torrents[torrent.id] = torrent
         torrent_repo.episode_files[torrent.id] = [ef1, ef2]
@@ -543,9 +536,8 @@ class TestImportShowFromTorrent:
 class TestImportShowFromDirectory:
     def test_scan_import_batches_season_file_fetch(self, tmp_path: Path) -> None:
         show = _show_with_two_seasons()
-        show_repo = FakeShowRepository()
+        show_repo = _CountingShowRepository()
         show_repo.add_show(show)
-        _wrap_show_repo_lookup_counters(show_repo)
 
         source = tmp_path / "incoming" / "Scan Batch Show (2020)"
         source.mkdir(parents=True)
