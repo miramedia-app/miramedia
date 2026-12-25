@@ -15,10 +15,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import miramedia.imports.tasks as tasks
-from miramedia.imports import source_folder
+from miramedia import folder_lock
+from miramedia.folder_lock import FolderLockState
 from miramedia.imports.schemas import ScanCandidate, ScanResult
 from miramedia.imports.source_folder import (
-    FolderLockState,
     folder_has_no_worker,
     hide_imported_folder,
     source_folder_lock,
@@ -167,7 +167,7 @@ def test_missing_folder_or_lock_support_gives_no_proof(
     def no_locks(*_args: object) -> None:
         raise OSError(45, "Operation not supported")
 
-    monkeypatch.setattr(source_folder.fcntl, "flock", no_locks)
+    monkeypatch.setattr(folder_lock.fcntl, "flock", no_locks)
     assert not folder_has_no_worker(tmp_path)
 
     async def state() -> FolderLockState:

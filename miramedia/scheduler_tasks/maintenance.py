@@ -262,9 +262,13 @@ async def save_native_resume_data() -> None:
         return
     from miramedia.torrents.backends.native import NativeDownloadClient
 
+    # Only the process that runs the client can save its data.
+    client = NativeDownloadClient.running()
+    if client is None:
+        return
     # save_resume_data() is a blocking libtorrent call (it pumps the alert
     # queue with sleeps) — run it off the event loop.
-    await asyncio.to_thread(NativeDownloadClient().save_resume_data)
+    await asyncio.to_thread(client.save_resume_data)
 
 
 async def purge_old_task_runs() -> None:

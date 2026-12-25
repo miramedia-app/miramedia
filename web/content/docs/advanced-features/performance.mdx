@@ -27,8 +27,8 @@ small NAS, raise it on bigger hardware.
 One API worker is the supported mode. Keep `MIRAMEDIA_WEB_WORKERS=1`, which is
 the default. The workers of one API do not share all state:
 
-- Each worker starts its own native torrent client. The clients use the same
-  port and the same resume folder.
+- Only one worker can run the built-in torrent client. The other workers cannot
+  start or stop its downloads.
 - Each worker keeps recent logins for a short time. A session that you revoke in
   one worker can stay valid in another worker for that time.
 - Each worker needs its own memory and database connections.
@@ -46,7 +46,9 @@ keeps long jobs out of the API process.
 3. The API runs the migrations. Start the scheduler only after the API health
    check passes. On an upgrade, stop the old scheduler first, upgrade the API and
    wait for its health, then start the scheduler at the same version.
-4. The PostgreSQL event bridge sends events between the two processes. Do not set
+4. Use qBittorrent or Transmission for torrents. Only one process can run the
+   built-in torrent client, and both processes need the torrent client.
+5. The PostgreSQL event bridge sends events between the two processes. Do not set
    `MIRAMEDIA_EVENT_BRIDGE_DISABLED`.
 
 ## Migrations

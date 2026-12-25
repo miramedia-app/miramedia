@@ -68,7 +68,7 @@ The browser speaks HTTP to the API process only. The API process sends live upda
 | Dedicated scheduler | `scripts/startup.sh` with role `scheduler` | The same workers as the embedded scheduler, with no HTTP server |
 | PostgreSQL | `postgres:17-alpine` image | Application tables and the `dbos` schema |
 
-`MIRAMEDIA_WEB_WORKERS` sets the number of API workers. The default is 1, and 1 is the only supported number, because each worker starts its own native torrent session and login cache. The startup script writes a warning for a higher number. When there is more than one worker, a PostgreSQL advisory lock lets only one of them run the scheduler. `MIRAMEDIA_SCHEDULER_DISABLED=true` stops the embedded scheduler in every API worker. Use it with the dedicated scheduler. See [background jobs](background-jobs.md#leadership).
+`MIRAMEDIA_WEB_WORKERS` sets the number of API workers. The default is 1, and 1 is the only supported number, because only one worker can run the native torrent session, and each worker has its own login cache. The startup script writes a warning for a higher number. When there is more than one worker, a PostgreSQL advisory lock lets only one of them run the scheduler. `MIRAMEDIA_SCHEDULER_DISABLED=true` stops the embedded scheduler in every API worker. Use it with the dedicated scheduler. See [background jobs](background-jobs.md#leadership).
 
 ### Containers
 
@@ -501,7 +501,6 @@ Defects in code:
 - `password_login_enabled` in `miramedia/auth/runtime.py` does not use the generation that the request holds, which breaks REQ-ARCH-010. A settings change during a request can thus give a mixed result.
 - `miramedia/auth/runtime.py`, `miramedia/encode/preview_service.py`, `miramedia/metadata/dependencies.py`, and files in `miramedia/subtitles/arr_shim/` raise HTTP exceptions outside a router, which breaks REQ-ARCH-015. Background tasks also call the metadata provider lookup.
 - `miramedia/auth/router.py`, `miramedia/core/router.py`, and `miramedia/ops/router.py` run database statements without a repository.
-- Each API worker with the native torrent client starts its own libtorrent session on the same port and resume directory (`miramedia/startup.py`). A dedicated scheduler can also create one through `save_native_resume_data_task`.
 - The `PORT` variable changes the Uvicorn port in `scripts/startup.sh`, but the health checks in `Dockerfile` and `docker-compose.yaml` always use port 8000.
 - `miramedia/startup.py` closes the download manager, the Cloudflare bypass, the indexer HTTP client, the metadata session, and the task client without a time limit. These calls are synchronous, so one that hangs stops the shutdown. `DBOS.destroy()` in `miramedia/task_runtime.py` is also synchronous and waits up to 10 seconds for each of its threads, which breaks REQ-ARCH-021.
 - Encode recovery, encode jobs, and prune wait for owned disk work without a deadline, which breaks REQ-ARCH-014. See [background jobs](background-jobs.md#known-gaps).
@@ -529,10 +528,8 @@ Missing tests:
 | FUT-ARCH-05 | Move HTTP exceptions out of the services and into the router layer. | Candidate | Plans 415 and 552 (local plans) |
 | FUT-ARCH-06 | Remove the URL prefix before the 404 handler and the trailing slash redirect compare paths, and add a test with a prefix. | Proposal | Known gap in this spec |
 | FUT-ARCH-07 | Keep the detail of a 404 that a route raises on purpose. | Proposal | Known gap in this spec |
-| FUT-ARCH-08 | Let only one process own the native torrent session. | Proposal | Known gap in this spec |
 
 Open questions:
 
 - Does disaster recovery need a command, or is a tested guide sufficient?
 - Must the recovery guide include file system snapshots?
-- Which process must own the native torrent session when a dedicated scheduler runs?

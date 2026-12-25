@@ -389,10 +389,13 @@ def test_save_native_resume_data_skips_when_native_disabled(monkeypatch) -> None
     client_ctor.assert_not_called()
 
 
-def test_save_native_resume_data_invokes_client_via_thread(monkeypatch) -> None:
-    save_resume_data = MagicMock()
-    client = MagicMock(save_resume_data=save_resume_data)
-    client_ctor = MagicMock(return_value=client)
+@pytest.mark.parametrize("runs_here", [True, False])
+def test_save_native_resume_data_uses_only_the_client_of_this_process(
+    monkeypatch, runs_here: bool
+) -> None:
+    client = MagicMock()
+    client_ctor = MagicMock()
+    client_ctor.running.return_value = client if runs_here else None
 
     monkeypatch.setattr(
         "miramedia.scheduler_tasks.maintenance.MiraMediaConfig",
@@ -405,8 +408,8 @@ def test_save_native_resume_data_invokes_client_via_thread(monkeypatch) -> None:
 
     _run(maintenance_tasks.save_native_resume_data())
 
-    client_ctor.assert_called_once_with()
-    save_resume_data.assert_called_once_with()
+    client_ctor.assert_not_called()
+    assert client.save_resume_data.call_count == runs_here
 
 
 def test_update_all_movies_metadata_awaits_impl_once(monkeypatch) -> None:

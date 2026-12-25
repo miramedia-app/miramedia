@@ -206,8 +206,8 @@ DEVELOPMENT_MODE=${MIRAMEDIA_MISC__DEVELOPMENT:-FALSE}
 PORT=${PORT:-8000}
 WORKERS="${MIRAMEDIA_WEB_WORKERS:-1}"
 
-# One worker is the supported mode: each worker starts its own native torrent
-# session and its own login cache.
+# One worker is the supported mode: only one worker can run the native torrent
+# session, and each worker has its own login cache.
 echo "Starting with $WORKERS uvicorn worker(s)."
 if [ "$WORKERS" -gt 1 ]; then
     echo "WARNING: MIRAMEDIA_WEB_WORKERS=$WORKERS is not supported. Set it to 1."
