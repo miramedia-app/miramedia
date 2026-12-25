@@ -49,6 +49,21 @@ only path.
 
 </Callout>
 
+### Replace lost files
+
+By default, an episode with a file record is never searched again, also when the
+file is gone. **System → Settings → Torrents → Replace lost files** changes this
+for titles with continuous download:
+
+- **The file is not on the disk any more.** MiraMedia removes the record, and the
+  next search downloads the file again. The folder of the title must exist, so a
+  disk that is not mounted starts no downloads. If you delete files by hand to
+  get free space, keep this switch off, or skip the title.
+- **No file of a download matches after 5 import attempts.** MiraMedia blocks the
+  release, removes the download with its data, and sends the notification
+  `Release replaced`. The next search selects another release. A file that needs
+  your decision on the Imports page stays.
+
 Quality upgrades retain old files. Settings → Libraries lists these files and
 can delete them. **Prune** is a separate, off-by-default
 cleanup job that can remove eligible imported files after a grace period.

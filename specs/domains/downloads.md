@@ -385,6 +385,7 @@ The ladder is `uhd`, `fullhd`, `hd`, `sd`. With `[misc] quality_upgrades_codec_h
 | REQ-DL-197 | One run must count an episode upgrade in the limit of started downloads for the show. A missing episode must come before an upgrade. |
 | REQ-DL-198 | An HDR or codec upgrade must get a variant that no file of that quality has, for example `hdr-h265`. A file without a measured codec must count as HDR and as a new codec, so that it starts no HDR or codec upgrade. |
 | REQ-DL-199 | An upgrade search must run at most one time in 24 hours for each title. A change of the rule of the title must permit the next run to search again. |
+| REQ-DL-200 | With `[misc] replace_lost_files`, the import sweep must replace a finished download when each file without an import has the status `failed_no_match` after 5 attempts, and the title wants automatic downloads. It must block the release with the reason `import_failed`, remove the download with its data, keep the imported files, and send the notification "Release replaced". When the client does not remove the job, the download must stay. The option is off by default. |
 
 ### Screening
 
@@ -640,6 +641,7 @@ See [Configuration](../configuration.md) for the file format, environment variab
 | `[misc] quality_upgrades` | `false` | Global default for movie upgrades |
 | `[misc] episode_quality_upgrades` | `false` | Global default for episode upgrades |
 | `[misc] quality_upgrades_codec_hdr` | `false` | Also compare HDR and the codec at the same resolution |
+| `[misc] replace_lost_files` | `false` | Search again for lost files, and replace a download whose import finally failed |
 | `[misc] upgrade_until_quality` | not set | Global cutoff, as the name of a quality option |
 | `[misc] cleanup_after_import` | `true` | Removes the job and its data after a full import. The files of a completed Usenet job stay (REQ-DL-171). |
 | `[misc] import_sweep_interval_minutes` | `5` | Minutes between two import sweeps |
@@ -753,7 +755,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 - A paused SABnzbd job shows as downloading.
 - When several torrent clients are on, the application uses the first of qBittorrent, Transmission, and the native client.
 - The approval of a movie request starts one search, also when `[misc] continuous_download` is false. Only the value "off" on the movie stops it.
-- An episode with a file row is not searched again when its import failed or when its file is gone from the disk. A disk that is not connected must not start many downloads.
 - Not verified: torrents that have only a version 2 info-hash.
 
 ## Future direction
@@ -761,7 +762,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
-| FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |
 
 Open questions:
 

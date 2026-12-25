@@ -399,6 +399,7 @@ The Bazarr routes read only the file sizes from the table (`miramedia/subtitles/
 | REQ-LIB-102 | A write must not create an index row for a file that the server cannot read. |
 | REQ-LIB-103 | A write must reuse the index row that already has the same path. |
 | REQ-LIB-213 | The daily cleanup must delete the index rows of file rows that no longer exist. |
+| REQ-LIB-214 | With `[misc] replace_lost_files`, the automatic download must delete the rows of an episode or a movie, and search again, when no file is on the disk and each row is imported and has no linked download. The folder of the title must exist, so that a disk that is not mounted starts no download. Without the option, an episode with a file row must not be searched again. |
 
 ### Delete a title
 
@@ -698,6 +699,7 @@ See [Configuration](../configuration.md) for the load order.
 | `[misc] quality_upgrades` | `false` | The global movie quality upgrade setting. |
 | `[misc] episode_quality_upgrades` | `false` | The global episode quality upgrade setting. |
 | `[misc] quality_upgrades_codec_hdr` | `false` | Also upgrade HDR and the codec at the same resolution. |
+| `[misc] replace_lost_files` | `false` | Search again for lost files. |
 | `[misc] upgrade_until_quality` | Not set | The global upgrade cutoff. |
 | `[metadata] check_interval_hours` | `24` | The minimum age of the last check before a scheduled refresh. |
 | `[metadata] failure_backoff_hours` | `6` | The wait after a failed scheduled refresh. |
@@ -794,7 +796,6 @@ Local plans are working files. A row with the status Planned has a design and ap
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-LIB-04 | Add smart collections. A user saves a filter of 1 to 32 rules, and all rules must match. A user can have 50 collections. | Candidate | Design 313 and Plan 364 (local plans) |
-| FUT-LIB-05 | Search again for episodes with failed file rows or missing files. | Candidate | Plan 507 (local plan) |
 | FUT-LIB-08 | Split the show service into smaller modules. | Candidate | Plan 510 (local plan) |
 | FUT-LIB-09 | Use one import pipeline for shows and movies. | Candidate | Plan 511 (local plan) |
 | FUT-LIB-10 | Split the movie detail page into smaller components. | Candidate | Plan 501 (local plan) |

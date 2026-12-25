@@ -25,6 +25,7 @@ export interface MiscSettingsSchema {
   quality_upgrades?: boolean | null;
   episode_quality_upgrades?: boolean | null;
   quality_upgrades_codec_hdr?: boolean | null;
+  replace_lost_files?: boolean | null;
   upgrade_until_quality?: string | null;
   download_specials?: boolean | null;
   auto_download_interval_hours?: number | null;

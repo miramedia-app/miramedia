@@ -77,9 +77,10 @@ from miramedia.indexers.schemas import IndexerQueryResult, IndexerQueryResultId
 from miramedia.indexers.scoring import evaluate_indexer_query_results
 from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
+from miramedia.media_state import refresh_media_state
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
-from miramedia.movies.schemas import Movie, MovieId
+from miramedia.movies.schemas import Movie, MovieFile, MovieId
 from miramedia.notifications.service import NotificationService
 from miramedia.quality_upgrades import (
     Grade,
@@ -902,6 +903,29 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         except Exception:
             log.exception("Failed to mark torrent %s import failed", torrent_id)
 
+    async def _replace_failed_download(self, torrent: Torrent) -> None:
+        """Make room for another release when the import of this one finally failed."""
+        media = await self._get_media_of_torrent(self, torrent)
+        if media is None or not _wants_automatic_download(media):
+            return
+        if not await self.torrent_service.import_gave_up(torrent):
+            return
+        try:
+            await self.torrent_service.replace_failed_download(torrent)
+        except Exception:
+            log.exception("Could not replace the failed download %s", torrent.title)
+            return
+        log.warning("Blocked %s, because its import finally failed", torrent.title)
+        if self.notification_service:
+            await self.notification_service.send_notification_to_all_providers(
+                title="Release replaced",
+                message=(
+                    f"No file of {torrent.title!r} matches {media.name} ({media.year}). "
+                    "The release is blocked, and the next automatic download looks "
+                    "for another one."
+                ),
+            )
+
     async def import_all_torrents(self) -> None:
         """Iterate ready torrents and import each in a fresh bg session."""
         async with self._bg_service() as svc:
@@ -919,6 +943,8 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                 if imported_map.get(t.id, False):
                     continue
                 if not await self.torrent_service.is_due_for_retry(t):
+                    if MiraMediaConfig().misc.replace_lost_files:
+                        await self._replace_failed_download(t)
                     continue
                 # Preload filters media-less torrents; loop re-resolves per item.
                 media = await self._get_media_of_torrent(self, t)
@@ -1349,6 +1375,22 @@ async def _try_auto_download_media_id_impl(
             )
 
 
+def _is_lost(file: EpisodeFile | MovieFile) -> bool:
+    """Whether the row of a file that is not on the disk can go away.
+
+    A linked download can still import the file again.
+    """
+    return file.import_status == ImportOutcome.imported and file.torrent_id is None
+
+
+def _wants_automatic_download(media: Show | Movie) -> bool:
+    if media.skipped:
+        return False
+    if media.continuous_download is None:
+        return MiraMediaConfig().misc.continuous_download
+    return media.continuous_download
+
+
 def _show_view_for_season_scope(show: Show, season_numbers: Collection[int]) -> Show:
     """Immutable show view limited to some seasons (request fulfillment)."""
     if not season_numbers:
@@ -1434,6 +1476,11 @@ async def _auto_download_for_show_impl(
             )
             return
 
+        # A folder that is absent can mean that the disk is not mounted.
+        show_dir_exists = await asyncio.to_thread(
+            lambda: snap.get_root_show_directory(show).is_dir()
+        )
+        lost_file_ids: list[UUID] = []
         for season in show.seasons:
             if season.skipped:
                 continue
@@ -1461,8 +1508,14 @@ async def _auto_download_for_show_impl(
                     season_number=season.number,
                     season_files=season_files,
                 ):
-                    if episode.episode_files:
+                    lost = episode.episode_files
+                    if lost and not (
+                        show_dir_exists and config.misc.replace_lost_files
+                    ):
                         continue
+                    if any(not _is_lost(file) for file in lost):
+                        continue
+                    lost_file_ids += [file.id for file in lost]
                     missing_by_season.setdefault(season.number, []).append(
                         episode.number
                     )
@@ -1477,6 +1530,15 @@ async def _auto_download_for_show_impl(
                             best,
                             files,
                         )
+
+        if lost_file_ids:
+            log.info(
+                "Auto-download: %d file(s) of %s are lost; searching again",
+                len(lost_file_ids),
+                show.name,
+            )
+            await snap.show_repository.delete_episode_files(lost_file_ids)
+            await refresh_media_state(snap.show_repository.db, show_id=show.id)
 
     if not missing_by_season:
         log.debug("Auto-download: no missing episodes for %s", show.name)
@@ -1743,6 +1805,18 @@ async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> Non
                 fresh.name,
             )
             return
+
+        if not downloaded and config.misc.replace_lost_files:
+            lost = [file for file in movie_files if _is_lost(file)]
+            # A folder that is absent can mean that the disk is not mounted.
+            if lost and await asyncio.to_thread(
+                lambda: svc.get_movie_root_path(movie=fresh).is_dir()
+            ):
+                log.info("Auto-download: the file of %s is lost", fresh.name)
+                for file in lost:
+                    await svc.movie_repository.delete_movie_file(file.id)
+                await refresh_media_state(svc.movie_repository.db, movie_id=fresh.id)
+                movie_files = [file for file in movie_files if file not in lost]
 
         best: Grade | None = None
         if downloaded and rule is not None:

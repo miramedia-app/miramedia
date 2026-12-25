@@ -43,6 +43,9 @@ quality_upgrades = false
 episode_quality_upgrades = false
 # At the same resolution, also prefer HDR, and then H.265 or AV1.
 quality_upgrades_codec_hdr = false
+# Opt-in: search again when an imported file is not on the disk any more, and
+# block and replace a download when no file matches after 5 import attempts.
+replace_lost_files = false
 # upgrade_until_quality = "1080p (Full HD)"  # optional global cutoff name
 # Auto-download Season 0 specials. Off by default — when off, specials show as
 # "skipped" and are excluded from the auto-download sweep.

@@ -105,6 +105,9 @@ class BasicConfig(SettingsSection):
     episode_quality_upgrades: bool = False
     # Also upgrade to HDR and to H.265 or AV1 at the same resolution.
     quality_upgrades_codec_hdr: bool = False
+    # Opt-in: search again for a file that is lost, and replace a download whose
+    # import finally failed.
+    replace_lost_files: bool = False
     # Global upgrade-until cutoff (indexer quality option name). Null uses the
     # highest enabled quality option.
     upgrade_until_quality: str | None = None
