@@ -114,7 +114,9 @@ The section `[database]` in `config.toml` maps to `DbConfig` in `miramedia/datab
 | `MIRAMEDIA_TEST_DATABASE_URL` | Not set | Disposable database for the PostgreSQL tests |
 | `MIRAMEDIA_TEST_PG_CONTAINER` | Not set | Docker container of that database. The backup and restore test runs `pg_dump` and `pg_restore` in it. The test is skipped without the variable. |
 
-If a proxy such as PgBouncer in transaction mode sits in front of PostgreSQL, the code needs a change. asyncpg prepares statements, so the engine must then pass `statement_cache_size` 0. No setting exists for this.
+The request pool and the background pool turn off the plan compilation of PostgreSQL (`jit`). On a test library with 20,000 movies and 150,000 episodes, the compilation took 200 ms for each large statement: the filter "Watched" needed 1,450 ms with it and 35 ms without it. The same measurement showed no need for one more index.
+
+If a proxy such as PgBouncer in transaction mode sits in front of PostgreSQL, the code needs a change. asyncpg prepares statements, so the engine must then pass `statement_cache_size` 0. It must also leave out the start parameter `jit`, or the proxy must ignore it. No setting exists for this.
 
 ## Sessions and transactions
 
@@ -1726,4 +1728,3 @@ Gaps in the tests:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on index changes. | Candidate | Plans 334, 335, and 489 (local plans) |
