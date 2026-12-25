@@ -1,20 +1,12 @@
 import logging
 import typing
 from pathlib import Path
-from urllib.parse import urlparse
 
 import libtorrent
-import requests
 
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.torrents.fetch import (
-    _fetch_torrent_payload,
-    _guarded_fetch_torrent_bytes,
-    _redact_torrent_url,
-    follow_redirects_to_final_torrent_url,
-)
-from miramedia.torrents.paths import torrent_sidecar_under_root
+from miramedia.torrents.fetch import _guarded_fetch_torrent, _redact_torrent_url
 
 log = logging.getLogger(__name__)
 
@@ -78,43 +70,76 @@ class TorrentInspection(typing.NamedTuple):
     files: list[TorrentFile] | None
 
 
+class TorrentSource(typing.NamedTuple):
+    """What a client needs to add a torrent.
+
+    ``content`` holds the checked bytes of the ``.torrent`` file. A client gets
+    these bytes and never the URL, because a second download can reach another
+    address than the checked one. ``magnet`` is set when there is no file.
+    """
+
+    info_hash: str
+    content: bytes | None = None
+    magnet: str | None = None
+
+
+def _source_from_magnet(magnet: str) -> TorrentSource:
+    info_hash = str(libtorrent.parse_magnet_uri(magnet).info_hash).lower()
+    return TorrentSource(info_hash=info_hash, magnet=magnet)
+
+
+def load_torrent(indexer_result: IndexerQueryResult) -> TorrentSource:
+    """Read the torrent of a search result once, with the address checks."""
+    url = indexer_result.download_url
+    if url.startswith("magnet:"):
+        log.debug("Magnet URL: %s", _redact_torrent_url(url))
+        return _source_from_magnet(url)
+    try:
+        content = _guarded_fetch_torrent(
+            url, timeout=MiraMediaConfig().indexers.timeout_seconds
+        )
+    except Exception as exc:
+        log.error(  # noqa: TRY400 — exception text embeds credential URL
+            "Failed to download torrent file from %s (%s)",
+            _redact_torrent_url(url),
+            type(exc).__name__,
+        )
+        raise
+    if isinstance(content, str):
+        return _source_from_magnet(content)
+    parsed = _parse_torrent_bytes(content)
+    if parsed is None:
+        msg = "Failed to decode torrent file"
+        raise RuntimeError(msg)
+    return TorrentSource(info_hash=parsed[0], content=content)
+
+
 def inspect_torrent(indexer_result: IndexerQueryResult) -> TorrentInspection:
     """Return what we can know about a torrent without joining its swarm.
 
-    * Magnet link → hash extracted from ``xt=urn:btih:`` clause, ``files`` is
-      ``None`` (swarm metadata required).
-    * ``.torrent`` URL → fetches the payload once, returns both the
-      computed info-hash and the file list.
+    * Magnet link → the info-hash. ``files`` is ``None`` (swarm metadata required).
+    * ``.torrent`` URL → the info-hash and the file list.
     * Anything we can't reach → both fields ``None``.
 
     Callers use the hash to consult the deny-list before adding and the file
     list to reject zero-video releases.
     """
-    url = indexer_result.download_url
-    if url.startswith("magnet:"):
-        try:
-            info_hash = str(libtorrent.parse_magnet_uri(url).info_hash).lower()
-        except Exception:
-            log.debug(
-                "Could not parse magnet URI for %s",
-                indexer_result.title,
-                exc_info=True,
-            )
-            info_hash = None
-        return TorrentInspection(info_hash=info_hash, files=None)
-
-    content = _fetch_torrent_payload(url, indexer_result.title)
-    if content is None:
+    try:
+        source = load_torrent(indexer_result)
+    except Exception as exc:
+        log.debug(
+            "Could not inspect the torrent of %s (%s)",
+            indexer_result.title,
+            type(exc).__name__,
+        )
         return TorrentInspection(info_hash=None, files=None)
-
-    parsed = _parse_torrent_bytes(content)
-    if parsed is None:
-        log.debug("Could not bdecode .torrent payload", exc_info=False)
-        return TorrentInspection(info_hash=None, files=None)
-
-    info_hash, _name, raw_files = parsed
-    files = [TorrentFile(path=Path(fp), size=size) for fp, size in raw_files if fp]
-    return TorrentInspection(info_hash=info_hash, files=files or None)
+    parsed = _parse_torrent_bytes(source.content) if source.content else None
+    files = (
+        [TorrentFile(path=Path(fp), size=size) for fp, size in parsed[2] if fp]
+        if parsed
+        else None
+    )
+    return TorrentInspection(info_hash=source.info_hash, files=files or None)
 
 
 # Heuristic threshold for "this is actually a movie/episode, not a decoy".
@@ -183,75 +208,6 @@ SUSPICIOUS_FILE_SUFFIXES = frozenset(
 def suspicious_payload_files(files: list["TorrentFile"]) -> list["TorrentFile"]:
     """Return files with an executable or script suffix for log-only signals."""
     return [f for f in files if f.path.suffix.lower() in SUSPICIOUS_FILE_SUFFIXES]
-
-
-def get_torrent_hash(torrent: IndexerQueryResult) -> str:
-    """
-    Helper method to get the torrent hash from the torrent object.
-
-    :param torrent: The torrent object.
-    :return: The hash of the torrent.
-    """
-    torrent_filepath = torrent_sidecar_under_root(
-        MiraMediaConfig().misc.effective_completed_path, torrent.title
-    )
-    if torrent_filepath.exists():
-        log.warning("Torrent file already exists at: %s", torrent_filepath)
-
-    if torrent.download_url.startswith("magnet:"):
-        log.info("Parsing torrent with magnet URL: %s", torrent.title)
-        log.debug("Magnet URL: %s", _redact_torrent_url(torrent.download_url))
-        torrent_hash = str(libtorrent.parse_magnet_uri(torrent.download_url).info_hash)
-    else:
-        # downloading the torrent file
-        log.info("Downloading .torrent file of torrent: %s", torrent.title)
-        timeout = MiraMediaConfig().indexers.timeout_seconds
-        parsed = urlparse(torrent.download_url)
-        try:
-            if parsed.scheme in ("http", "https"):
-                torrent_content = _guarded_fetch_torrent_bytes(
-                    torrent.download_url,
-                    timeout=timeout,
-                )
-            else:
-                log.debug(
-                    "Invalid schema for URL %s",
-                    _redact_torrent_url(torrent.download_url),
-                )
-                final_url = follow_redirects_to_final_torrent_url(
-                    initial_url=torrent.download_url,
-                    session=requests.Session(),
-                    timeout=timeout,
-                )
-                if final_url.startswith("magnet:"):
-                    return str(libtorrent.parse_magnet_uri(final_url).info_hash)
-                torrent_content = _guarded_fetch_torrent_bytes(
-                    final_url,
-                    timeout=timeout,
-                )
-        except Exception as exc:
-            log.error(  # noqa: TRY400 — exception text embeds credential URL
-                "Failed to download torrent file from %s (%s)",
-                _redact_torrent_url(torrent.download_url),
-                type(exc).__name__,
-            )
-            raise
-
-        # saving the torrent file
-        torrent_filepath.write_bytes(torrent_content)
-
-        # parsing info hash
-        log.debug(
-            "parsing torrent file: %s",
-            _redact_torrent_url(torrent.download_url),
-        )
-        parsed = _parse_torrent_bytes(torrent_content)
-        if parsed is None:
-            msg = "Failed to decode torrent file"
-            raise RuntimeError(msg)
-        torrent_hash = parsed[0]
-
-    return torrent_hash
 
 
 def parse_magnet_or_torrent_file(

@@ -147,9 +147,9 @@ const pages = {
   ])),
   'set-indexers': tab('Indexers', () => cards([
     ['Indexer Settings', 'Shared settings applied to all indexer providers.', [g(N('Search result cache retention (days)', 7, 'Purges stale rows from the indexer query cache nightly. Lower values save database space; search re-fetches from indexers when needed.'), N('Timeout (seconds)', 60, 'HTTP timeout shared by Prowlarr, Jackett, and the native indexer.'))]],
-    ['Native Indexers', '', [g(N('Max Concurrent Searches', 5))], toggle('Native Indexers', true)],
-    ['Prowlarr', '', [g(T('URL'), T('API Key', '', '', { ph: 'unchanged' }))], toggle('Prowlarr')],
-    ['Jackett', '', [g(T('URL'), T('API Key', '', '', { ph: 'unchanged' }))], toggle('Jackett')],
+    ['Native Indexers', '', [g(N('Max Concurrent Searches', 5)), row('Torrent files on a private network', 'Permit torrent files from each private address that a site names. Turn this on only when you trust all sites, for example for a Torznab server on your network.')], toggle('Native Indexers', true)],
+    ['Prowlarr', '', [g(T('URL'), T('API Key', '', '', { ph: 'unchanged' })), row('Prowlarr on a private network', 'Permit torrent files from the Prowlarr address when it is private. Other private addresses stay blocked.', true)], toggle('Prowlarr')],
+    ['Jackett', '', [g(T('URL'), T('API Key', '', '', { ph: 'unchanged' })), row('Jackett on a private network', 'Permit torrent files from the Jackett address when it is private. Other private addresses stay blocked.', true)], toggle('Jackett')],
   ])),
   'set-scores': tab('Scores', () => cards(scoreCards()) + preview()),
   'set-subtitles': tab('Subtitles', () => cards([

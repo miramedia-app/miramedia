@@ -17502,6 +17502,17 @@
             ],
             "title": "Enabled"
           },
+          "allow_private_network": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Private Network"
+          },
           "api_key": {
             "anyOf": [
               {
@@ -19550,6 +19561,17 @@
             ],
             "title": "Enabled"
           },
+          "allow_private_network": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Private Network"
+          },
           "max_concurrent_searches": {
             "anyOf": [
               {
@@ -21054,6 +21076,17 @@
               }
             ],
             "title": "Enabled"
+          },
+          "allow_private_network": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Private Network"
           },
           "api_key": {
             "anyOf": [

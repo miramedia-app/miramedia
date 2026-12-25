@@ -193,7 +193,7 @@ The client stores resume data in `<[misc] torrent_directory>/.resume_data/<hash>
 | REQ-DL-019 | The native client must report `downloading` while libtorrent checks files, allocates space, or gets metadata. |
 | REQ-DL-020 | A removal with data must leave the file delete to libtorrent, and then poll every 0.25 seconds for up to 10 seconds to remove the empty save directories. When the libtorrent session does not have the torrent, the client removes only empty directories, and the files stay. |
 | REQ-DL-021 | The native client must never delete a directory tree that still contains files. |
-| REQ-DL-022 | A removal must also delete the resume file. A removal with data must also delete the file `<completed root>/<title>.torrent`. |
+| REQ-DL-022 | A removal must also delete the resume file. A removal with data must also delete the file `<completed root>/<title>.torrent` that an older version wrote. |
 | REQ-DL-023 | A save of resume data must wait at most 10 seconds for the libtorrent alerts. |
 | REQ-DL-024 | A shutdown must pause the session, wait 0.5 seconds, and save the resume data. |
 | REQ-DL-025 | At startup, the native client must drop resume data for a torrent that has no database row, or whose linked files are all imported. It must keep the downloaded files. |
@@ -293,6 +293,7 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 |---|---|
 | REQ-DL-061 | The service must return 409 when no target of the release is wanted. This is the case when all targets have a skip flag, when the title names no season, or when the season has none of the named episodes. An explicit episode target (REQ-DL-096) does not need a season in the title. |
 | REQ-DL-062 | The service must release the database session before it fetches a `.torrent` file and before it adds a release to a client. |
+| REQ-DL-187 | qBittorrent, Transmission, and the native client must get the checked file or a magnet link. They must never get the URL of a `.torrent` file. |
 | REQ-DL-063 | The service must check the blocked releases again with the info-hash that the client returned. It must remove the job when it is blocked and this attempt created it. |
 | REQ-DL-064 | The service must keep the existing `torrent` row when the info-hash is already known. |
 | REQ-DL-065 | The service must pause a new job before it creates the links, and resume it after the links are saved. It must not resume the job when the user paused it in the meantime. When the pause or the link step fails, it must remove the new job. It must keep the row when the client refuses the removal. |
@@ -697,7 +698,7 @@ These rules must stay true:
 
 - Every route needs a signed-in user. A regular user can read the list, the count, and one download. The other routes need a superuser.
 - An API token can use only the routes for a download and for an unblock. It needs the scope `downloads:write`. See [Auth](auth.md).
-- The fetch of a `.torrent` file (`miramedia/torrents/fetch.py`) accepts only `http` and `https` without user information. The code rejects a host that resolves to a private, site-local, or loopback address, and it connects only to the address that it checked. The code checks each redirect again, follows at most 5, and reads at most 32 MiB. See [Security](../security.md).
+- The fetch of a `.torrent` file (`miramedia/torrents/fetch.py`) accepts only `http` and `https` without user information. The code rejects a host that resolves to a private, shared (`100.64.0.0/10`), site-local, or loopback address, unless a switch `allow_private_network` permits it. It connects only to the address that it checked. The code checks each redirect again, follows at most 5, and reads at most 32 MiB. A redirect to a magnet link gives that magnet link. See [Security](../security.md).
 - `_redact_torrent_url` in `miramedia/torrents/fetch.py` keeps only the scheme, the host, and the port of a download URL for a log message. The search response has no download URL.
 - A title from an indexer is untrusted. `miramedia/torrents/paths.py` turns it into one path component before any file operation.
 - The manual map resolves each path and rejects a path outside the torrent directory.
@@ -745,8 +746,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 
 ### Defects in the download flow
 
-- The address check in `miramedia/torrents/fetch.py` blocks private addresses. Preflight then cannot read a `.torrent` URL that a local Prowlarr or Jackett serves. The add fails too. Each torrent client calls `get_torrent_hash` in `miramedia/torrents/inspection.py`, which uses the same check and raises `ValueError`. The API returns 500, and an automatic download ends its attempt. Magnet links are not affected.
-- A `.torrent` URL that redirects to a magnet link fails. `_guarded_fetch_torrent_bytes` in `miramedia/torrents/fetch.py` raises an error, and `get_torrent_hash` does not use the magnet link.
 - A wrong library name in a manual download uses up the token.
 - The search stream sends a chunk also when it cannot save it. A download of such a result returns 500, because `get_result` in `miramedia/indexers/repository.py` does not handle a missing row. The chunk code is `stream` in `miramedia/torrents/search_stream.py`.
 - `quality_override` in the body of `POST /api/v1/torrents/{torrent_id}/map` has no effect. The function is `map_torrent_files` in `miramedia/torrents/route_orchestration.py`.
@@ -766,7 +765,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 - The delete route ignores a `RuntimeError` from a client. The row then goes away while the job can still run. Another error, for example a refused delete of SABnzbd or a connection error, returns 500 and keeps the row.
 - The code default `localhost` for the SABnzbd host fails its own check, because it has no scheme.
 - The daily cleanup of empty directories does not protect a known torrent when the path of a torrent root contains a symbolic link. `prune_empty_dirs_under_roots` in `miramedia/torrents/paths.py` compares a path that is not resolved with a resolved path. The task can then remove the empty directory of a known torrent after 24 hours.
-- Each torrent client can leave the file `<title>.torrent` in the completed root. Only the native client removes it.
 - The startup cleanup of rows without links does not remove the job from the client.
 - `torrent.screened` has no listener in `web/src/`. The dashboard shows no message. The screening notification also does not go to the in-app list, because `_announce_screened` in `miramedia/torrents/screening.py` calls the manager for external providers directly.
 - `check_connections` in `miramedia/torrents/manager.py` has no caller.

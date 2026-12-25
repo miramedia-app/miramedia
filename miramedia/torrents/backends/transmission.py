@@ -10,7 +10,7 @@ from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
 )
-from miramedia.torrents.inspection import get_torrent_hash
+from miramedia.torrents.inspection import load_torrent
 from miramedia.torrents.paths import (
     torrent_dir_under_root,
     torrent_title_path_component,
@@ -63,7 +63,8 @@ class TransmissionDownloadClient(AbstractDownloadClient):
         :return: The torrent object with calculated hash and initial status.
         """
         torrent_title_path_component(indexer_result.title)
-        torrent_hash = get_torrent_hash(torrent=indexer_result)
+        source = load_torrent(indexer_result)
+        torrent_hash = source.info_hash
         download_dir = torrent_dir_under_root(
             MiraMediaConfig().misc.effective_completed_path, indexer_result.title
         )
@@ -73,7 +74,7 @@ class TransmissionDownloadClient(AbstractDownloadClient):
                 self._client.get_torrent(torrent_hash)
             except KeyError:
                 self._client.add_torrent(
-                    torrent=str(indexer_result.download_url),
+                    torrent=source.content or source.magnet or "",
                     download_dir=str(download_dir),
                 )
 

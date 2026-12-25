@@ -8,6 +8,28 @@ import { SecretInput } from "@/components/ui/secret-input";
 import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 
+function PrivateNetworkSwitch({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="space-y-1">
+        <p className="text-sm font-medium">{label}</p>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+      <Switch aria-label={label} checked={checked} onCheckedChange={onChange} />
+    </div>
+  );
+}
+
 export function IndexersTab({
   indexers,
   setIndexersPath,
@@ -97,16 +119,23 @@ export function IndexersTab({
                 />
               </div>
             </div>
+            <PrivateNetworkSwitch
+              label="Torrent files on a private network"
+              hint="Permit torrent files from each private address that a site names. Turn this on only when you trust all sites, for example for a Torznab server on your network."
+              checked={Boolean(native.allow_private_network)}
+              onChange={(v) => setIndexersPath(["native", "allow_private_network"], v)}
+            />
           </CardContent>
         </Card>
 
         {(["prowlarr", "jackett"] as const).map((provider) => {
           const cfg = (ind[provider] as AnyObj | undefined) ?? {};
+          const name = provider === "prowlarr" ? "Prowlarr" : "Jackett";
           return (
             <Card key={provider}>
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <CardTitle>{provider === "prowlarr" ? "Prowlarr" : "Jackett"}</CardTitle>
+                  <CardTitle>{name}</CardTitle>
                   <Switch
                     checked={Boolean(cfg.enabled)}
                     onCheckedChange={(v) => setIndexersPath([provider, "enabled"], v)}
@@ -130,6 +159,12 @@ export function IndexersTab({
                     />
                   </div>
                 </div>
+                <PrivateNetworkSwitch
+                  label={`${name} on a private network`}
+                  hint={`Permit torrent files from the ${name} address when it is private. Other private addresses stay blocked.`}
+                  checked={Boolean(cfg.allow_private_network)}
+                  onChange={(v) => setIndexersPath([provider, "allow_private_network"], v)}
+                />
               </CardContent>
             </Card>
           );

@@ -16,7 +16,7 @@ from miramedia.indexers.config import TorznabSiteConfig
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.service import IndexerService
 from miramedia.indexers.sites.torznab_site import TorznabSite
-from miramedia.torrents.inspection import get_torrent_hash
+from miramedia.torrents.inspection import load_torrent
 
 _FAKE_KEY = "FAKEKEY123"
 _TORZNAB_ORIGIN = "http://torznab.example:9117"
@@ -332,7 +332,7 @@ async def test_indexer_service_search_failure_logs_redact_credential(
     assert "ConnectionError" in caplog.text
 
 
-def test_get_torrent_hash_download_failure_logs_redact_credential(
+def test_load_torrent_download_failure_logs_redact_credential(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -356,7 +356,7 @@ def test_get_torrent_hash_download_failure_logs_redact_credential(
         ),
     )
     monkeypatch.setattr(
-        "miramedia.torrents.inspection._guarded_fetch_torrent_bytes",
+        "miramedia.torrents.inspection._guarded_fetch_torrent",
         lambda *_a, **_k: (_ for _ in ()).throw(
             requests.exceptions.HTTPError(f"404 Client Error for url: {download_url}")
         ),
@@ -364,7 +364,7 @@ def test_get_torrent_hash_download_failure_logs_redact_credential(
 
     with caplog.at_level(logging.ERROR, logger="miramedia.torrents.inspection"):
         with pytest.raises(requests.exceptions.HTTPError):
-            get_torrent_hash(_indexer_result(download_url))
+            load_torrent(_indexer_result(download_url))
 
     _assert_logs_safe(caplog.text)
     assert "http://tracker.example/" in caplog.text

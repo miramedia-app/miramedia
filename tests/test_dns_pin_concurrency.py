@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from miramedia.torrents.fetch import _dns_pin, _guarded_fetch_torrent_bytes
+from miramedia.torrents.fetch import _dns_pin, _guarded_fetch_torrent
 
 _HOST_A = "host-a.pin.test"
 _HOST_B = "host-b.pin.test"
@@ -129,7 +129,7 @@ def test_download_connects_to_the_checked_address(
     monkeypatch.setattr(_socket, "getaddrinfo", rebinding_dns)
 
     with pytest.raises(OSError, match=r"."):
-        _guarded_fetch_torrent_bytes(url, timeout=1)
+        _guarded_fetch_torrent(url, timeout=1)
 
     assert connections == [_IP_A]
 
@@ -146,7 +146,7 @@ def test_download_checks_the_host_that_the_client_connects_to(
     monkeypatch.setattr(_socket, "getaddrinfo", public_dns)
 
     with pytest.raises(ValueError, match="Blocked resolved address"):
-        _guarded_fetch_torrent_bytes(
+        _guarded_fetch_torrent(
             "http://127.0.0.1\\.tracker.example/a.torrent", timeout=1
         )
 

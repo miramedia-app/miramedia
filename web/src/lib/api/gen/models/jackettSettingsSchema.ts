@@ -7,6 +7,7 @@
 
 export interface JackettSettingsSchema {
   enabled?: boolean | null;
+  allow_private_network?: boolean | null;
   api_key?: string | null;
   url?: string | null;
   indexers?: string[] | null;

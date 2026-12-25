@@ -15,7 +15,7 @@ from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
 )
-from miramedia.torrents.inspection import get_torrent_hash
+from miramedia.torrents.inspection import load_torrent
 from miramedia.torrents.paths import (
     _application_control_dir_paths,
     _configured_torrent_roots,
@@ -390,29 +390,16 @@ class NativeDownloadClient(AbstractDownloadClient):
         self, indexer_result: IndexerQueryResult
     ) -> TorrentClientAddResult:
         initial_path, _completed_path = self._resolve_paths(indexer_result.title)
-        torrent_hash = get_torrent_hash(torrent=indexer_result)
-        save_path = str(initial_path)
+        source = load_torrent(indexer_result)
+        torrent_hash = source.info_hash
         initial_path.mkdir(parents=True, exist_ok=True)
 
-        params = libtorrent.add_torrent_params()
-        params.save_path = save_path
-
-        if indexer_result.download_url.startswith("magnet:"):
-            params = libtorrent.parse_magnet_uri(indexer_result.download_url)
-            params.save_path = save_path
+        if source.content is not None:
+            params = libtorrent.add_torrent_params()
+            params.ti = libtorrent.torrent_info(libtorrent.bdecode(source.content))
         else:
-            # For .torrent file URLs, the file should already be downloaded by get_torrent_hash
-            torrent_file_path = torrent_sidecar_under_root(
-                MiraMediaConfig().misc.effective_completed_path,
-                indexer_result.title,
-            )
-            if torrent_file_path.exists():
-                info = libtorrent.torrent_info(str(torrent_file_path))
-                params.ti = info
-            else:
-                # Fall back to magnet-style add using the URL
-                params = libtorrent.parse_magnet_uri(indexer_result.download_url)
-                params.save_path = save_path
+            params = libtorrent.parse_magnet_uri(source.magnet)
+        params.save_path = str(initial_path)
 
         # Disable auto-management so libtorrent doesn't override our pause/resume
         params.flags &= ~libtorrent.torrent_flags.auto_managed
@@ -521,12 +508,7 @@ class NativeDownloadClient(AbstractDownloadClient):
         log.info("Removed emptied incomplete dir %s", source)
 
     def _remove_sidecar_file(self, torrent: Torrent) -> None:
-        """Delete the ``<completed>/<title>.torrent`` sidecar written at add time.
-
-        Left behind it accumulates one stray file per download in the completed
-        root, and a later re-download of the same title would be added from the
-        stale copy instead of the freshly fetched one.
-        """
+        """Delete the ``<completed>/<title>.torrent`` file of an older version."""
         cfg = MiraMediaConfig().misc
         try:
             sidecar = torrent_sidecar_under_root(

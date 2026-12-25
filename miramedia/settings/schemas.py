@@ -218,12 +218,14 @@ class TorrentSettingsSchema(SettingsSectionSchema):
 # --- Indexers ---
 class ProwlarrSettingsSchema(SettingsSectionSchema):
     enabled: bool | None = None
+    allow_private_network: bool | None = None
     api_key: str | None = None
     url: str | None = None
 
 
 class JackettSettingsSchema(SettingsSectionSchema):
     enabled: bool | None = None
+    allow_private_network: bool | None = None
     api_key: str | None = None
     url: str | None = None
     indexers: list[str] | None = None
@@ -242,6 +244,7 @@ class TorznabSiteSettingsSchema(SettingsSectionSchema):
 
 class NativeIndexerSettingsSchema(SettingsSectionSchema):
     enabled: bool | None = None
+    allow_private_network: bool | None = None
     max_concurrent_searches: int | None = None
     custom_torznab_sites: list[TorznabSiteSettingsSchema] | None = None
     disabled_sites: list[str] | None = None

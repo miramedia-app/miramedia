@@ -8,6 +8,7 @@ import type { TorznabSiteSettingsSchema } from './torznabSiteSettingsSchema';
 
 export interface NativeIndexerSettingsSchema {
   enabled?: boolean | null;
+  allow_private_network?: boolean | null;
   max_concurrent_searches?: number | null;
   custom_torznab_sites?: TorznabSiteSettingsSchema[] | null;
   disabled_sites?: string[] | null;

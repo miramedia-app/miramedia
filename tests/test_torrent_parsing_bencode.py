@@ -196,8 +196,8 @@ class TestInspectTorrentIntegration:
         from miramedia.indexers.schemas import IndexerQueryResult
 
         monkeypatch.setattr(
-            "miramedia.torrents.inspection._fetch_torrent_payload",
-            lambda *_args: MULTI_TORRENT_BYTES,
+            "miramedia.torrents.inspection._guarded_fetch_torrent",
+            lambda *_args, **_kwargs: MULTI_TORRENT_BYTES,
         )
 
         result_obj = IndexerQueryResult(
@@ -227,8 +227,8 @@ class TestInspectTorrentIntegration:
         from miramedia.indexers.schemas import IndexerQueryResult
 
         monkeypatch.setattr(
-            "miramedia.torrents.inspection._fetch_torrent_payload",
-            lambda *_args: b"garbage",
+            "miramedia.torrents.inspection._guarded_fetch_torrent",
+            lambda *_args, **_kwargs: b"garbage",
         )
 
         result_obj = IndexerQueryResult(
