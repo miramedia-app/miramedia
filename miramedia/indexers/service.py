@@ -223,7 +223,7 @@ class IndexerService:
                     len(indexer_results or []),
                     query,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 self._record_indexer_failure(name)
                 log.error(  # noqa: TRY400 — exception text may embed credentials
                     "Indexer %s failed for query '%s' (%s)",
@@ -272,7 +272,7 @@ class IndexerService:
                         name,
                     )
                 self._record_indexer_success(name)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 self._record_indexer_failure(name)
                 log.error(  # noqa: TRY400 — exception text may embed credentials
                     "Indexer %s failed for movie search '%s' (%s)",
@@ -330,7 +330,7 @@ class IndexerService:
                         name,
                     )
                 self._record_indexer_success(name)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 self._record_indexer_failure(name)
                 log.error(  # noqa: TRY400 — exception text may embed credentials
                     "Indexer %s failed for season search '%s' (%s)",
@@ -392,7 +392,7 @@ class IndexerService:
                         name,
                     )
                 self._record_indexer_success(name)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 self._record_indexer_failure(name)
                 log.error(  # noqa: TRY400 — exception text may embed credentials
                     "Indexer %s failed for episode search '%s' (%s)",

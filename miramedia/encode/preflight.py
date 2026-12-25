@@ -223,7 +223,7 @@ async def _evaluate_file(
         return _plain_item(kind, file_id, "source_missing")
     try:
         info = await analyze_async(source)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning("Encode preview probe failed (%s)", type(exc).__name__)
         return _plain_item(
             kind,

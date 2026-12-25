@@ -13,7 +13,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 <Callout type="info">
 
-The default `:latest` image is slim and ships a libtorrent client but **no**
+The default image is slim and ships a libtorrent client but **no**
 Chromium. The in-process Cloudflare `native` solver needs Chromium + Xvfb, which
 are bundled only in the **`-cf`** variant — a separate repository,
 `ghcr.io/miramedia-app/miramedia-cf:<version>` — so pull that if
@@ -32,7 +32,7 @@ The default `docker-compose.yaml` defines two services:
 
 | Service | Container            | Image                                    | Purpose                                   |
 | ------- | -------------------- | ---------------------------------------- | ----------------------------------------- |
-| `api`   | `miramedia`          | `ghcr.io/miramedia-app/miramedia:latest` | API + web UI + scheduler (single process) |
+| `api`   | `miramedia`          | `ghcr.io/miramedia-app/miramedia`        | API + web UI + scheduler (single process) |
 | `db`    | `miramedia-postgres` | `postgres:17-alpine`                     | PostgreSQL database                       |
 
 The `api` service serves both the REST API and the static frontend on
@@ -120,8 +120,8 @@ The compose file bind-mounts:
 - `./images/` → `/app/images/` — poster / metadata image cache, kept out of
   the media tree.
 
-Apply updates on the host with `docker compose pull && docker compose up -d`
-(see [Updates](../configuration/updates)). Make a
+Apply updates on the host: set `MIRAMEDIA_VERSION` in the file `.env`, then run
+`docker compose pull && docker compose up -d` (see [Updates](../configuration/updates)). Make a
 [backup](../advanced-features/backup-and-restore) first.
 
 Hard-linking only works within a single filesystem. Keep your downloads and
@@ -155,7 +155,17 @@ Images are published to GitHub Container Registry:
   both repos.
 
 Images are built only on tagged releases, so there is no rolling
-branch/PR tag — pin a version if you don't want `latest` to move under you.
+branch/PR tag. The compose file of a release names the version of that release.
+Set `MIRAMEDIA_VERSION` in the file `.env` to use a different one.
+
+Each release after 1.2.0 has a signature that names the workflow that built it,
+and a list of the packages in the image. To check the signature with the
+[GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify oci://ghcr.io/miramedia-app/miramedia:1.3.0 \
+  --repo miramedia-app/miramedia
+```
 
 <Callout type="info">
 

@@ -216,7 +216,7 @@ class EventBus:
                     sub_id,
                     event.type,
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 dead.append(sub_id)
         if dead:
             # Reap subscribers whose queue raised something unexpected.
@@ -399,18 +399,18 @@ class EventBus:
                         signal.deactivate()
                         try:
                             conn.remove_termination_listener(signal)
-                        except Exception:  # noqa: S110 — best-effort cleanup, non-fatal
+                        except Exception:  # noqa: BLE001, S110
                             pass
                     if conn is not None and on_notify is not None:
                         try:
                             await conn.remove_listener(channel, on_notify)
-                        except Exception:  # noqa: S110 — best-effort cleanup, non-fatal
+                        except Exception:  # noqa: BLE001, S110
                             pass
                 finally:
                     if conn is not None:
                         try:
                             await conn.close()
-                        except Exception:  # noqa: S110 — best-effort cleanup, non-fatal
+                        except Exception:  # noqa: BLE001, S110
                             pass
 
 

@@ -157,7 +157,7 @@ class Prowlarr(GenericIndexer, TorznabMixin):
             for name, future in futures:
                 try:
                     raw_results.extend(future.result())
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     failed += 1
                     log.warning(
                         "Prowlarr indexer %s failed (%s)", name, type(exc).__name__

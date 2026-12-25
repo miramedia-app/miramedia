@@ -50,10 +50,7 @@ def build_envelope(
     when: datetime | None = None,
 ) -> WebhookEnvelope:
     ts = when or datetime.now(UTC)
-    if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=UTC)
-    else:
-        ts = ts.astimezone(UTC)
+    ts = ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
     # Millisecond Zulu form for stable examples/tests.
     time_str = ts.strftime("%Y-%m-%dT%H:%M:%S.") + f"{ts.microsecond // 1000:03d}Z"
     return WebhookEnvelope(

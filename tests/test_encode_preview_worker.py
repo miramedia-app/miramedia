@@ -359,7 +359,7 @@ def test_on_item_fence_loss_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     async def run_preflight(*_a, on_item=None, **_k):
         if on_item is not None:
             await on_item(_item())
-        raise PreviewFenceLostError()
+        raise PreviewFenceLostError
 
     monkeypatch.setattr(
         "miramedia.encode.preview_worker.run_preflight",

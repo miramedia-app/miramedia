@@ -29,7 +29,7 @@ async def jellyfin_viewing_state_dry_run() -> None:
             try:
                 await poll()
                 await db.commit()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 await db.rollback()
                 # exc_info would write the raw text of each chained exception.
                 log.error(  # noqa: TRY400

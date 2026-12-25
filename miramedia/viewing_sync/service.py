@@ -293,7 +293,7 @@ class ViewingSyncService:
             error_redacted = redact_secret_text(str(exc), api_key=secret)
             viewing_metric_inc("viewing_sync_poll_errors")
             log.warning("viewing_sync_poll_error", extra={"reason": error_redacted})
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             await self.db.rollback()
             metrics.errors += 1
             error_redacted = f"Unexpected error: {type(exc).__name__}"
@@ -562,7 +562,7 @@ class ViewingSyncService:
                     completed=completed,
                     played_at=proposal.remote_at,
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 await self.db.rollback()
                 metrics.apply_errors += 1
                 failed_users.add(proposal.connector_user_id)
@@ -594,7 +594,7 @@ class ViewingSyncService:
                 metrics.pushed += await asyncio.to_thread(
                     _send, cfg, external_user, plays, catalog
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 # The cursor stays, so the next run sends these plays again.
                 metrics.push_errors += 1
                 if not isinstance(exc, JellyfinError):
@@ -633,7 +633,7 @@ class ViewingSyncService:
                         since=user_cursors.get(jellyfin_user_id),
                         series_ids=series_ids,
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     # One user must not stop the others.
                     result.users_fetch_failed += 1
                     viewing_metric_inc("viewing_sync_user_fetch_errors")
@@ -667,7 +667,7 @@ class ViewingSyncService:
             try:
                 with trakt.TraktClient(client_id, token) as client:
                     events = trakt.read_events(client, user, user_cursors.get(user))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 # One user must not stop the others.
                 result.users_fetch_failed += 1
                 viewing_metric_inc("viewing_sync_user_fetch_errors")

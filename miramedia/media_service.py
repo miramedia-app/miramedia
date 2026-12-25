@@ -473,7 +473,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         async def _resolve(copy: MetaDataProviderSearchResult) -> None:
             try:
                 provider = _metadata_provider_for(copy.metadata_provider)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 return
             imdb = await asyncio.to_thread(
                 self._provider_imdb_lookup, provider, copy.external_id
@@ -982,7 +982,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                 log.info(
                     "Skipping %s in this sweep: its files are in use", torrent_title
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 self._log_import_all_failure(torrent_title, media, exc)
                 await self._mark_torrent_import_failed(
                     torrent_id, "Import raised; see logs."
@@ -1018,7 +1018,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         with forced_metadata_refresh():
             try:
                 provider = _metadata_provider_for(media.metadata_provider)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 provider = None
 
             if provider is not None:
@@ -1042,7 +1042,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                     results = await asyncio.to_thread(
                         self._search_provider, p, media.name
                     )
-                except Exception:  # noqa: S112
+                except Exception:  # noqa: BLE001, S112
                     continue
                 for result in results:
                     if result.name.lower().strip() != target_name:
@@ -1399,7 +1399,7 @@ def _show_view_for_season_scope(show: Show, season_numbers: Collection[int]) -> 
     return show.model_copy(update={"seasons": seasons})
 
 
-async def _auto_download_for_show_impl(
+async def _auto_download_for_show_impl(  # noqa: C901
     show: Show, max_downloads: int, *, season_numbers: Collection[int] = ()
 ) -> None:
     """Self-contained auto-download for a single show."""

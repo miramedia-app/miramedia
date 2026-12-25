@@ -1,8 +1,28 @@
+import os
 import shutil
 from logging import Logger
 from pathlib import Path
 
 from miramedia.config import MiraMediaConfig
+
+
+def _warn_about_other_directories(config: MiraMediaConfig, log: Logger) -> None:
+    """Name each other directory that the app cannot use.
+
+    The start continues, and a missing directory is not created: the disk of one
+    library can be away, and a new folder would hide that.
+    """
+    misc = config.misc
+    libraries = [*misc.show_libraries, *misc.movie_libraries]
+    directories = [misc.torrent_directory, *(Path(item.path) for item in libraries)]
+    incomplete = Path(misc.incomplete_torrent_path or misc.torrent_directory)
+    if incomplete.exists():  # The download client creates it.
+        directories.append(incomplete)
+    for directory in dict.fromkeys(directories):
+        if not directory.is_dir():
+            log.warning("The directory %s does not exist", directory)
+        elif not os.access(directory, os.W_OK | os.X_OK):
+            log.warning("The app cannot write to the directory %s", directory)
 
 
 def run_filesystem_checks(config: MiraMediaConfig, log: Logger) -> None:
@@ -12,6 +32,7 @@ def run_filesystem_checks(config: MiraMediaConfig, log: Logger) -> None:
     config.misc.torrent_directory.mkdir(parents=True, exist_ok=True)
     config.misc.effective_completed_path.mkdir(parents=True, exist_ok=True)
     config.misc.image_directory.mkdir(parents=True, exist_ok=True)
+    _warn_about_other_directories(config, log)
     log.info("Conducting filesystem tests...")
     test_dir = config.misc.show_directory / Path(".miramedia_test_dir")
     test_dir.mkdir(parents=True, exist_ok=True)

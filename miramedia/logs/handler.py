@@ -56,7 +56,7 @@ def _get_sync_session_maker() -> sessionmaker[Session] | None:
         _sync_session_maker = sessionmaker(
             _sync_engine, autocommit=False, autoflush=False
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     else:
         return _sync_session_maker
@@ -126,7 +126,7 @@ class DatabaseLogHandler(logging.Handler):
                 # thread, and never call handleError here: a storm would turn
                 # into a stderr storm. The flush loop surfaces the drop count.
                 self._dropped += 1
-        except Exception:
+        except Exception:  # noqa: BLE001
             self.handleError(record)
 
     def _flush_loop(self) -> None:
@@ -160,7 +160,7 @@ class DatabaseLogHandler(logging.Handler):
                 _write(session_maker, batch)
             except _RECORD_ERRORS:
                 rejected = self._write_one_by_one(session_maker, batch)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # One warning per outage: this logger also feeds this handler.
             if not self._outage:
                 self._outage = True

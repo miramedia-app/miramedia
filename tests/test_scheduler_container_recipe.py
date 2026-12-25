@@ -267,9 +267,11 @@ def _install_startup_stubs(
 
 def _scrub_browser_env(env: dict[str, str]) -> None:
     for key in list(env):
-        if key in ("DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "DBUS_SESSION_BUS_PID"):
-            env.pop(key, None)
-        elif key.startswith("DBUS_"):
+        if key in (
+            "DISPLAY",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "DBUS_SESSION_BUS_PID",
+        ) or key.startswith("DBUS_"):
             env.pop(key, None)
 
 
@@ -656,8 +658,19 @@ def _sigterm_probe_main() -> int:
         for p in patches:
             p.start()
         try:
+            loop = asyncio.get_running_loop()
+            ready = asyncio.Event()
+            add_handler = loop.add_signal_handler
+
+            def track_add(sig: int, *args: object) -> None:
+                add_handler(sig, *args)
+                if sig == signal.SIGTERM:
+                    ready.set()
+
+            loop.add_signal_handler = track_add  # type: ignore[method-assign]
             task = asyncio.create_task(entrypoint._run())
-            await asyncio.sleep(0.05)
+            # Without the handler, the signal stops the complete test run.
+            await asyncio.wait_for(ready.wait(), timeout=30)
             os.kill(os.getpid(), signal.SIGTERM)
             return await asyncio.wait_for(task, timeout=10.0)
         finally:

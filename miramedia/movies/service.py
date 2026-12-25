@@ -326,7 +326,7 @@ class MovieService(MediaService[Movie, MovieId]):
                     metadata_provider.download_movie_poster_image, movie=saved_movie
                 )
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning(
                 "Failed to download poster for movie: %s",
                 saved_movie.name,
@@ -1078,7 +1078,7 @@ class MovieService(MediaService[Movie, MovieId]):
                     downloaded,
                     movie_id,
                 )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.exception("Subtitle search failed for movie %s after import", movie_id)
 
     async def _trigger_bazarr_notify_for_movie(
@@ -1097,7 +1097,7 @@ class MovieService(MediaService[Movie, MovieId]):
             await subtitle_service.notify_bazarr_movie_imported(
                 self.movie_repository.db, movie_file_id, movie_id
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.exception(
                 "Bazarr notify failed for movie file %s after import",
                 movie_file_id,
@@ -1291,7 +1291,7 @@ class MovieService(MediaService[Movie, MovieId]):
                         "Cleaned up torrent %s after successful import",
                         torrent.title,
                     )
-                except Exception:
+                except Exception:  # noqa: BLE001
                     log.exception(
                         "Failed to clean up torrent %s after import",
                         torrent.title,
@@ -1363,7 +1363,7 @@ class MovieService(MediaService[Movie, MovieId]):
         for mf in existing_files:
             try:
                 path = await self.resolve_movie_file_path(mf)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 path = None
             if path is None:
                 continue
@@ -1480,7 +1480,7 @@ class MovieService(MediaService[Movie, MovieId]):
                         movie=updated_movie,
                     )
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 log.warning(
                     "Failed to download poster for movie: %s",
                     updated_movie.name,

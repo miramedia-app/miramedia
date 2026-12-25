@@ -18,7 +18,7 @@ Each spec owns the full text of its own future items. This file only groups them
 | FUT-ROAD-05 | Discovery, collections, and personal views | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) |
 | FUT-ROAD-08 | Encode | [FUT-ENC-03](domains/encode.md#future-direction) |
 | FUT-ROAD-09 | Maintenance and speed | [FUT-FE-05](frontend.md#future-direction), [FUT-FE-06](frontend.md#future-direction), [FUT-FE-07](frontend.md#future-direction), [FUT-SUB-01](domains/subtitles.md#future-direction) |
-| FUT-ROAD-10 | Release process | [FUT-ARCH-02](architecture.md#future-direction), [FUT-ARCH-03](architecture.md#future-direction), [FUT-PROD-07](product.md#future-direction), [FUT-QA-02](quality-and-release.md#future-direction), [FUT-QA-03](quality-and-release.md#future-direction), [FUT-QA-04](quality-and-release.md#future-direction), [FUT-QA-05](quality-and-release.md#future-direction), [FUT-QA-06](quality-and-release.md#future-direction), [FUT-QA-07](quality-and-release.md#future-direction), [FUT-SEC-18](security.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction) |
+| FUT-ROAD-10 | Release process | [FUT-ARCH-02](architecture.md#future-direction), [FUT-PROD-07](product.md#future-direction), [FUT-QA-02](quality-and-release.md#future-direction), [FUT-QA-07](quality-and-release.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction) |
 
 ## Known gaps
 

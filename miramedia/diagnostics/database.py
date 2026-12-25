@@ -111,7 +111,7 @@ def _pool_int(pool: object, method: str) -> int | None:
         return None
     try:
         return _as_int(fn())
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 

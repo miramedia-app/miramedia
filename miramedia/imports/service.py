@@ -214,7 +214,7 @@ class ImportsService:
             return None
         try:
             files = [ImportFileDetail.model_validate(f) for f in (h.files or [])]
-        except Exception:
+        except Exception:  # noqa: BLE001
             files = []
         progress = ImportProgress(
             total=h.files_total,

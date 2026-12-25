@@ -170,8 +170,9 @@ NAS, disable the bypass with `enabled = false` under `[cloudflare]`.
 
 ## Applying updates
 
-MiraMedia detects new releases in-app but applies them on the host. From the
-compose directory on the NAS:
+MiraMedia detects new releases in-app but applies them on the host. Set the new
+version in the file `.env` (`MIRAMEDIA_VERSION=1.3.0`). Then, from the compose
+directory on the NAS:
 
 ```bash
 docker compose pull && docker compose up -d

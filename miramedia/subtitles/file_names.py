@@ -50,13 +50,13 @@ def normalize_language(value: str) -> str | None:
         try:
             language = parse(code)
             break
-        except Exception:  # noqa: S112 - babelfish has a different error for each converter
+        except Exception:  # noqa: BLE001, S112
             continue
     if language is None:
         return None
     try:
         short = language.alpha2
-    except Exception:
+    except Exception:  # noqa: BLE001
         short = language.alpha3
     if not region:
         return short

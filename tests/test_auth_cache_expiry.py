@@ -21,7 +21,7 @@ from miramedia.auth.users import (
 )
 from tests.fakes.auth import MemoryUserDatabase
 
-_TEST_SECRET = "test-jwt-cache-secret"
+_TEST_SECRET = "test-jwt-cache-secret-of-32-bytes-or-more"
 
 
 def _make_user() -> User:

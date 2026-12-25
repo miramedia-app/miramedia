@@ -122,7 +122,7 @@ def close_http_client() -> None:
         if info.currsize > 0:
             _get_http_client().close()
             _get_http_client.cache_clear()
-    except Exception:  # noqa: S110 — best-effort, non-fatal shutdown cleanup
+    except Exception:  # noqa: BLE001, S110
         pass
 
 
@@ -318,7 +318,7 @@ class BaseSite(ABC):
                             deadline=mirror_deadline,
                         ),
                     )
-            except Exception as exc:  # record error and try the next mirror
+            except Exception as exc:  # record error and try the next mirror  # noqa: BLE001
                 last_exc = exc
                 log.debug("%s: mirror %s failed: %s", self.name, origin, exc)
                 self._mirror_failed(origin)
@@ -499,7 +499,7 @@ class BaseSite(ABC):
 
         try:
             response = session.get(url, headers=headers, timeout=timeout)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning(
                 "curl_cffi request failed for %s (%s)", safe_url, type(exc).__name__
             )

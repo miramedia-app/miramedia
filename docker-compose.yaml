@@ -20,13 +20,15 @@ services:
   # (see scripts/startup.sh).
   api:
     container_name: miramedia
-    # Pin to a specific version (e.g. ":1.2.0") for stable updates instead of ":latest"
-    # ":latest" is the slim image (no bundled Chromium). To use the Cloudflare
+    # The version of this file. To update, set MIRAMEDIA_VERSION in the file
+    # `.env`, then run `docker compose pull && docker compose up -d`. The value
+    # `latest` follows each release.
+    # This is the slim image (no bundled Chromium). To use the Cloudflare
     # native solver ([cloudflare] enabled = true, solver = "native"), switch to
     # the chromium variant, a separate repo with version tags only (no
-    # ":latest"): ghcr.io/miramedia-app/miramedia-cf:<version>. External
+    # `latest`): ghcr.io/miramedia-app/miramedia-cf. External
     # solvers (byparr/flaresolverr/remote/browser_run/firecrawl) run on slim.
-    image: ghcr.io/miramedia-app/miramedia:latest
+    image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.2.0}
     restart: unless-stopped
     # tini reaps reparented Chrome helper processes from the cloudflare bypass.
     init: true
@@ -95,7 +97,7 @@ services:
   #      same version. API health here is startup sequencing only.
   #
   # miramedia-scheduler:
-  #   image: ghcr.io/miramedia-app/miramedia:latest
+  #   image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.2.0}
   #   container_name: miramedia-scheduler
   #   restart: unless-stopped
   #   init: true
@@ -125,7 +127,7 @@ services:
   # GPU box (`chrome --remote-debugging-port=9222`).
   #
   # byparr:
-  #   image: ghcr.io/thephaseless/byparr:latest
+  #   image: ghcr.io/thephaseless/byparr:2.0.1
   #   container_name: miramedia-byparr
   #   restart: unless-stopped
   #   init: true

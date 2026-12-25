@@ -502,7 +502,7 @@ async def _cleanup_owned_hls_process(
                 await asyncio.to_thread(shutil.rmtree, tmp_dir)
         except asyncio.CancelledError:
             continue
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             _record_cleanup_error(exc)
             return
         else:

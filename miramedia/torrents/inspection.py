@@ -29,7 +29,7 @@ def _parse_torrent_bytes(
     """
     try:
         ti = libtorrent.torrent_info(libtorrent.bdecode(content))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
     ih = ti.info_hashes()
@@ -129,7 +129,7 @@ def inspect_torrent(indexer_result: IndexerQueryResult) -> TorrentInspection:
     """
     try:
         source = load_torrent(indexer_result)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.debug(
             "Could not inspect the torrent of %s (%s)",
             indexer_result.title,

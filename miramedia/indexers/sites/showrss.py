@@ -91,7 +91,7 @@ class ShowRssSite(BaseSite):
     ) -> list[IndexerQueryResult]:
         try:
             root = xml_safety.fromstring(xml)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("showRSS returned malformed XML")
             return []
 

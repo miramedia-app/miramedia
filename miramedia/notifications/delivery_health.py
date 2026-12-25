@@ -231,7 +231,7 @@ class DeliveryHealthMailbox:
             while True:
                 try:
                     await write_delivery_health_batch(batch, self._own_session_close)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     log.warning(
                         "Notification delivery health write failed (%s)",
                         safe_error_class(exc),
@@ -282,7 +282,7 @@ class DeliveryHealthMailbox:
         if not drain.done():
             try:
                 await asyncio.wait({drain}, timeout=LEADERSHIP_CHECK_TIMEOUT_SECONDS)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning(
                     "Notification delivery health drain wait failed (%s)",
                     safe_error_class(exc),
@@ -293,7 +293,7 @@ class DeliveryHealthMailbox:
             while not drain.done():
                 try:
                     await asyncio.wait({drain})
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     log.warning(
                         "Notification delivery health drain cancel failed (%s)",
                         safe_error_class(exc),
@@ -372,7 +372,7 @@ async def close_delivery_health_mailbox() -> asyncio.CancelledError | None:
         return None
     try:
         task = mailbox.cleanup_task()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning(
             "Notification delivery health close failed (%s)", safe_error_class(exc)
         )

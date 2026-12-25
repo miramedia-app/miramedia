@@ -218,7 +218,7 @@ def _get_pool_counters() -> dict[str, object] | None:
         return _POOL_COUNTERS
     try:
         from prometheus_client import REGISTRY, Counter
-    except Exception:  # pragma: no cover
+    except Exception:  # pragma: no cover  # noqa: BLE001
         return None
 
     def _counter(name: str, doc: str) -> object:
@@ -284,7 +284,7 @@ def _get_pool_gauges() -> dict[str, object] | None:
         return _POOL_GAUGES
     try:
         from prometheus_client import REGISTRY, Gauge
-    except Exception:  # pragma: no cover
+    except Exception:  # pragma: no cover  # noqa: BLE001
         return None
 
     def _gauge(name: str, doc: str) -> object:
@@ -318,7 +318,7 @@ def export_pool_gauges() -> None:
             gauges["size"].labels(pool=label).set(pool.size())  # type: ignore[attr-defined]
             gauges["checked_out"].labels(pool=label).set(pool.checkedout())  # type: ignore[attr-defined]
             gauges["overflow"].labels(pool=label).set(pool.overflow())  # type: ignore[attr-defined]
-        except Exception:  # noqa: S110 — best-effort gauge refresh, non-fatal  # pragma: no cover
+        except Exception:  # noqa: BLE001, S110
             pass
 
 

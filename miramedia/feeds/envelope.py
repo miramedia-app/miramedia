@@ -50,7 +50,7 @@ def _info_hash_from_magnet(url: str) -> str | None:
         return None
     try:
         return str(libtorrent.parse_magnet_uri(url).info_hash).lower()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 

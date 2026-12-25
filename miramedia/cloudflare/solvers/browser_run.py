@@ -49,7 +49,7 @@ class BrowserRunSolver:
         if progress is not None:
             try:
                 progress("Rendering via Cloudflare Browser Rendering…")
-            except Exception:  # noqa: S110 — progress sink must never break the solve
+            except Exception:  # noqa: BLE001, S110
                 pass
         try:
             resp = httpx2.post(
@@ -60,7 +60,7 @@ class BrowserRunSolver:
             )
             resp.raise_for_status()
             data = resp.json()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.error(  # noqa: TRY400 — must not log exception text or traceback
                 "browser_run request failed for %s (%s)",
                 solver_log_url(url),

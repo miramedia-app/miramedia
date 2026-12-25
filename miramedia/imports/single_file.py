@@ -122,7 +122,7 @@ async def import_single_file(
 
     try:
         folder = await asyncio.to_thread(_make_folder, owner)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return ImportOutcome.failed_io, f"Could not make the folder: {exc}"
 
     await release_session()

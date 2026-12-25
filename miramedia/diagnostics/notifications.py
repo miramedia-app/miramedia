@@ -397,7 +397,7 @@ async def get_notification_delivery_diagnostics(
             return unknown_delivery_report()
         if await read_settings_revision(factory) != database.settings_revision:
             return unknown_delivery_report()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning(
             "Notification delivery health read failed (%s)", safe_error_class(exc)
         )

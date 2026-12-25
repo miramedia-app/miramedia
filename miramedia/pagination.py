@@ -17,7 +17,7 @@ def decode_cursor(cursor: str | None) -> dict | None:
     try:
         padded = cursor + ("=" * (-len(cursor) % 4))
         decoded = json.loads(base64.urlsafe_b64decode(padded.encode()))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     if not isinstance(decoded, dict):
         return None

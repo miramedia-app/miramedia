@@ -487,7 +487,7 @@ class EncodeService:
             )
             await _requeue_after_pause(job_id)
 
-    async def _run_job_locked(
+    async def _run_job_locked(  # noqa: C901
         self, job_id: UUID, backend: AbstractEncodeBackend | None = None
     ) -> None:
         backend = backend or self.backend or EncodeManager().active()

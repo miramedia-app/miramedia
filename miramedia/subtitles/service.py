@@ -583,7 +583,7 @@ class SubtitleService:
                 lang_set.add(
                     Language.fromietf(normalize_language(lang_code) or lang_code)
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 log.warning("Invalid language code: %s", lang_code)
 
         if not lang_set:

@@ -195,7 +195,7 @@ class YifySubtitlesProvider(Provider):
                 sub = self._parse_row(row, languages, base_url)
                 if sub:
                     subtitles.append(sub)
-            except Exception:  # noqa: S112 — best-effort, non-fatal
+            except Exception:  # noqa: BLE001, S112
                 continue
 
         subtitles.sort(key=lambda s: s.rating, reverse=True)

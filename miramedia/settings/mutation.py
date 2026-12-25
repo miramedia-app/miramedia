@@ -90,7 +90,7 @@ async def _stage_stored_provider(
     """Stage a provider that is stored already, also when it does not load now."""
     try:
         return await stage_auth_runtime(overrides)
-    except Exception:
+    except Exception:  # noqa: BLE001
         # This validates the settings again, so only a provider failure passes.
         log.warning("The stored OpenID Connect provider does not load")
         return await prepare_auth_runtime_for_unloadable_provider(overrides)
@@ -218,7 +218,7 @@ async def execute_settings_mutation(
                 _raise_superseded_mutation()
             try:
                 _apply_live_mutation_critical_section(sanitized, prospective)
-            except Exception as apply_exc:
+            except Exception as apply_exc:  # noqa: BLE001
                 mutation_error = apply_exc
                 try:
                     await _restore_committed_mutation_snapshot(

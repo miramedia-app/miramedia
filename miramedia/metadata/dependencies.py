@@ -42,7 +42,7 @@ def get_all_enabled_providers() -> list[AbstractMetadataProvider]:
     for name in _PROVIDER_ORDER:
         try:
             providers.append(get_metadata_provider(name))
-        except Exception:  # noqa: S112 — best-effort fan-out, skip unavailable provider
+        except Exception:  # noqa: BLE001, S112
             continue
     return providers
 
@@ -61,7 +61,7 @@ def resolve_metadata_provider(
     for name in candidates:
         try:
             return get_metadata_provider(name)
-        except Exception:  # noqa: S112 — best-effort fallback, try next provider
+        except Exception:  # noqa: BLE001, S112
             continue
 
     log.warning("No metadata provider available (tried: %s)", list(candidates))

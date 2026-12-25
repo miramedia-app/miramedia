@@ -47,7 +47,7 @@ def _record(
                 attempt_revision=attempt_revision,
             )
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
             "Notification delivery health publish failed (%s)",
             safe_error_class(exc),
@@ -131,7 +131,7 @@ class NotificationManager:
                 else:
                     logger.warning("Failed to send notification via %s", provider_name)
 
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "Error sending notification via %s: %s",
                     provider_name,

@@ -43,7 +43,7 @@ class FirecrawlSolver:
         if progress is not None:
             try:
                 progress("Scraping via Firecrawl…")
-            except Exception:  # noqa: S110 — progress sink must never break the solve
+            except Exception:  # noqa: BLE001, S110
                 pass
         payload: dict[str, object] = {"url": url, "formats": ["rawHtml"]}
         # Firecrawl's "stealth" proxy mode is the one that beats Cloudflare.
@@ -57,7 +57,7 @@ class FirecrawlSolver:
             )
             resp.raise_for_status()
             data = resp.json()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.error(  # noqa: TRY400 — must not log exception text or traceback
                 "firecrawl request failed for %s (%s)",
                 solver_log_url(url),

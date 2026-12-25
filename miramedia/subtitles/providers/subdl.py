@@ -219,7 +219,7 @@ class SubDLProvider(Provider):
                 type(e).__name__,
             )
             return []
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             log.warning(
                 "SubDL API request failed at %s (%s)",
                 API_URL,
@@ -308,7 +308,7 @@ class SubDLProvider(Provider):
                 type(e).__name__,
             )
             return
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             log.warning(
                 "SubDL download failed at %s (%s)",
                 DOWNLOAD_BASE,

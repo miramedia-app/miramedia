@@ -4,6 +4,7 @@ Fix a failure with ``make bump VERSION=<pyproject version>``.
 """
 
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -17,7 +18,7 @@ def _pyproject_version() -> str:
 
 
 def test_app_version_reads_pyproject() -> None:
-    assert APP_VERSION == _pyproject_version()
+    assert _pyproject_version() == APP_VERSION
 
 
 def test_version_copies_match_pyproject() -> None:
@@ -35,4 +36,18 @@ def test_version_copies_match_pyproject() -> None:
             (ROOT / "web/public/openapi.json").read_text()
         )["info"]["version"],
     }
+    for name in ("docker-compose.yaml", "docker-compose.synology.yaml", ".env.example"):
+        found = re.findall(
+            r"MIRAMEDIA_VERSION(?::-|=)([^}\s]+)", (ROOT / name).read_text()
+        )
+        assert found, name
+        copies |= {f"{name} {i}": version for i, version in enumerate(found)}
     assert copies == dict.fromkeys(copies, expected)
+
+
+def test_no_compose_file_follows_a_moving_tag() -> None:
+    for path in ROOT.glob("docker-compose*.yaml"):
+        images = re.findall(r"^[ #]*image:\s*(\S+)", path.read_text(), re.MULTILINE)
+        assert images, path.name
+        moving = [i for i in images if ":" not in i or i.endswith(":latest")]
+        assert moving == [], path.name

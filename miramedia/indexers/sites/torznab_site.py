@@ -60,7 +60,7 @@ class TorznabSite(BaseSite, TorznabMixin):
                     xml=self._fetch(url, params=params)
                 )
                 break
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.error(  # noqa: TRY400 — exception text embeds apikey URL
                     "Torznab search failed for %s (%s)",
                     self.name,

@@ -123,5 +123,6 @@ def test_the_example_names_only_variables_that_the_app_reads() -> None:
             r"^#? ?(MIRAMEDIA_[A-Z0-9_]+)=", ENV_EXAMPLE.read_text(), re.MULTILINE
         )
     )
-    known = _variables_of_the_app() | {"MIRAMEDIA_CORS_URLS"}
+    # The compose files read these two.
+    known = _variables_of_the_app() | {"MIRAMEDIA_CORS_URLS", "MIRAMEDIA_VERSION"}
     assert names - known == set()

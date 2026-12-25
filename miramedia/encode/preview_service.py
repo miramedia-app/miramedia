@@ -203,9 +203,7 @@ def _header_from_row(row: EncodePreviewRun) -> EncodePreviewHeader:
 
 
 def _terminal(row: EncodePreviewRun) -> bool:
-    if row.wrapper_status in {"queued", "running"}:
-        return False
-    return True
+    return row.wrapper_status not in {"queued", "running"}
 
 
 def _cancel_state(row: EncodePreviewRun) -> PreviewCancelState:

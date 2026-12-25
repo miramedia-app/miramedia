@@ -66,9 +66,7 @@ def _compare_prerelease_identifiers(a: str, b: str) -> int:
                 return 1 if int_a > int_b else -1
         elif num_a:
             return -1
-        elif num_b:
-            return 1
-        elif id_a > id_b:
+        elif num_b or id_a > id_b:
             return 1
         else:
             return -1
@@ -252,7 +250,7 @@ class UpdateService:
             )
             log.log(level, "update check failed: HTTPStatusError: %s", exc)
             return None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # Catch broadly: httpx2.HTTPError doesn't cover DNS / SSL / proxy errors
             log.warning("update check failed: %s: %s", type(exc).__name__, exc)
             return None

@@ -494,7 +494,7 @@ Route: `/dashboard/system/logs` (`web/src/app/(dashboard)/dashboard/system/logs/
 ### Updates
 
 - A superuser sees a banner in the sidebar when an update is available. The browser stores a dismissal for each version under `mm.update.dismissed`.
-- System, Settings, Updates shows the current version, the latest version, the release notes link, a **Check now** button, and the host command `docker compose pull && docker compose up -d`.
+- System, Settings, Updates shows the current version, the latest version, the release notes link, a **Check now** button, the value for `MIRAMEDIA_VERSION`, and the host command `docker compose pull && docker compose up -d`.
 - The sidebar shows the running version to every user. It shows the frontend build version when the request fails.
 
 `web/src/components/system/` has only the score preview of the Settings page. The [indexers](indexers.md) spec owns the scores.

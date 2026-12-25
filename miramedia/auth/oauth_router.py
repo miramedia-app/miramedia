@@ -86,7 +86,7 @@ async def _resolve_backend_strategy(backend: AuthenticationBackend) -> Any:  # n
     return result
 
 
-def get_dynamic_oauth_router(
+def get_dynamic_oauth_router(  # noqa: C901
     backend: AuthenticationBackend,
     get_user_manager: Callable[..., Any],
     state_secret: str,

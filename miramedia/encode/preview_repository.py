@@ -163,7 +163,7 @@ async def create_preview(
         raise PreviewConflictError(ACTIVE_PREVIEW_CONFLICT) from None
     except STORE_ERRORS as exc:
         await db.rollback()
-        raise PreviewStoreUnavailableError() from exc
+        raise PreviewStoreUnavailableError from exc
     else:
         return row
 
@@ -174,7 +174,7 @@ async def get_run_for_owner(
     try:
         row = await db.get(EncodePreviewRun, preview_id)
     except STORE_ERRORS as exc:
-        raise PreviewStoreUnavailableError() from exc
+        raise PreviewStoreUnavailableError from exc
     if row is None or row.owner_user_id != owner_user_id:
         return None
     return row
@@ -212,7 +212,7 @@ async def list_runs_for_owner(
             ).all()
         )
     except STORE_ERRORS as exc:
-        raise PreviewStoreUnavailableError() from exc
+        raise PreviewStoreUnavailableError from exc
     else:
         return rows, total
 
@@ -246,7 +246,7 @@ async def list_items(
         ).all()
         items = [PreflightItem.model_validate(payload) for payload in payloads]
     except STORE_ERRORS as exc:
-        raise PreviewStoreUnavailableError() from exc
+        raise PreviewStoreUnavailableError from exc
     else:
         return items, total
 
@@ -277,7 +277,7 @@ async def request_cancel(
             raise PreviewConflictError(PREVIEW_CANCEL_INACTIVE)
         row = await db.get(EncodePreviewRun, preview_id)
     except STORE_ERRORS as exc:
-        raise PreviewStoreUnavailableError() from exc
+        raise PreviewStoreUnavailableError from exc
     if row is None:
         return None
     return row

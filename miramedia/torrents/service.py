@@ -586,7 +586,7 @@ class TorrentService(TorrentScreeningMixin):
         for torrent in torrents:
             try:
                 out[torrent.id] = str(get_torrent_filepath(torrent))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 out[torrent.id] = ""
         return out
 
@@ -1011,7 +1011,7 @@ class TorrentService(TorrentScreeningMixin):
                 bulk = await asyncio.to_thread(
                     torrent_client.get_torrent_statuses_bulk, torrent_rows
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 return await self._fan_out_live_torrent_statuses(torrents)
             updated = [
                 await self._apply_live_status(
@@ -1043,7 +1043,7 @@ class TorrentService(TorrentScreeningMixin):
                         self.download_manager.get_torrent_status, t
                     )
                     return await self._apply_live_status(t, live, persist=False)
-                except Exception:
+                except Exception:  # noqa: BLE001
                     return t
 
         return list(await asyncio.gather(*(_fetch(t) for t in torrents)))
@@ -1464,7 +1464,7 @@ class TorrentService(TorrentScreeningMixin):
                 return True, None
             try:
                 movie = await movie_repository.get_movie_by_id(movie_id=media_id)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 return True, None
             return not getattr(movie, "skipped", False), None
 
@@ -1472,7 +1472,7 @@ class TorrentService(TorrentScreeningMixin):
             return True, None
         try:
             show = await show_repository.get_show_by_id(show_id=media_id)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return True, None
         if getattr(show, "skipped", False):
             return False, None

@@ -324,7 +324,7 @@ def _member_matches_episode(name: str, target: tuple[int | None, int]) -> bool:
     base = name.replace("\\", "/").rsplit("/", 1)[-1]
     try:
         guess = guessit(base, {"type": "episode"})
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
     if episode not in _int_list(guess.get("episode")):
         return False
@@ -336,7 +336,7 @@ def _member_has_episode(name: str) -> bool:
     base = name.replace("\\", "/").rsplit("/", 1)[-1]
     try:
         return bool(_int_list(guessit(base, {"type": "episode"}).get("episode")))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -404,7 +404,7 @@ def _zip_selector(
                 reject("plugin set select_member but has no select_archive_member")
             try:
                 decision = plugin_select(payload, language, safe, {})
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 reject(f"select_archive_member failed: {exc}")
             verdict = decision.get("decision") if isinstance(decision, dict) else None
             if verdict == "pin":
@@ -445,7 +445,7 @@ def _language_set(alpha3_codes: list[str]) -> set[Language]:
     for code in alpha3_codes:
         try:
             langs.add(Language(code))
-        except Exception:  # noqa: S112 — unknown/region code, just skip it
+        except Exception:  # noqa: BLE001, S112
             continue
     return langs
 
@@ -455,7 +455,7 @@ def _lang_to_dict(language: Language) -> dict[str, Any]:
     expect in their ``languages`` argument (see each plugin's ``_alpha2_for``)."""
     try:
         alpha2 = language.alpha2
-    except Exception:
+    except Exception:  # noqa: BLE001
         alpha2 = None
     return {
         "alpha3": language.alpha3,
@@ -532,7 +532,7 @@ class PluginSubtitle(Subtitle):
         for line in self._release_names():
             try:
                 found = guess_matches(video, safely_guessit(line, {"type": kind}))
-            except Exception:  # noqa: S112 — a malformed release name never fails scoring
+            except Exception:  # noqa: BLE001, S112
                 continue
             if len(found) > len(best):
                 best = found
@@ -591,7 +591,7 @@ class PluginProvider(Provider):
         video_dict = _video_to_dict(video)
         try:
             results = self._impl.search(video_dict, lang_dicts, {}) or []
-        except Exception:
+        except Exception:  # noqa: BLE001
             self._log.warning("Search failed", exc_info=True)
             return []
 
@@ -600,7 +600,7 @@ class PluginProvider(Provider):
             alpha3 = ((result.get("language") or {}).get("alpha3")) or ""
             try:
                 language = Language(alpha3)
-            except Exception:  # noqa: S112 — plugin returned an unmappable code
+            except Exception:  # noqa: BLE001, S112
                 continue
             if language not in languages:
                 continue
@@ -616,7 +616,7 @@ class PluginProvider(Provider):
         language.setdefault("alpha3", subtitle.language.alpha3)
         try:
             out = self._impl.download(payload, language, {})
-        except Exception:
+        except Exception:  # noqa: BLE001
             self._log.warning("Download failed", exc_info=True)
             return
         if isinstance(out, bytes | bytearray):

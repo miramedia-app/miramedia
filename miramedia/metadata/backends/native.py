@@ -80,7 +80,7 @@ def close_ipv4_session() -> None:
             if _ipv4_session_singleton is not None:
                 _ipv4_session_singleton.close()
                 _ipv4_session_singleton = None
-    except Exception:  # noqa: S110 — best-effort shutdown cleanup, failure non-fatal
+    except Exception:  # noqa: BLE001, S110
         pass
 
 
@@ -279,7 +279,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
             data = self._tvmaze_get("/lookup/shows", params={"imdb": imdb_id})
             if isinstance(data, dict) and data.get("id"):
                 return data
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("TVmaze lookup failed for IMDb ID %s", imdb_id)
         return None
 
@@ -426,7 +426,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
             show_data = self._resolve_imdb_to_tvmaze(imdb_id)
             if show_data:
                 return self._build_show_from_tvmaze(show_data["id"], imdb_id, language)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("TVmaze IMDb lookup failed for %s", imdb_id)
         return None
 
@@ -454,7 +454,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
                 else None,
                 cast=_parse_cinemeta_cast(meta.get("cast")),
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("Cinemeta IMDb lookup failed for %s", imdb_id)
         return None
 
@@ -495,7 +495,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
             return None
         try:
             akas = self._tvmaze_get(f"/shows/{show_data['id']}/akas")
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("TVmaze alternative titles lookup failed for %s", imdb_id)
             return None
         return _tvmaze_alternative_titles(akas, show_data)
@@ -676,7 +676,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
                 person_name = member.get("person", {}).get("name")
                 if person_name:
                     cast_names.append(html.unescape(person_name))
-            except Exception:  # noqa: S110 — best-effort cast parse, failure non-fatal
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         # --- Other fields ---
@@ -779,7 +779,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
                 "vote_average": _parse_cinemeta_rating(meta.get("imdbRating")),
                 "year": _parse_cinemeta_year(meta.get("year")),
             }
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
     def _trending_movies(self, skip: int = 0) -> list[MetaDataProviderSearchResult]:

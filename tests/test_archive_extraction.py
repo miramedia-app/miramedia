@@ -58,11 +58,15 @@ def _write_tar_bz2(path: Path, entries: dict[str, bytes]) -> None:
 
 
 def test_format_matrix_documents_retained_and_unsupported() -> None:
-    assert RETAINED_ARCHIVE_FORMATS == frozenset(
-        {"zip", "tar", "tar.gz", "tar.bz2", "gzip", "bzip2"}
+    assert (
+        frozenset({"zip", "tar", "tar.gz", "tar.bz2", "gzip", "bzip2"})
+        == RETAINED_ARCHIVE_FORMATS
     )
-    assert UNSUPPORTED_ARCHIVE_FORMATS == frozenset(
-        {"rar", "7z", "freearc", "tar.xz", "zip64"},
+    assert (
+        frozenset(
+            {"rar", "7z", "freearc", "tar.xz", "zip64"},
+        )
+        == UNSUPPORTED_ARCHIVE_FORMATS
     )
     assert is_archive_mime("application/vnd.rar")
     assert is_archive_mime("application/zip")
