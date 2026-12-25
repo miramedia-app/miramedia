@@ -108,7 +108,7 @@ stateDiagram-v2
 |---|---|---|---|
 | `info_hash` | string | Blocked info-hash, trimmed and in lower case | Primary key |
 | `title` | text | Release title at the time of the block | Nullable |
-| `reason` | text | `no_meaningful_video`, `user_blocked`, or the default `no_video_files` | Not null |
+| `reason` | text | `no_meaningful_video`, `user_blocked`, `import_failed`, or the default `no_video_files` | Not null |
 | `blocked_at` | timestamp with time zone | Time of the block | Not null |
 
 `no_meaningful_video` comes from screening. `user_blocked` comes from a delete with the block option, on a torrent or on a library file.
@@ -686,7 +686,7 @@ The route `/dashboard/torrents` is in `web/src/app/(dashboard)/dashboard/torrent
 ### Related screens
 
 - The Status page lists the blocked releases and has the action "Unblock". See `web/src/app/(dashboard)/dashboard/system/status/blocked-releases-panel.tsx` and [System](system.md).
-- The Status and Imports pages show integrity mismatches.
+- The Status page shows integrity mismatches.
 - The settings tab `web/src/app/(dashboard)/dashboard/system/settings/tabs/torrents-tab.tsx` holds the client settings, the download paths, continuous download, and the integrity audit. Each client has a connection test.
 
 ## Failure handling and invariants

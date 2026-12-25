@@ -233,7 +233,7 @@ Owner spec: [prune](domains/prune.md).
 Owner spec: [system](domains/system.md).
 
 1. Open **System > Status** (`/dashboard/system/status`).
-2. Read the tabs **Storage**, **Database**, **Scheduled Tasks**, **Notifications**, and **Encodes**. These tabs are read-only.
+2. Read the tabs **Storage**, **Database**, **Scheduled Tasks**, **Notifications**, and **Encodes**. Storage can repair one library record at a time. The other tabs are read-only.
 3. On **Blocked Releases** and **Ignored Imports**, remove an entry if it is wrong.
 4. For more detail, open **System > Logs** (`/dashboard/system/logs`).
 

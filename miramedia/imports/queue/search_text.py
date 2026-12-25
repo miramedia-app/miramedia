@@ -13,7 +13,6 @@ Unicode normalization: each changes which rows match.
 from __future__ import annotations
 
 from miramedia.imports.schemas import (
-    IntegrityImportItem,
     MediaImportItem,
     ScanImportItem,
     TorrentImportItem,
@@ -28,7 +27,7 @@ def search_needle(q: str | None) -> str | None:
 
 
 def search_fields(
-    item: TorrentImportItem | ScanImportItem | MediaImportItem | IntegrityImportItem,
+    item: TorrentImportItem | ScanImportItem | MediaImportItem,
 ) -> list[str]:
     """The two folded searchable fields of one queue item, in fixed order."""
     if item.kind == "torrent":
@@ -36,8 +35,6 @@ def search_fields(
         first, second = item.entry.torrent_title, media.media_name if media else ""
     elif item.kind == "media":
         first, second = item.media_name, item.torrent_title
-    elif item.kind == "integrity":
-        first, second = item.mismatch.media_title, item.mismatch.path or ""
     else:
         first, second = item.result.detected_name, item.result.directory
     return [first.lower(), second.lower()]

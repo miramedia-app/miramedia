@@ -1,15 +1,48 @@
 /**
- * Storage status is a read-only operator view. Storage unknown must stay unknown —
- * never coerce failed loads or unhashed files to healthy/zero.
+ * Storage unknown must stay unknown — never coerce failed loads or unhashed
+ * files to healthy/zero.
  */
+import type { StorageHealthFile, StorageRepairRequest } from "@/lib/api/gen/models";
 
-export const STORAGE_HEALTH_FORBIDDEN_ACTIONS = [
-  "rebaseline",
-  "dismiss",
-  "delete",
-  "reimport",
-  "reacquire",
-] as const;
+export type StorageRepair = {
+  action: StorageRepairRequest["action"];
+  label: string;
+  title: string;
+  description: string;
+  done: string;
+};
+
+const REMOVE_RECORD: StorageRepair = {
+  action: "remove_record",
+  label: "Remove the Record",
+  title: "Remove the record of this file?",
+  description:
+    "MiraMedia examines the disk again first. If the file is there, the record stays. Then MiraMedia can search for the title again.",
+  done: "Record removed",
+};
+
+/** The repairs that the server accepts for each state (`miramedia/storage/repairs.py`). */
+export const STORAGE_REPAIRS: Partial<Record<StorageHealthFile["state"], StorageRepair[]>> = {
+  missing: [REMOVE_RECORD],
+  orphaned: [REMOVE_RECORD],
+  corrupt: [
+    {
+      action: "accept_checksum",
+      label: "Accept the Current File",
+      title: "Accept the current file?",
+      description:
+        "The next audit reads the checksum again from the disk. The file stays as it is.",
+      done: "File accepted",
+    },
+    {
+      action: "dismiss_mismatch",
+      label: "Dismiss the Error",
+      title: "Dismiss the checksum error?",
+      description: "The old checksum stays. The next audit compares the file with it again.",
+      done: "Error dismissed",
+    },
+  ],
+};
 
 export const STATUS_ERROR_MESSAGE =
   "Unable to load status. Check that the server is reachable and try again.";
@@ -26,11 +59,11 @@ const STORAGE_SEARCH_MAX_LENGTH = 200;
 
 export const STORAGE_HEALTH_COPY = {
   missingNote:
-    "Missing files are shown on title pages and in row detail when a directory is readable.",
+    "A daily check looks for missing files. It ignores a library folder that is absent, empty, or not readable.",
   integrityOff:
     "Integrity audit is off. Imported files are not hashed; this is not a failure count.",
   integrityOnUnknown: "Not yet hashed. The next audit pass will baseline or verify these files.",
-  allClear: "No imported file issues in the database. On-disk missing is not counted here.",
+  allClear: "No file problems found.",
   inaccessible: "This library root is inaccessible. Files were not marked missing.",
   hashingDisabled: "Hashing disabled — imported files have no SHA1.",
 } as const;
@@ -47,7 +80,7 @@ export const STATUS_TABS = [
 ] as const;
 export type StatusTab = (typeof STATUS_TABS)[number];
 
-export type StorageHealthSqlState = "corrupt" | "unknown" | "orphaned" | "pending" | "healthy";
+export type StorageHealthSqlState = Exclude<StorageHealthFile["state"], "inaccessible">;
 
 export type StorageHealthListParams = {
   tab: StatusTab;
@@ -158,7 +191,7 @@ export type StorageHealthCountsView = {
   corrupt: number;
   orphaned: number;
   pending: number;
-  missing: null;
+  missing: number;
 };
 
 export type StorageHealthView =
@@ -169,10 +202,10 @@ export type StorageHealthView =
 export function storageHealthViewState(args: {
   isPending: boolean;
   isError: boolean;
-  data: (Omit<StorageHealthCountsView, "missing"> & { missing?: null }) | null | undefined;
+  data: StorageHealthCountsView | null | undefined;
 }): StorageHealthView {
   if (args.data != null) {
-    return { status: "success", counts: { ...args.data, missing: null } };
+    return { status: "success", counts: args.data };
   }
   if (args.isError) {
     return { status: "error", message: STORAGE_HEALTH_ERROR_MESSAGE };
@@ -198,14 +231,13 @@ export function storageHealthImportsHref(): string {
   return "/dashboard/imports";
 }
 
-export function storageHealthHasMutationControls(haystack: string): boolean {
-  const lower = haystack.toLowerCase();
-  return STORAGE_HEALTH_FORBIDDEN_ACTIONS.some((action) => lower.includes(action));
-}
-
 export function storageHealthAllClear(counts: StorageHealthCountsView): boolean {
   return (
-    counts.corrupt === 0 && counts.orphaned === 0 && counts.pending === 0 && counts.unknown === 0
+    counts.missing === 0 &&
+    counts.corrupt === 0 &&
+    counts.orphaned === 0 &&
+    counts.pending === 0 &&
+    counts.unknown === 0
   );
 }
 

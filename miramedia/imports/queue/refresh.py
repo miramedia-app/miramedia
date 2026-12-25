@@ -13,7 +13,6 @@ from miramedia.database import release_session_before_external_io
 from miramedia.imports.models import ImportQueueItem
 from miramedia.imports.queue.projector import (
     ImportQueueItemLike,
-    integrity_ref_id,
     project_queue_rows,
 )
 from miramedia.imports.queue.tickets import (
@@ -63,7 +62,7 @@ async def sync_import_queue_item(
     *,
     ticket: int,
 ) -> int:
-    """Replace queue rows for one torrent, scan, media, or integrity reference."""
+    """Replace queue rows for one torrent, scan, or media reference."""
     await acquire_import_queue_advisory_lock(db)
     try:
         if not await claim_reference_write(
@@ -160,26 +159,6 @@ async def sync_media_import_queue(
     if item is None:
         await remove_import_queue_reference(
             db, kind="media", ref_id=str(history_id), ticket=ticket
-        )
-        return
-    await sync_import_queue_item(db, service, item, ticket=ticket)
-
-
-async def sync_integrity_import_queue(
-    db: AsyncSession,
-    service: ImportsService,
-    *,
-    media_type: str,
-    file_id: UUID,
-) -> None:
-    ref_id = integrity_ref_id(media_type, file_id)
-    ticket = await take_queue_ticket(db)
-    item = await service.build_integrity_import_item(
-        media_type=media_type, file_id=file_id
-    )
-    if item is None:
-        await remove_import_queue_reference(
-            db, kind="integrity", ref_id=ref_id, ticket=ticket
         )
         return
     await sync_import_queue_item(db, service, item, ticket=ticket)

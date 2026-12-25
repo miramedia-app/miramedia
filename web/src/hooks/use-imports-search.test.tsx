@@ -101,11 +101,6 @@ function importSearchMatch(it: ImportItem, q: string): boolean {
       );
     case "media":
       return it.media_name.toLowerCase().includes(q) || it.torrent_title.toLowerCase().includes(q);
-    case "integrity":
-      return (
-        it.mismatch.media_title.toLowerCase().includes(q) ||
-        (it.mismatch.path ?? "").toLowerCase().includes(q)
-      );
     default:
       return (
         it.result.detected_name.toLowerCase().includes(q) ||
@@ -496,19 +491,23 @@ describe("imports page server search", () => {
     HTMLElement.prototype.scrollIntoView ??= () => {};
     run.rows = [
       {
-        kind: "integrity",
-        id: "integrity:show:00000000-0000-0000-0000-0000000000aa",
-        mismatch: {
-          file_id: "00000000-0000-0000-0000-0000000000aa",
-          media_type: "show",
-          media_title: "Mismatch Show",
-          episode: "S01E01",
-          path: "/lib/mismatch.mkv",
-          quality: 2,
-          variant_tag: "",
-          import_error: "sha1 mismatch",
-          detected_at: "2026-07-01T00:00:00Z",
+        kind: "media",
+        id: "00000000-0000-0000-0000-0000000000aa",
+        media_type: "show",
+        media_name: "Finished Show",
+        media_year: null,
+        torrent_title: "Finished.Show.S01E01",
+        imported_at: "2026-07-01T00:00:00Z",
+        progress: {
+          total: 1,
+          imported: 1,
+          failed: 0,
+          ambiguous: 0,
+          pending: 0,
+          last_error: null,
+          last_attempt_at: null,
         },
+        files: [],
       },
       ...run.rows,
     ];
@@ -519,11 +518,11 @@ describe("imports page server search", () => {
     await flush();
     fireEvent.click(screen.getByRole("option", { name: "Type" }));
     await flush();
-    fireEvent.click(screen.getByRole("option", { name: "Integrity" }));
+    fireEvent.click(screen.getByRole("option", { name: "Imported" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await flush(URL_WRITE_MS);
     expect(listCalls().at(-1)).toEqual({ tab: "all", offset: 0, limit: 50 });
-    expect(screen.getByText("Mismatch Show")).toBeTruthy();
+    expect(screen.getByText("Finished Show")).toBeTruthy();
     expect(screen.queryByText("No matches")).toBeNull();
   });
 

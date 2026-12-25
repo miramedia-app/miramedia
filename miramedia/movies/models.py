@@ -178,6 +178,10 @@ class MovieFile(Base):
     )
     attempt_count: Mapped[int] = mapped_column(Integer, default=0)
     sha1: Mapped[str | None] = mapped_column(default=None, nullable=True)
+    # The disk check that first did not find the file. Null when the file is there.
+    missing_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None, nullable=True
+    )
 
     torrent = relationship("Torrent", back_populates="movie_files", uselist=False)
     movie: Mapped["Movie"] = relationship("Movie", back_populates="movie_files")

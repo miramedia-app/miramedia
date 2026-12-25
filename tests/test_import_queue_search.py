@@ -113,7 +113,6 @@ def _list(
     rows: list[tuple[int, dict | None]],
     *,
     q: str | None = None,
-    include_integrity: bool = False,
     offset: int = 0,
     bootstrapped: bool = True,
 ) -> tuple[tuple[list[dict], int, bool], _RecordingSession]:
@@ -124,7 +123,6 @@ def _list(
             tab=ImportTab.review,
             offset=offset,
             limit=50,
-            include_integrity=include_integrity,
             q=q,
         )
     )
@@ -169,20 +167,6 @@ def test_blank_query_has_no_text_predicate(q: str | None) -> None:
     sql, _ = _compiled(db)
     assert "unnest" not in sql
     assert "strpos" not in sql
-
-
-def test_ordinary_user_excludes_integrity_from_count_and_page() -> None:
-    _, db = _list([(0, None)], q="x")
-    sql, params = _compiled(db)
-    cte = sql.split(" SELECT totals.total", 1)[0]
-    assert "import_queue_item.kind != %(kind_1)s" in cte
-    assert params["kind_1"] == "integrity"
-
-
-def test_superuser_includes_integrity() -> None:
-    _, db = _list([(0, None)], q="x", include_integrity=True)
-    sql, _ = _compiled(db)
-    assert "kind !=" not in sql
 
 
 def test_zero_matches_returns_empty_page_and_zero_total() -> None:

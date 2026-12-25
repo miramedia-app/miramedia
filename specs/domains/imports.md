@@ -42,7 +42,7 @@ Other specs own these related parts:
 | Import status | The result for one file row. The enum is `ImportOutcome` in `miramedia/file_status.py`. |
 | Scan row | One row in `scan_result_cache`. It is one folder that a library scan found and that is not fully in the library. |
 | Queue row | One row in `import_queue_item`. It is a read model for the Imports page. The source rows stay the source of truth. |
-| Kind | The source of a queue row: `torrent`, `scan`, `media`, or `integrity`. |
+| Kind | The source of a queue row: `torrent`, `scan`, or `media`. |
 | Tab | A filtered view of the queue: `review`, `retry`, `done`, or `all`. |
 | Claim | A conditional update that gives one scan row to one import job. A claim has a random token. |
 | Batch | The counter for scan imports that run at the same time. It gives the total in "Importing N of M". |
@@ -105,7 +105,7 @@ stateDiagram-v2
 | Column | Type | Meaning | Constraints |
 |---|---|---|---|
 | `id` | UUID | Row key | Primary key |
-| `kind` | string | `torrent`, `scan`, `media`, or `integrity` | Not null |
+| `kind` | string | `torrent`, `scan`, or `media` | Not null |
 | `ref_id` | string | Key of the source row. For a scan row it is the folder path. | Not null |
 | `tab` | string | `review`, `retry`, `done`, or `all` | Not null |
 | `bucket_rank` | integer | Sort group. Review is 0, Retry is 1, Done is 2. | Not null, server default 0 |
@@ -547,18 +547,15 @@ The user recovers a torrent item in three ways: map, retry, or remove. The map d
 | REQ-IMP-118 | An ignore action on a scanned folder must store the path and delete the scan row. Later scans must skip the path. |
 | REQ-IMP-119 | A stop-ignoring action must remove the path from the list. The folder must appear again only after the next scan. It must not start a scan or an import. |
 
-An integrity item has two actions. **Accept current** clears the error and the stored checksum. **Dismiss** clears only the error. Both routes are under `/api/v1/torrents/integrity/`.
-
 ### Unified queue
 
-The Imports page reads one table, `import_queue_item`. `miramedia/imports/queue/` fills it from four sources:
+The Imports page reads one table, `import_queue_item`. `miramedia/imports/queue/` fills it from three sources:
 
 | Kind | Source |
 |---|---|
 | `torrent` | Finished torrents |
 | `scan` | Scan rows |
 | `media` | Imported rows of `torrent_history` |
-| `integrity` | File rows with a checksum mismatch |
 
 An item is in these tabs:
 
@@ -567,7 +564,6 @@ An item is in these tabs:
 | `torrent` | A file row is `ambiguous` or `failed_no_match`. | A file row is `failed_io`, or is not imported after 5 or more attempts. | Never | Always |
 | `scan` | The state is not `imported`. | Never | The state is `imported`. | Always |
 | `media` | Never | Never | Always | Always |
-| `integrity` | Always | Never | Never | Always |
 
 A torrent can be in `review` and `retry` at the same time.
 
@@ -587,7 +583,6 @@ Search fields:
 |---|---|
 | `torrent` | Torrent title, media name |
 | `media` | Media name, torrent title |
-| `integrity` | Media title, file path |
 | `scan` | Detected name, folder path |
 
 ### Queue publication order
@@ -628,7 +623,7 @@ The scheduler locks are `asyncio` locks. They do not work across processes. Sche
 
 ### Integrity audit
 
-The audit is off by default. `verify_imported_files_task` hashes the imported library files. The first pass stores a SHA1 for each file. A later pass compares the file with the stored value.
+The audit is off by default. `verify_imported_files_task` hashes the imported library files. The first pass stores a SHA1 for each file. A later pass compares the file with the stored value. The Status page shows each mismatch and has its two actions. See [system](system.md).
 
 | ID | Requirement |
 |---|---|
@@ -639,7 +634,6 @@ The audit is off by default. `verify_imported_files_task` hashes the imported li
 | REQ-IMP-137 | The audit must write only when the stored hash and error are unchanged since the read. |
 | REQ-IMP-138 | The audit must fix its row range at the start, so that new imports do not extend the run. |
 | REQ-IMP-139 | The audit must skip a missing file. |
-| REQ-IMP-140 | An audit that finds a mismatch must schedule a queue rebuild. |
 
 ### Disk scan cache
 
@@ -772,7 +766,7 @@ The full list of keys is in [configuration](../configuration.md).
 The Imports page is `/dashboard/imports`. The sidebar shows it only to superusers. The page is `web/src/app/(dashboard)/dashboard/imports/page.tsx`. The list parts are in `web/src/components/imports/`. The shared parts of the web app are in [frontend](../frontend.md).
 
 - The page shows 50 rows. The server does the paging, and the URL holds the page state.
-- The status facet selects the tab. The type facet has Downloads, Scans, Imported, and Integrity. It filters only the current page. It is off during a search.
+- The status facet selects the tab. The type facet has Downloads, Scans, and Imported. It filters only the current page. It is off during a search.
 - The list can group by status or by type. A row expands to show its files.
 - An error and an empty list have different messages.
 
@@ -780,7 +774,6 @@ The Imports page is `/dashboard/imports`. The sidebar shows it only to superuser
 |---|---|
 | Torrent | Map, retry, delete. Delete removes the torrent and its files after a confirmation. |
 | Scan | Import, choose destination, ignore. A queued row shows "Importing". |
-| Integrity | Accept current, dismiss. Each needs a confirmation. |
 | Imported | None |
 
 **Bulk import** takes the selected scan rows that have a destination. **Bulk retry** takes the selected torrent rows after a confirmation. Both send one request for each row and report partial failures.
@@ -834,7 +827,6 @@ The shared rules are in [security](../security.md).
 - A scan import accepts a path from the client. The server resolves the path and compares it with the library roots of the media type. The job repeats the check, because the path can change after the request.
 - The claim token comes from the server. The public API never accepts it.
 - All changes and the list need a superuser, because the rows contain folder paths of the server. The counts and the scan state need an active user.
-- The counts for other users do not include integrity rows. The filter is in the SQL query.
 - The media probe in `miramedia/torrents/mediainfo.py` gives the path to `ffprobe` with the `file:` prefix.
 
 ## Tests

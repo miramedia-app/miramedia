@@ -520,7 +520,7 @@ Each handler with a user dependency has a `@token_scope(...)` mark. This table s
 | Scope | Routes that accept it |
 |---|---|
 | `library:read` | Each GET route of shows, seasons, episodes, movies, subtitles, torrents (without the search), imports, requests, watchlists, notifications, and playback, `GET /api/v1/dashboard/summary`, and `POST /api/v1/seasons/files/batch`. The Sonarr and Radarr compatible routes accept it in the header `X-Api-Key` when the owner is a superuser. |
-| `library:write` | Each other route of shows, seasons, episodes, movies, subtitles, requests, watchlists, and notifications, the two integrity actions, and the actions of encode, prune, and viewing sync. |
+| `library:write` | Each other route of shows, seasons, episodes, movies, subtitles, requests, watchlists, and notifications, the two integrity actions, the check and the repairs of storage health, and the actions of encode, prune, and viewing sync. |
 | `downloads:write` | The indexer search, each other change route of torrents, and each change route of imports. |
 | `playback:write` | Each change route of playback. |
 | `ops:read` | Health details, ops summary, diagnostics, logs, version, updates, metrics, and the GET routes of encode, prune, and viewing sync. |

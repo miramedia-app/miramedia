@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+import { ConfirmHost } from "@/components/confirm-dialog";
 import { STORAGE_HEALTH_ERROR_MESSAGE, STORAGE_SEARCH_INVALID_MESSAGE } from "@/lib/status";
 import { stubApiFetch } from "@/test-utils/api-fetch";
 import { back, deliver, forward, nav, resetNav, router } from "@/test-utils/next-router";
@@ -27,6 +28,7 @@ import { StatusStoragePanel } from "./storage-panel";
 const SUMMARY = "GET /api/v1/diagnostics/storage";
 const FILES = "GET /api/v1/diagnostics/storage/files";
 const DETAIL = "GET /api/v1/diagnostics/storage/files/movie/f-0";
+const REPAIR = "POST /api/v1/diagnostics/storage/files/movie/f-0/repair";
 const SECRET = "/srv/private/secret-path.mkv";
 
 type FilesQuery = {
@@ -43,7 +45,8 @@ const summary = {
   generated_at: "2026-01-15T12:00:00Z",
   integrity_check_enabled: false,
   integrity_check_interval_hours: 24,
-  freshness_note: "Read-only library file condition.",
+  freshness_note: "Library file condition.",
+  missing_checked_at: null,
   counts: {
     imported: 0,
     healthy: 0,
@@ -51,7 +54,7 @@ const summary = {
     corrupt: 0,
     orphaned: 0,
     pending: 0,
-    missing: null,
+    missing: 0,
   },
   libraries: [],
   unconfigured_library_names: [],
@@ -112,6 +115,7 @@ beforeEach(() => {
       if (q.has("q")) query.q = q.get("q")!;
       return reply(await filesHandler(query));
     },
+    [REPAIR]: () => ({ status: 204 }),
     [DETAIL]: () => reply({ data: file("f-0", "Detail Movie") }),
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -168,6 +172,7 @@ async function renderPanel(...entries: string[]) {
   render(
     <QueryClientProvider client={qc}>
       <StatusStoragePanel />
+      <ConfirmHost />
     </QueryClientProvider>,
   );
   await advance(0);
@@ -189,6 +194,25 @@ function type(text: string) {
 function click(name: string) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
+
+describe("storage repair", () => {
+  it("sends one repair only after the confirmation", async () => {
+    await renderPanel("tab=storage&mt=movie&fid=f-0");
+    expect(screen.queryByRole("button", { name: "Remove the Record" })).toBeNull();
+
+    click("Accept the Current File");
+    await advance(0);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await advance(0);
+    expect(api.callsTo(REPAIR)).toHaveLength(0);
+
+    click("Accept the Current File");
+    await advance(0);
+    fireEvent.click(screen.getAllByRole("button", { name: "Accept the Current File" }).at(-1)!);
+    await advance(0);
+    expect(api.callsTo(REPAIR).map((call) => call.body)).toEqual([{ action: "accept_checksum" }]);
+  });
+});
 
 describe("storage search requests", () => {
   it("rapid typing from page 3 issues one request, at offset 0 with the new text", async () => {

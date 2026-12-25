@@ -80,7 +80,8 @@ const storageSummary = {
   generated_at: "2026-01-15T12:00:00Z",
   integrity_check_enabled: false,
   integrity_check_interval_hours: 24,
-  freshness_note: "Read-only library file condition.",
+  freshness_note: "Library file condition.",
+  missing_checked_at: null,
   counts: {
     imported: 0,
     healthy: 0,
@@ -88,7 +89,7 @@ const storageSummary = {
     corrupt: 0,
     orphaned: 0,
     pending: 0,
-    missing: null,
+    missing: 0,
   },
   libraries: [],
   unconfigured_library_names: [],

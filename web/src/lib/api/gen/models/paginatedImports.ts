@@ -4,13 +4,12 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
-import type { IntegrityImportItem } from './integrityImportItem';
 import type { MediaImportItem } from './mediaImportItem';
 import type { ScanImportItem } from './scanImportItem';
 import type { TorrentImportItem } from './torrentImportItem';
 
 export interface PaginatedImports {
-  items: (TorrentImportItem | ScanImportItem | MediaImportItem | IntegrityImportItem)[];
+  items: (TorrentImportItem | ScanImportItem | MediaImportItem)[];
   total: number;
   offset: number;
   limit: number;

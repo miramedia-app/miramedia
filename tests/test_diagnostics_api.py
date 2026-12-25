@@ -148,7 +148,7 @@ def test_superuser_storage_summary_and_list(
     assert summary.status_code == 200
     body = summary.json()
     assert body["counts"]["corrupt"] == 1
-    assert body["counts"]["missing"] is None
+    assert body["counts"]["missing"] == 0
     assert isinstance(body["volumes"], list)
     assert len(body["volumes"]) >= 2
     assert listing.status_code == 200
@@ -294,12 +294,15 @@ def test_non_superuser_scheduler_forbidden(
     assert r.status_code == 403
 
 
-def test_diagnostics_router_has_no_mutations() -> None:
+def test_diagnostics_router_changes_only_storage_records() -> None:
+    changes = set()
     for route in diagnostics_router.routes:
         methods = getattr(route, "methods", None)
         if not methods:
             continue
-        assert "POST" not in methods
-        assert "PATCH" not in methods
-        assert "DELETE" not in methods
-        assert "PUT" not in methods
+        if methods - {"GET", "HEAD"}:
+            changes.add((*methods, route.path))
+    assert changes == {
+        ("POST", "/diagnostics/storage/check"),
+        ("POST", "/diagnostics/storage/files/{media_type}/{file_id}/repair"),
+    }

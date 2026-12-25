@@ -35,7 +35,7 @@ from miramedia.imports.queue.tickets import (
 )
 from miramedia.imports.schemas import (
     ImportTab,
-    IntegrityImportItem,
+    MediaImportItem,
     ScanImportItem,
     TorrentImportItem,
 )
@@ -101,7 +101,7 @@ def _dedupe_import_items(
 
 def _queue_rows_for_item(
     service: ImportsService,
-    item: TorrentImportItem | ScanImportItem | IntegrityImportItem,
+    item: TorrentImportItem | ScanImportItem | MediaImportItem,
 ) -> dict[tuple[str, str, str], dict]:
     return project_queue_rows(service, item)
 
@@ -199,7 +199,6 @@ def _list_queue_statement(
     tab: ImportTab,
     offset: int,
     limit: int,
-    include_integrity: bool,
     needle: str | None,
 ) -> Select[bool, int, dict | None]:
     """Filtered total + one page from a single CTE (one statement snapshot).
@@ -208,7 +207,7 @@ def _list_queue_statement(
 
         WITH bootstrap AS (SELECT EXISTS (SELECT 1 FROM import_queue_bootstrap
                                           WHERE id = 'current') AS bootstrapped),
-             matched AS (SELECT ... WHERE tab = :tab [AND kind <> 'integrity']
+             matched AS (SELECT ... WHERE tab = :tab
                          [AND EXISTS (SELECT 1 FROM unnest(search_fields)
                                       AS search_field(value)
                                       WHERE strpos(search_field.value, :needle) > 0)])
@@ -224,11 +223,7 @@ def _list_queue_statement(
         "bootstrap"
     )
     item = ImportQueueItem
-    # Integrity rows are superuser-only: filtered in SQL so pagination offsets
-    # and totals stay consistent per role.
     where = [item.tab == tab.value]
-    if not include_integrity:
-        where.append(item.kind != "integrity")
     if needle is not None:
         # render_derived emits ``AS search_field(value)`` so ``value`` is the
         # real column name; PostgreSQL otherwise names it after the alias.
@@ -289,14 +284,12 @@ async def list_queue_page(
     tab: ImportTab,
     offset: int,
     limit: int,
-    include_integrity: bool = False,
     q: str | None = None,
 ) -> tuple[list[dict], int, bool]:
     stmt = _list_queue_statement(
         tab=tab,
         offset=offset,
         limit=limit,
-        include_integrity=include_integrity,
         needle=search_needle(q),
     )
     rows = (await db.execute(stmt)).all()
@@ -308,29 +301,24 @@ async def list_queue_page(
     return payloads, total, bootstrapped
 
 
-def _count_queue_by_tab_statement(*, include_integrity: bool) -> Select:
+def _count_queue_by_tab_statement() -> Select:
     bootstrap = select(_import_queue_bootstrap_exists().label("bootstrapped")).cte(
         "bootstrap"
     )
-    counts = select(
-        ImportQueueItem.tab.label("tab"), func.count().label("count")
-    ).group_by(ImportQueueItem.tab)
-    if not include_integrity:
-        counts = counts.where(ImportQueueItem.kind != "integrity")
-    counts = counts.cte("counts")
+    counts = (
+        select(ImportQueueItem.tab.label("tab"), func.count().label("count"))
+        .group_by(ImportQueueItem.tab)
+        .cte("counts")
+    )
     return select(bootstrap.c.bootstrapped, counts.c.tab, counts.c.count).select_from(
         bootstrap.outerjoin(counts, true())
     )
 
 
 async def count_queue_by_tab(
-    db: AsyncSession, *, include_integrity: bool = False
+    db: AsyncSession,
 ) -> tuple[dict[str, int], bool]:
-    rows = (
-        await db.execute(
-            _count_queue_by_tab_statement(include_integrity=include_integrity)
-        )
-    ).all()
+    rows = (await db.execute(_count_queue_by_tab_statement())).all()
     if not rows:
         return {}, False
     bootstrapped = bool(rows[0].bootstrapped)
@@ -349,7 +337,6 @@ async def list_queue_page_for_request(
     tab: ImportTab,
     offset: int,
     limit: int,
-    include_integrity: bool = False,
     q: str | None = None,
 ) -> tuple[list[dict], int]:
     payloads, total, bootstrapped = await list_queue_page(
@@ -357,7 +344,6 @@ async def list_queue_page_for_request(
         tab=tab,
         offset=offset,
         limit=limit,
-        include_integrity=include_integrity,
         q=q,
     )
     if bootstrapped:
@@ -370,7 +356,6 @@ async def list_queue_page_for_request(
         tab=tab,
         offset=offset,
         limit=limit,
-        include_integrity=include_integrity,
         q=q,
     )
     return payloads, total
@@ -379,16 +364,10 @@ async def list_queue_page_for_request(
 async def count_queue_by_tab_for_request(
     db: AsyncSession,
     service: ImportsService,
-    *,
-    include_integrity: bool = False,
 ) -> dict[str, int]:
-    by_tab, bootstrapped = await count_queue_by_tab(
-        db, include_integrity=include_integrity
-    )
+    by_tab, bootstrapped = await count_queue_by_tab(db)
     if bootstrapped:
         return by_tab
     await rebuild_import_queue(db, service, only_if_unbootstrapped=True)
-    by_tab, _bootstrapped = await count_queue_by_tab(
-        db, include_integrity=include_integrity
-    )
+    by_tab, _bootstrapped = await count_queue_by_tab(db)
     return by_tab

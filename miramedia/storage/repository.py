@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    text,
     true,
     union_all,
 )
@@ -36,6 +38,7 @@ from miramedia.storage.states import (
     corrupt_clause,
     healthy_clause,
     imported_clause,
+    missing_clause,
     orphaned_clause,
     pending_clause,
     unknown_clause,
@@ -45,6 +48,7 @@ from miramedia.torrents.integrity import Sha1MismatchPageKey
 type ClauseFn = Callable[[type[EpisodeFile | MovieFile]], ColumnElement[bool]]
 
 _ICU_COLLATION = "und-x-icu"
+MISSING_CHECK_TASK = "miramedia.scheduler:check_missing_files_task"
 
 
 def normalize_storage_query(q: str | None) -> str | None:
@@ -91,6 +95,7 @@ class StorageHealthPage:
 
 
 _CLAUSE_BY_STATE: dict[SqlHealthState, ClauseFn] = {
+    "missing": missing_clause,
     "corrupt": corrupt_clause,
     "unknown": unknown_clause,
     "orphaned": orphaned_clause,
@@ -101,6 +106,7 @@ _CLAUSE_BY_STATE: dict[SqlHealthState, ClauseFn] = {
 
 def _state_rank_expr(table: type[EpisodeFile | MovieFile]) -> ColumnElement[int]:
     return case(
+        (missing_clause(table), STATE_RANK["missing"]),
         (corrupt_clause(table), STATE_RANK["corrupt"]),
         (orphaned_clause(table), STATE_RANK["orphaned"]),
         (pending_clause(table), STATE_RANK["pending"]),
@@ -117,6 +123,7 @@ class StorageHealthRepository:
     def _count_stmt(self, table: type[EpisodeFile | MovieFile]) -> SelectType:
         return select(
             func.count().filter(imported_clause(table)).label("imported"),
+            func.count().filter(missing_clause(table)).label("missing"),
             func.count().filter(healthy_clause(table)).label("healthy"),
             func.count().filter(unknown_clause(table)).label("unknown"),
             func.count().filter(corrupt_clause(table)).label("corrupt"),
@@ -130,6 +137,7 @@ class StorageHealthRepository:
         row = (await self.db.execute(self._count_stmt(table))).one()
         return {
             "imported": int(row.imported or 0),
+            "missing": int(row.missing or 0),
             "healthy": int(row.healthy or 0),
             "unknown": int(row.unknown or 0),
             "corrupt": int(row.corrupt or 0),
@@ -264,6 +272,21 @@ class StorageHealthRepository:
         stmt = select(MovieFile).where(MovieFile.id.in_(file_ids))
         rows = (await self.db.execute(stmt)).scalars().all()
         return {row.id: MovieFileSchema.model_validate(row) for row in rows}
+
+    async def missing_checked_at(self) -> datetime | None:
+        """The end of the last finished check for missing files."""
+        # The job tables do not exist before the first start of the server.
+        if await self.db.scalar(text("SELECT to_regclass('dbos.workflow_status')")):
+            finished_ms = await self.db.scalar(
+                text(
+                    "SELECT max(updated_at) FROM dbos.workflow_status "
+                    "WHERE name = :name AND status = 'SUCCESS'"
+                ),
+                {"name": MISSING_CHECK_TASK},
+            )
+            if finished_ms is not None:
+                return datetime.fromtimestamp(finished_ms / 1000, UTC)
+        return None
 
     async def list_title_library_pairs(
         self,

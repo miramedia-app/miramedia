@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Shipped. The Status page, logs, update checks, and metrics ship. Storage health is read-only. Scheduled missing-file detection and repairs do not exist. |
+| Status | Shipped. The Status page, logs, update checks, and metrics ship. A daily check finds missing files, and the Storage tab can repair one library record at a time. |
 | Code | `miramedia/diagnostics/`, `miramedia/storage/`, `miramedia/ops/`, `miramedia/logs/`, `miramedia/logging.py`, `miramedia/observability/`, `miramedia/updates/`, `web/src/app/(dashboard)/dashboard/system/status/`, `web/src/app/(dashboard)/dashboard/system/logs/` |
 | API prefix | `/api/v1/diagnostics`, `/api/v1/ops`, `/api/v1/system/logs`, `/api/v1/system/updates`, `/api/v1/system/version`, `/api/v1/analytics` |
 | Baseline | Version 1.2.0 |
@@ -93,18 +93,19 @@ SQL computes the health state from the file row. The first matching rule wins.
 
 | State | Rule | How it changes |
 |---|---|---|
+| Missing | The row is imported and has a `missing_since` time | A disk check finds the file, or a new import changes the row |
 | Corrupt | The row is imported and its error starts with `sha1 mismatch` | The integrity audit or a new import changes the row |
 | Unknown | The row is imported and has no checksum | The integrity audit writes a checksum |
 | Healthy | The row is imported and has a checksum | The integrity audit finds a different checksum |
 | Orphaned | The row has no torrent and its import status is `failed_io` or `failed_no_match` | A retry, a new download, or a delete |
 | Pending | Every other row | An import ends |
 
-The disk check then changes the state for display only. It never writes to the row.
+A list row and a detail then read the folder of the file. This changes the state for display only and never writes to the row. A file that is back thus shows its other state, although its `missing_since` time stays until the next check.
 
 | Displayed state | Rule |
 |---|---|
 | Inaccessible | The library root failed its probe |
-| Missing | The root is readable, no video file was found, and the health state is healthy, unknown, or corrupt |
+| Missing | The root is readable, no video file was found, and the row is imported |
 | The health state | Every other case |
 
 ## Behavior
@@ -125,11 +126,40 @@ The volumes are the default show root, the default movie root, the downloads dir
 | REQ-SYS-001 | The summary must not walk media directories and must not compute a checksum. |
 | REQ-SYS-002 | The service must release the database session before it reads the disk. |
 | REQ-SYS-003 | Disk calls must run in worker threads, not on the event loop. |
-| REQ-SYS-004 | The `missing` count must be null. The summary does not know the number of missing files. |
+| REQ-SYS-004 | The summary must give the number of imported rows with a `missing_since` time, and the end of the last finished check. The time is null before the first check. |
 | REQ-SYS-005 | The summary must list library names that shows or movies use and that the config does not have for that media type. A title without files counts too. |
 | REQ-SYS-006 | An error on one volume or one library must appear on that item. The other items must still have results. Exception: when the existence check of a volume path raises an error, such as permission denied or a stale network mount, the whole summary request fails. |
 | REQ-SYS-007 | The service must log a warning when the summary takes more than 2 seconds. The time includes the SQL queries and the probes. |
-| REQ-SYS-008 | Storage health must not repair, move, or delete a file. |
+| REQ-SYS-008 | Storage health must not move or delete a file. |
+
+### Find missing files
+
+`check_missing_files_task` runs each day at 04:45 UTC, and when a superuser selects **Check for Missing Files**. The code is `miramedia/storage/missing.py`.
+
+| ID | Requirement |
+|---|---|
+| REQ-SYS-119 | The check must read imported rows in groups of 200, and must hold no database session while it reads the disk. |
+| REQ-SYS-120 | The check must set `missing_since` on a row whose file is not on the disk, and keep the first time in later checks. It must clear the time when the file is there. |
+| REQ-SYS-121 | The check must not change the rows of a library folder that is absent, empty, not readable, or on a disk that does not answer, of a library name without a folder in the config, and of a title folder that it cannot read. |
+| REQ-SYS-122 | The check must not mark a row that an import changed after the check read it. |
+| REQ-SYS-123 | The check must not delete a file or a row, and must not start a download. |
+
+### Repair one record
+
+`miramedia/storage/repairs.py` repairs one record for each request.
+
+| Displayed state | Action | Result |
+|---|---|---|
+| Missing, orphaned | `remove_record` | Deletes the file row. The title is then not downloaded. |
+| Corrupt | `accept_checksum` | Clears the error and the checksum. The next audit stores a new checksum. |
+| Corrupt | `dismiss_mismatch` | Clears the error and keeps the checksum. The next audit compares the file again. |
+
+| ID | Requirement |
+|---|---|
+| REQ-SYS-124 | A repair must read the state again and must give 409 when the action does not apply to that state. |
+| REQ-SYS-125 | `remove_record` must hold the title lock and examine the disk again. It must give 409 when the file is there or when nobody can tell. |
+| REQ-SYS-126 | A repair must write an activity log row with the user ID, the action, the state, and the old values, in the same transaction. |
+| REQ-SYS-127 | The web app must ask for a confirmation before a repair. |
 
 ### Search storage files
 
@@ -207,7 +237,7 @@ The route returns `EncodeService.status()`: the enabled and paused flags, the ti
 Three tabs of the Status page use routes of other domains.
 
 - **Release Feeds** shows the feeds and their decisions. See [feeds](feeds.md).
-- **Blocked Releases** lists info hashes that MiraMedia must not download again. The reasons are `user_blocked`, `no_meaningful_video`, and `no_video_files`. A superuser can unblock one release after a confirmation.
+- **Blocked Releases** lists info hashes that MiraMedia must not download again. The reasons are `user_blocked`, `import_failed`, `no_meaningful_video`, and `no_video_files`. A superuser can unblock one release after a confirmation.
 - **Ignored Imports** lists files and folders that import discovery skips. A superuser can stop ignoring one item.
 
 | ID | Requirement |
@@ -351,6 +381,8 @@ The route returns the 10 statements with the highest mean time from `pg_stat_sta
 | GET | `/api/v1/diagnostics/storage` | superuser | Storage summary |
 | GET | `/api/v1/diagnostics/storage/files` | superuser | File list. Parameters: `offset`, `limit`, `state`, `media_type`, `q`. |
 | GET | `/api/v1/diagnostics/storage/files/{media_type}/{file_id}` | superuser | One file. `media_type` is `show` or `movie`. |
+| POST | `/api/v1/diagnostics/storage/check` | superuser | Queue the check for missing files. Answer 202. |
+| POST | `/api/v1/diagnostics/storage/files/{media_type}/{file_id}/repair` | superuser | Repair one record. Body: `action`. Answer 204. |
 | GET | `/api/v1/diagnostics/database` | superuser | Database report |
 | GET | `/api/v1/diagnostics/scheduler` | superuser | Scheduled tasks, queues, and worker health |
 | GET | `/api/v1/diagnostics/notifications` | superuser | Delivery state of the external providers |
@@ -426,7 +458,8 @@ Route: `/dashboard/system/status` (`web/src/app/(dashboard)/dashboard/system/sta
 
 - A tab reads its data only while it is active.
 - The Storage tab has volume cards, library badges, state cards that act as filters, a search, and a file list. The URL keeps the search, the filters, the page, and the open file.
-- The file detail is read-only. It links to the title and to the Imports page.
+- The Missing card shows the time of the last check. While a new check runs, the page reads the summary each 5 seconds.
+- The file detail has the repairs of its state. It links to the title and to the Imports page.
 - A failed read shows an error. It does not show zero files or a healthy state.
 - The Notifications tab hides its old report after a failed refresh.
 
@@ -482,6 +515,7 @@ See [security](../security.md) for headers, sessions, and secrets.
 | Notification delivery report | `tests/test_notification_delivery_diagnostics.py`, `web/src/app/(dashboard)/dashboard/system/status/notifications-panel.test.tsx` |
 | Worker health | `tests/integration/test_scheduler_worker_health.py` |
 | Storage states, probes, and service | `tests/test_storage_health_states.py`, `tests/test_storage_health_probe.py`, `tests/test_storage_health_repository.py`, `tests/test_storage_health_service.py`, `tests/test_storage_health_characterization.py` |
+| Missing files and repairs | `tests/integration/test_storage_missing.py` |
 | Storage search | `tests/test_storage_search.py`, `tests/integration/test_storage_search_parity.py`, `tests/integration/test_storage_search_cost.py`, `web/src/app/(dashboard)/dashboard/system/status/storage-search.test.tsx` |
 | Status page | `web/src/app/(dashboard)/dashboard/system/status/status.test.tsx`, `web/e2e/system-nav.spec.ts` |
 | Log handler and log safety | `tests/test_log_handler_shutdown.py`, `tests/test_log_url_redaction.py`, `tests/test_indexer_log_redaction.py`, `tests/test_auth_logging.py` |
@@ -499,7 +533,6 @@ This review found no tests for these parts:
 
 Limits:
 
-- The Status page does not count missing files. A missing file shows only in a list row or in a detail.
 - The integrity audit is off by default. Without it, imported files without a checksum stay unknown.
 - Update results and log queues are separate for each process.
 - A clear action does not drain the log queue of another process. Old records of that process can appear after the clear.
@@ -519,16 +552,10 @@ Not verified:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-SYS-01 | Find missing files with a scheduled check. The check stores its result, so the Status page can show a count and a check time without a disk walk in the request. An unreadable library root must not turn its files into missing files. | Planned | Design 387 (local plan), slice B |
-| FUT-SYS-02 | Repair one file at a time from the storage detail. Each repair checks the file again, asks for a confirmation, and writes an audit record. Bulk repair is out of scope. | Planned | Design 387 (local plan), slice C |
-| FUT-SYS-03 | Move the integrity rows from the Imports page to the Status page. | Planned | Design 387 (local plan), slice D |
 | FUT-SYS-04 | Document and test disaster recovery: stop, dump, and restore into empty volumes. Add a recovery report without secrets and with the command text. A restore must stop when the database revision does not match the application. Media files are not part of the backup. A settings export is not a backup. | Candidate | Design 321 (local plan), plan 366 |
 
 Open questions:
 
-- Does the Status page need a stored count of missing files, or is a list enough?
-- Which repairs are safe enough to offer first?
-- When do the integrity rows leave the Imports page?
 - Does disaster recovery need a built-in command, or are documented commands enough?
 - Must the guide cover volume snapshots?
 - Does the storage search need a cost limit for very large libraries?

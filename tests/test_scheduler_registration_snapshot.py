@@ -23,6 +23,7 @@ EXPECTED_TASK_NAMES = frozenset(
         "miramedia.scheduler:auto_download_missing_episodes_task",
         "miramedia.scheduler:auto_download_missing_movies_task",
         "miramedia.scheduler:check_for_updates_task",
+        "miramedia.scheduler:check_missing_files_task",
         "miramedia.scheduler:cleanup_expired_manual_parse_tokens_task",
         "miramedia.scheduler:cleanup_hls_cache_task",
         "miramedia.scheduler:cleanup_old_logs_task",

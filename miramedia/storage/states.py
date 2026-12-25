@@ -1,4 +1,4 @@
-"""SQL and overlay classification for the read-only storage-health surface."""
+"""SQL and overlay classification for the storage-health surface."""
 
 from __future__ import annotations
 
@@ -14,24 +14,27 @@ from miramedia.shows.models import EpisodeFile
 SHA1_MISMATCH_LIKE = "sha1 mismatch%"
 SHA1_MISMATCH_PREFIX = "sha1 mismatch"
 
-SqlHealthState = Literal["corrupt", "unknown", "orphaned", "pending", "healthy"]
+SqlHealthState = Literal[
+    "missing", "corrupt", "unknown", "orphaned", "pending", "healthy"
+]
 DisplayedHealthState = Literal[
+    "missing",
     "corrupt",
     "unknown",
     "orphaned",
     "pending",
     "healthy",
-    "missing",
     "inaccessible",
 ]
 ListFilterState = SqlHealthState
 
 STATE_RANK: dict[SqlHealthState, int] = {
-    "corrupt": 0,
-    "orphaned": 1,
-    "pending": 2,
-    "unknown": 3,
-    "healthy": 4,
+    "missing": 0,
+    "corrupt": 1,
+    "orphaned": 2,
+    "pending": 3,
+    "unknown": 4,
+    "healthy": 5,
 }
 
 GHOST_FAILED = (ImportOutcome.failed_io, ImportOutcome.failed_no_match)
@@ -54,7 +57,7 @@ def classify_sql_state(
     sha1: str | None,
     torrent_id: UUID | str | None,
 ) -> SqlHealthState:
-    """First-match SQL class (no filesystem overlay)."""
+    """First-match class of a file whose folder was just read (see the overlay)."""
     if import_status == ImportOutcome.imported:
         if is_mismatch_error(import_error):
             return "corrupt"
@@ -84,16 +87,25 @@ def imported_clause(table: IntegrityFileModel) -> ColumnElement[bool]:
     return table.import_status == ImportOutcome.imported
 
 
+def missing_clause(table: IntegrityFileModel) -> ColumnElement[bool]:
+    """The last disk check did not find the file."""
+    return and_(imported_clause(table), table.missing_since.is_not(None))
+
+
+def _found_clause(table: IntegrityFileModel) -> ColumnElement[bool]:
+    return and_(imported_clause(table), table.missing_since.is_(None))
+
+
 def corrupt_clause(table: IntegrityFileModel) -> ColumnElement[bool]:
     return and_(
-        imported_clause(table),
+        _found_clause(table),
         table.import_error.like(SHA1_MISMATCH_LIKE),
     )
 
 
 def unknown_clause(table: IntegrityFileModel) -> ColumnElement[bool]:
     return and_(
-        imported_clause(table),
+        _found_clause(table),
         table.sha1.is_(None),
         or_(
             table.import_error.is_(None),
@@ -104,7 +116,7 @@ def unknown_clause(table: IntegrityFileModel) -> ColumnElement[bool]:
 
 def healthy_clause(table: IntegrityFileModel) -> ColumnElement[bool]:
     return and_(
-        imported_clause(table),
+        _found_clause(table),
         table.sha1.is_not(None),
         or_(
             table.import_error.is_(None),

@@ -9,18 +9,15 @@ import type { ColumnDef, FacetDef, GroupByDef, MobileAction } from "@/components
 import { cn, getTorrentStatusString, qualityToString } from "@/lib/utils";
 import {
   BUCKET_ORDER,
-  CORRUPT_LABEL,
   KIND_LABELS,
   KIND_ORDER,
   bucketOf,
-  isIntegrity,
   isMedia,
   isTorrent,
   rankedChoices,
 } from "@/lib/imports";
 import type {
   ImportItem,
-  IntegrityImport,
   ScanCandidate,
   ScanImport,
   ScanProviderCandidate,
@@ -30,10 +27,9 @@ import type {
 
 const TRAILING_SLASHES = /\/+$/;
 
-/** Human name of the row's source (release title, corrupt file, or folder). */
+/** Human name of the row's source (release title or folder). */
 function sourceName(it: ImportItem): string {
   if (isMedia(it)) return it.torrent_title || "—";
-  if (isIntegrity(it)) return it.mismatch.path?.split("/").filter(Boolean).pop() ?? "—";
   const folder = isTorrent(it) ? it.entry.source_dir : it.result.directory;
   return folder?.replace(TRAILING_SLASHES, "").split("/").filter(Boolean).pop() || "—";
 }
@@ -87,11 +83,6 @@ function destinationTitle(it: ImportItem, stagedByScan: Record<string, StagedCho
       : "Unlinked";
   }
   if (isMedia(it)) return `${it.media_name}${it.media_year ? ` (${it.media_year})` : ""}`;
-  if (isIntegrity(it)) {
-    return it.mismatch.episode
-      ? `${it.mismatch.media_title} · ${it.mismatch.episode}`
-      : it.mismatch.media_title;
-  }
   return scanDestination(it, stagedByScan).label;
 }
 
@@ -131,18 +122,6 @@ export function buildImportColumns({
               title={it.torrent_title}
             >
               {it.torrent_title}
-            </span>
-          );
-        }
-        if (isIntegrity(it)) {
-          // The corrupt file itself, not a source directory.
-          const file = it.mismatch.path?.split("/").filter(Boolean).pop() ?? "—";
-          return (
-            <span
-              className="truncate pr-3 font-mono text-xs text-muted-foreground"
-              title={it.mismatch.path ?? undefined}
-            >
-              {file}
             </span>
           );
         }
@@ -205,18 +184,6 @@ export function buildImportColumns({
             </span>
           );
         }
-        if (isIntegrity(it)) {
-          return (
-            <span className="truncate pr-3 text-sm">
-              {it.mismatch.media_title}
-              {it.mismatch.episode ? (
-                <span className="ml-1.5 font-mono text-xs text-muted-foreground">
-                  {it.mismatch.episode}
-                </span>
-              ) : null}
-            </span>
-          );
-        }
         const r = it.result;
         if (r.imported_name) {
           return <span className="truncate pr-3 text-sm">{r.imported_name}</span>;
@@ -267,14 +234,9 @@ export function buildImportColumns({
       mobile: {
         role: "meta",
         order: 1,
-        render: (it) =>
-          it.kind === "scan" ? "Scan" : it.kind === "integrity" ? "Integrity" : "Torrent",
+        render: (it) => (it.kind === "scan" ? "Scan" : "Torrent"),
       },
-      render: (it) => (
-        <TypePill>
-          {it.kind === "scan" ? "Scan" : it.kind === "integrity" ? "Integrity" : "Torrent"}
-        </TypePill>
-      ),
+      render: (it) => <TypePill>{it.kind === "scan" ? "Scan" : "Torrent"}</TypePill>,
     },
     {
       id: "progress",
@@ -293,11 +255,6 @@ export function buildImportColumns({
               </span>
             );
           }
-          if (isIntegrity(it)) {
-            return [qualityToString(it.mismatch.quality), it.mismatch.variant_tag]
-              .filter(Boolean)
-              .join(" · ");
-          }
           const videos = it.result.files?.filter((f) => f.is_video).length ?? 0;
           return videos > 0 ? `${videos} ${videos === 1 ? "video" : "videos"}` : null;
         },
@@ -310,16 +267,6 @@ export function buildImportColumns({
               <MetaPill className="tabular-nums">
                 {p.imported}/{p.total}
               </MetaPill>
-            </div>
-          );
-        }
-        if (isIntegrity(it)) {
-          return (
-            <div className="flex flex-wrap items-center gap-1">
-              <MetaPill className="uppercase">{qualityToString(it.mismatch.quality)}</MetaPill>
-              {it.mismatch.variant_tag ? (
-                <MetaPill className="font-mono">{it.mismatch.variant_tag}</MetaPill>
-              ) : null}
             </div>
           );
         }
@@ -367,13 +314,6 @@ export function buildImportColumns({
           return (
             <div className="flex flex-wrap items-center gap-1">
               <StatusPill status={status} />
-            </div>
-          );
-        }
-        if (isIntegrity(it)) {
-          return (
-            <div className="flex flex-wrap items-center gap-1">
-              <StatusPill status="corrupt" label={CORRUPT_LABEL} title={it.mismatch.import_error} />
             </div>
           );
         }
@@ -446,25 +386,6 @@ export function isImportExpandable(it: ImportItem): boolean {
 
 /** Expanded per-file / mismatch detail for one import row. */
 export function ImportExpandedContent({ item: it }: { item: ImportItem }): React.ReactNode {
-  if (isIntegrity(it)) {
-    const m = it.mismatch;
-    return (
-      <div className="flex flex-wrap items-center gap-2 bg-black/30 px-3 py-2 text-xs">
-        <StatusPill status="corrupt" label={CORRUPT_LABEL} className="shrink-0" />
-        <span className="truncate font-mono" title={m.path ?? undefined}>
-          {m.path ?? "—"}
-        </span>
-        {m.detected_at ? (
-          <MetaPill title="Detected">{new Date(m.detected_at).toLocaleDateString()}</MetaPill>
-        ) : null}
-        {m.import_error ? (
-          <span className="ml-auto truncate text-destructive" title={m.import_error}>
-            {m.import_error}
-          </span>
-        ) : null}
-      </div>
-    );
-  }
   if (isTorrent(it) || isMedia(it)) {
     const files = isTorrent(it) ? it.entry.files : it.files;
     if (files.length === 0) return null;
@@ -534,7 +455,6 @@ export interface ImportMobileActionsOptions {
   queuedScanIds: Set<string>;
   effectiveChoiceFor: (item: ScanImport) => StagedChoice | null;
   onChooseDestination: (item: ScanImport) => void;
-  onResolveIntegrity: (item: IntegrityImport, action: "rebaseline" | "dismiss") => void;
   onMapTorrent: (payload: { id: string; title: string }) => void;
   onRetryTorrent: (item: TorrentImport) => void;
   onIgnore: (item: ImportItem) => void;
@@ -550,22 +470,6 @@ export function buildImportMobileActions(
 ): MobileAction[] {
   const busy = o.busyId === it.id;
   if (isMedia(it)) return [];
-  if (isIntegrity(it)) {
-    return [
-      {
-        id: "rebaseline",
-        label: "Accept current checksum",
-        disabled: busy,
-        onSelect: () => o.onResolveIntegrity(it, "rebaseline"),
-      },
-      {
-        id: "dismiss",
-        label: "Dismiss (re-verify next audit)",
-        disabled: busy,
-        onSelect: () => o.onResolveIntegrity(it, "dismiss"),
-      },
-    ];
-  }
   if (isTorrent(it)) {
     return [
       {

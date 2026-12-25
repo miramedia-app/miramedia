@@ -377,7 +377,3 @@ async def verify_imported_files() -> None:
             mismatched,
             skipped_stale,
         )
-        if mismatched:
-            from miramedia.imports.queue_hooks import schedule_import_queue_rebuild
-
-            schedule_import_queue_rebuild()

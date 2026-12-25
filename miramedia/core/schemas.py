@@ -106,3 +106,7 @@ class HealthDetails(BaseModel):
     db: HealthDatabase
     alembic: HealthAlembic
     cache: HealthCache
+
+
+class QueuedResponse(ResponseModel):
+    queued: bool

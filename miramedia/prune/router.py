@@ -8,7 +8,7 @@ from miramedia import database
 from miramedia.auth.token_scopes import SCOPE_LIBRARY_WRITE, SCOPE_OPS_READ, token_scope
 from miramedia.auth.users import current_superuser
 from miramedia.config import MiraMediaConfig
-from miramedia.core.schemas import ResponseModel
+from miramedia.core.schemas import QueuedResponse
 from miramedia.database import DbSessionDependency
 from miramedia.prune import replaced
 from miramedia.prune.dependencies import prune_service_dep
@@ -34,10 +34,6 @@ def _sessionmaker() -> async_sessionmaker[AsyncSession]:
         msg = "Background database session is not initialized"
         raise RuntimeError(msg)
     return factory
-
-
-class QueuedResponse(ResponseModel):
-    queued: bool
 
 
 @router.get("/preview")

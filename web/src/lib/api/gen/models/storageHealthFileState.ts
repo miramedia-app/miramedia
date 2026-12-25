@@ -9,11 +9,11 @@ export type StorageHealthFileState = typeof StorageHealthFileState[keyof typeof 
 
 
 export const StorageHealthFileState = {
+  missing: 'missing',
   corrupt: 'corrupt',
   unknown: 'unknown',
   orphaned: 'orphaned',
   pending: 'pending',
   healthy: 'healthy',
-  missing: 'missing',
   inaccessible: 'inaccessible',
 } as const;

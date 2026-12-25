@@ -15,7 +15,6 @@ from miramedia.auth.token_scopes import (
     token_scope,
 )
 from miramedia.auth.users import (
-    CurrentUserDep,
     current_active_user,
     current_superuser,
 )
@@ -55,7 +54,6 @@ async def list_imports(
         tab=tab,
         offset=offset,
         limit=limit,
-        include_integrity=True,
         q=q,
     )
 
@@ -63,12 +61,11 @@ async def list_imports(
 @router.get(
     "/counts",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(current_active_user)],
 )
 @token_scope(SCOPE_LIBRARY_READ)
-async def get_counts(
-    service: imports_service_dep, user: CurrentUserDep
-) -> ImportCounts:
-    return await service.get_counts(include_integrity=user.is_superuser)
+async def get_counts(service: imports_service_dep) -> ImportCounts:
+    return await service.get_counts()
 
 
 @router.post(

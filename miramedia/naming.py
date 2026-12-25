@@ -215,10 +215,10 @@ def find_season_directory(root: Path, season_number: int) -> Path:
     """
     current = root / season_folder_name(season_number)
     default = root / default_season_folder_name(season_number)
-    for folder in (current, default):
-        if folder.exists():
-            return folder
     try:
+        for folder in (current, default):
+            if folder.exists():
+                return folder
         with os.scandir(root) as entries:
             matches = [
                 entry.name
