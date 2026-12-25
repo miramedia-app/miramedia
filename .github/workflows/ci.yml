@@ -24,6 +24,7 @@ jobs:
   types-drift:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     permissions:
       contents: read
       pull-requests: read # paths-filter lists the changed files with the API
@@ -82,6 +83,7 @@ jobs:
   # the fast unit/lint/type gates above.
   frontend-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: web
@@ -106,6 +108,7 @@ jobs:
   # Builds the frontend in-job with `pnpm build`.
   frontend-smoke-real:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     env:
       UV_PYTHON: "3.13"
       MIRAMEDIA_TEST_DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/miramedia_integration_test
@@ -185,6 +188,7 @@ jobs:
   openapi-sync:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     permissions:
       contents: write
       pull-requests: write
@@ -244,6 +248,7 @@ jobs:
 
   docker-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Docker Buildx
@@ -262,6 +267,7 @@ jobs:
 
   security-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     env:
       UV_PYTHON: "3.13"
     steps:

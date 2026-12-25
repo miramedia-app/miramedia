@@ -38,7 +38,7 @@ help:
 	@echo "  make lint | format | format-check | ty  # Backend lint, format, format check, typecheck"
 	@echo "  make check                  # Fast local gate (lint, format-check, ty, test, tsc, frontend-test, frontend-lint, screenshots-check, migration-head-audit)"
 	@echo "  make check-ci               # Pre-PR CI parity: check + build + OpenAPI drift + integration + Playwright + real smoke (needs MIRAMEDIA_TEST_DATABASE_URL and Chromium)"
-	@echo "  make audit                  # Dependency vulnerability scan (pip-audit on locked prod deps + pnpm audit; mirrors the CI security-audit job)"
+	@echo "  make audit                  # Dependency vulnerability scan (pip-audit on locked prod deps + pnpm audit; fails on a finding, but CI only reports a pnpm finding)"
 	@echo "  make vendored-check         # Compare vendored subtitle plugins with upstream (weekly in CI)"
 	@echo "  make frontend-bootstrap     # Fresh-clone web setup (install + generate)"
 	@echo "  make frontend-generate      # Generate web build prerequisites (web 'generate' script)"

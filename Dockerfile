@@ -8,10 +8,8 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 
 ARG BASE_PATH=""
-# The `build` script generates the Fumadocs collections (.source) and Next's type
-# declarations itself, deterministically, before compiling — so no pre-build
-# generation step here: adding one would just run Fumadocs twice. Both artifacts
-# are gitignored and .dockerignore'd, so they are always produced in-image.
+# `next build` compiles the docs and writes the type declarations itself, so no
+# step before the build is necessary.
 RUN env PUBLIC_API_URL=${BASE_PATH} BASE_PATH=${BASE_PATH} pnpm build
 RUN node - <<'NODE'
 const { brotliCompressSync, gzipSync, constants } = require('node:zlib');

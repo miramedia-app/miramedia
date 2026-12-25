@@ -20,7 +20,7 @@ services:
   # (see scripts/startup.sh).
   api:
     container_name: miramedia
-    # Pin to a specific version (e.g. ":v0.2.0") for stable updates instead of ":latest"
+    # Pin to a specific version (e.g. ":1.2.0") for stable updates instead of ":latest"
     # ":latest" is the slim image (no bundled Chromium). To use the Cloudflare
     # native solver ([cloudflare] enabled = true, solver = "native"), switch to
     # the chromium variant, a separate repo with version tags only (no
@@ -68,8 +68,8 @@ services:
       resources:
         limits:
           # Chromium (cloudflare bypass) + libtorrent + Python workers can
-          # spike well past 1GB during heavy library scans. Raise via
-          # MIRAMEDIA_MEM_LIMIT if you run a large catalog.
+          # spike well past 1GB during heavy library scans. Raise this
+          # value if you run a large catalog.
           memory: 2g
         reservations:
           memory: 512m

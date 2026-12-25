@@ -229,7 +229,7 @@ All torrent search and download flows go through these unified endpoints regardl
 ### Frontend
 
 `web/` — Next.js 16 (App Router, **static-export SPA**), React 19, Tailwind v4,
-shadcn/ui, TanStack Query/Table, react-hook-form + zod. The frontend talks to
+shadcn/ui, TanStack Query. The frontend talks to
 the backend over CORS; a typed fetch client is generated from the backend OpenAPI
 schema into `web/src/lib/api/gen/` (Orval). Key component patterns:
 - `download-dialogs/download-media-dialog.tsx` — unified search + download dialog for any media type
@@ -266,8 +266,8 @@ Common commands:
 | `make up` / `make down` | start / stop the dev stack |
 | `make logs ARGS="--follow api"` | tail backend logs |
 | `make app` / `make frontend` | shell into the backend / frontend container |
-| `make check` | fast local gate on the host: lint, format-check, ty, test, tsc, frontend-test, frontend-lint, migration-head-audit (needs `uv`, Python 3.13, `pnpm`, and `make frontend-bootstrap`) |
-| `make check-ci` | pre-PR CI parity: `check` + production frontend build + OpenAPI drift check + PostgreSQL integration tests + Playwright e2e + real frontend smoke (`MIRAMEDIA_TEST_DATABASE_URL` and Chromium required) |
+| `make check` | fast local gate on the host: lint, format-check, ty, test, tsc, frontend-test, frontend-lint, screenshots-check, migration-head-audit (needs `uv`, Python 3.13, `pnpm`, and `make frontend-bootstrap`) |
+| `make check-ci` | pre-PR CI parity: `check` + production frontend build + OpenAPI drift check + PostgreSQL integration tests + Playwright e2e + real frontend smoke + screenshot capture (`MIRAMEDIA_TEST_DATABASE_URL` and Chromium required) |
 | `make frontend-e2e` | Playwright browser smoke tests (`cd web && pnpm exec playwright install --with-deps chromium` once) |
 | `make frontend-smoke-real` | one real browser workflow against FastAPI + disposable PostgreSQL (`make frontend-build` first; needs `MIRAMEDIA_TEST_DATABASE_URL`) |
 | `make lint` / `make format` / `make format-check` / `make ty` | backend lint, format, format check, typecheck |

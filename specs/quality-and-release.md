@@ -489,27 +489,16 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 
 ## Known gaps
 
-### Conflicts between the docs and the code
-
-- The `make check` row in `README.md` does not list `screenshots-check`. The `make check-ci` row does not list the screenshot capture.
-- The developer guide says that `make frontend-bootstrap` generates Fumadocs collections. The target runs only `pnpm install` and `next typegen`. A comment in `Dockerfile` has the same old statement.
-- The developer guide lists TanStack Table, react-hook-form, and zod in the frontend stack. `web/package.json` contains none of them.
-- A comment in `docker-compose.yaml` gives `:v0.2.0` as an example of an image tag. The release workflow makes tags without `v`.
-- `make help` says that `make audit` mirrors the CI job. The local target fails on a `pnpm audit` finding, but the CI step continues.
-
 ### Limits and defects
 
-- Only one job, in `.github/workflows/vendored-plugins.yml`, has a time limit in its workflow file.
 - The release gates do not include the browser suites, the real smoke test, or the dependency audit.
 - `README.md` and the installation guides download both files from the latest release. The upload step is newer than the tag `v1.2.0`. The links work before the next release only if a person attached the files by hand. (Not verified.)
 - 38 test files in `tests/` set `app.dependency_overrides` by hand, for example `tests/test_settings_routes.py` and `tests/test_rate_limit.py`. This breaks REQ-QA-012.
 - The schema parity test does not see a missing index, a wrong column type, or a wrong server default (`tests/integration/test_model_migration_parity.py`).
 - The docs site deploys from `main`, not from a tag. It can describe a feature that no release contains.
-- `scripts/startup.sh` calls `uv run` without `--python 3.13`. `CLAUDE.md` tells the author to always use the option.
 - No check enforces the action SHA rule, the commit message rules, or the test policy.
 - A new control on an existing page can pass the screenshot check without a new guide or image.
-- `ty` does not check `tests/`, `scripts/`, or `alembic/`. Two override blocks in `pyproject.toml` name `miramedia/exceptions.py` with the same rule. The comment for `miramedia/indexers/backends/torznab_mixin.py` says that the suppression hides latent defects.
-- `pyproject.toml` still names the folders `metadata_relay` and `Writerside`, which do not exist.
+- `ty` does not check `tests/`, `scripts/`, or `alembic/`.
 - Without `ffmpeg` and `ffprobe` on the host, one test in `tests/test_mediainfo.py` is skipped.
 - Without a database URL, most `postgresql` tests are skipped but the `integration` tests fail. The two suites also have different rules for `DATABASE_URL`.
 
@@ -530,7 +519,6 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 | FUT-QA-05 | Turn on more Ruff groups, including broad exceptions (`BLE`) and complexity (`C90`). Remove `ty` overrides when the code or the stubs permit it. | Candidate | Comments in `pyproject.toml` |
 | FUT-QA-06 | Remove two ignored test warnings. Use signing keys of at least 32 bytes in the auth tests, and set cookies on the test client and not on each request. | Candidate | Comments in `pyproject.toml` |
 | FUT-QA-07 | Check in a running application the UI fixes that were tested only with mocked data. The records do not show whether a later manual check covered them. | Candidate | Review rounds 46 to 52 (local plan index) |
-| FUT-QA-08 | Set a time limit for each job in every workflow. | Proposal | Gap in the workflow files |
 
 ### Open dependency updates
 

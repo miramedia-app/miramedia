@@ -503,12 +503,6 @@ Defects in code:
 - Encode recovery, encode jobs, and prune wait for owned disk work without a deadline, which breaks REQ-ARCH-014. See [background jobs](background-jobs.md#known-gaps).
 - `scripts/smoke_stack.py` handles signals only after the server starts. A `SIGTERM` during the database creation, the migrations, or the administrator seed leaves the database and the credentials.
 
-Stale text:
-
-- `docker-compose.yaml` names `MIRAMEDIA_MEM_LIMIT` in a comment, but the limit is a fixed value.
-- `.env.example` names `/metrics`. The code serves `/api/v1/metrics`.
-- `Dockerfile` and `web/content/docs/contributing-to-miramedia/developer-guide.mdx` describe a generated documentation folder that the build no longer writes.
-
 ## Future direction
 
 | ID | Item | Status | Source |
