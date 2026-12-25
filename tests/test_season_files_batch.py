@@ -9,6 +9,7 @@ import pytest
 
 from miramedia.exceptions import NotFoundError
 from miramedia.file_status import ImportOutcome
+from miramedia.shows.files import enrich_public_episode_files
 from miramedia.shows.schemas import (
     Episode,
     EpisodeFile,
@@ -21,7 +22,6 @@ from miramedia.shows.schemas import (
     Show,
     ShowId,
 )
-from miramedia.shows.service import ShowService
 from miramedia.torrents.schemas import Quality, TorrentId
 from tests.fakes import build_show_service, run_async
 from tests.fakes.repositories import FakeShowRepository, make_show
@@ -90,7 +90,7 @@ async def test_single_season_files_match_batch_characterization() -> None:
             new_callable=AsyncMock,
         ),
         patch(
-            "miramedia.shows.service.scan_rows_for_files",
+            "miramedia.shows.files.scan_rows_for_files",
             return_value={file_row.id: "episode.mkv"},
         ),
     ):
@@ -122,7 +122,7 @@ async def test_batch_uses_set_oriented_repository_calls() -> None:
             "miramedia.database.release_session_before_external_io",
             new_callable=AsyncMock,
         ),
-        patch("miramedia.shows.service.scan_rows_for_files", return_value={}),
+        patch("miramedia.shows.files.scan_rows_for_files", return_value={}),
     ):
         await svc.get_public_episode_files_by_season_ids(season_ids)
 
@@ -146,7 +146,7 @@ async def test_batch_deduplicates_season_ids() -> None:
             "miramedia.database.release_session_before_external_io",
             new_callable=AsyncMock,
         ),
-        patch("miramedia.shows.service.scan_rows_for_files", return_value={}),
+        patch("miramedia.shows.files.scan_rows_for_files", return_value={}),
     ):
         results, errors = await svc.get_public_episode_files_by_season_ids(
             [season.id, season.id]
@@ -171,7 +171,7 @@ async def test_batch_missing_season_returns_partial_error() -> None:
             "miramedia.database.release_session_before_external_io",
             new_callable=AsyncMock,
         ),
-        patch("miramedia.shows.service.scan_rows_for_files", return_value={}),
+        patch("miramedia.shows.files.scan_rows_for_files", return_value={}),
     ):
         results, errors = await svc.get_public_episode_files_by_season_ids(
             [season.id, missing_id]
@@ -197,7 +197,7 @@ async def test_batch_show_id_mismatch_is_error() -> None:
             "miramedia.database.release_session_before_external_io",
             new_callable=AsyncMock,
         ),
-        patch("miramedia.shows.service.scan_rows_for_files", return_value={}),
+        patch("miramedia.shows.files.scan_rows_for_files", return_value={}),
     ):
         results, errors = await svc.get_public_episode_files_by_season_ids(
             [other_season.id],
@@ -219,7 +219,7 @@ async def test_batch_releases_session_before_filesystem_scan() -> None:
 
     svc, _, _ = build_show_service(show_repo=repo)
     release = AsyncMock()
-    scan = patch("miramedia.shows.service.scan_rows_for_files", return_value={})
+    scan = patch("miramedia.shows.files.scan_rows_for_files", return_value={})
 
     with (
         patch(
@@ -254,7 +254,7 @@ def test_enrich_public_episode_files_maps_disk_and_import_state() -> None:
         torrent_id=torrent_id,
         import_status=ImportOutcome.pending,
     )
-    enriched = ShowService._enrich_public_episode_files(
+    enriched = enrich_public_episode_files(
         public_episode_files=[episode_file],
         imported_by_torrent={torrent_id: True},
         disk_names={file_id: "on-disk.mkv"},

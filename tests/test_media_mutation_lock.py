@@ -537,8 +537,8 @@ def library(
     override_dependency(get_show_service, lambda: lib.show_service)
     for module in ("movies.service", "shows.service", "naming"):
         monkeypatch.setattr(f"miramedia.{module}.MiraMediaConfig", lambda: lib.config)
-    for module, stems in (("movies", "movie"), ("shows", "episode")):
-        service = f"miramedia.{module}.service"
+    for module, stems in (("movies.service", "movie"), ("shows.files", "episode")):
+        service = f"miramedia.{module}"
         monkeypatch.setattr(
             f"{service}.{stems}_file_stem_candidates",
             lambda *_args, **_kwargs: ["title"],

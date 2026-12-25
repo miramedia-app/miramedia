@@ -269,7 +269,7 @@ def test_show_disk_oserror_propagates_and_skips_repository_delete(
         msg = "permission denied"
         raise OSError(msg)
 
-    monkeypatch.setattr("miramedia.shows.service.shutil.rmtree", _rmtree_fail)
+    monkeypatch.setattr("miramedia.shows.files.shutil.rmtree", _rmtree_fail)
 
     with pytest.raises(OSError, match="permission denied"):
         _delete("show", svc, media, delete_files_on_disk=True)

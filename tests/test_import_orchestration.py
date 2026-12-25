@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from miramedia.file_status import ImportOutcome
+from miramedia.shows.library_import import import_torrent_files
 from miramedia.shows.schemas import (
     Episode,
     EpisodeFile,
@@ -35,6 +36,7 @@ _CONFIG_PATCH_TARGETS = (
     "miramedia.config.MiraMediaConfig",
     "miramedia.naming.MiraMediaConfig",
     "miramedia.shows.service.MiraMediaConfig",
+    "miramedia.shows.library_import.MiraMediaConfig",
     "miramedia.movies.service.MiraMediaConfig",
     "miramedia.torrents.paths.MiraMediaConfig",
 )
@@ -386,7 +388,7 @@ class TestImportShowFromTorrent:
             for p in _patch_config(tmp_path, completed=completed):
                 stack.enter_context(p)
             _enter_patches(stack)
-            run_async(svc._run_import_show_from_torrent(show=show, torrent=torrent))
+            run_async(import_torrent_files(svc, show, torrent))
 
         updated = repo.episode_files[ef.id]
         assert updated.import_status == ImportOutcome.failed_no_match
@@ -424,7 +426,7 @@ class TestImportShowFromTorrent:
             for p in _patch_config(tmp_path, completed=completed):
                 stack.enter_context(p)
             _enter_patches(stack)
-            run_async(svc._run_import_show_from_torrent(show=show, torrent=torrent))
+            run_async(import_torrent_files(svc, show, torrent))
 
         updated = repo.episode_files[ef.id]
         assert updated.import_status == ImportOutcome.imported
@@ -472,7 +474,7 @@ class TestImportShowFromTorrent:
             for p in _patch_config(tmp_path, completed=completed):
                 stack.enter_context(p)
             _enter_patches(stack)
-            run_async(svc._run_import_show_from_torrent(show=show, torrent=torrent))
+            run_async(import_torrent_files(svc, show, torrent))
 
         assert show_repo.get_episodes_with_seasons_calls == 1
         assert show_repo.get_episode_calls == 0
@@ -522,7 +524,7 @@ class TestImportShowFromTorrent:
             for p in _patch_config(tmp_path, completed=completed):
                 stack.enter_context(p)
             _enter_patches(stack)
-            run_async(svc._run_import_show_from_torrent(show=show, torrent=torrent))
+            run_async(import_torrent_files(svc, show, torrent))
 
         assert show_repo.get_episodes_with_seasons_calls == 1
         assert show_repo.get_episode_calls == 0
