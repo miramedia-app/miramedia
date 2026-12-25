@@ -21,6 +21,7 @@ env:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       # libtorrent ships cp313 wheels only; keep CI off newer interpreters
       # until the wheel gap closes.
@@ -45,6 +46,7 @@ jobs:
 
   postgres-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       UV_PYTHON: "3.13"
       MIRAMEDIA_TEST_DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/miramedia_integration_test
@@ -87,6 +89,7 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web

@@ -245,7 +245,7 @@ Before running `make check` or `make check-ci` on the host:
    On pnpm 11, run `pnpm self-update latest-12` once outside the repo: pnpm 11 cannot
    switch itself to the pinned pnpm 12 binary.
 3. Bootstrap the frontend once per fresh clone:
-   `make frontend-bootstrap` (installs `web/` deps and generates Fumadocs collections + Next type declarations).
+   `make frontend-bootstrap` (installs the `web/` dependencies and generates the Next type declarations).
 
 `make up` starts the application stack in Docker; it does **not** install these host toolchains or run the quality gates for you.
 
@@ -648,8 +648,7 @@ make up
 - React 19
 - Tailwind CSS v4
 - shadcn/ui (radix-nova preset)
-- TanStack Query + TanStack Table
-- react-hook-form + zod
+- TanStack Query
 - Orval (generated fetch client and types from OpenAPI)
 
 ### CI/CD﻿
