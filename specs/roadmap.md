@@ -15,13 +15,13 @@ A future item has one of three status values:
 
 | Status | Meaning | Items |
 |---|---|---|
-| Planned | A design exists, and a part of it is in the code or in the working tree. The item is a remaining part of that design. The owner set no date for it. | 44 |
-| Candidate | A design, a plan, or a recorded idea exists. No part of it is in the code. | 150 |
-| Proposal | No earlier record exists. A spec writer suggests the item because the code shows a gap. | 46 |
+| Planned | A design exists, and a part of it is in the code or in the working tree. The item is a remaining part of that design. The owner set no date for it. | 47 |
+| Candidate | A design, a plan, or a recorded idea exists. No part of it is in the code. | 143 |
+| Proposal | No earlier record exists. A spec writer suggests the item because the code shows a gap. | 38 |
 
 The items come from these sources:
 
-- The "Future direction" section of each spec. It has 240 items in total.
+- The "Future direction" section of each spec. It has 228 items in total.
 - Design documents and plans in local folders. Git ignores most of these files, so this roadmap states the content and gives only the name, for example Design 319 (local plan).
 - The "Known gaps" section of each spec, for the defects.
 
@@ -58,28 +58,28 @@ The working tree holds unfinished import work: a limit of 5 automatic retries fo
 
 ## Themes
 
-The 240 items form 14 themes. Each item belongs to exactly one theme. The order of the themes is not a priority.
+The 228 items form 14 themes. Each item belongs to exactly one theme. The order of the themes is not a priority.
 
 | ID | Theme | Outcome | Member items | Dependencies | Owner decisions |
 |---|---|---|---|---|---|
-| FUT-ROAD-01 | Safe defaults, access, and secrets | An install has strict defaults, narrow access, and one rule for each stored secret. | [FUT-SEC-02](security.md#future-direction), [FUT-SEC-03](security.md#future-direction), [FUT-SEC-04](security.md#future-direction), [FUT-SEC-05](security.md#future-direction), [FUT-SEC-06](security.md#future-direction), [FUT-SEC-07](security.md#future-direction), [FUT-SEC-08](security.md#future-direction), [FUT-SEC-11](security.md#future-direction), [FUT-SEC-13](security.md#future-direction), [FUT-SEC-19](security.md#future-direction), [FUT-SEC-20](security.md#future-direction), [FUT-SEC-21](security.md#future-direction), [FUT-SEC-22](security.md#future-direction), [FUT-API-03](api.md#future-direction), [FUT-ARCH-04](architecture.md#future-direction), [FUT-AUTH-04](domains/auth.md#future-direction), [FUT-AUTH-06](domains/auth.md#future-direction), [FUT-AUTH-07](domains/auth.md#future-direction), [FUT-AUTH-08](domains/auth.md#future-direction), [FUT-AUTH-09](domains/auth.md#future-direction), [FUT-CFG-05](configuration.md#future-direction), [FUT-CFG-06](configuration.md#future-direction), [FUT-CFG-07](configuration.md#future-direction), [FUT-CFG-08](configuration.md#future-direction), [FUT-PROD-06](product.md#future-direction), [FUT-DL-13](domains/downloads.md#future-direction), [FUT-PLAY-03](domains/streaming-and-playback.md#future-direction), [FUT-DATA-09](data-model.md#future-direction) | None on other themes. | D-09, D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-18, D-19 |
+| FUT-ROAD-01 | Safe defaults, access, and secrets | An install has strict defaults, narrow access, and one rule for each stored secret. | [FUT-SEC-02](security.md#future-direction), [FUT-SEC-03](security.md#future-direction), [FUT-SEC-04](security.md#future-direction), [FUT-SEC-05](security.md#future-direction), [FUT-SEC-06](security.md#future-direction), [FUT-SEC-07](security.md#future-direction), [FUT-SEC-11](security.md#future-direction), [FUT-SEC-13](security.md#future-direction), [FUT-SEC-19](security.md#future-direction), [FUT-SEC-21](security.md#future-direction), [FUT-SEC-22](security.md#future-direction), [FUT-API-03](api.md#future-direction), [FUT-ARCH-04](architecture.md#future-direction), [FUT-AUTH-06](domains/auth.md#future-direction), [FUT-AUTH-07](domains/auth.md#future-direction), [FUT-AUTH-08](domains/auth.md#future-direction), [FUT-AUTH-09](domains/auth.md#future-direction), [FUT-CFG-05](configuration.md#future-direction), [FUT-CFG-06](configuration.md#future-direction), [FUT-CFG-07](configuration.md#future-direction), [FUT-CFG-08](configuration.md#future-direction), [FUT-PROD-06](product.md#future-direction), [FUT-DL-13](domains/downloads.md#future-direction), [FUT-DATA-09](data-model.md#future-direction) | None on other themes. | D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-18, D-19 |
 | FUT-ROAD-02 | API tokens and outside clients | A script or another program can do each task that its token scope names, and nothing else. | [FUT-API-01](api.md#future-direction), [FUT-API-02](api.md#future-direction), [FUT-API-04](api.md#future-direction), [FUT-AUTH-01](domains/auth.md#future-direction), [FUT-AUTH-02](domains/auth.md#future-direction), [FUT-AUTH-03](domains/auth.md#future-direction), [FUT-CFG-09](configuration.md#future-direction), [FUT-LIB-12](domains/library.md#future-direction), [FUT-PLAY-05](domains/streaming-and-playback.md#future-direction), [FUT-PROD-09](product.md#future-direction), [FUT-SEC-09](security.md#future-direction), [FUT-SEC-17](security.md#future-direction), [FUT-SUB-02](domains/subtitles.md#future-direction), [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction), [FUT-SYS-06](domains/system.md#future-direction) | None on other themes. | D-20, D-21, D-22 |
-| FUT-ROAD-03 | Safe jobs and imports across processes | A crash, a restart, or a second process never leaves an import, a scan, or a schedule in a wrong state. | [FUT-IMP-01](domains/imports.md#future-direction), [FUT-IMP-02](domains/imports.md#future-direction), [FUT-IMP-03](domains/imports.md#future-direction), [FUT-IMP-04](domains/imports.md#future-direction), [FUT-IMP-07](domains/imports.md#future-direction), [FUT-IMP-09](domains/imports.md#future-direction), [FUT-IMP-10](domains/imports.md#future-direction), [FUT-JOB-01](background-jobs.md#future-direction), [FUT-JOB-02](background-jobs.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction), [FUT-JOB-04](background-jobs.md#future-direction), [FUT-JOB-05](background-jobs.md#future-direction), [FUT-JOB-06](background-jobs.md#future-direction), [FUT-JOB-07](background-jobs.md#future-direction), [FUT-DATA-06](data-model.md#future-direction), [FUT-DATA-10](data-model.md#future-direction), [FUT-ARCH-08](architecture.md#future-direction), [FUT-DL-16](domains/downloads.md#future-direction), [FUT-SYS-07](domains/system.md#future-direction), [FUT-ENC-04](domains/encode.md#future-direction), [FUT-PRUNE-02](domains/prune.md#future-direction), [FUT-LIB-06](domains/library.md#future-direction) | None on other themes. | D-46, D-48, D-49, D-50, D-56, D-57 |
+| FUT-ROAD-03 | Safe jobs and imports across processes | A crash, a restart, or a second process never leaves an import, a scan, or a schedule in a wrong state. | [FUT-IMP-01](domains/imports.md#future-direction), [FUT-IMP-02](domains/imports.md#future-direction), [FUT-IMP-03](domains/imports.md#future-direction), [FUT-IMP-04](domains/imports.md#future-direction), [FUT-IMP-07](domains/imports.md#future-direction), [FUT-IMP-10](domains/imports.md#future-direction), [FUT-JOB-01](background-jobs.md#future-direction), [FUT-JOB-02](background-jobs.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction), [FUT-JOB-05](background-jobs.md#future-direction), [FUT-JOB-06](background-jobs.md#future-direction), [FUT-JOB-07](background-jobs.md#future-direction), [FUT-DATA-06](data-model.md#future-direction), [FUT-DATA-10](data-model.md#future-direction), [FUT-ARCH-08](architecture.md#future-direction), [FUT-ENC-04](domains/encode.md#future-direction), [FUT-PRUNE-02](domains/prune.md#future-direction), [FUT-LIB-06](domains/library.md#future-direction) | None on other themes. | D-46, D-48, D-49, D-50, D-56, D-57 |
 | FUT-ROAD-04 | Clear and recoverable downloads | The user always knows why a download was refused, stopped, or lost, and can recover it. | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-DL-06](domains/downloads.md#future-direction), [FUT-DL-07](domains/downloads.md#future-direction), [FUT-DL-08](domains/downloads.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-11](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-DL-15](domains/downloads.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-FE-11](frontend.md#future-direction), [FUT-FE-18](frontend.md#future-direction), [FUT-SEC-16](security.md#future-direction), [FUT-PROD-11](product.md#future-direction) | None on other themes. | D-44, D-45, D-46, D-47 |
 | FUT-ROAD-05 | Quality upgrades | The user can turn on better copies for movies and shows in the web app, without a loss of the old file. | [FUT-DL-01](domains/downloads.md#future-direction), [FUT-DL-02](domains/downloads.md#future-direction), [FUT-DL-03](domains/downloads.md#future-direction), [FUT-LIB-01](domains/library.md#future-direction), [FUT-LIB-02](domains/library.md#future-direction), [FUT-LIB-03](domains/library.md#future-direction), [FUT-CFG-02](configuration.md#future-direction), [FUT-FE-10](frontend.md#future-direction), [FUT-PROD-01](product.md#future-direction), [FUT-PROD-02](product.md#future-direction), [FUT-PROD-10](product.md#future-direction) | FUT-ROAD-04 for the active torrent rule (FUT-LIB-11). | D-03, D-05, D-08 |
 | FUT-ROAD-06 | Release feed pilot | The operator can see if feeds would find releases earlier than the scheduled searches. | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction), [FUT-FEED-06](domains/feeds.md#future-direction), [FUT-FEED-07](domains/feeds.md#future-direction), [FUT-CFG-03](configuration.md#future-direction), [FUT-FE-09](frontend.md#future-direction), [FUT-PROD-03](product.md#future-direction) | FUT-ROAD-08 for the shared explanation report (FUT-DL-09). | D-01, D-08 |
 | FUT-ROAD-07 | Viewing sync pilot | The operator can configure the comparison with a media server and inspect each result. | [FUT-VS-01](domains/viewing-sync.md#future-direction), [FUT-VS-02](domains/viewing-sync.md#future-direction), [FUT-VS-03](domains/viewing-sync.md#future-direction), [FUT-VS-04](domains/viewing-sync.md#future-direction), [FUT-VS-05](domains/viewing-sync.md#future-direction), [FUT-VS-06](domains/viewing-sync.md#future-direction), [FUT-VS-07](domains/viewing-sync.md#future-direction), [FUT-VS-08](domains/viewing-sync.md#future-direction), [FUT-CFG-04](configuration.md#future-direction), [FUT-FE-15](frontend.md#future-direction), [FUT-PROD-04](product.md#future-direction) | None on other themes. | D-02, D-06, D-07, D-08 |
-| FUT-ROAD-08 | Search sources and metadata | A failing site, indexer, or provider removes only its own results, and the user can see why. | [FUT-IDX-01](domains/indexers.md#future-direction), [FUT-IDX-02](domains/indexers.md#future-direction), [FUT-IDX-03](domains/indexers.md#future-direction), [FUT-IDX-04](domains/indexers.md#future-direction), [FUT-IDX-07](domains/indexers.md#future-direction), [FUT-IDX-08](domains/indexers.md#future-direction), [FUT-IDX-09](domains/indexers.md#future-direction), [FUT-IDX-10](domains/indexers.md#future-direction), [FUT-IDX-11](domains/indexers.md#future-direction), [FUT-IDX-12](domains/indexers.md#future-direction), [FUT-IDX-13](domains/indexers.md#future-direction), [FUT-IDX-14](domains/indexers.md#future-direction), [FUT-IDX-15](domains/indexers.md#future-direction), [FUT-FE-08](frontend.md#future-direction), [FUT-DL-09](domains/downloads.md#future-direction), [FUT-META-02](domains/metadata.md#future-direction), [FUT-META-04](domains/metadata.md#future-direction), [FUT-META-05](domains/metadata.md#future-direction) | None on other themes. | D-51, D-52, D-53, D-54, D-55 |
+| FUT-ROAD-08 | Search sources and metadata | A failing site, indexer, or provider removes only its own results, and the user can see why. | [FUT-IDX-01](domains/indexers.md#future-direction), [FUT-IDX-02](domains/indexers.md#future-direction), [FUT-IDX-03](domains/indexers.md#future-direction), [FUT-IDX-04](domains/indexers.md#future-direction), [FUT-IDX-07](domains/indexers.md#future-direction), [FUT-IDX-08](domains/indexers.md#future-direction), [FUT-IDX-09](domains/indexers.md#future-direction), [FUT-IDX-10](domains/indexers.md#future-direction), [FUT-IDX-11](domains/indexers.md#future-direction), [FUT-IDX-12](domains/indexers.md#future-direction), [FUT-IDX-13](domains/indexers.md#future-direction), [FUT-IDX-14](domains/indexers.md#future-direction), [FUT-IDX-15](domains/indexers.md#future-direction), [FUT-FE-08](frontend.md#future-direction), [FUT-DL-09](domains/downloads.md#future-direction), [FUT-META-02](domains/metadata.md#future-direction), [FUT-META-04](domains/metadata.md#future-direction) | None on other themes. | D-51, D-52, D-53, D-54, D-55 |
 | FUT-ROAD-09 | Notifications for each user and destination | Each user has an own inbox, gets the result of own requests, and the operator can send messages to a webhook. | [FUT-NOTIF-01](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-02](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-03](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-04](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-05](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-06](domains/notifications-and-events.md#future-direction), [FUT-NOTIF-07](domains/notifications-and-events.md#future-direction), [FUT-RQ-02](domains/requests.md#future-direction), [FUT-CFG-10](configuration.md#future-direction), [FUT-DATA-02](data-model.md#future-direction), [FUT-FE-13](frontend.md#future-direction), [FUT-FE-14](frontend.md#future-direction), [FUT-PROD-05](product.md#future-direction), [FUT-SEC-01](security.md#future-direction), [FUT-SEC-14](security.md#future-direction), [FUT-SYS-05](domains/system.md#future-direction) | None on other themes. | D-28, D-29 |
 | FUT-ROAD-10 | Discovery, collections, and personal views | Each user finds, saves, and follows titles in one place, on any device. | [FUT-FE-01](frontend.md#future-direction), [FUT-FE-02](frontend.md#future-direction), [FUT-FE-04](frontend.md#future-direction), [FUT-FE-12](frontend.md#future-direction), [FUT-FE-20](frontend.md#future-direction), [FUT-RQ-01](domains/requests.md#future-direction), [FUT-RQ-03](domains/requests.md#future-direction), [FUT-RQ-04](domains/requests.md#future-direction), [FUT-META-03](domains/metadata.md#future-direction), [FUT-LIB-04](domains/library.md#future-direction), [FUT-DATA-01](data-model.md#future-direction), [FUT-DATA-03](data-model.md#future-direction), [FUT-WL-01](domains/watchlists.md#future-direction), [FUT-WL-02](domains/watchlists.md#future-direction), [FUT-WL-04](domains/watchlists.md#future-direction), [FUT-API-08](api.md#future-direction), [FUT-SEC-15](security.md#future-direction), [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) | None on other themes. | D-11, D-24, D-25, D-26, D-27, D-30, D-31, D-32, D-34, D-60 |
-| FUT-ROAD-11 | Playback and subtitles | Each library file can be downloaded, played, and read with the correct subtitles. | [FUT-PLAY-02](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-04](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-07](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-08](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-09](domains/streaming-and-playback.md#future-direction), [FUT-SUB-01](domains/subtitles.md#future-direction), [FUT-SUB-06](domains/subtitles.md#future-direction), [FUT-SUB-07](domains/subtitles.md#future-direction) | None on other themes. | D-33, D-59 |
+| FUT-ROAD-11 | Playback and subtitles | Each library file can be downloaded, played, and read with the correct subtitles. | [FUT-PLAY-04](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-07](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-08](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-09](domains/streaming-and-playback.md#future-direction), [FUT-SUB-01](domains/subtitles.md#future-direction), [FUT-SUB-06](domains/subtitles.md#future-direction), [FUT-SUB-07](domains/subtitles.md#future-direction) | None on other themes. | D-33, D-59 |
 | FUT-ROAD-12 | Library access for each user | The operator can limit which users see and play which titles. | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction), [FUT-SEC-12](security.md#future-direction), [FUT-SUB-05](domains/subtitles.md#future-direction) | FUT-ROAD-02 for the shim access rules (FUT-SUB-02). | D-23 |
 | FUT-ROAD-13 | Disk, storage health, and recovery | The operator can see, repair, reduce, and restore the library with a preview and a record of each change. | [FUT-SYS-01](domains/system.md#future-direction), [FUT-SYS-02](domains/system.md#future-direction), [FUT-SYS-03](domains/system.md#future-direction), [FUT-SYS-04](domains/system.md#future-direction), [FUT-FE-16](frontend.md#future-direction), [FUT-FE-17](frontend.md#future-direction), [FUT-ENC-01](domains/encode.md#future-direction), [FUT-ENC-02](domains/encode.md#future-direction), [FUT-ENC-03](domains/encode.md#future-direction), [FUT-ENC-05](domains/encode.md#future-direction), [FUT-PRUNE-01](domains/prune.md#future-direction), [FUT-PRUNE-03](domains/prune.md#future-direction), [FUT-ARCH-01](architecture.md#future-direction), [FUT-CFG-11](configuration.md#future-direction), [FUT-DATA-05](data-model.md#future-direction) | FUT-ROAD-03 for disk deadlines (FUT-JOB-02). | D-04, D-33, D-35, D-36, D-37, D-38, D-39, D-40, D-41, D-42, D-43 |
-| FUT-ROAD-14 | Maintenance, speed, and release process | A change stays small, tested, and fast, and an operator can rebuild an install. | [FUT-API-07](api.md#future-direction), [FUT-API-09](api.md#future-direction), [FUT-ARCH-02](architecture.md#future-direction), [FUT-ARCH-03](architecture.md#future-direction), [FUT-ARCH-05](architecture.md#future-direction), [FUT-ARCH-06](architecture.md#future-direction), [FUT-ARCH-07](architecture.md#future-direction), [FUT-CFG-01](configuration.md#future-direction), [FUT-CFG-13](configuration.md#future-direction), [FUT-CFG-14](configuration.md#future-direction), [FUT-DATA-07](data-model.md#future-direction), [FUT-DATA-08](data-model.md#future-direction), [FUT-FE-03](frontend.md#future-direction), [FUT-FE-05](frontend.md#future-direction), [FUT-FE-06](frontend.md#future-direction), [FUT-FE-07](frontend.md#future-direction), [FUT-FE-19](frontend.md#future-direction), [FUT-IDX-05](domains/indexers.md#future-direction), [FUT-IDX-06](domains/indexers.md#future-direction), [FUT-IMP-05](domains/imports.md#future-direction), [FUT-IMP-06](domains/imports.md#future-direction), [FUT-IMP-08](domains/imports.md#future-direction), [FUT-LIB-07](domains/library.md#future-direction), [FUT-LIB-08](domains/library.md#future-direction), [FUT-LIB-09](domains/library.md#future-direction), [FUT-LIB-10](domains/library.md#future-direction), [FUT-META-01](domains/metadata.md#future-direction), [FUT-PROD-07](product.md#future-direction), [FUT-PROD-08](product.md#future-direction), [FUT-QA-01](quality-and-release.md#future-direction), [FUT-QA-02](quality-and-release.md#future-direction), [FUT-QA-03](quality-and-release.md#future-direction), [FUT-QA-04](quality-and-release.md#future-direction), [FUT-QA-05](quality-and-release.md#future-direction), [FUT-QA-06](quality-and-release.md#future-direction), [FUT-QA-07](quality-and-release.md#future-direction), [FUT-QA-08](quality-and-release.md#future-direction), [FUT-SEC-18](security.md#future-direction), [FUT-SYS-08](domains/system.md#future-direction), [FUT-WL-03](domains/watchlists.md#future-direction), [FUT-IDX-16](domains/indexers.md#future-direction), [FUT-SEC-10](security.md#future-direction), [FUT-AUTH-05](domains/auth.md#future-direction), [FUT-CFG-12](configuration.md#future-direction) | None on other themes. | D-39, D-50, D-58, D-60, D-61, D-62, D-63, D-64, D-65 |
+| FUT-ROAD-14 | Maintenance, speed, and release process | A change stays small, tested, and fast, and an operator can rebuild an install. | [FUT-API-07](api.md#future-direction), [FUT-API-09](api.md#future-direction), [FUT-ARCH-02](architecture.md#future-direction), [FUT-ARCH-03](architecture.md#future-direction), [FUT-ARCH-05](architecture.md#future-direction), [FUT-ARCH-06](architecture.md#future-direction), [FUT-ARCH-07](architecture.md#future-direction), [FUT-CFG-01](configuration.md#future-direction), [FUT-CFG-13](configuration.md#future-direction), [FUT-CFG-14](configuration.md#future-direction), [FUT-DATA-07](data-model.md#future-direction), [FUT-DATA-08](data-model.md#future-direction), [FUT-FE-03](frontend.md#future-direction), [FUT-FE-05](frontend.md#future-direction), [FUT-FE-06](frontend.md#future-direction), [FUT-FE-07](frontend.md#future-direction), [FUT-FE-19](frontend.md#future-direction), [FUT-IDX-05](domains/indexers.md#future-direction), [FUT-IDX-06](domains/indexers.md#future-direction), [FUT-IMP-05](domains/imports.md#future-direction), [FUT-IMP-06](domains/imports.md#future-direction), [FUT-IMP-08](domains/imports.md#future-direction), [FUT-LIB-07](domains/library.md#future-direction), [FUT-LIB-08](domains/library.md#future-direction), [FUT-LIB-09](domains/library.md#future-direction), [FUT-LIB-10](domains/library.md#future-direction), [FUT-META-01](domains/metadata.md#future-direction), [FUT-PROD-07](product.md#future-direction), [FUT-PROD-08](product.md#future-direction), [FUT-QA-01](quality-and-release.md#future-direction), [FUT-QA-02](quality-and-release.md#future-direction), [FUT-QA-03](quality-and-release.md#future-direction), [FUT-QA-04](quality-and-release.md#future-direction), [FUT-QA-05](quality-and-release.md#future-direction), [FUT-QA-06](quality-and-release.md#future-direction), [FUT-QA-07](quality-and-release.md#future-direction), [FUT-QA-08](quality-and-release.md#future-direction), [FUT-SEC-18](security.md#future-direction), [FUT-SYS-08](domains/system.md#future-direction), [FUT-WL-03](domains/watchlists.md#future-direction), [FUT-SEC-10](security.md#future-direction), [FUT-AUTH-05](domains/auth.md#future-direction) | None on other themes. | D-39, D-50, D-58, D-60, D-61, D-62, D-63, D-64, D-65 |
 
 ### Safe defaults, access, and secrets
 
-Theme FUT-ROAD-01. Owner decisions: D-09, D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-18, D-19.
+Theme FUT-ROAD-01. Owner decisions: D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-18, D-19.
 
 **Intent.** The default settings must protect the operator.
 
@@ -93,7 +93,6 @@ Theme FUT-ROAD-01. Owner decisions: D-09, D-10, D-12, D-13, D-14, D-15, D-16, D-
 - One rule covers connection targets and stored credentials in all integrations ([FUT-SEC-19](security.md#future-direction)).
 - Logs identify users by user ID ([FUT-SEC-06](security.md#future-direction)), and one redaction rule covers all log sources ([FUT-SEC-21](security.md#future-direction)).
 - The docs site keeps the public copy of the API schema ([FUT-SEC-07](security.md#future-direction)).
-- A first-visit page creates the first administrator, if the owner accepts it ([FUT-SEC-08](security.md#future-direction)).
 
 **Constraints.** Archive extraction has fixed limits (REQ-PROD-030). A torrent release name with one of 12 executable file extensions as a separate word is refused (REQ-PROD-031). The content check refuses a torrent when it finds no meaningful video in the file list (REQ-PROD-032). The app never uses a placeholder token secret (REQ-PROD-033). A route that needs a user and has no scope mark returns 403 to a valid API token (REQ-PROD-080). With `[misc] csp_enabled` and `[misc] csp_enforce` on, the app enforces the content security policy (REQ-PROD-053).
 
@@ -101,7 +100,6 @@ Theme FUT-ROAD-01. Owner decisions: D-09, D-10, D-12, D-13, D-14, D-15, D-16, D-
 
 - [FUT-SEC-02](security.md#future-direction) comes before [FUT-SEC-03](security.md#future-direction). The hashes are a later, stricter step.
 - [FUT-SEC-04](security.md#future-direction) needs the change of the Docker example in the same release.
-- D-09 comes before [FUT-SEC-08](security.md#future-direction).
 - [FUT-SEC-05](security.md#future-direction) needs the list of services that can use private addresses (D-17).
 
 **Risks.**
@@ -143,23 +141,21 @@ Theme FUT-ROAD-03. Owner decisions: D-46, D-48, D-49, D-50, D-56, D-57.
 
 **Intent.** The operator does not repair state by hand after a restart.
 
-**Current state.** DBOS runs an interrupted job again from the start, for at most 3 recovery attempts. The scan lock exists in one process only. A scan row can stay at `running`. A queue rebuild can publish old data. Intervals above 24 hours run daily. The working tree holds the unfinished retry limit and the fix for titles with a dot. See [background jobs](background-jobs.md) and [imports](domains/imports.md).
+**Current state.** DBOS runs an interrupted job again from the start, for at most 3 recovery attempts. The scan lock exists in one process only. A scan row can stay at `running`. A queue rebuild can publish old data. The working tree holds the unfinished retry limit and the fix for titles with a dot. See [background jobs](background-jobs.md) and [imports](domains/imports.md).
 
 **Designed target.**
 
 - An operating system file lock covers scan imports and manual imports until the file work ends. File work finishes safely after a cancel. `scan_run` records its owner. Then a new worker can take over a stale scan ([FUT-IMP-01](domains/imports.md#future-direction)).
 - A queue write that starts from an old read cannot replace newer data ([FUT-IMP-02](domains/imports.md#future-direction)).
-- A schedule accepts real intervals above 24 hours ([FUT-JOB-04](background-jobs.md#future-direction)).
 - One process owns the native torrent session ([FUT-ARCH-08](architecture.md#future-direction)).
 - Disk calls on a dead mount have a deadline ([FUT-JOB-02](background-jobs.md#future-direction)).
 
-**Constraints.** Each task is safe to repeat (REQ-PROD-090). Work that must finish after a cancel runs in an owned task (REQ-PROD-091). File deletes that a user starts do not follow this rule today. The import does not pick a file for an ambiguous movie. A person resolves it, or a later sweep imports it when the files are no longer ambiguous (REQ-PROD-070). An episode import has no such check.
+**Constraints.** Each task is safe to repeat (REQ-PROD-090). Work that must finish after a cancel runs in an owned task (REQ-PROD-091). File deletes and moves that a user starts follow this rule. The import does not pick a file for an ambiguous movie. A person resolves it, or a later sweep imports it when the files are no longer ambiguous (REQ-PROD-070). An episode import has no such check.
 
 **Dependency order.**
 
 - The file lock comes first. Next comes file work that survives a cancel. Run ownership in `scan_run` follows, and the takeover rule is last. A database lease alone is not safe, because the old worker can still link files.
 - [FUT-IMP-02](domains/imports.md#future-direction) needs a new protocol for slow reads. The investigation is blocked, so no build can start.
-- [FUT-JOB-04](background-jobs.md#future-direction) also completes [FUT-IMP-09](domains/imports.md#future-direction), [FUT-DL-16](domains/downloads.md#future-direction), and [FUT-SYS-07](domains/system.md#future-direction), because they share one schedule function.
 - [FUT-JOB-02](background-jobs.md#future-direction) also gives the rule for [FUT-ENC-04](domains/encode.md#future-direction) and [FUT-PRUNE-02](domains/prune.md#future-direction). A deadline must not release a title lock while a disk step can still change files.
 
 **Risks.**
@@ -240,7 +236,7 @@ Theme FUT-ROAD-06. Owner decisions: D-01, D-08.
 - Native sites with a JSON list and documented RSS feeds become sources that only observe ([FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction)).
 - A feed decision has the same report as Diagnose ([FUT-FEED-05](domains/feeds.md#future-direction)).
 
-**Constraints.** Feeds record decisions and start no download (REQ-PROD-050). The code redacts the download URL of a feed item before it stores the item (REQ-PROD-083). The scheduled searches stay in all stages.
+**Constraints.** Feeds record decisions and start no download (REQ-PROD-050). A feed record holds only the scheme, the host, and a fingerprint of a download URL (REQ-PROD-083). The scheduled searches stay in all stages.
 
 **Dependency order.**
 
@@ -295,7 +291,7 @@ Theme FUT-ROAD-08. Owner decisions: D-51, D-52, D-53, D-54, D-55.
 - Other Prowlarr indexers keep their results when one fails ([FUT-IDX-12](domains/indexers.md#future-direction)).
 - All parsers give `age` in days, and null for an unknown age ([FUT-IDX-11](domains/indexers.md#future-direction)).
 - Diagnose can replay one release ([FUT-DL-09](domains/downloads.md#future-direction)) and can explain specials and custom queries ([FUT-IDX-08](domains/indexers.md#future-direction)).
-- TVDB failures follow the same fallback as the other providers ([FUT-META-04](domains/metadata.md#future-direction)). A poster replaces the old file only after a successful decode ([FUT-META-05](domains/metadata.md#future-direction)).
+- TVDB failures follow the same fallback as the other providers ([FUT-META-04](domains/metadata.md#future-direction)).
 
 **Constraints.** One failed source does not stop the others (REQ-PROD-022). Seeded mirrors are first-party domains (REQ-PROD-010). Diagnose starts no download (REQ-PROD-052).
 
@@ -376,7 +372,6 @@ Theme FUT-ROAD-11. Owner decisions: D-33, D-59.
 
 **Designed target.**
 
-- Each download has a correct file name, also with characters outside Latin-1 ([FUT-PLAY-02](domains/streaming-and-playback.md#future-direction)).
 - Subtitles work in every player entry point and after the browser remux fallback ([FUT-PLAY-08](domains/streaming-and-playback.md#future-direction)).
 - One rule controls how many HLS encodes run ([FUT-PLAY-09](domains/streaming-and-playback.md#future-direction)).
 - The languages of a title control status, search, and scan ([FUT-SUB-06](domains/subtitles.md#future-direction)). One parser reads all subtitle file names ([FUT-SUB-07](domains/subtitles.md#future-direction)).
@@ -462,7 +457,6 @@ Theme FUT-ROAD-14. Owner decisions: D-39, D-50, D-58, D-60, D-61, D-62, D-63, D-
 - Services raise domain errors, and routers create HTTP errors ([FUT-API-07](api.md#future-direction)).
 - The 404 handler works with a URL prefix and keeps the detail of a route ([FUT-ARCH-06](architecture.md#future-direction), [FUT-ARCH-07](architecture.md#future-direction)).
 - Settings saves carry the revision of the browser tab ([FUT-CFG-14](configuration.md#future-direction)). The drift test covers all config sections ([FUT-CFG-01](configuration.md#future-direction)).
-- One rule covers the names of all environment variables of the app ([FUT-CFG-12](configuration.md#future-direction)).
 - Queries are measured on a large data set before an index is added ([FUT-DATA-07](data-model.md#future-direction)).
 
 **Constraints.** The default tests need no database, and a separate CI job tests against PostgreSQL (REQ-PROD-100). A dependency has an active maintainer (REQ-PROD-013). One file owns the version (REQ-PROD-103).
@@ -541,12 +535,11 @@ Each row needs an answer from the owner. The register makes no choice. The first
 | D-06 | Which conflict rules apply to viewing sync writes? | The design and the code differ on completion. The other rules are recommendations only. | Decide four points. Does a manual watched state block progress import? Which file gets progress when a title has several? Must missing IMDb IDs be filled in first? Does Jellyfin or MiraMedia decide completion? | All four points unblock [FUT-VS-02](domains/viewing-sync.md#future-direction) and [FUT-VS-03](domains/viewing-sync.md#future-direction), if D-02 permits writes. | [viewing-sync](domains/viewing-sync.md) |
 | D-07 | Which authentication does the viewing sync webhook use? | The webhook needs one recorded rule. | A: a header secret over TLS. B: the poll only. | A: [FUT-VS-04](domains/viewing-sync.md#future-direction). B: no webhook work. | [viewing-sync](domains/viewing-sync.md), [security](security.md) |
 | D-08 | When does a pilot become a full feature with settings? | Quality upgrades, release feeds, and viewing sync need a file edit and a restart. | A: add settings while the feature is a pilot. B: add settings only after the owner accepts the feature. | A: [FUT-CFG-02](configuration.md#future-direction), [FUT-CFG-03](configuration.md#future-direction), and [FUT-CFG-04](configuration.md#future-direction) can start. B: [FUT-PROD-10](product.md#future-direction) decides for each pilot first. | [product](product.md), [configuration](configuration.md), [feeds](domains/feeds.md) |
-| D-09 | Which flow creates the first administrator? | The new page needs a decision of the owner. | A: a first-visit page. B: another documented flow. | A: [FUT-SEC-08](security.md#future-direction) and [FUT-AUTH-04](domains/auth.md#future-direction). B: a guide. | [auth](domains/auth.md), [security](security.md), [product](product.md) |
 | D-10 | Must the code defaults of the native parts match `config.example.toml`? | The promise that no external service is necessary depends on the example file. | A: turn the native parts on in the code. B: keep the code defaults off and state the condition. | A: the promise holds without the example file. B: a correction of the README only. | [product](product.md), [configuration](configuration.md) |
 | D-11 | Which rule does the web app show for a direct add of a title? | While requests are enabled, a regular user gets 403 from the direct add routes. | A: hide the button from a regular user. B: show the button with an explanation. | Each option gives the Discover page ([FUT-RQ-01](domains/requests.md#future-direction)) one clear button rule. | [product](product.md), [requests](domains/requests.md), [auth](domains/auth.md) |
 | D-12 | Which session controls does a self-hosted app need? | The account page needs one recorded set of controls. | A: keep the present set. B: define more controls. | B: new work that no future item contains today. | [security](security.md), [auth](domains/auth.md) |
 | D-13 | Which rules apply to the number of superusers? | The user service and the group sync need one recorded rule. | A: add a rule to the user service. B: describe the recovery in a guide. | A: new work in the user service. B: a guide only. | [auth](domains/auth.md) |
-| D-14 | How does the app behave with an unreachable identity provider, and can a user link an identity? | An unreachable provider stops the start of the API and each settings save. No page links a provider identity to an existing account. | For the start. A: start with password login only. B: stop. For the link. A: add an account page. B: keep one account for each path. | The first point unblocks a part of [FUT-AUTH-09](domains/auth.md#future-direction). The second point has no future item today. | [auth](domains/auth.md) |
+| D-14 | Can a user link a provider identity to an existing account? | No page links a provider identity to an existing account. | A: add an account page. B: keep one account for each path. | A: new work that no future item contains today. | [auth](domains/auth.md) |
 | D-15 | Does the product get a second login factor and a session list? | Both are recorded ideas without a design. An earlier plan dropped the session list. | A: design both. B: rely on the identity provider for the second factor. | A: [FUT-SEC-13](security.md#future-direction). B: the item closes. | [auth](domains/auth.md), [security](security.md) |
 | D-16 | Which protection rules apply to stored values? | The security spec needs one recorded rule. | A: record the present rules. B: define new rules. | B: new work that no future item contains today. | [security](security.md), [auth](domains/auth.md) |
 | D-17 | Which services need private address access in the address rules for connection tests? | Self-hosted services run on the LAN, so the address rules need a list. | A: a fixed list of known services. B: an explicit switch for each integration. | Both: [FUT-SEC-05](security.md#future-direction) and [FUT-CFG-07](configuration.md#future-direction). | [security](security.md), [configuration](configuration.md) |
@@ -569,7 +562,7 @@ Each row needs an answer from the owner. The register makes no choice. The first
 | D-34 | Does an ended show keep an explicit continuous download override? | A refresh of an ended show removes the "on" value. Missing old episodes then get no search. | A: keep the value of the user. B: keep the present rule and state it in the guide. | A: old episodes of an ended show are searched again. | [library](domains/library.md), [downloads](domains/downloads.md) |
 | D-35 | Which titles does prune protect, and in which order does it select? | A seeding torrent protects a title while its row exists. An inactive user can stop the watch rules. Expiry has no defined order. | For torrents. A: protect unfinished downloads only. B: also protect seeding. For users. A: count active users. B: count all users. For the order: name one, for example the oldest import first. | The order makes the preview and the run select the same titles. | [prune](domains/prune.md) |
 | D-36 | Does prune get a recycle bin? | A deletion is final. A holding area uses the disk space that the free-space trigger wants to free. | A: no recycle bin. B: a holding area with a location, a retention time, and a rule for free space. | B: [FUT-PRUNE-01](domains/prune.md#future-direction). | [prune](domains/prune.md) |
-| D-37 | How strict is the encode check? | A file without audio never matches an audio target. Verification can use facts from the file name when `ffprobe` fails. | For audio. A: no audio matches every target. B: keep the present rule. For verification. A: fail without a probe. B: keep the fallback. | The audio choice unblocks a part of [FUT-ENC-05](domains/encode.md#future-direction). Option A for verification closes a data-loss defect. | [encode](domains/encode.md) |
+| D-37 | Does a file without audio match every audio target? | A file without audio never matches an audio target, so each scan encodes it again. | A: no audio matches every target. B: keep the present rule. | The choice unblocks a part of [FUT-ENC-05](domains/encode.md#future-direction). | [encode](domains/encode.md) |
 | D-38 | How does an operator clear an encode job that stays in `running`? | No route can clear the job after recovery cannot read its paths. | A: recovery marks it as failed. B: a new action clears it. | Both: the title can be queued again. | [encode](domains/encode.md) |
 | D-39 | How long do history rows stay? | `encode_job`, `torrent_history`, `prune_run`, and `seerr_request_action` grow without a limit. | A: one retention rule for each table. B: keep all rows. | A: new maintenance work that no future item contains today. | [data-model](data-model.md), [encode](domains/encode.md), [prune](domains/prune.md), [requests](domains/requests.md) |
 | D-40 | Are the extra file facts in the encode preview worth the extra reads? | Hard link and subtitle facts need more access to each file. | A: add both facts and the CSV export. B: add only the CSV export from stored facts. C: add nothing. | A: [FUT-ENC-01](domains/encode.md#future-direction) and [FUT-ENC-02](domains/encode.md#future-direction). B: [FUT-ENC-02](domains/encode.md#future-direction) and [FUT-FE-16](frontend.md#future-direction). | [encode](domains/encode.md) |
@@ -588,7 +581,7 @@ Each row needs an answer from the owner. The register makes no choice. The first
 | D-53 | Does the priority of a site change the order of equal results? | The priority changes only the start order of the searches. | A: use it for equal results. B: keep the start order and correct the text. | A: a change of the result order that no future item contains today. | [indexers](domains/indexers.md) |
 | D-54 | Which configuration keys stay, and how does the app report a problem key? | Two native site keys have no effect. Legacy keys are converted on each read. Some keys need a restart without a message. An unknown key has no defined result. | Decide four points. Connect or remove the site keys. Set an end for the legacy conversion. Show "restart necessary" or not. Stop or warn for an unknown key. | The first point unblocks [FUT-IDX-09](domains/indexers.md#future-direction). The third unblocks a part of [FUT-CFG-13](configuration.md#future-direction). The other points are new work. | [configuration](configuration.md), [indexers](domains/indexers.md) |
 | D-55 | Do `desired_languages` and `check_interval_hours` get the meaning that the docs give? | The first key filters nothing. The second key cannot make the weekly refresh run more often. | For each key. A: make it work. B: remove it or correct the docs. | New work that no future item contains today. | [metadata](domains/metadata.md), [configuration](configuration.md) |
-| D-56 | Which time zone do cron times use, and does a second click join a waiting job? | Schedules use UTC, although `[misc] timezone` exists. | For time. A: UTC, stated in the guides. B: the configured zone. For the click. A: join the job. B: queue a new job. | The time choice is an input for [FUT-JOB-04](background-jobs.md#future-direction). The click has no future item today. | [background-jobs](background-jobs.md), [configuration](configuration.md) |
+| D-56 | Which time zone do cron times use, and does a second click join a waiting job? | Schedules use UTC, although `[misc] timezone` exists. | For time. A: UTC, stated in the guides. B: the configured zone. For the click. A: join the job. B: queue a new job. | The two points have no future item today. | [background-jobs](background-jobs.md), [configuration](configuration.md) |
 | D-57 | Which process owns the native torrent session? | Each API worker starts a session on the same port and resume folder. A dedicated scheduler can start one more. | A: the scheduler owner. B: one elected API worker. | Both: [FUT-ARCH-08](architecture.md#future-direction). | [architecture](architecture.md), [downloads](domains/downloads.md), [background-jobs](background-jobs.md) |
 | D-58 | Which source describes the database? | Six indexes exist only in the migrations. `DATABASE_URL` changes the target of the migrations but not of the app. | For indexes. A: declare them in the ORM. B: filter them in `alembic/env.py`. For the address. A: the app reads the variable. B: the variable is removed or documented. | New work that no future item contains today. | [data-model](data-model.md) |
 | D-59 | Does the table `subtitle_record` stay? | The app writes it and never reads it. | A: use it to show the source of a file. B: remove it. | New work that no future item contains today. | [subtitles](domains/subtitles.md), [data-model](data-model.md) |
@@ -605,9 +598,9 @@ The specs record these defects in their "Known gaps" sections. The backlog has c
 
 | Class | Content | Entries in the specs | Rows in this section |
 |---|---|---|---|
-| (b) | Data loss or wrong file operations | 64 | 53 |
-| (c) | Wrong behavior that a user sees | 268 | 5 most important |
-| (d) | Documentation that conflicts with the code | 114 | 4 most important |
+| (b) | Data loss or wrong file operations | 45 | 37 |
+| (c) | Wrong behavior that a user sees | 254 | 5 most important |
+| (d) | Documentation that conflicts with the code | 106 | 4 most important |
 
 Most entries come from a reading of the code. "Not verified" in the last column means that the writer of the spec put this label on the entry. An empty cell means that the entry has no such label. It does not mean that a person saw the defect in a running app.
 
@@ -625,18 +618,15 @@ This class includes the loss of stored settings, state, and metadata.
 | **Imports.** A torrent import does not check the title. A wrong link gives a wrong import when the episode numbers match. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** The scan lock works in one process, so two processes can import from the same folder. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** An old queue result can replace a newer row and bring back a finished item. | [imports](domains/imports.md#known-gaps) |  |
-| **Imports.** Empty quarantine folders stay on the disk. | [imports](domains/imports.md#known-gaps) |  |
-| **Imports.** The route that clears the scan cache also deletes queued rows. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** A manual map creates a new row, and the failed row of the download stays. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** A scan import renames the source folder first. After a failed import, the hidden folder stays and no later scan finds it. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** A manual retry and a sweep can import the same torrent at the same time. | [imports](domains/imports.md#known-gaps) | Not verified |
 | **Imports.** The result of a cancelled scan import during a file copy is unknown. | [imports](domains/imports.md#known-gaps) | Not verified |
-| **Imports.** A library scan and a manual import can process the same folder at the same time. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** A failed rename is only logged, so the file row can name a file that does not exist. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** An import replaces a library file that has the same name and a different size, and gives no preview. | [product](product.md#known-gaps) |  |
 | **Downloads.** A Usenet job stores its job ID as the source hash. A block can then use the wrong value. | [downloads](domains/downloads.md#known-gaps), [data-model](data-model.md#known-gaps) |  |
 | **Downloads.** A delete can remove the row while the SABnzbd job still runs, or keep the row after a client error. | [downloads](domains/downloads.md#known-gaps) |  |
-| **Downloads.** A SABnzbd delete leaves the job in the client history. | [downloads](domains/downloads.md#known-gaps) |  |
+| **Downloads.** The cleanup of a download without a media link removes the row when the client refuses the delete. The job then stays in the client. | [downloads](domains/downloads.md#known-gaps) |  |
 | **Downloads.** A `.torrent` file can stay in the completed folder. | [downloads](domains/downloads.md#known-gaps) |  |
 | **Downloads.** The startup cleanup deletes rows but leaves the jobs in the client. | [downloads](domains/downloads.md#known-gaps) |  |
 | **Downloads.** When the pause after an add fails, the job stays in the client and the row has no link. | [downloads](domains/downloads.md#known-gaps) |  |
@@ -646,34 +636,21 @@ This class includes the loss of stored settings, state, and metadata.
 | **Library.** A refresh or a new template can change the folder name. The server does not rename the old folder and can fail to find it. | [library](domains/library.md#known-gaps) |  |
 | **Library.** A failed move leaves linked files in the target folder. | [library](domains/library.md#known-gaps) |  |
 | **Library.** A movie row is deleted when the folder delete fails, so the files stay without a title. | [library](domains/library.md#known-gaps) |  |
-| **Library.** User deletes, moves, imports, and refreshes do not take the media lock. They can overlap with prune or an encode. | [library](domains/library.md#known-gaps), [background-jobs](background-jobs.md#known-gaps) |  |
-| **Library.** A cancelled delete can remove the files and keep the database rows. | [architecture](architecture.md#known-gaps), [product](product.md#known-gaps) |  |
+| **Library.** Imports, refreshes, and the change of the library name do not take the media lock. They can overlap with prune, an encode, a delete, or a move. | [library](domains/library.md#known-gaps), [background-jobs](background-jobs.md#known-gaps) |  |
 | **Library.** With some custom file name templates, a quality upgrade gets the name of the old file and replaces it. | [library](domains/library.md#known-gaps), [product](product.md#known-gaps) |  |
 | **Library.** A file delete with the wrong movie ID deletes the row of another movie and leaves its file. | [library](domains/library.md#known-gaps) |  |
 | **Encode.** A file without audio is encoded again at each scan, with a new quality loss each time. | [encode](domains/encode.md#known-gaps) |  |
-| **Encode.** The check of a new file can pass on facts from the file name when `ffprobe` fails. | [encode](domains/encode.md#known-gaps) |  |
 | **Encode.** The check does not compare the new file with the target policy. | [encode](domains/encode.md#known-gaps) |  |
-| **Encode.** An HDR file can be encoded without the HDR protection when `ffprobe` fails. | [encode](domains/encode.md#known-gaps) |  |
-| **Encode.** Another video with the same name stem counts as a sidecar and can replace the new output. The original is then lost. | [encode](domains/encode.md#known-gaps) |  |
-| **Encode.** After a failed restore or a crash during a restore, the original can exist only as a hidden backup that no code uses again. | [encode](domains/encode.md#known-gaps) |  |
-| **Prune.** Two library folders on one disk count as two volumes, so a run with expiry on can delete more than the target needs. | [prune](domains/prune.md#known-gaps) |  |
+| **Encode.** After a failed restore, the original can exist only as a hidden backup that no code uses again. | [encode](domains/encode.md#known-gaps) |  |
+| **Prune.** Two folders with different device numbers on one disk can count as two volumes. A run with expiry on can then delete more than the target needs. | [prune](domains/prune.md#known-gaps) |  |
 | **Prune.** Expiry has no order. The preview and the run can select different titles. | [prune](domains/prune.md#known-gaps) |  |
-| **Prune.** Two file rows with one path count two times. Prune can then delete a title without a gain of free space. | [prune](domains/prune.md#known-gaps) |  |
 | **Prune.** The stored watched state stays after the file is deleted, so prune can see a new copy as watched. | [streaming-and-playback](domains/streaming-and-playback.md#known-gaps) |  |
-| **Metadata.** A movie can get the stored name "Unknown" when the provider has no data. | [metadata](domains/metadata.md#known-gaps) |  |
-| **Metadata.** A refresh that falls back from TMDB to TVDB, or the reverse, can store the data of a different title. | [metadata](domains/metadata.md#known-gaps) |  |
-| **Metadata.** A failed poster download leaves a partial file or deletes the old poster. | [metadata](domains/metadata.md#known-gaps) |  |
 | **Metadata.** A forced refresh through the IMDb fallback clears the stored rating. | [metadata](domains/metadata.md#known-gaps) |  |
 | **Playback.** An old progress sample can arrive after a newer one and set a finished file back to incomplete. | [streaming-and-playback](domains/streaming-and-playback.md#known-gaps) |  |
-| **API.** Two requests can write the same image variant at the same time, and a third can read a partial file. | [api](api.md#known-gaps) |  |
 | **Settings.** An old browser tab can replace newer settings without a message. | [configuration](configuration.md#known-gaps), [product](product.md#known-gaps) |  |
-| **Settings.** A log retention of 0 deletes all activity log rows at the next cleanup. An empty field sends 0. | [configuration](configuration.md#known-gaps), [system](domains/system.md#known-gaps) |  |
 | **Settings.** Cancel in the import dialog merges the file into the settings. | [configuration](configuration.md#known-gaps), [frontend](frontend.md#known-gaps) |  |
-| **Settings.** "Reset All" runs without a confirmation. | [frontend](frontend.md#known-gaps) |  |
 | **Settings.** A server refresh can replace an unsaved draft. A link inside the app discards one without a warning. | [frontend](frontend.md#known-gaps) |  |
-| **System.** The log handler drops a failed batch and reports nothing. | [system](domains/system.md#known-gaps) |  |
 | **Requests.** After Seerr is on again, a pull replaces local changes, and deleted requests come back. | [requests](domains/requests.md#known-gaps) |  |
-| **Requests.** When the provider of a request is not available, its number goes to another provider. The task can then add another title. | [requests](domains/requests.md#known-gaps) |  |
 
 ### Class (c): wrong behavior that a user sees
 
@@ -682,8 +659,8 @@ The rows below block a sign-in, a start, a file, or a complete source. An operat
 | Defect | Known gaps | Label |
 |---|---|---|
 | A password reset or invitation link loses its token and ends at the login page, so the user cannot set a password. | [auth](domains/auth.md#known-gaps) |  |
-| The API does not start when the enabled identity provider is unreachable. | [auth](domains/auth.md#known-gaps) |  |
-| The download of a file with a name outside Latin-1 fails with a server error. | [streaming-and-playback](domains/streaming-and-playback.md#known-gaps) |  |
+| A stored setting that a new version no longer accepts stops the start of the API. | [configuration](configuration.md#known-gaps) |  |
+| A TVDB outage stops the metadata fallback and gives a general error. | [metadata](domains/metadata.md#known-gaps) |  |
 | A library scan that stops in a crash can stay at "running", and the Scan button then refuses to start. | [imports](domains/imports.md#known-gaps), [background-jobs](background-jobs.md#known-gaps) |  |
 | One failed Prowlarr indexer removes all Prowlarr results of a search. | [indexers](domains/indexers.md#known-gaps) |  |
 
@@ -704,30 +681,30 @@ The rows below can cause a wrong access, download, or deletion choice. The class
 |---|---|---|
 | [product](product.md#known-gaps) | 4 | 9 |
 | [architecture](architecture.md#known-gaps) | 3 | 6 |
-| [data-model](data-model.md#known-gaps) | 4 | 3 |
-| [background-jobs](background-jobs.md#known-gaps) | 7 | 2 |
+| [data-model](data-model.md#known-gaps) | 2 | 3 |
+| [background-jobs](background-jobs.md#known-gaps) | 6 | 2 |
 | [api](api.md#known-gaps) | 5 | 3 |
-| [configuration](configuration.md#known-gaps) | 23 | 8 |
+| [configuration](configuration.md#known-gaps) | 20 | 7 |
 | [security](security.md#known-gaps) | 3 | 0 |
 | [frontend](frontend.md#known-gaps) | 33 | 7 |
 | [quality-and-release](quality-and-release.md#known-gaps) | 0 | 5 |
 | [library](domains/library.md#known-gaps) | 21 | 3 |
 | [metadata](domains/metadata.md#known-gaps) | 11 | 3 |
 | [indexers](domains/indexers.md#known-gaps) | 22 | 8 |
-| [downloads](domains/downloads.md#known-gaps) | 21 | 4 |
-| [feeds](domains/feeds.md#known-gaps) | 5 | 3 |
-| [imports](domains/imports.md#known-gaps) | 10 | 8 |
-| [streaming-and-playback](domains/streaming-and-playback.md#known-gaps) | 13 | 5 |
+| [downloads](domains/downloads.md#known-gaps) | 20 | 3 |
+| [feeds](domains/feeds.md#known-gaps) | 5 | 1 |
+| [imports](domains/imports.md#known-gaps) | 9 | 8 |
+| [streaming-and-playback](domains/streaming-and-playback.md#known-gaps) | 12 | 5 |
 | [subtitles](domains/subtitles.md#known-gaps) | 11 | 6 |
 | [encode](domains/encode.md#known-gaps) | 7 | 3 |
 | [prune](domains/prune.md#known-gaps) | 4 | 3 |
 | [watchlists](domains/watchlists.md#known-gaps) | 6 | 2 |
 | [requests](domains/requests.md#known-gaps) | 11 | 4 |
-| [viewing-sync](domains/viewing-sync.md#known-gaps) | 7 | 3 |
+| [viewing-sync](domains/viewing-sync.md#known-gaps) | 7 | 1 |
 | [notifications-and-events](domains/notifications-and-events.md#known-gaps) | 8 | 4 |
-| [auth](domains/auth.md#known-gaps) | 14 | 5 |
+| [auth](domains/auth.md#known-gaps) | 9 | 3 |
 | [system](domains/system.md#known-gaps) | 15 | 7 |
-| Total | 268 | 114 |
+| Total | 254 | 106 |
 
 ## Proposed horizons
 
@@ -748,9 +725,9 @@ Hardening work, defects with a data-loss impact, and the unfinished changes of t
 | Work | Items |
 |---|---|
 | Finish the import changes in the working tree | [FUT-IMP-03](domains/imports.md#future-direction), [FUT-IMP-04](domains/imports.md#future-direction) |
-| Safe defaults, access, and secrets | [FUT-SEC-06](security.md#future-direction), [FUT-AUTH-08](domains/auth.md#future-direction), [FUT-SEC-19](security.md#future-direction), [FUT-SEC-20](security.md#future-direction), [FUT-SEC-21](security.md#future-direction), [FUT-DL-13](domains/downloads.md#future-direction), [FUT-SEC-02](security.md#future-direction), [FUT-CFG-05](configuration.md#future-direction), [FUT-PROD-06](product.md#future-direction), [FUT-SEC-04](security.md#future-direction), [FUT-CFG-06](configuration.md#future-direction), [FUT-SEC-05](security.md#future-direction), [FUT-CFG-07](configuration.md#future-direction), [FUT-SEC-07](security.md#future-direction), [FUT-API-03](api.md#future-direction), [FUT-ARCH-04](architecture.md#future-direction), [FUT-PLAY-03](domains/streaming-and-playback.md#future-direction), [FUT-SEC-22](security.md#future-direction) |
+| Safe defaults, access, and secrets | [FUT-SEC-06](security.md#future-direction), [FUT-AUTH-08](domains/auth.md#future-direction), [FUT-SEC-19](security.md#future-direction), [FUT-SEC-21](security.md#future-direction), [FUT-DL-13](domains/downloads.md#future-direction), [FUT-SEC-02](security.md#future-direction), [FUT-CFG-05](configuration.md#future-direction), [FUT-PROD-06](product.md#future-direction), [FUT-SEC-04](security.md#future-direction), [FUT-CFG-06](configuration.md#future-direction), [FUT-SEC-05](security.md#future-direction), [FUT-CFG-07](configuration.md#future-direction), [FUT-SEC-07](security.md#future-direction), [FUT-API-03](api.md#future-direction), [FUT-ARCH-04](architecture.md#future-direction), [FUT-SEC-22](security.md#future-direction) |
 | Reliable imports and downloads | [FUT-IMP-10](domains/imports.md#future-direction), [FUT-IMP-01](domains/imports.md#future-direction), [FUT-IMP-02](domains/imports.md#future-direction), [FUT-JOB-01](background-jobs.md#future-direction), [FUT-DATA-06](data-model.md#future-direction), [FUT-ARCH-08](architecture.md#future-direction), [FUT-LIB-06](domains/library.md#future-direction) |
-| Prevent repeated encodes, lost posters, and lost settings | [FUT-ENC-05](domains/encode.md#future-direction), [FUT-META-05](domains/metadata.md#future-direction), [FUT-CFG-14](configuration.md#future-direction) |
+| Prevent repeated encodes and lost settings | [FUT-ENC-05](domains/encode.md#future-direction), [FUT-CFG-14](configuration.md#future-direction) |
 
 ### Next
 
@@ -792,7 +769,7 @@ The item changes an owner policy, or its design cannot start without a decision.
 | Work | Items |
 |---|---|
 | Writes from viewing sync (D-02) | [FUT-VS-02](domains/viewing-sync.md#future-direction), [FUT-VS-03](domains/viewing-sync.md#future-direction), [FUT-VS-04](domains/viewing-sync.md#future-direction), [FUT-VS-05](domains/viewing-sync.md#future-direction), [FUT-VS-06](domains/viewing-sync.md#future-direction) |
-| First administrator (D-09) and second factor (D-15) | [FUT-SEC-08](security.md#future-direction), [FUT-AUTH-04](domains/auth.md#future-direction), [FUT-SEC-13](security.md#future-direction) |
+| Second factor (D-15) | [FUT-SEC-13](security.md#future-direction) |
 | Library access rule (D-23) | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction), [FUT-SEC-12](security.md#future-direction), [FUT-SUB-05](domains/subtitles.md#future-direction) |
 | Recycle bin (D-36) and second encode backend (D-41) | [FUT-PRUNE-01](domains/prune.md#future-direction), [FUT-ENC-03](domains/encode.md#future-direction) |
 | Pilots as full features (D-08) | [FUT-PROD-10](product.md#future-direction) |
@@ -806,19 +783,19 @@ None of the criteria above selects these items. The owner can place each one.
 | Theme | Items |
 |---|---|
 | Safe defaults, access, and secrets | [FUT-DATA-09](data-model.md#future-direction), [FUT-AUTH-07](domains/auth.md#future-direction), [FUT-AUTH-09](domains/auth.md#future-direction) |
-| Safe jobs and imports across processes | [FUT-DATA-10](data-model.md#future-direction), [FUT-JOB-02](background-jobs.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction), [FUT-JOB-04](background-jobs.md#future-direction), [FUT-JOB-05](background-jobs.md#future-direction), [FUT-JOB-06](background-jobs.md#future-direction), [FUT-JOB-07](background-jobs.md#future-direction), [FUT-DL-16](domains/downloads.md#future-direction), [FUT-IMP-09](domains/imports.md#future-direction), [FUT-ENC-04](domains/encode.md#future-direction), [FUT-PRUNE-02](domains/prune.md#future-direction), [FUT-SYS-07](domains/system.md#future-direction) |
+| Safe jobs and imports across processes | [FUT-DATA-10](data-model.md#future-direction), [FUT-JOB-02](background-jobs.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction), [FUT-JOB-05](background-jobs.md#future-direction), [FUT-JOB-06](background-jobs.md#future-direction), [FUT-JOB-07](background-jobs.md#future-direction), [FUT-ENC-04](domains/encode.md#future-direction), [FUT-PRUNE-02](domains/prune.md#future-direction) |
 | Clear and recoverable downloads | [FUT-PROD-11](product.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-DL-15](domains/downloads.md#future-direction) |
 | Release feed pilot | [FUT-FEED-07](domains/feeds.md#future-direction) |
 | Search sources and metadata | [FUT-META-02](domains/metadata.md#future-direction), [FUT-META-04](domains/metadata.md#future-direction), [FUT-IDX-04](domains/indexers.md#future-direction), [FUT-IDX-08](domains/indexers.md#future-direction), [FUT-IDX-09](domains/indexers.md#future-direction), [FUT-IDX-10](domains/indexers.md#future-direction), [FUT-IDX-11](domains/indexers.md#future-direction), [FUT-IDX-12](domains/indexers.md#future-direction), [FUT-IDX-13](domains/indexers.md#future-direction), [FUT-IDX-14](domains/indexers.md#future-direction), [FUT-IDX-15](domains/indexers.md#future-direction) |
 | Notifications for each user and destination | [FUT-NOTIF-07](domains/notifications-and-events.md#future-direction), [FUT-SYS-05](domains/system.md#future-direction) |
 | Discovery, collections, and personal views | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction), [FUT-WL-04](domains/watchlists.md#future-direction), [FUT-RQ-03](domains/requests.md#future-direction), [FUT-RQ-04](domains/requests.md#future-direction) |
-| Playback and subtitles | [FUT-PLAY-02](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-04](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-07](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-08](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-09](domains/streaming-and-playback.md#future-direction), [FUT-SUB-01](domains/subtitles.md#future-direction), [FUT-SUB-06](domains/subtitles.md#future-direction), [FUT-SUB-07](domains/subtitles.md#future-direction) |
+| Playback and subtitles | [FUT-PLAY-04](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-07](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-08](domains/streaming-and-playback.md#future-direction), [FUT-PLAY-09](domains/streaming-and-playback.md#future-direction), [FUT-SUB-01](domains/subtitles.md#future-direction), [FUT-SUB-06](domains/subtitles.md#future-direction), [FUT-SUB-07](domains/subtitles.md#future-direction) |
 | Disk, storage health, and recovery | [FUT-PRUNE-03](domains/prune.md#future-direction) |
-| Maintenance, speed, and release process | [FUT-PROD-07](product.md#future-direction), [FUT-PROD-08](product.md#future-direction), [FUT-ARCH-02](architecture.md#future-direction), [FUT-ARCH-03](architecture.md#future-direction), [FUT-ARCH-05](architecture.md#future-direction), [FUT-ARCH-06](architecture.md#future-direction), [FUT-ARCH-07](architecture.md#future-direction), [FUT-DATA-07](data-model.md#future-direction), [FUT-DATA-08](data-model.md#future-direction), [FUT-API-07](api.md#future-direction), [FUT-API-09](api.md#future-direction), [FUT-CFG-01](configuration.md#future-direction), [FUT-CFG-12](configuration.md#future-direction), [FUT-CFG-13](configuration.md#future-direction), [FUT-SEC-10](security.md#future-direction), [FUT-SEC-18](security.md#future-direction), [FUT-FE-03](frontend.md#future-direction), [FUT-FE-05](frontend.md#future-direction), [FUT-FE-06](frontend.md#future-direction), [FUT-FE-07](frontend.md#future-direction), [FUT-FE-19](frontend.md#future-direction), [FUT-QA-01](quality-and-release.md#future-direction), [FUT-QA-02](quality-and-release.md#future-direction), [FUT-QA-03](quality-and-release.md#future-direction), [FUT-QA-04](quality-and-release.md#future-direction), [FUT-QA-05](quality-and-release.md#future-direction), [FUT-QA-06](quality-and-release.md#future-direction), [FUT-QA-07](quality-and-release.md#future-direction), [FUT-QA-08](quality-and-release.md#future-direction), [FUT-LIB-07](domains/library.md#future-direction), [FUT-LIB-08](domains/library.md#future-direction), [FUT-LIB-09](domains/library.md#future-direction), [FUT-LIB-10](domains/library.md#future-direction), [FUT-META-01](domains/metadata.md#future-direction), [FUT-IDX-05](domains/indexers.md#future-direction), [FUT-IDX-06](domains/indexers.md#future-direction), [FUT-IDX-16](domains/indexers.md#future-direction), [FUT-IMP-05](domains/imports.md#future-direction), [FUT-IMP-06](domains/imports.md#future-direction), [FUT-WL-03](domains/watchlists.md#future-direction), [FUT-AUTH-05](domains/auth.md#future-direction), [FUT-SYS-08](domains/system.md#future-direction) |
+| Maintenance, speed, and release process | [FUT-PROD-07](product.md#future-direction), [FUT-PROD-08](product.md#future-direction), [FUT-ARCH-02](architecture.md#future-direction), [FUT-ARCH-03](architecture.md#future-direction), [FUT-ARCH-05](architecture.md#future-direction), [FUT-ARCH-06](architecture.md#future-direction), [FUT-ARCH-07](architecture.md#future-direction), [FUT-DATA-07](data-model.md#future-direction), [FUT-DATA-08](data-model.md#future-direction), [FUT-API-07](api.md#future-direction), [FUT-API-09](api.md#future-direction), [FUT-CFG-01](configuration.md#future-direction), [FUT-CFG-13](configuration.md#future-direction), [FUT-SEC-10](security.md#future-direction), [FUT-SEC-18](security.md#future-direction), [FUT-FE-03](frontend.md#future-direction), [FUT-FE-05](frontend.md#future-direction), [FUT-FE-06](frontend.md#future-direction), [FUT-FE-07](frontend.md#future-direction), [FUT-FE-19](frontend.md#future-direction), [FUT-QA-01](quality-and-release.md#future-direction), [FUT-QA-02](quality-and-release.md#future-direction), [FUT-QA-03](quality-and-release.md#future-direction), [FUT-QA-04](quality-and-release.md#future-direction), [FUT-QA-05](quality-and-release.md#future-direction), [FUT-QA-06](quality-and-release.md#future-direction), [FUT-QA-07](quality-and-release.md#future-direction), [FUT-QA-08](quality-and-release.md#future-direction), [FUT-LIB-07](domains/library.md#future-direction), [FUT-LIB-08](domains/library.md#future-direction), [FUT-LIB-09](domains/library.md#future-direction), [FUT-LIB-10](domains/library.md#future-direction), [FUT-META-01](domains/metadata.md#future-direction), [FUT-IDX-05](domains/indexers.md#future-direction), [FUT-IDX-06](domains/indexers.md#future-direction), [FUT-IMP-05](domains/imports.md#future-direction), [FUT-IMP-06](domains/imports.md#future-direction), [FUT-WL-03](domains/watchlists.md#future-direction), [FUT-AUTH-05](domains/auth.md#future-direction), [FUT-SYS-08](domains/system.md#future-direction) |
 
 ## Index of all future items
 
-The tables list 240 items from 25 specs. The text is a short form. The linked spec has the full item. The last column gives the theme.
+The tables list 228 items from 25 specs. The text is a short form. The linked spec has the full item. The last column gives the theme.
 
 ### product.md
 
@@ -872,14 +849,13 @@ Spec: [data-model](data-model.md#future-direction). Items: 10.
 
 ### background-jobs.md
 
-Spec: [background-jobs](background-jobs.md#future-direction). Items: 7.
+Spec: [background-jobs](background-jobs.md#future-direction). Items: 6.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-JOB-01](background-jobs.md#future-direction) | Make library scans safe after a crash: a file lock around scan imports and manual resolves, file work that survives cancellation, an owner for each `scan_run` row, a takeover rule, and a way to clear a stuck state. | Candidate | FUT-ROAD-03 |
 | [FUT-JOB-02](background-jobs.md#future-direction) | Add a deadline for owned disk work on a mount that does not answer. | Candidate | FUT-ROAD-03 |
 | [FUT-JOB-03](background-jobs.md#future-direction) | Check the dedicated scheduler container against a live stack and record the result. | Candidate | FUT-ROAD-03 |
-| [FUT-JOB-04](background-jobs.md#future-direction) | Support real intervals of more than 24 hours. | Proposal | FUT-ROAD-03 |
 | [FUT-JOB-05](background-jobs.md#future-direction) | Let a standby API worker try again to become the leader. | Proposal | FUT-ROAD-03 |
 | [FUT-JOB-06](background-jobs.md#future-direction) | Delete the records of jobs that reached the recovery limit. | Proposal | FUT-ROAD-03 |
 | [FUT-JOB-07](background-jobs.md#future-direction) | Connect the database log handler in the dedicated scheduler. | Proposal | FUT-ROAD-03 |
@@ -902,7 +878,7 @@ Spec: [api](api.md#future-direction). Items: 9.
 
 ### configuration.md
 
-Spec: [configuration](configuration.md#future-direction). Items: 14.
+Spec: [configuration](configuration.md#future-direction). Items: 13.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
@@ -917,13 +893,12 @@ Spec: [configuration](configuration.md#future-direction). Items: 14.
 | [FUT-CFG-09](configuration.md#future-direction) | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | FUT-ROAD-02 |
 | [FUT-CFG-10](configuration.md#future-direction) | Add a configuration section for an outbound webhook provider, with a masked secret. | Planned | FUT-ROAD-09 |
 | [FUT-CFG-11](configuration.md#future-direction) | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | FUT-ROAD-13 |
-| [FUT-CFG-12](configuration.md#future-direction) | Use one rule for the names of all environment variables of the app. | Proposal | FUT-ROAD-14 |
 | [FUT-CFG-13](configuration.md#future-direction) | Make the keys that are read at import follow the overrides, or remove them from the editable sections. | Proposal | FUT-ROAD-14 |
 | [FUT-CFG-14](configuration.md#future-direction) | Accept a revision from the client in an update, so that an old browser tab gets 409. | Proposal | FUT-ROAD-14 |
 
 ### security.md
 
-Spec: [security](security.md#future-direction). Items: 22.
+Spec: [security](security.md#future-direction). Items: 20.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
@@ -932,9 +907,8 @@ Spec: [security](security.md#future-direction). Items: 22.
 | [FUT-SEC-03](security.md#future-direction) | Use script hashes that match the static export in the CSP, and add an endpoint for violation reports. | Candidate | FUT-ROAD-01 |
 | [FUT-SEC-04](security.md#future-direction) | Trust forwarded headers only from the local host by default, and set the wider range in the Docker example. | Candidate | FUT-ROAD-01 |
 | [FUT-SEC-05](security.md#future-direction) | Apply address rules to the Settings test buttons, and allow LAN addresses for known self-hosted services. | Candidate | FUT-ROAD-01 |
-| [FUT-SEC-06](security.md#future-direction) | Identify users in logs by user ID. | Candidate | FUT-ROAD-01 |
+| [FUT-SEC-06](security.md#future-direction) | Identify users in logs by user ID. | Planned | FUT-ROAD-01 |
 | [FUT-SEC-07](security.md#future-direction) | Need a login for the live API schema, and keep a public copy on the documentation site. | Candidate | FUT-ROAD-01 |
-| [FUT-SEC-08](security.md#future-direction) | Add a first-visit page that creates the administrator account. | Candidate | FUT-ROAD-01 |
 | [FUT-SEC-09](security.md#future-direction) | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | FUT-ROAD-02 |
 | [FUT-SEC-10](security.md#future-direction) | Improve the session cache. | Candidate | FUT-ROAD-14 |
 | [FUT-SEC-11](security.md#future-direction) | Add a registration switch to the Settings page. | Candidate | FUT-ROAD-01 |
@@ -946,7 +920,6 @@ Spec: [security](security.md#future-direction). Items: 22.
 | [FUT-SEC-17](security.md#future-direction) | Let other clients use the Bazarr shim with a scoped token. | Candidate | FUT-ROAD-02 |
 | [FUT-SEC-18](security.md#future-direction) | Define a tag policy for the images in the compose files. | Candidate | FUT-ROAD-14 |
 | [FUT-SEC-19](security.md#future-direction) | Use one rule for connection targets and stored credentials in all integrations. | Proposal | FUT-ROAD-01 |
-| [FUT-SEC-20](security.md#future-direction) | Use one TLS policy for all mail server connections. | Proposal | FUT-ROAD-01 |
 | [FUT-SEC-21](security.md#future-direction) | Use one redaction rule for all log sources. | Proposal | FUT-ROAD-01 |
 | [FUT-SEC-22](security.md#future-direction) | Add a test that compares all routes without an access dependency with a reviewed public list. | Proposal | FUT-ROAD-01 |
 
@@ -990,7 +963,7 @@ Spec: [quality-and-release](quality-and-release.md#future-direction). Items: 8.
 | [FUT-QA-05](quality-and-release.md#future-direction) | Turn on more Ruff groups, including broad exceptions (`BLE`) and complexity (`C90`). | Candidate | FUT-ROAD-14 |
 | [FUT-QA-06](quality-and-release.md#future-direction) | Remove two ignored test warnings. Use signing keys of at least 32 bytes in the auth tests, and set cookies on the test client and not on each request. | Candidate | FUT-ROAD-14 |
 | [FUT-QA-07](quality-and-release.md#future-direction) | Check in a running application the UI fixes that were tested only with mocked data. | Candidate | FUT-ROAD-14 |
-| [FUT-QA-08](quality-and-release.md#future-direction) | Declare minimum permissions in every workflow and set a time limit for each job. | Proposal | FUT-ROAD-14 |
+| [FUT-QA-08](quality-and-release.md#future-direction) | Set a time limit for each job in every workflow. | Proposal | FUT-ROAD-14 |
 
 ### library.md
 
@@ -1014,7 +987,7 @@ Spec: [library](domains/library.md#future-direction). Items: 13.
 
 ### metadata.md
 
-Spec: [metadata](domains/metadata.md#future-direction). Items: 5.
+Spec: [metadata](domains/metadata.md#future-direction). Items: 4.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
@@ -1022,11 +995,10 @@ Spec: [metadata](domains/metadata.md#future-direction). Items: 5.
 | [FUT-META-02](domains/metadata.md#future-direction) | Refresh stored titles from Seerr when a title is renamed at the provider. | Candidate | FUT-ROAD-08 |
 | [FUT-META-03](domains/metadata.md#future-direction) | Page recommendations the same way for all providers. The discovery hub in Design 312 needs this. | Candidate | FUT-ROAD-10 |
 | [FUT-META-04](domains/metadata.md#future-direction) | Make TVDB failures follow the same fallback and HTTP 503 rules as the other providers, and reuse one TVDB login. | Proposal | FUT-ROAD-08 |
-| [FUT-META-05](domains/metadata.md#future-direction) | Write posters to a temporary file and replace the old file only after a successful decode. | Proposal | FUT-ROAD-08 |
 
 ### indexers.md
 
-Spec: [indexers](domains/indexers.md#future-direction). Items: 16.
+Spec: [indexers](domains/indexers.md#future-direction). Items: 15.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
@@ -1045,11 +1017,10 @@ Spec: [indexers](domains/indexers.md#future-direction). Items: 16.
 | [FUT-IDX-13](domains/indexers.md#future-direction) | Correct the Jackett capability checks. | Proposal | FUT-ROAD-08 |
 | [FUT-IDX-14](domains/indexers.md#future-direction) | Apply indexer and Cloudflare settings changes without a restart. | Proposal | FUT-ROAD-08 |
 | [FUT-IDX-15](domains/indexers.md#future-direction) | Make the name and the class flags of a native site read-only in the API and the page. | Proposal | FUT-ROAD-08 |
-| [FUT-IDX-16](domains/indexers.md#future-direction) | Put the origin rule for mirrors in one shared helper. | Proposal | FUT-ROAD-14 |
 
 ### downloads.md
 
-Spec: [downloads](domains/downloads.md#future-direction). Items: 16.
+Spec: [downloads](domains/downloads.md#future-direction). Items: 15.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
@@ -1068,7 +1039,6 @@ Spec: [downloads](domains/downloads.md#future-direction). Items: 16.
 | [FUT-DL-13](domains/downloads.md#future-direction) | A request header for the SABnzbd key. This needs SABnzbd 3 or later. | Candidate | FUT-ROAD-01 |
 | [FUT-DL-14](domains/downloads.md#future-direction) | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-15](domains/downloads.md#future-direction) | Move the change to `finished` into one service function. | Proposal | FUT-ROAD-04 |
-| [FUT-DL-16](domains/downloads.md#future-direction) | Real intervals above 23 hours for scheduled tasks, so that the audit runs weekly. | Proposal | FUT-ROAD-03 |
 
 ### feeds.md
 
@@ -1086,7 +1056,7 @@ Spec: [feeds](domains/feeds.md#future-direction). Items: 7.
 
 ### imports.md
 
-Spec: [imports](domains/imports.md#future-direction). Items: 10.
+Spec: [imports](domains/imports.md#future-direction). Items: 9.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
@@ -1098,18 +1068,15 @@ Spec: [imports](domains/imports.md#future-direction). Items: 10.
 | [FUT-IMP-06](domains/imports.md#future-direction) | Move the rules of the resolve route into the service and use domain errors. | Candidate | FUT-ROAD-14 |
 | [FUT-IMP-07](domains/imports.md#future-direction) | Start an import when a download client reports a finished download. | Candidate | FUT-ROAD-03 |
 | [FUT-IMP-08](domains/imports.md#future-direction) | Compare a Sonarr or Radarr library with MiraMedia offline and show a report. | Candidate | FUT-ROAD-14 |
-| [FUT-IMP-09](domains/imports.md#future-direction) | Schedule hour intervals above 23 correctly, so that the integrity audit can run weekly. | Proposal | FUT-ROAD-03 |
 | [FUT-IMP-10](domains/imports.md#future-direction) | Keep loose files when a release also has an extracted archive, or limit the container rule to archives that contain a video. | Proposal | FUT-ROAD-03 |
 
 ### streaming-and-playback.md
 
-Spec: [streaming-and-playback](domains/streaming-and-playback.md#future-direction). Items: 9.
+Spec: [streaming-and-playback](domains/streaming-and-playback.md#future-direction). Items: 7.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction) | Optional access control for streams and downloads. A rule limits which users can stream or download which titles. | Candidate | FUT-ROAD-12 |
-| [FUT-PLAY-02](domains/streaming-and-playback.md#future-direction) | Safe download names. The header gets a cleaned ASCII name and an encoded UTF-8 name. | Candidate | FUT-ROAD-11 |
-| [FUT-PLAY-03](domains/streaming-and-playback.md#future-direction) | Segment name check. The segment route accepts only names that ffmpeg writes (`seg_` with digits and `.ts`) and returns 404 for others. | Candidate | FUT-ROAD-01 |
 | [FUT-PLAY-04](domains/streaming-and-playback.md#future-direction) | HLS file checks in a worker thread. The cache key must keep the path, the modification time, and the size. | Candidate | FUT-ROAD-11 |
 | [FUT-PLAY-05](domains/streaming-and-playback.md#future-direction) | Open playback routes to tokens with the scope `playback:write`. Streams stay session only. | Planned | FUT-ROAD-02 |
 | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) | Watch Next additions that the design deferred: a percent-watched badge for each show, shows that the user never started, and absolute episode order for anime. | Candidate | FUT-ROAD-10 |
@@ -1206,23 +1173,22 @@ Spec: [notifications-and-events](domains/notifications-and-events.md#future-dire
 
 ### auth.md
 
-Spec: [auth](domains/auth.md#future-direction). Items: 9.
+Spec: [auth](domains/auth.md#future-direction). Items: 8.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-AUTH-01](domains/auth.md#future-direction) | Add scope marks to the routes that the six names promise. These are shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates. | Planned | FUT-ROAD-02 |
 | [FUT-AUTH-02](domains/auth.md#future-direction) | Add a small command-line client for health, search, download, and scan. | Candidate | FUT-ROAD-02 |
 | [FUT-AUTH-03](domains/auth.md#future-direction) | Accept a personal API token with `library:read` in the `X-Api-Key` header of the read-only Sonarr and Radarr compatible routes. | Candidate | FUT-ROAD-02 |
-| [FUT-AUTH-04](domains/auth.md#future-direction) | Add a first-visit page that creates the first administrator. | Candidate | FUT-ROAD-01 |
 | [FUT-AUTH-05](domains/auth.md#future-direction) | Improve the session cache. | Candidate | FUT-ROAD-14 |
 | [FUT-AUTH-06](domains/auth.md#future-direction) | Add a switch for open registration to the settings page. The settings API already accepts the key. | Candidate | FUT-ROAD-01 |
 | [FUT-AUTH-07](domains/auth.md#future-direction) | Remove the `admin_emails` startup code after a deprecation period. | Candidate | FUT-ROAD-01 |
-| [FUT-AUTH-08](domains/auth.md#future-direction) | Identify a user in auth log messages by the user ID only. | Candidate | FUT-ROAD-01 |
-| [FUT-AUTH-09](domains/auth.md#future-direction) | Fix the reset, approval, and provider redirect addresses, the delete of users with provider accounts, the startup with an unreachable provider, and the scope list of the login page. | Proposal | FUT-ROAD-01 |
+| [FUT-AUTH-08](domains/auth.md#future-direction) | Identify a user in auth log messages by the user ID only. | Planned | FUT-ROAD-01 |
+| [FUT-AUTH-09](domains/auth.md#future-direction) | Correct the frontend addresses of the reset link, the approval link, and the step after a provider login. | Proposal | FUT-ROAD-01 |
 
 ### system.md
 
-Spec: [system](domains/system.md#future-direction). Items: 8.
+Spec: [system](domains/system.md#future-direction). Items: 7.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
@@ -1230,9 +1196,8 @@ Spec: [system](domains/system.md#future-direction). Items: 8.
 | [FUT-SYS-02](domains/system.md#future-direction) | Repair one file at a time from the storage detail. Each repair checks the file again, asks for a confirmation, and writes an audit record. | Planned | FUT-ROAD-13 |
 | [FUT-SYS-03](domains/system.md#future-direction) | Move the integrity rows from the Imports page to the Status page. | Planned | FUT-ROAD-13 |
 | [FUT-SYS-04](domains/system.md#future-direction) | Document and test disaster recovery: stop, dump, and restore into empty volumes. | Candidate | FUT-ROAD-13 |
-| [FUT-SYS-05](domains/system.md#future-direction) | Write delivery log records that identify the provider and the result. | Candidate | FUT-ROAD-09 |
+| [FUT-SYS-05](domains/system.md#future-direction) | Write delivery log records that identify the provider and the result. | Planned | FUT-ROAD-09 |
 | [FUT-SYS-06](domains/system.md#future-direction) | Let an API token with the `ops:read` scope read logs, update state, metrics, and health reports. | Planned | FUT-ROAD-02 |
-| [FUT-SYS-07](domains/system.md#future-direction) | Honor check intervals above 24 hours. | Proposal | FUT-ROAD-03 |
 | [FUT-SYS-08](domains/system.md#future-direction) | Show a failed update check as "not known", with the time of the last good check. | Proposal | FUT-ROAD-14 |
 
 ## Known gaps
@@ -1246,7 +1211,7 @@ Spec: [system](domains/system.md#future-direction). Items: 8.
 
 ### Work that occurs under more than one ID
 
-44 groups of related work occur under more than one ID, because each spec states the work from its own point of view. All IDs of one group have the same status value. The theme table in "Themes" shows the IDs of each group together.
+42 groups of related work occur under more than one ID, because each spec states the work from its own point of view. All IDs of one group have the same status value. The theme table in "Themes" shows the IDs of each group together.
 
 ### Items with an unclear state
 

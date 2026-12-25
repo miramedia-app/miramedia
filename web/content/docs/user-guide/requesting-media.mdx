@@ -15,14 +15,18 @@ feature must be enabled — see [Requests](/docs/configuration/requests).
 2. Click **Request**. (Regular users see **Request** where admins see
    **Add**/**Download**.)
 3. In the "Request Show"/"Request Movie" dialog set a **Preferred Quality**
-   (Default / 4K / 1080p / 720p / SD) and an optional **Note**, then
-   **Submit Request**.
+   (Default / 4K / 1080p / 720p / SD) and an optional **Note** of up to
+   5,000 characters, then **Submit Request**.
 
 ![Request Movie dialog for The Phantom of the Opera with a note for the administrator](../../screenshots/request-movie.jpg)
 
 Superusers' own requests are auto-approved. Regular users' requests are
 auto-approved only if the admin enabled `auto_approve_users`; otherwise they
 wait for review.
+
+The **Requests** card on the dashboard counts the pending requests. A regular
+user sees the number of their own pending requests. A superuser sees the number
+for all users.
 
 ## Reviewing requests (superuser)
 
@@ -39,7 +43,13 @@ date/title.
 Approved requests are picked up by the background fulfillment job
 (`requests.fulfill_interval_hours`, default every 2 h), which adds the media
 and downloads it via the normal [search & scoring](/docs/features/search-and-scoring)
-path. The request flips to downloaded once a file exists.
+path. The status shows the progress:
+
+- **Approved** — no download has started. If a search finds no release, the
+  request stays approved and the next run searches again.
+- **Downloading** — a download is linked to the title and its file is not
+  imported yet. If the download is removed, the next run searches again.
+- **Downloaded** — a file exists.
 
 ## Seerr (Overseerr / Jellyseerr)
 

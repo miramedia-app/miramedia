@@ -61,9 +61,9 @@ upgrade, such as a manual download or an import.
 
 `docker compose pull && docker compose up -d` runs the migrations. No separate
 migration command is required for the Docker deployment. Existing user
-accounts stay in place. A fresh database still bootstraps
-`admin@example.com` / `miramedia` only when the user table is empty. See
-[Authentication](/docs/configuration/authentication#bootstrap-admin).
+accounts stay in place. If you never changed the default administrator
+password, follow
+[First administrator](/docs/configuration/authentication#first-administrator).
 
 ## Example
 

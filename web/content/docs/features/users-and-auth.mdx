@@ -1,6 +1,6 @@
 ---
 title: Users & Auth
-description: "Sessions, the bootstrap admin, superusers, API tokens, and OIDC."
+description: "Sessions, the first administrator, superusers, API tokens, and OIDC."
 ---
 
 See [Authentication](/docs/configuration/authentication) for server settings.
@@ -9,9 +9,11 @@ To create an account or reset a password, see
 
 ## First login
 
-On first start, with an empty user table, MiraMedia creates a superuser
-and prints the credentials to the container log. Log in, change the password,
-then manage everyone else from **System → Users**.
+A new install has no accounts. On your first visit, the login page sends you
+to the setup page. Enter your email and a password to create the
+administrator. Log in with them, then manage everyone else from
+**System → Users**. Sign-up is refused until the administrator exists. See
+[First administrator](/docs/configuration/authentication#first-administrator).
 
 ![System users grouped by role with verification and account status](../../screenshots/users.png)
 

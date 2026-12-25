@@ -5,7 +5,7 @@
 | Status | Shipped |
 | Code | `miramedia/main.py`, `miramedia/core/router.py`, `miramedia/core/schemas.py`, `miramedia/exceptions.py`, `miramedia/pagination.py`, `miramedia/rate_limit.py`, `web/public/openapi.json`, `web/src/lib/api/` |
 | API prefix | `/api/v1` |
-| Baseline | Version 1.2.0. 184 paths and 214 operations in the schema. |
+| Baseline | Version 1.2.0. 185 paths and 216 operations in the schema. |
 
 ## Purpose
 
@@ -31,7 +31,7 @@ The counts come from `web/public/openapi.json`. "Paths" counts each path once. "
 
 | Group | Paths | Operations | Base access | Owner spec |
 |---|---|---|---|---|
-| `/api/v1/auth` | 12 | 12 | Mixed, mainly public | [Auth](domains/auth.md) |
+| `/api/v1/auth` | 13 | 14 | Mixed, mainly public | [Auth](domains/auth.md) |
 | `/api/v1/dashboard` | 1 | 1 | user | This spec |
 | `/api/v1/diagnostics` | 7 | 7 | superuser | [System](domains/system.md) |
 | `/api/v1/encode` | 12 | 13 | superuser | [Encode](domains/encode.md) |
@@ -244,6 +244,7 @@ Other lists have fewer filters. The torrent list has no filter and no sort param
 | Routes | Limit | Key |
 |---|---|---|
 | `/api/v1/auth/jwt/login`, `/api/v1/auth/cookie/login` | 10 in 60 seconds, shared by both routes | Client address, and also the account name |
+| `POST /api/v1/auth/setup` | 10 in 60 seconds | Client address |
 | `/api/v1/auth/forgot-password`, `/api/v1/auth/reset-password` | 5 in 300 seconds per route | Client address, and also the email when the body has one |
 | `/api/v1/auth/register` | 5 in 3600 seconds | Client address, and also the email |
 | `/api/v1/auth/request-verify-token`, `/api/v1/auth/verify` | 5 in 900 seconds per route | Client address. The token request also uses the email. |
@@ -255,7 +256,7 @@ Other lists have fewer filters. The torrent list has no filter and no sort param
 | ID | Requirement |
 |---|---|
 | REQ-API-060 | A request over a sliding window limit must give HTTP 429 with a `Retry-After` header of at least 1 second. |
-| REQ-API-061 | An auth limit must be divided by the number of web workers, with a minimum of 1 request. |
+| REQ-API-061 | An auth limit and the limit of the shim must be divided by the number of web workers, with a minimum of 1 request. |
 | REQ-API-062 | A limiter must hold at most 10,000 keys. |
 
 The vitals and acquisition limits do not use `SlidingWindowLimiter`. They send no `Retry-After` header.
@@ -284,7 +285,8 @@ The browser `EventSource` cannot send an `Authorization` header, so the web app 
 |---|---|---|
 | `/api/v1/static/image/{filename}` | Image file | `public, max-age=86400` |
 | `/api/v1/streams/movies/{movie_id}`, `/api/v1/streams/episodes/{episode_id}` | Media file. `download=true` adds an attachment name. | `private, max-age=3600` |
-| HLS playlist and segment routes | See [streaming and playback](domains/streaming-and-playback.md) | A complete playlist: `private, max-age=3600`. Other playlists: `no-store`. |
+| `/api/v1/streams/subtitles/` routes | Subtitle file | `private, no-store` |
+| HLS playlist and segment routes | See [streaming and playback](domains/streaming-and-playback.md) | A complete playlist: `private, max-age=3600`. Other playlists: `no-store`. Segments: `private, no-store`. |
 | `/api/v1/system/logs/export` | One JSON object per line, media type `application/x-ndjson` | None |
 
 | ID | Requirement |
@@ -333,7 +335,7 @@ Responses of 1000 bytes or more use gzip when the client accepts it. Images, vid
 
 ### Health
 
-Both routes run the same checks. The public route returns only the flags.
+Both routes use the same checks. The public route returns only the flags.
 
 ```json
 { "status": "ok", "db": { "ok": true }, "alembic": { "ok": true }, "cache": { "ok": true } }
@@ -355,6 +357,7 @@ The details route also returns `version` and `message`. The container health che
 | REQ-API-103 | The `alembic` section must be false when the database section failed. |
 | REQ-API-104 | The public route must return no version, no error text, and no pool data. |
 | REQ-API-105 | Error values must be fixed text. They must not contain exception text. |
+| REQ-API-151 | The public route must share one result for 5 seconds in each process. Requests at the same time must wait for one check. The details route always runs a new check. |
 
 ### Features
 
@@ -388,7 +391,7 @@ The flags are hints for the web app. The feature dependencies on the routes enfo
 |---|---|
 | `shows`, `movies` | Rows in the library. |
 | `torrents` | Torrents with a status other than `finished`. |
-| `requests_pending` | Number of pending requests. 0 when requests are off. |
+| `requests_pending` | Number of pending requests. A superuser gets the count of all users. Other users get their own count. 0 when requests are off. |
 | `imports_failed` | Movie and episode files with the state `failed_io` or `failed_no_match`. |
 | `imports_ambiguous` | Movie and episode files with the state `ambiguous`. |
 
@@ -408,7 +411,8 @@ The route serves files from `[misc] image_directory`. The optional `w` is a widt
 | REQ-API-130 | A path that resolves outside the image folder must give HTTP 404. |
 | REQ-API-131 | A `w` outside 64 to 1200 must give HTTP 422. |
 | REQ-API-132 | A request with `w` must create a variant when none exists or when the source is newer. |
-| REQ-API-133 | Simultaneous requests in one process for the same file and the same `w` must share one successful resize. After a failed resize, each waiting request tries again. The resize must run in a worker thread. |
+| REQ-API-133 | Simultaneous requests in one process for the same file and the same mapped width must share one successful resize. After a failed resize, each waiting request tries again. The resize must run in a worker thread. |
+| REQ-API-152 | The resize must write a temporary file and then replace the variant, so that no request reads a partial file. |
 | REQ-API-134 | The route must serve the source file when the resize fails. |
 | REQ-API-135 | The route must set the media type from the suffix, with `image/jpeg` as the default. |
 
@@ -465,7 +469,7 @@ The jobs are `types-drift` and `openapi-sync` in `.github/workflows/ci.yml`. `ma
 | Schema build and version | `tests/test_smoke.py`, `tests/test_version.py` |
 | Client fetch rules | `web/src/lib/api/fetch.test.ts`, `web/src/lib/api/error-detail.test.ts` |
 
-No test in these files covers the lost detail of an `HTTPException` with status 404 or two widths that map to the same variant.
+No test in these files covers the lost detail of an `HTTPException` with status 404.
 
 ## Known gaps
 
@@ -479,7 +483,6 @@ Defects:
 
 - `miramedia/main.py` (`not_found_handler`) replaces the detail of each `HTTPException` with status 404 on API paths with plain text. Routes in several domains still raise it with a detail, and the client never sees the detail.
 - `web/src/components/media-picture.tsx` asks for a `.jpeg` file as the fallback image. `miramedia/metadata/utils.py` writes `.jpg`. A browser without AVIF and WebP support gets a 404.
-- `miramedia/core/router.py` (`_poster_variant_async`) locks on the requested width, not on the mapped width. Two widths that map to the same variant can write the same file at the same time. The write is not atomic, so another request can read a partial file.
 - `miramedia/main.py` exposes only `X-Total-Count` through CORS. Browser code from another origin cannot read `X-Next-Cursor`.
 - `miramedia/movies/router.py` and `miramedia/shows/router.py` search with a query without a session release first. `GET /api/v1/movies/lookup/{imdb_id}` also calls the metadata provider without a release.
 - `miramedia/media_service.py` (`_bridge_native_added_status`) calls the metadata provider after a database read without a release. The search routes and the recommended routes use it.

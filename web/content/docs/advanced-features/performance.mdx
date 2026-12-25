@@ -84,7 +84,8 @@ usage before you change the number of workers.
   per-section `ok` flag for `db`, `alembic` (migration head match), and
   `cache`, so a degraded subsystem doesn't flap the compose healthcheck. DB
   pings use a dedicated `NullPool` engine, so a saturated pool can't stall the
-  probe. `GET /api/v1/health/details` (superuser) returns the full payload
+  probe. Each API worker keeps the result for 5 seconds, so a change can appear
+  with that delay. `GET /api/v1/health/details` (superuser) returns the full payload
   including both pool stats.
 - **Slow queries** — statements over 500 ms are logged; `docker logs
 miramedia-postgres`.

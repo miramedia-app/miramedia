@@ -22,14 +22,44 @@ The bell icon and the `/dashboard/notifications` page.
 
 - `enabled` — default `true`.
 - `retention_days` — read notifications older than this are pruned daily.
-  Default `30`.
+  Default `30`. `0` turns the cleanup off and keeps all notifications.
 
 ## SMTP (`[notifications.smtp_config]`)
 
 Used for email notifications and emailed password resets.
 
 - `smtp_host`, `smtp_port`, `smtp_user`, `smtp_password`, `from_email`
-- `use_tls` — default `false` (set `true` for most providers).
+- `use_tls` — default `false` (set `true` for most providers). Port `465`
+  uses implicit TLS. All other ports use STARTTLS. When it is `false`, the
+  connection is not encrypted, so others on the network path can read the login
+  and the messages.
+- `allow_self_signed` — default `false`. With `use_tls`, MiraMedia checks the
+  certificate and the host name of the mail server. Set `true` only for a mail
+  server that you trust and that has a self-signed certificate. The connection
+  is still encrypted, but MiraMedia does not check who the server is.
+
+In the app, use **Allow self-signed certificate** in the **Email** card of
+**System → Settings → Notifications**. The environment variable is
+`MIRAMEDIA_NOTIFICATIONS__SMTP_CONFIG__ALLOW_SELF_SIGNED`.
+
+<Callout type="warn" title="Upgrade note">
+
+Earlier versions did not check the certificate of the mail server. After the
+upgrade, mail fails if `use_tls` is on and the server has a self-signed
+certificate, an expired certificate, or a certificate for a different host name.
+
+The log shows `SSLCertVerificationError`:
+
+- For a password reset:
+  `Could not send the password reset email for user <id>: SSLCertVerificationError`
+- For a notification: `Email notification to one recipient failed`, followed by
+  a traceback with `certificate verify failed`.
+
+Install a valid certificate, or set `smtp_host` to the name in the certificate.
+If you cannot do that, set `allow_self_signed` to `true`. Then select
+**Test connection** in the **Email** card.
+
+</Callout>
 
 ## Email (`[notifications.email_notifications]`)
 
@@ -40,19 +70,28 @@ Used for email notifications and emailed password resets.
 
 - `enabled` — default `false`.
 - `api_key`
-- `url` — your Gotify base URL, no trailing slash.
+- `url` — your Gotify base URL. It must be the
+  [final address](#redirects).
 
 ## ntfy (`[notifications.ntfy]`)
 
 - `enabled` — default `false`.
 - `url` — your ntfy URL **including the topic** (the topic is part of the URL;
-  there is no separate token field).
+  there is no separate token field). It must be the
+  [final address](#redirects).
 
 ## Pushover (`[notifications.pushover]`)
 
 - `enabled` — default `false`.
 - `api_key`
 - `user`
+
+## Redirects
+
+MiraMedia does not follow a redirect from Gotify, ntfy, or Pushover. A redirect
+counts as a failed delivery. If your Gotify or ntfy server redirects `http://` to
+`https://`, or to another host, set `url` to the address after the redirect. Then
+select **Test connection** in the card of the provider.
 
 <Callout type="info">
 
@@ -84,6 +123,7 @@ smtp_user = "user"
 smtp_password = "app-password"
 from_email = "miramedia@example.com"
 use_tls = true
+allow_self_signed = false
 
 [notifications.email_notifications]
 enabled = true

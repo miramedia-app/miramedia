@@ -27,7 +27,7 @@ stored rows. Playback state is never applied.
 | `viewing_sync.enabled` | `false` | Master switch |
 | `viewing_sync.poll_interval_minutes` | `60` | Poll cadence (minimum 1) |
 | `viewing_sync.retention_days` | `14` | Age cutoff for stored rows |
-| `viewing_sync.retention_min_rows` | `5000` | Floor of newest rows to keep |
+| `viewing_sync.retention_min_rows` | `5000` | Cleanup runs only for a table with more rows than this |
 | `viewing_sync.jellyfin.url` | `""` (example file uses `http://jellyfin:8096`) | Jellyfin base URL |
 | `viewing_sync.jellyfin.api_key` | `""` | API key (never logged) |
 | `viewing_sync.jellyfin.timeout_seconds` | `30` | HTTP timeout |
@@ -80,7 +80,7 @@ There is no operator UI for proposals. Use:
 
 - **System → Logs** — `viewing_sync_dry_run_item`,
   `viewing_sync_dry_run_summary`, `viewing_sync_poll_error`,
-  `viewing_sync_user_missing`, `viewing_sync_user_fetch_error`,
+  `viewing_sync_poll_failed`, `viewing_sync_user_missing`, `viewing_sync_user_fetch_error`,
   `viewing_sync_config_error`, `viewing_sync_disabled_no_user_map`.
 - Prometheus — `viewing_sync_items_seen`, `viewing_sync_unique_matches`,
   `viewing_sync_quarantined`, `viewing_sync_poll_errors`,
@@ -94,8 +94,8 @@ There is no operator UI for proposals. Use:
 ## Disable / rollback
 
 Set `viewing_sync.enabled = false` and restart. Polling stops. Stored
-proposals, quarantines, and cursors remain until retention purge; local
-playback is unchanged because this pilot never wrote it.
+proposals, quarantines, and cursors remain, because the cleanup runs only during
+a poll. Local playback is unchanged because this pilot never wrote it.
 
 ```toml title="config.toml"
 [viewing_sync]

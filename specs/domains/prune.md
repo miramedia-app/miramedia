@@ -39,7 +39,7 @@ This domain does not own:
 | Trigger | The reason to select eligible titles: expiry or low free space. |
 | Selected | An eligible title that a trigger chose, within the limit of the run. |
 | Dry run | A run with `apply` off. |
-| Volume | The configured library folder of a title. Prune probes the disk that holds it. |
+| Volume | The disk that holds one or more library folders of titles. REQ-PRUNE-037 states when two folders are on one volume. |
 | Logical size | The sum of the file sizes of a title. |
 | Reclaimable bytes | The bytes that the disk gets back. A file counts only when the title holds all its hard links. |
 | Keep forever | The UI name for `prune_exempt`. |
@@ -93,7 +93,7 @@ The migration `alembic/versions/w1x2y3z4a5b6_add_prune.py` also added `movie.pru
 | REQ-PRUNE-004 | A user without a watch-state row must count as not watched, with zero plays. |
 | REQ-PRUNE-005 | The import date of a title must be the earliest `imported_at` of its imported files. |
 | REQ-PRUNE-006 | The logical size must be 0 when one file is missing, cannot be read, is not a regular file, or resolves outside the library folder. This makes the title ineligible. |
-| REQ-PRUNE-007 | Reclaimable bytes must count an inode only when the title removes all its hard links. Exception: two file rows that resolve to the same path count as two links. See Known gaps. |
+| REQ-PRUNE-007 | Reclaimable bytes must count an inode only when the title removes all its hard links. File rows that resolve to the same path must count as one link. |
 | REQ-PRUNE-008 | Path resolution during candidate loading, file sizing, volume probes, and file deletion must run off the event loop. Exception: the delete functions look up the title folder on the event loop. See Known gaps. |
 | REQ-PRUNE-009 | Prune must release its database session before it resolves paths or reads file sizes. |
 
@@ -141,7 +141,7 @@ Each rule gives the time at which the title first matched. The grace period star
 ### Selection
 
 1. When `expiry_enabled` is on, select eligible titles in load order, up to `max_deletes_per_run`.
-2. When `space_enabled` is on and the limit is not reached, check each volume in path order.
+2. When `space_enabled` is on and the limit is not reached, group the library folders by volume. Check each volume in path order. The first folder of a volume gives its free space.
 3. Skip a volume with free space at or above `min_free_gb`.
 4. On a volume below the minimum, rank the eligible titles. The order is earliest watch date, then earliest import date, then most reclaimable bytes. Unknown dates come last.
 5. Select titles until the free space plus the planned bytes reaches `target_free_gb`, or the run reaches its limit.
@@ -155,10 +155,11 @@ Each rule gives the time at which the title first matched. The grace period star
 | REQ-PRUNE-034 | Free-space selection must count the bytes that expiry already selected on the same volume toward `target_free_gb`. The comparison with `min_free_gb` must use only the measured free space. |
 | REQ-PRUNE-035 | A volume with unknown free space must not start free-space selection. |
 | REQ-PRUNE-036 | Free-space thresholds must use GiB (1024 to the power 3 bytes). |
+| REQ-PRUNE-037 | The library folders of one volume must share one free-space value. Two folders are on one volume when they have the same device number, or when the probe gives the same total size and the same free space for both. |
 
 ### Preview
 
-`/api/v1/prune/preview` runs the same load and selection steps as a run. It returns the number of eligible titles, up to `limit` selected titles, and the free bytes of each probed volume. Each item has the kind, id, title, logical size, and a reason such as `watched 40d ago; added 90d ago`.
+`/api/v1/prune/preview` runs the same load and selection steps as a run. It returns the number of eligible titles, up to `limit` selected titles, and the free bytes of each probed library folder. Each item has the kind, id, title, logical size, and a reason such as `watched 40d ago; added 90d ago`.
 
 | ID | Requirement |
 |---|---|
@@ -326,14 +327,13 @@ See [security](../security.md).
 | Routes and sessions | `tests/test_prune_router.py`, `tests/test_prune_session_factory.py` |
 | Title lock | `tests/test_media_mutation_lock.py` |
 
-Gaps found in the test names: no test covers a seeding torrent that keeps a title protected, or two library folders on one disk. No unit test for the settings card exists. `web/e2e/mobile-layout.spec.ts` only mocks the preview and run routes.
+Gaps found in the test names: no test covers a seeding torrent that keeps a title protected. No unit test for the settings card exists. `web/e2e/mobile-layout.spec.ts` only mocks the preview and run routes.
 
 ## Known gaps
 
 Defects:
 
-- `miramedia/prune/service.py` (`_volume_free`): prune treats each library folder as a separate volume. Two folders on one disk each get their own selection, so a run with expiry also on can free more than the target. With only the free-space trigger, the check before each deletion prevents most of this.
-- `miramedia/prune/repository.py` (`_stat_imported_paths`): two file rows of one title resolve to the same path when a custom file template has no quality or codec. The code then counts the size two times and one link as two. It can report bytes as reclaimable while a torrent copy still holds them.
+- `miramedia/prune/service.py` (`_disk_by_volume`): two folders with different device numbers are one volume only when the probe gives equal values for both. A write between the two probes, or a quota on one folder, can make them two volumes. A run with expiry on can then free more than the target. Two different disks with equal values count as one volume.
 - `miramedia/media_service.py` (`get_root_media_directory`) and `miramedia/shows/service.py` (`get_root_season_directory`): the delete functions call these on the event loop. A slow disk can block other work in the process.
 - `miramedia/prune/backends/native.py`: most rejections raise `PruneApplyError` without a message. The run history then shows a failed title without a reason.
 

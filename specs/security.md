@@ -136,6 +136,7 @@ These routes accept a request without a credential.
 | `/api/v1/static/image/{filename}` | Posters | `miramedia/core/router.py` |
 | `/api/v1/auth/metadata` | Login page options | `miramedia/auth/router.py` |
 | Login, registration, password reset, email verification | They create or recover a session | `miramedia/main.py`, `miramedia/auth/account_routes.py` |
+| First administrator setup | It creates the administrator while no account exists | `get_setup_router` in `miramedia/auth/account_routes.py` |
 | OpenID Connect authorize and callback | They create a session | `miramedia/auth/oauth_router.py` |
 | `POST /api/v1/analytics/vitals` | Browser performance reports, hidden from the schema | `miramedia/observability/router.py` |
 | `GET /api/v1/analytics/budgets` | Fixed performance limits, hidden from the schema | `miramedia/observability/router.py` |
@@ -170,10 +171,11 @@ Every verified user can see these records. They have no owner:
 | REQ-SEC-017 | The app must refuse to start with a placeholder token secret or a token secret shorter than 32 characters, unless `MIRAMEDIA_ALLOW_INSECURE_TOKEN_SECRET` is `1`. | `miramedia/auth/config.py` |
 | REQ-SEC-018 | The app must store passwords as Argon2id hashes and must upgrade an old bcrypt hash at the next login. | `miramedia/auth/passwords.py` |
 | REQ-SEC-019 | Login must do a hash operation for an unknown account, so that response time does not show whether the account exists. | `miramedia/auth/users.py` |
-| REQ-SEC-020 | A password change or reset must record the time of the change and must delete all API tokens of the user. The session check must compare the issue time of a session with that time. | `miramedia/auth/users.py` |
+| REQ-SEC-020 | A password change or reset must store the time of the change together with the password and must delete all API tokens of the user. The session check must refuse a session that was issued before the second of the time in the user record that it reads. | `miramedia/auth/users.py` |
 | REQ-SEC-021 | The OpenID Connect login must use PKCE, a nonce, a signed state value, and a state cookie. | `miramedia/auth/oauth_router.py`, `miramedia/auth/oauth_state.py` |
 | REQ-SEC-022 | The OpenID Connect client must accept only asymmetric signature algorithms and must check issuer, audience, expiry, and nonce. | `miramedia/auth/oidc_client.py` |
 | REQ-SEC-023 | The OpenID Connect login must not link an identity to an existing local account by email address. | `miramedia/auth/oauth_router.py`, `miramedia/auth/oauth_identity.py` |
+| REQ-SEC-115 | The app must have no default login. While no account exists, only the setup route and a provider login of a member of `admin_groups` can create an account. | `miramedia/auth/users.py`, `miramedia/auth/oauth_router.py` |
 
 ## Path safety
 
@@ -184,8 +186,8 @@ Every verified user can see these records. They have no owner:
 | REQ-SEC-026 | A stream must bind the requested `file_id` to its movie or episode and must keep the resolved file inside a configured media root. | `miramedia/streams/router.py` |
 | REQ-SEC-027 | An HLS segment name must resolve inside the segment directory of its video. | `resolve_within` in `miramedia/torrents/paths.py`, `miramedia/streams/router.py` |
 | REQ-SEC-028 | The image route must resolve the file name and must refuse a path outside the image directory. | `serve_image` in `miramedia/core/router.py` |
-| REQ-SEC-029 | The app must serve the static web app from the directory in `FRONTEND_FILES_DIR`. | `CachedStaticFiles` in `miramedia/main.py` |
-| REQ-SEC-030 | When the app builds a directory path from a torrent title, the title must be one path component without separators, control characters, or a reserved device name. | `torrent_title_path_component` in `miramedia/torrents/paths.py` |
+| REQ-SEC-029 | The static app handler must serve only files from the directory in `FRONTEND_FILES_DIR`. The compressed `.br` and `.gz` copies must pass the same path check as the plain file. With `FRONTEND_FOLLOW_SYMLINKS` set to `true`, a symbolic link in the directory can point to another place. | `CachedStaticFiles` in `miramedia/main.py` |
+| REQ-SEC-030 | When the app builds a directory path or a job name from a torrent or Usenet title, the name must be one path component without separators, control characters, or a reserved device name. The app must refuse a title that is not one safe path component. | `torrent_title_path_component` in `miramedia/torrents/paths.py`, `miramedia/torrents/backends/sabnzbd.py` |
 | REQ-SEC-031 | Before the app itself deletes a torrent directory or a stored torrent file, it must refuse a root directory, a symbolic link, a control directory, and any path outside the torrent roots. | `_is_safe_deletion_target` in `miramedia/torrents/paths.py`, `miramedia/torrents/backends/native.py` |
 | REQ-SEC-032 | A naming template result must pass through path component cleanup before the app creates a directory or a file. | `sanitize_path_component` in `miramedia/naming.py` |
 | REQ-SEC-033 | A library move must accept only the name `Default` or a configured library name and must refuse source and target directories that are equal or nested. | `move_media_library`, `_validate_move_roots` in `miramedia/media_service.py` |
@@ -264,14 +266,14 @@ This table shows the URL sources and their rules.
 | URL source | Who sets it | Checks in code | Address rule |
 |---|---|---|---|
 | Torrent download URL | Indexer site or superuser | HTTP or HTTPS, no user info, 5 redirects at most (`miramedia/torrents/fetch.py`) | Private, loopback, link-local, multicast, and reserved addresses refused |
-| Poster URL | Metadata provider | HTTP or HTTPS, 5 redirects at most (`miramedia/metadata/utils.py`) | Private, loopback, and link-local addresses refused |
+| Poster URL | Metadata provider | HTTP or HTTPS, 5 redirects at most, 120 seconds in total (`miramedia/metadata/utils.py`) | Private, loopback, and link-local addresses refused |
 | Webhook URL | Superuser. No provider uses it yet. | HTTPS, no user info, webhook destination policy (`miramedia/notifications/destination_policy.py`, `miramedia/notifications/webhook_client.py`) | Private addresses need an opt-in |
 | Jellyfin URL | Superuser | Same policy as webhooks, with HTTP and private addresses allowed (`miramedia/viewing_sync/jellyfin/client.py`) | Link-local, multicast, and unspecified refused |
-| Native mirror URL | Superuser | Bare HTTPS origin without credentials, path, or query, when an update adds the mirror to the list of a native site (`miramedia/indexers/mirror_state.py`) | The superuser selects the address |
+| Native mirror URL | Superuser | Bare HTTPS origin without credentials, path, or query, when a person creates a native site or adds a mirror to it (`miramedia/indexers/mirror_state.py`) | The superuser selects the address |
 | Indexer, Jackett, Prowlarr, and Torznab URLs | Superuser | Only a superuser can change the value (`miramedia/indexers/router.py`, `miramedia/settings/router.py`) | The superuser selects the address |
 | Gotify and ntfy URLs | Superuser | Only a superuser can change the value (`miramedia/settings/router.py`) | The superuser selects the address |
 | Bazarr and Seerr URLs | Superuser | Only a superuser can change the value (`miramedia/settings/router.py`) | The superuser selects the address |
-| OpenID Connect configuration endpoint | Operator or superuser | The issuer must use HTTPS or a loopback address (`miramedia/auth/oauth_identity.py`). | The operator selects the address |
+| OpenID Connect configuration endpoint | Operator or superuser | The issuer must use HTTPS or a loopback address (`miramedia/auth/oauth_identity.py`). An `https` discovery URL needs `https` endpoints (`miramedia/auth/oidc_client.py`). | The operator selects the address |
 | Connection test targets in Settings | Superuser | URL or host syntax, 8 second limit (`miramedia/settings/integration_tests.py`) | The superuser selects the address |
 
 ### Rules
@@ -280,10 +282,18 @@ This table shows the URL sources and their rules.
 |---|---|---|
 | REQ-SEC-064 | When the app fetches a torrent file or a poster from a URL that an external service gives, it must use HTTP or HTTPS and must check every resolved address before it connects. | `miramedia/torrents/fetch.py`, `miramedia/metadata/utils.py` |
 | REQ-SEC-065 | The app must repeat the full URL check for every redirect of a torrent or poster download. | `miramedia/torrents/fetch.py`, `miramedia/metadata/utils.py` |
-| REQ-SEC-066 | When the app fetches a torrent file, it must pin the connection to the address that passed the check. | `_dns_pin` in `miramedia/torrents/fetch.py` |
-| REQ-SEC-067 | The shared HTML fetch for native sites must refuse a page when the final origin is not in the mirror set that the site gives. | `is_allowed_mirror_origin` in `miramedia/indexers/mirrors.py`, `miramedia/indexers/sites/base.py` |
+| REQ-SEC-066 | When the app fetches a torrent file, it must connect to the address that passed the check. Each thread must have its own pin. | `_dns_pin` in `miramedia/torrents/fetch.py` |
+| REQ-SEC-067 | The HTML, JSON, and magnet fetches of the native sites and the connection test of a native site must refuse an answer when the final origin is not a configured mirror or its `www.` form. A request to an `https` mirror must not accept an answer over plain HTTP. | `_require_tracker_origin` in `miramedia/indexers/sites/base.py`, `is_allowed_mirror_origin` in `miramedia/indexers/mirrors.py`, `miramedia/indexers/site_test.py` |
 | REQ-SEC-068 | The webhook policy must refuse link-local, multicast, and unspecified addresses, also when private addresses are allowed. | `validate_webhook_url` in `miramedia/notifications/destination_policy.py` |
-| REQ-SEC-069 | The webhook client must ignore proxy environment variables and follow only 307 and 308 redirects on the same origin. No product code calls the client yet. | `miramedia/notifications/webhook_client.py` |
+| REQ-SEC-069 | The webhook client must ignore proxy environment variables, connect only to the address that passed the policy, and follow only 307 and 308 redirects on the same origin. It must refuse a request without a matching pin. No product code calls the client yet. | `miramedia/notifications/webhook_client.py` |
+| REQ-SEC-116 | With `use_tls`, a mail server connection must check the certificate and the host name before it sends the password, unless `allow_self_signed` is true. | `open_smtp` in `miramedia/notifications/utils.py` |
+| REQ-SEC-117 | The shared address rule must treat an IPv6 form of an IPv4 address in the same way as that IPv4 address. The forms are IPv4-mapped, IPv4-compatible, IPv4-translated, NAT64 with the well-known prefix, and 6to4. A site-local address must count as a private address. Webhooks, posters, and the Jellyfin client use this rule. | `validate_resolved_address` in `miramedia/notifications/destination_policy.py` |
+| REQ-SEC-118 | A poster download must connect only to an address that passed the check, and it must stop after 120 seconds in total. | `miramedia/metadata/utils.py` |
+| REQ-SEC-119 | The Gotify, ntfy, Pushover, Bazarr, and qBittorrent clients must not follow a redirect with a message or a credential. The answer counts as a failure. When the qBittorrent host has no protocol, the client library finds the protocol with a `HEAD` request that has no credential, and only that request can follow a redirect. | `miramedia/notifications/service_providers/`, `miramedia/subtitles/bazarr_client.py`, `miramedia/torrents/backends/qbittorrent.py` |
+| REQ-SEC-124 | The qBittorrent client and its connection test must keep the protocol of the configured host. They must not change from `https://` to `http://`. | `miramedia/torrents/backends/qbittorrent.py`, `miramedia/settings/integration_tests.py` |
+| REQ-SEC-120 | A provider with an `https` discovery URL must be refused when its authorization, token, user information, or key endpoint does not use `https`. | `miramedia/auth/oidc_client.py` |
+| REQ-SEC-121 | The feed poller must refuse a redirect to another host or port and a body above 32 MiB. | `miramedia/feeds/poller.py` |
+| REQ-SEC-122 | The providers `subdl`, `subsource`, and `yifysubtitles` must download only over HTTPS on port 443 from the domain of the provider. They must stop at 10 MiB, at 5 redirects, and at 120 seconds in total. | `bounded_get` in `miramedia/subtitles/bounded_decode.py`, `miramedia/subtitles/providers/` |
 | REQ-SEC-070 | Only a superuser must be able to start a connection test. | `miramedia/settings/router.py` |
 | REQ-SEC-071 | The SABnzbd client must refuse redirects, because each request contains the API key. | `miramedia/torrents/backends/sabnzbd_http.py` |
 
@@ -307,7 +317,7 @@ The clause contains parameter names only. The values stay bound parameters.
 | ID | Requirement | Source |
 |---|---|---|
 | REQ-SEC-074 | The app must start a process with an argument list and without a shell. | `miramedia/torrents/mediainfo.py`, `miramedia/streams/transcode.py`, `miramedia/encode/backends/native.py`, `miramedia/cloudflare/bypass.py` |
-| REQ-SEC-075 | The media probe must pass the file name with a `file:` prefix, so that ffprobe does not read the name as a network protocol. | `_run_ffprobe` in `miramedia/torrents/mediainfo.py` |
+| REQ-SEC-075 | The media probe, the HLS encode, and the library encode must pass a file name with a `file:` prefix, so that the FFmpeg tools do not read the name as a network protocol. The embedded subtitles provider must pass an absolute path. | `_run_ffprobe` in `miramedia/torrents/mediainfo.py`, `miramedia/streams/transcode.py`, `miramedia/encode/ffmpeg.py`, `miramedia/subtitles/plugins/adapter.py` |
 | REQ-SEC-076 | A media probe must have a time limit. | `miramedia/torrents/mediainfo.py` |
 | REQ-SEC-077 | Encode values that reach ffmpeg must pass range or allowlist checks. | `miramedia/encode/ffmpeg.py`, `miramedia/encode/config.py` |
 
@@ -328,6 +338,7 @@ The app does not use a server-side HTML template engine.
 
 `miramedia/main.py` adds `SecurityHeadersMiddleware`.
 It adds these headers to each response that passes through it.
+The 500 answer to an unhandled error does not pass through it. `unhandled_error_handler` adds the same headers to that answer.
 
 | Header | Value |
 |---|---|
@@ -354,7 +365,7 @@ The CSP has these directives.
 
 | ID | Requirement | Source |
 |---|---|---|
-| REQ-SEC-081 | Every HTTP response that passes through the middleware must have the first five headers in the table above. | `miramedia/core/security_headers.py`, `miramedia/main.py` |
+| REQ-SEC-081 | Every HTTP response that passes through the middleware, and the 500 answer to an unhandled error, must have the first five headers in the table above. | `miramedia/core/security_headers.py`, `unhandled_error_handler` in `miramedia/main.py` |
 | REQ-SEC-082 | The app must send HSTS only when session cookies use the secure flag. | `miramedia/core/security_headers.py` |
 | REQ-SEC-083 | The app must send the CSP when `[misc] csp_enabled` is true, and must send it in enforcement mode when `[misc] csp_enforce` is also true. | `miramedia/core/security_headers.py`, `miramedia/config.py` |
 
@@ -393,6 +404,7 @@ MDX can run code, but only at build time and only from reviewed files. Users can
 | Action | Limit | Key | Source |
 |---|---|---|---|
 | Password login | 10 in 60 seconds | Client address, and account name | `miramedia/main.py` |
+| First administrator setup | 10 in 60 seconds | Client address | `miramedia/main.py` |
 | Forgot password and reset password | 5 in 300 seconds for each path | Client address, and email for forgot password only | `miramedia/main.py` |
 | Registration | 5 in 3,600 seconds | Client address, and email | `miramedia/main.py` |
 | Verification and verification request | 5 in 900 seconds for each path | Client address, and email for the request only | `miramedia/main.py` |
@@ -404,7 +416,7 @@ MDX can run code, but only at build time and only from reviewed files. Users can
 |---|---|---|
 | REQ-SEC-089 | A request over the limit must get status 429 with a `Retry-After` header of at least 1 second. Exception: the 429 answer of the web vitals intake has no `Retry-After` header. | `SlidingWindowLimiter` in `miramedia/rate_limit.py`, `miramedia/observability/router.py` |
 | REQ-SEC-090 | The login limits must count each client address and each account name separately. | `miramedia/main.py` |
-| REQ-SEC-091 | An auth limit must be divided by the number of web workers, with a minimum of 1 request. | `effective_budget` in `miramedia/rate_limit.py` |
+| REQ-SEC-091 | An auth limit and the limit for failed Bazarr shim keys must be divided by the number of web workers, with a minimum of 1 request. | `effective_budget` in `miramedia/rate_limit.py`, `miramedia/subtitles/arr_shim/auth.py` |
 | REQ-SEC-092 | One limiter must hold at most 10,000 keys and must evict the least recently used key that is not at its limit first. | `_MAX_KEYS` in `miramedia/rate_limit.py` |
 
 The web vitals intake has its own limiter. Its 429 answer has no `Retry-After` header (`miramedia/observability/router.py`).
@@ -415,7 +427,7 @@ The limiter stores its counts in process memory.
 
 | ID | Requirement | Source |
 |---|---|---|
-| REQ-SEC-093 | The proxy header middleware of the app must read a forwarded client address only from a peer in `[misc] trusted_proxy_hosts`. | `miramedia/main.py`, `miramedia/config.py` |
+| REQ-SEC-093 | The app must read a forwarded client address only from a peer in `[misc] trusted_proxy_hosts`. In the container, the web server must run with `--no-proxy-headers`, so that `FORWARDED_ALLOW_IPS` has no effect. | `miramedia/main.py`, `miramedia/config.py`, `scripts/startup.sh` |
 
 The default trusted list is `127.0.0.1`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`.
 The value `*` trusts every peer. An operator must use it only when the app port is not reachable by clients.
@@ -440,15 +452,18 @@ An operator must protect a database backup and a copy of `config.toml` as secret
 
 | ID | Requirement | Source |
 |---|---|---|
-| REQ-SEC-094 | The settings API must replace the stored value of each field in `CREDENTIAL_FIELD_NAMES` with the mask `********`. | `mask_secret_values` in `miramedia/settings/validation.py` |
+| REQ-SEC-094 | The settings API must replace the stored value of each field in `CREDENTIAL_FIELD_NAMES` and `EXTRA_SECRET_OVERRIDE_PATHS` with the mask `********`. The Cloudflare `proxy` value is masked only when the address contains a credential. | `mask_secret_values` in `miramedia/settings/validation.py` |
 | REQ-SEC-095 | The settings API must not return `auth.token_secret` or the `[database]` section. | `REDACTED_FIELDS` in `miramedia/settings/service.py`, `SETTINGS_SECTIONS` in `miramedia/settings/composition.py` |
 | REQ-SEC-096 | A settings write that contains the mask must keep the stored credential. In a list, the app restores the credential by index and drops it when the stored overrides have none at that index. | `strip_masked_values` in `miramedia/settings/validation.py` |
-| REQ-SEC-097 | A connection test must refuse a masked credential when a field in `CONNECTION_IDENTITY_FIELDS` changes. | `masked_credential_with_changed_target` in `miramedia/settings/validation.py`, `miramedia/settings/router.py` |
-| REQ-SEC-098 | The Settings page must show a masked credential as an empty field and must not offer to reveal it. Exception: the Cloudflare API token field and the Firecrawl API key field show the mask itself as hidden characters. See gap 6 in "Known gaps". | `resolveSecretInputState` in `web/src/lib/secret-mask.ts`, `web/src/components/ui/secret-input.tsx`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx` |
+| REQ-SEC-097 | A connection test must refuse a masked credential when a field in `CONNECTION_IDENTITY_FIELDS` changes, or when the request turns off a transport check that the stored settings do not turn off. | `masked_credential_with_changed_target` in `miramedia/settings/validation.py`, `miramedia/settings/router.py` |
+| REQ-SEC-098 | The Settings page must show a masked credential as an empty field and must not offer to reveal it. Exception: the Cloudflare API token field and the Firecrawl API key field show the mask itself as hidden characters. See gap 4 in "Known gaps". | `resolveSecretInputState` in `web/src/lib/secret-mask.ts`, `web/src/components/ui/secret-input.tsx`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx` |
 | REQ-SEC-099 | An API token must appear in clear text only in the response that creates it. | `miramedia/auth/api_tokens.py`, `miramedia/auth/router.py` |
-| REQ-SEC-100 | Before the app stores a feed item, it must pass the download URL through `redact_download_url`. | `miramedia/feeds/redact.py`, `miramedia/feeds/service.py` |
-| REQ-SEC-101 | When the torrent fetch code puts a URL in a log message, it must pass the URL through `_redact_torrent_url`. | `_redact_torrent_url` in `miramedia/torrents/fetch.py` |
-| REQ-SEC-102 | Viewing sync must remove the configured API key from the text of a Jellyfin client error before it stores the text in the run. | `miramedia/viewing_sync/redact.py`, `miramedia/viewing_sync/jellyfin/client.py`, `miramedia/viewing_sync/service.py` |
+| REQ-SEC-123 | An HLS segment, a playlist of a running encode, and a subtitle answer must carry `no-store`. | `miramedia/streams/router.py` |
+| REQ-SEC-100 | Before the app stores or logs the download URL of a feed item, it must reduce the URL to the scheme, the host, and a fingerprint. A GUID that is a URL must become a fingerprint. | `miramedia/feeds/redact.py`, `miramedia/feeds/service.py` |
+| REQ-SEC-101 | The torrent fetch code must log only the scheme, the host, the port, and the type of an error. An error that it raises must not contain the URL. | `_redact_torrent_url` in `miramedia/torrents/fetch.py` |
+| REQ-SEC-102 | Viewing sync must remove the configured API key and the credentials that it finds in an error text or a traceback before it stores or logs the text. | `miramedia/viewing_sync/redact.py`, `miramedia/viewing_sync/jellyfin/client.py`, `miramedia/viewing_sync/service.py`, `miramedia/scheduler_tasks/` |
+
+REQ-SYS-116 in [system](domains/system.md) gives the rule for URLs in the log lines of the HTTP clients and the web server.
 
 ## Deployment hardening
 
@@ -466,11 +481,11 @@ An operator must protect a database backup and a copy of `config.toml` as secret
 
 | ID | Requirement | Source |
 |---|---|---|
-| REQ-SEC-103 | The app process in the container must run as a user without root rights. | `scripts/startup.sh`, `Dockerfile` |
+| REQ-SEC-103 | The app process, the virtual display, and the message bus in the container must run as a user without root rights. | `scripts/startup.sh`, `Dockerfile` |
 | REQ-SEC-104 | The production compose files must not publish the PostgreSQL port. | `docker-compose.yaml`, `docker-compose.synology.yaml` |
 | REQ-SEC-105 | The compose files must not mount the Docker socket. | `docker-compose.yaml`, `docker-compose.synology.yaml`, `docker-compose.dev.yaml` |
 | REQ-SEC-106 | The startup script must replace the placeholder token secret in a new configuration file with a random value. | `scripts/startup.sh` |
-| REQ-SEC-107 | The startup check of the API process must stop the start when it cannot create the show, movie, torrent, completed, or image directory. It must also stop the start when it cannot write to the show, movie, completed, or image directory. It does not test other directories. See gap 15 in "Known gaps". | `run_filesystem_checks` in `miramedia/filesystem_checks.py`, `miramedia/main.py` |
+| REQ-SEC-107 | The startup check of the API process must stop the start when it cannot create the show, movie, torrent, completed, or image directory. It must also stop the start when it cannot write to the show, movie, completed, or image directory. It does not test other directories. See gap 13 in "Known gaps". | `run_filesystem_checks` in `miramedia/filesystem_checks.py`, `miramedia/main.py` |
 
 The app does not end TLS connections.
 An operator who opens the app to the internet needs a reverse proxy with HTTPS and an HTTPS value in `[misc] frontend_url`.
@@ -482,11 +497,11 @@ The development compose file sets `MIRAMEDIA_ALLOW_INSECURE_TOKEN_SECRET` and is
 |---|---|---|
 | REQ-SEC-108 | Each GitHub Action from another repository must be pinned to a full commit hash. | `.github/workflows/ci.yml`, `.github/workflows/gates.yml`, `.github/workflows/release.yml` |
 | REQ-SEC-109 | Each base image in the Dockerfile must be pinned by digest. | `Dockerfile` |
-| REQ-SEC-110 | The dependency install steps in CI must use the frozen flags for the Python and web lock files. | `.github/workflows/gates.yml`, `.github/workflows/ci.yml` |
-| REQ-SEC-111 | CI must audit Python packages and must audit web packages at the high severity level. A finding in a web package does not fail the job. | `.github/workflows/ci.yml` |
+| REQ-SEC-110 | CI must install Python and web dependencies from the lock files with the frozen flags. The backend jobs must set `UV_FROZEN`, so that a later `uv` step does not change the lock file. | `.github/workflows/gates.yml`, `.github/workflows/ci.yml` |
+| REQ-SEC-111 | CI must audit Python packages with a pinned version of `pip-audit` and must audit web packages at the high severity level. A finding in a web package does not fail the job. | `.github/workflows/ci.yml` |
 | REQ-SEC-112 | Dependabot must check GitHub Actions, uv, Docker, and npm dependencies each week. | `.github/dependabot.yml` |
 | REQ-SEC-113 | A weekly job must compare the vendored subtitle plugins with their source and must open or update one issue when they differ. | `.github/workflows/vendored-plugins.yml`, `scripts/check_vendored_plugins.py` |
-| REQ-SEC-114 | The shared gates workflow must use read-only repository permission by default. | `.github/workflows/gates.yml` |
+| REQ-SEC-114 | Each workflow must declare its permissions. The CI, gates, docs, and release workflows must start with read-only access to the repository content, and a job must add only the permission that it needs. | `.github/workflows/` |
 
 ### Owner policy
 
@@ -509,13 +524,13 @@ Vendored subtitle plugins run inside the app process, so a maintainer must revie
 | Rate limits | `tests/test_rate_limit.py` |
 | XML | `tests/test_xml_safety.py` |
 | Archives | `tests/test_archive_adversarial.py`, `tests/test_archive_parent_containment.py`, `tests/test_archive_staging_io.py` |
-| Paths | `tests/test_path_containment.py`, `tests/test_torrent_path_containment.py`, `tests/test_torrent_paths_sanitize.py`, `tests/test_validate_media_path.py`, `tests/test_scan_resolve_security.py` |
+| Paths | `tests/test_spa_fallback_assets.py`, `tests/test_path_containment.py`, `tests/test_torrent_path_containment.py`, `tests/test_torrent_paths_sanitize.py`, `tests/test_validate_media_path.py`, `tests/test_scan_resolve_security.py` |
 | Stream binding | `tests/test_stream_file_binding.py`, `tests/test_streams_language_validation.py` |
-| Outbound policy | `tests/test_webhook_destination_policy.py`, `tests/test_torrent_payload_fetch.py`, `tests/test_poster_download.py`, `tests/test_dns_pin_concurrency.py` |
+| Outbound policy | `tests/test_webhook_destination_policy.py`, `tests/test_torrent_payload_fetch.py`, `tests/test_poster_download.py`, `tests/test_dns_pin_concurrency.py`, `tests/test_email_notification.py` |
 | Release screening | `tests/test_malware_release_screening.py`, `tests/test_torrent_inspection_meaningful_video.py` |
 | Subtitle limits | `tests/test_subtitle_bounded_decode.py`, `tests/test_subtitle_plugin_archive.py` |
-| Secrets | `tests/test_settings_secret_masking.py`, `tests/test_settings_token_secret_api.py`, `tests/test_torrent_url_redaction.py`, `tests/test_indexer_log_redaction.py` |
-| Sessions and tokens | `tests/test_api_token_scopes.py`, `tests/test_auth_reset_revocation.py`, `tests/test_auth_cookie_secure.py`, `tests/test_oidc_client.py`, `tests/test_oauth_state.py` |
+| Secrets | `tests/test_settings_secret_masking.py`, `tests/test_settings_token_secret_api.py`, `tests/test_integration_test_models.py`, `tests/test_torrent_url_redaction.py`, `tests/test_indexer_log_redaction.py`, `tests/test_log_url_redaction.py` |
+| Setup, sessions, and tokens | `tests/test_auth_bootstrap.py`, `tests/test_api_token_scopes.py`, `tests/test_auth_reset_revocation.py`, `tests/test_auth_cookie_secure.py`, `tests/test_oidc_client.py`, `tests/test_oauth_state.py` |
 | Request ownership and shim key | `tests/test_requests_router_auth.py`, `tests/test_arr_shim_auth.py` |
 
 ## Known gaps
@@ -527,22 +542,20 @@ The numbers are labels, not priorities.
 ### Access
 
 1. Every verified user can stream every title while `[streams] enabled` is true, and can download every title while `[streams] downloads` is true. Both are true by default (`miramedia/streams/router.py`).
-2. The first start of a new installation creates the administrator account that the public guide `web/content/docs/configuration/authentication.mdx` describes. The guide tells the operator to change the password immediately (`miramedia/auth/users.py`).
-3. Most routes declare no token scope, and no route uses `playback:write` or `settings:write`. The effect is safe, because such a route refuses tokens, but a token cannot do most tasks (`miramedia/auth/token_scopes.py`).
-4. No second login factor and no list of active sessions exist (`miramedia/auth/router.py`).
+2. Most routes declare no token scope, and no route uses `playback:write` or `settings:write`. The effect is safe, because such a route refuses tokens, but a token cannot do most tasks (`miramedia/auth/token_scopes.py`).
+3. No second login factor and no list of active sessions exist (`miramedia/auth/router.py`).
 
 ### Secrets
 
-5. The first start writes the administrator credentials to the container log, as the public guide `web/content/docs/features/users-and-auth.mdx` describes (`miramedia/auth/users.py`).
-6. The Cloudflare API token field and the Firecrawl API key field in Settings, and the API key field in the dialog that edits an indexer, use a plain password input. They show the mask as hidden characters. A person who adds text to the mask saves a wrong credential (`web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx`, `web/src/components/providers/edit-indexer-dialog.tsx`).
+4. The Cloudflare API token field and the Firecrawl API key field in Settings, and the API key field in the dialog that edits an indexer, use a plain password input. They show the mask as hidden characters. A person who adds text to the mask saves a wrong credential (`web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx`, `web/src/components/providers/edit-indexer-dialog.tsx`).
 
 ### Outbound requests
 
-7. The webhook client is complete, but no notification provider uses it (`miramedia/notifications/webhook_client.py`).
+5. The webhook client is complete, but no notification provider uses it (`miramedia/notifications/webhook_client.py`).
 
 ### Untrusted content
 
-8. A naming template that reads an unknown attribute raises an error that the fallback code does not catch (`miramedia/naming.py`).
+6. A naming template that reads an unknown attribute raises an error that the fallback code does not catch (`miramedia/naming.py`).
 
 ### Browser, limits, and proxy trust
 
@@ -550,13 +563,13 @@ No entry.
 
 ### Deployment and supply chain
 
-9. The compose files use the `latest` image tag, so an update is not reproducible (`docker-compose.yaml`, `docker-compose.synology.yaml`).
-10. The standard compose file uses the default database password that the public guide `web/content/docs/configuration/database.mdx` gives. The guide tells the operator to change it. The database port is not published (`docker-compose.yaml`).
-11. The Synology compose file disables seccomp (`docker-compose.synology.yaml`).
-12. The release workflow does not sign images and has no explicit step for a software bill of materials (`.github/workflows/release.yml`).
-13. The repository has no security policy file that tells a person how to report a vulnerability.
-14. No test checks that every route has an access dependency. A new public route can pass the test suite. A text search of `tests/` found no test that reads all app routes (`miramedia/main.py`).
-15. The startup check does not test named libraries, a separate path for incomplete downloads, or writes to the torrent directory when a separate completed path is set. The scheduler process does not run the check (`miramedia/filesystem_checks.py`, `miramedia/main.py`).
+7. The compose files use the `latest` image tag, so an update is not reproducible (`docker-compose.yaml`, `docker-compose.synology.yaml`).
+8. The standard compose file uses the default database password that the public guide `web/content/docs/configuration/database.mdx` gives. The guide tells the operator to change it. The database port is not published (`docker-compose.yaml`).
+9. The Synology compose file disables seccomp (`docker-compose.synology.yaml`).
+10. The release workflow does not sign images and has no explicit step for a software bill of materials (`.github/workflows/release.yml`).
+11. The repository has no security policy file that tells a person how to report a vulnerability.
+12. No test checks that every route has an access dependency. A new public route can pass the test suite. A text search of `tests/` found no test that reads all app routes (`miramedia/main.py`).
+13. The startup check does not test named libraries, a separate path for incomplete downloads, or writes to the torrent directory when a separate completed path is set. The scheduler process does not run the check (`miramedia/filesystem_checks.py`, `miramedia/main.py`).
 
 ## Future direction
 
@@ -567,9 +580,8 @@ No entry.
 | FUT-SEC-03 | Use script hashes that match the static export in the CSP, and add an endpoint for violation reports. | Candidate | Plan 287 follow-up (local plan) |
 | FUT-SEC-04 | Trust forwarded headers only from the local host by default, and set the wider range in the Docker example. | Candidate | Plan 480 (local plan) |
 | FUT-SEC-05 | Apply address rules to the Settings test buttons, and allow LAN addresses for known self-hosted services. | Candidate | Plan 495 (local plan) |
-| FUT-SEC-06 | Identify users in logs by user ID. | Candidate | Plan 476 (local plan) |
+| FUT-SEC-06 | Identify users in logs by user ID. | Planned | Plan 476 (local plan) |
 | FUT-SEC-07 | Need a login for the live API schema, and keep a public copy on the documentation site. | Candidate | Plan 481 (local plan) |
-| FUT-SEC-08 | Add a first-visit page that creates the administrator account. | Candidate | Plan 478 (local plan) |
 | FUT-SEC-09 | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | Plans 470 and 516, Design 388 (local plans) |
 | FUT-SEC-10 | Improve the session cache. | Candidate | Plan 697 follow-up (local plan) |
 | FUT-SEC-11 | Add a registration switch to the Settings page. | Candidate | Plan 515 (local plan) |
@@ -581,16 +593,14 @@ No entry.
 | FUT-SEC-17 | Let other clients use the Bazarr shim with a scoped token. | Candidate | Plan 568 (local plan) |
 | FUT-SEC-18 | Define a tag policy for the images in the compose files. | Candidate | Plan 384 (local plan) |
 | FUT-SEC-19 | Use one rule for connection targets and stored credentials in all integrations. | Proposal | This spec |
-| FUT-SEC-20 | Use one TLS policy for all mail server connections. | Proposal | This spec |
 | FUT-SEC-21 | Use one redaction rule for all log sources. | Proposal | This spec |
-| FUT-SEC-22 | Add a test that compares all routes without an access dependency with a reviewed public list. | Proposal | Gap 14 |
+| FUT-SEC-22 | Add a test that compares all routes without an access dependency with a reviewed public list. | Proposal | Gap 12 |
 
 [Roadmap](roadmap.md) gives the order of work across domains.
 
 ## Open questions
 
 - Which session controls does a self-hosted app need?
-- When does the first-visit page replace the bootstrap administrator account?
 - Which services need private address access in the address rules for connection tests?
 - Can the Synology compose file use the default seccomp profile?
 - Does the project need a private channel for vulnerability reports?

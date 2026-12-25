@@ -181,11 +181,11 @@ There is no retry for the four providers, no queue, and no delivery history. A f
 
 ### Provider formats
 
-The HTTP adapters treat a response status of 200 to 299 as success. Each HTTP request has a timeout of 60 seconds.
+The HTTP adapters do not follow redirects. They treat a response status of 200 to 299 as success, and any other status as failure. Each HTTP request has a timeout of 60 seconds.
 
 | Provider | Request | Title | Body |
 |---|---|---|---|
-| Email | SMTP to `smtp_host:smtp_port` with a 60-second timeout. One connection and one message for each recipient. | `MiraMedia - <title>`. Line breaks become spaces. | HTML. The adapter escapes the message. |
+| Email | SMTP to `smtp_host:smtp_port` with a 60-second timeout. TLS as in REQ-NOTIF-032. One connection and one message for each recipient. | `MiraMedia - <title>`. Line breaks become spaces. | HTML. The adapter escapes the message. |
 | Gotify | `POST <url>/message` with the header `X-Gotify-Key` | `<title>` in JSON | `message` in JSON |
 | ntfy | `POST <url>` | Header `Title: MiraMedia - <title>`. The adapter removes control characters. | UTF-8 text |
 | Pushover | `POST https://api.pushover.net/1/messages.json` with form fields `token` and `user` | `MiraMedia - <title>`. The adapter removes control characters. | `message` form field |
@@ -194,9 +194,14 @@ The HTTP adapters treat a response status of 200 to 299 as success. Each HTTP re
 |---|---|
 | REQ-NOTIF-030 | The email adapter must try every recipient. It must return false when at least one recipient fails. |
 | REQ-NOTIF-031 | The email adapter must escape HTML in the message. |
-| REQ-NOTIF-032 | The SMTP client must start TLS with `STARTTLS` when `use_tls` is true. It must log in for every message. |
+| REQ-NOTIF-032 | When `use_tls` is true, the SMTP client must use implicit TLS on port 465 and `STARTTLS` on each other port, before it logs in. It must log in for every message. |
 | REQ-NOTIF-033 | The email, ntfy, and Pushover adapters must keep line breaks out of the title. |
-| REQ-NOTIF-034 | An HTTP adapter must return false when the response status is outside 200 to 299. |
+| REQ-NOTIF-034 | An HTTP adapter must not follow a redirect and must return false when the response status is outside 200 to 299. The URL must therefore be the final address. |
+| REQ-NOTIF-035 | The log record of a sent email must give the subject and must not contain the address of the recipient. |
+| REQ-NOTIF-036 | With `use_tls`, the SMTP client must check the certificate and the host name of the mail server, unless `allow_self_signed` is true. A failed check must stop the send before the login. |
+| REQ-NOTIF-037 | Notification emails, password reset emails, and the `smtp` connection test must use the same connection function (`open_smtp` in `miramedia/notifications/utils.py`). |
+| REQ-NOTIF-114 | The Gotify adapter must accept a URL with or without a slash at the end. |
+| REQ-NOTIF-115 | The message for a failed background add must give a general reason. The full error must stay in the server log. |
 
 ### Record delivery health
 
@@ -242,7 +247,7 @@ The API process and the dedicated scheduler process each open one mailbox. Both 
 
 | ID | Requirement |
 |---|---|
-| REQ-NOTIF-060 | The task must delete rows that are read and older than `[notifications.native] retention_days`. |
+| REQ-NOTIF-060 | The task must delete rows that are read and older than `[notifications.native] retention_days`. A value of 0 or less must keep all rows. |
 | REQ-NOTIF-061 | The task must not delete an unread row, at any age. |
 | REQ-NOTIF-062 | The task must do nothing when native notifications are off. |
 
@@ -270,8 +275,8 @@ With a signing secret, the request has three more headers: `X-MiraMedia-Webhook-
 | REQ-NOTIF-070 | The client must accept only `https` URLs unless `allow_insecure_transport` is true. |
 | REQ-NOTIF-071 | The client must reject a URL that contains a user name or a password. |
 | REQ-NOTIF-072 | The client must check every resolved address. Unspecified, multicast, and link-local addresses must always be denied. |
-| REQ-NOTIF-073 | Loopback, private, and carrier-grade NAT addresses must be denied unless `allow_private_network` is true. |
-| REQ-NOTIF-074 | The client must verify TLS for the original host name. |
+| REQ-NOTIF-073 | Loopback, private, site-local, and carrier-grade NAT addresses must be denied unless `allow_private_network` is true. An IPv6 address that contains an IPv4 address must follow the rule of that IPv4 address. |
+| REQ-NOTIF-074 | The client must connect to the address that it checked and must verify TLS for the original host name. It must refuse a request without a checked address for its host. |
 | REQ-NOTIF-075 | The client must follow at most 3 redirects in each attempt. It must follow only status 307 and 308, and only to the same scheme, host, and port. |
 | REQ-NOTIF-076 | The client must make at most 3 attempts, with a pause of 1 second and then 2 seconds. |
 | REQ-NOTIF-077 | The client must retry transport errors, status 408, status 429, and status 500 or higher. Other failures must be final. Exception: a transport error during the read of the response body is not retried. It goes to the caller as an exception. |
@@ -320,18 +325,19 @@ PostgreSQL does not store events for a process that is not connected. The settin
 ### Stream events to a browser
 
 1. The route checks that the user is active and verified.
-2. The route subscribes to the bus.
-3. The route calls `release_session_before_external_io` before it sends the first byte.
+2. The route calls `release_session_before_external_io` before it sends the first byte.
+3. The stream subscribes to the bus.
 4. The stream sends `ready`, and then each event with its type name and JSON data.
 5. The stream sends a ping comment every 15 seconds.
-6. On disconnect the route removes the subscriber.
+6. On disconnect, or after 5 minutes, the stream removes the subscriber and ends.
 
 | ID | Requirement |
 |---|---|
 | REQ-NOTIF-100 | `/api/v1/events/stream` must reject an anonymous user with 401 and an unverified user with 403. |
 | REQ-NOTIF-101 | The route must not hold a database connection while it streams. |
 | REQ-NOTIF-102 | The stream must send a keepalive comment every 15 seconds. |
-| REQ-NOTIF-103 | A disconnect must remove the subscriber, also when no event arrives. |
+| REQ-NOTIF-103 | A disconnect must remove the subscriber, also when no event arrives. A request that ends before the stream starts must leave no subscriber. |
+| REQ-NOTIF-116 | The stream must end after 5 minutes. The browser connects again, and the route then checks the login of the user again. |
 
 The stream has no event IDs and no replay.
 
@@ -347,6 +353,7 @@ The stream has no event IDs and no replay.
 | REQ-NOTIF-111 | The client must reconnect with a delay that starts at 1 second, doubles, and stops at 16 seconds. |
 | REQ-NOTIF-112 | An unmount must close the stream and cancel a planned reconnect. |
 | REQ-NOTIF-113 | The torrents page must join `torrent.updated` and `import.updated` events into one list refresh each 250 milliseconds. |
+| REQ-NOTIF-117 | After a reconnect the client must refresh the imports list and the torrent lists one time, when the server sends `ready`. The server does not replay events. |
 
 ## API
 
@@ -386,7 +393,8 @@ Runtime settings can override all `[notifications]` keys. Code: `miramedia/notif
 | `[notifications.smtp_config] smtp_user` | `""` | SMTP user |
 | `[notifications.smtp_config] smtp_password` | `""` | SMTP password. Secret. |
 | `[notifications.smtp_config] from_email` | `""` | Sender address |
-| `[notifications.smtp_config] use_tls` | `false` | Use `STARTTLS`. The example file sets `true`. |
+| `[notifications.smtp_config] use_tls` | `false` | Use implicit TLS on port 465 and `STARTTLS` on other ports. The example file sets `true`. |
+| `[notifications.smtp_config] allow_self_signed` | `false` | Skip the check of the certificate and the host name. The connection stays encrypted. |
 | `[notifications.email_notifications] enabled` | `false` | Turn on the email provider |
 | `[notifications.email_notifications] emails` | `[]` | Recipient addresses |
 | `[notifications.gotify] enabled` | `false` | Turn on the Gotify provider |
@@ -429,6 +437,8 @@ Read failures:
 
 System, Settings, Notifications has the subject prefix, the native card, and one card for each provider. Each provider card has a **Test** button. See [configuration](../configuration.md).
 
+The email card shows **Allow self-signed certificate** while **Use TLS** is on.
+
 ### Live pages
 
 | Page | Events that it uses | Hook |
@@ -437,7 +447,7 @@ System, Settings, Notifications has the subject prefix, the native card, and one
 | `/dashboard/imports` | `import.updated`, `torrent.refresh`, `torrent.updated` | `web/src/hooks/use-imports-queue-observation.ts` |
 | `/dashboard/encodes` | `encode.updated` | `web/src/hooks/use-encode-queue.ts` |
 
-No page uses `ready`, `torrent.screened`, or `settings.revision.changed`.
+`useEventStream` uses `ready` to detect a reconnect. No page uses `torrent.screened` or `settings.revision.changed`.
 
 ## Failure handling and invariants
 
@@ -462,7 +472,7 @@ No page uses `ready`, `torrent.screened`, or `settings.revision.changed`.
 
 | Topic | Files |
 |---|---|
-| Provider fan-out, payloads, prefix, log safety | `tests/test_notification_fanout.py`, `tests/test_email_notification.py`, `tests/test_notification_title_sanitization.py` |
+| Provider fan-out, payloads, prefix, TLS, log safety | `tests/test_notification_fanout.py`, `tests/test_email_notification.py`, `tests/test_notification_title_sanitization.py` |
 | Suppression | `tests/test_notification_throttle.py` |
 | Live config | `tests/test_notification_manager_live_config.py` |
 | Delivery health lifecycle | `tests/test_notification_delivery_health.py`, `tests/integration/test_notification_delivery_health_order.py` |
@@ -473,11 +483,10 @@ No page uses `ready`, `torrent.screened`, or `settings.revision.changed`.
 | Event bus and bridge | `tests/test_event_bus.py`, `tests/test_event_bridge_retry.py` |
 | Stream keepalive and disconnect | `tests/test_event_stream_heartbeat.py` |
 | Inbox read failures | `web/src/app/(dashboard)/dashboard/notifications/notifications-read.test.tsx` |
-| Browser stream helpers | `web/src/hooks/use-event-stream.test.tsx`, `web/src/lib/managed-event-source.test.ts`, `web/src/lib/debounced-invalidate.test.ts` |
+| Browser stream helpers | `web/src/hooks/use-event-stream.test.tsx`, `web/src/hooks/use-event-stream-reconnect.test.tsx`, `web/src/lib/managed-event-source.test.ts`, `web/src/lib/debounced-invalidate.test.ts` |
 
 Gaps:
 
-- `web/src/hooks/use-event-stream.test.tsx` does not test the reconnect delays of `useEventStream`.
 - The list, unread list, single read, and delete routes have no test in the two inbox test files.
 
 ## Known gaps
@@ -488,9 +497,9 @@ Limits:
 - The update notification has no memory of the version. It repeats at each check while the update is available.
 - The inbox shows at most 100 rows. Older rows are not reachable in the user interface.
 - The four providers have no retry.
-- Email does not support implicit TLS. It always logs in, so a relay without authentication does not work.
+- Email always logs in, so a relay without authentication does not work.
 - Suppression counts are separate for each process.
-- The user interface does not refresh its data when the stream connects again. It waits for the next event or the next poll.
+- After a reconnect only the imports list and the torrent lists refresh their data. The encodes page waits for the next event or the next poll.
 - The stream client retries without an end after a 401 response, with a delay of 16 seconds.
 
 Defects:

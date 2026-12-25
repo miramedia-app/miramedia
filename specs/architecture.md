@@ -194,6 +194,7 @@ Python is fixed to 3.13 because the libtorrent package has wheels for CPython 3.
 | `miramedia/scheduler_leadership.py` | Selects one scheduler leader | [background jobs](background-jobs.md) |
 | `miramedia/scheduler_worker_health.py` | Health rows for scheduler workers | [background jobs](background-jobs.md) |
 | `miramedia/search_text.py` | Text normalization for search | [library](domains/library.md) |
+| `miramedia/settings_base.py` | Base class of the config sections. It reads no environment variable without the prefix. | [configuration](configuration.md) |
 | `miramedia/startup.py` | Startup and shutdown steps | This spec |
 | `miramedia/task_runtime.py` | DBOS runtime and the task decorator | [background jobs](background-jobs.md) |
 | `miramedia/version.py` | Reads the application version from `pyproject.toml` | This spec |
@@ -225,7 +226,7 @@ Domain packages can call each other. The package graph has cycles, for example b
 
 A request passes these layers from the outside to the inside. The response passes them in the opposite order.
 
-1. The server error handler of Starlette.
+1. The server error handler of Starlette. For an unhandled error it uses `unhandled_error_handler` in `miramedia/main.py`, which adds the security headers.
 2. Prometheus request metrics.
 3. Security headers.
 4. Request binding. It stores the request in a context variable and records the sign-in method.
@@ -251,7 +252,7 @@ Two cases use a second session. The check of an API token opens its own short se
 | REQ-ARCH-006 | The route dependencies of one request must share one session from the request pool. The check of an API token is an exception and opens its own session from the same pool. |
 | REQ-ARCH-007 | The session must commit after success and roll back after an error. The rollback does not undo work that the code committed earlier, for example through `release_session_before_external_io`. |
 | REQ-ARCH-008 | Code must call `release_session_before_external_io` before slow external work, such as HTTP fan-out, an event stream, or a file response. The deletion of season files and some import tasks break this rule. |
-| REQ-ARCH-009 | A background session must come from the background pool. Three startup steps are exceptions and use the request pool: the resume check of the native torrent client, the administrator promotion, and the first administrator. The held connections of the leadership lock and the title lock come from the request engine. |
+| REQ-ARCH-009 | A background session must come from the background pool. Two startup steps are exceptions and use the request pool: the resume check of the native torrent client and the administrator promotion. The held connections of the leadership lock and the title lock come from the request engine. |
 | REQ-ARCH-010 | One request must use one generation of the OpenID settings from start to end. The check that allows a password sign-in is an exception, because it reads the current settings and the current generation. |
 
 `release_session_before_external_io` commits, closes the session, and returns its connection to the pool. The same session object opens a new transaction when the code uses it again. PostgreSQL closes a transaction that is idle for 300 seconds in the shipped compose file. See [data model](data-model.md) for pool sizes.
@@ -267,7 +268,7 @@ Some work must finish even when its caller is cancelled. Examples are file delet
 
 | ID | Requirement |
 |---|---|
-| REQ-ARCH-011 | Work that must finish must run in its own task and use `wait_owned` or `settle_owned`. HLS transcodes, import queue hooks, the event bus, search explanations, and the file deletes of the library services break this rule. |
+| REQ-ARCH-011 | Work that must finish must run in its own task and use `wait_owned` or `settle_owned`. HLS transcodes, import queue hooks, the event bus, and search explanations break this rule. |
 | REQ-ARCH-012 | The caller's original `CancelledError` must be raised again after the owned work settles. HLS transcodes, search explanations, and one prune path raise a new error, and some encode cleanup drops the cancellation. |
 | REQ-ARCH-013 | Code must not call `Task.uncancel()`, because the cancel count belongs to asyncio and AnyIO scopes. `miramedia/streams/transcode.py` and `miramedia/indexers/explanation.py` break this rule. |
 | REQ-ARCH-014 | Owned work that can hang must have its own deadline. The disk work of encodes and prune breaks this rule. |
@@ -303,8 +304,8 @@ Some work must finish even when its caller is cancelled. Examples are file delet
 1. Create the config directory. Copy the example config if no config exists, and generate a token secret.
 2. As root, set the owner of the config directory. Set the owner of `/data` only if the user `miramedia` does not own it.
 3. Run `alembic upgrade head`. A failure prints a fatal message and stops the container with exit code 1.
-4. Prepare the browser environment if the image contains a browser.
-5. Replace the shell with Uvicorn, as the user `miramedia`.
+4. Prepare the browser environment if the image contains a browser. When the container starts as root, its processes run as the user `miramedia`.
+5. Replace the shell with Uvicorn, as the user `miramedia`. Uvicorn runs with `--no-proxy-headers`, so `[misc] trusted_proxy_hosts` is the only rule for forwarded headers.
 
 The `scheduler` role skips step 3 and replaces the shell with `miramedia/scheduler_entrypoint.py`. The script stops with exit code 1 for any other role.
 
@@ -335,7 +336,6 @@ The `lifespan` function then does these steps:
 7. Activate the sign-in settings and the notification providers, and subscribe to setting changes.
 8. Set the log level to `DEBUG` if `[misc] development` is true.
 9. Apply the list of administrator addresses.
-10. Create the first administrator if no user exists.
 
 | Failure | Result |
 |---|---|
@@ -345,7 +345,7 @@ The `lifespan` function then does these steps:
 | Settings load or activation | The application does not start |
 | Event bridge | The process continues with local events only |
 | Early pool connections | The process continues |
-| Administrator promotion or first administrator | The process continues and writes a log message |
+| Administrator promotion | The process continues and writes a log message |
 | Native torrent client | The process continues and writes a log message |
 | Hardlink test | Imports copy files |
 | Scheduler leadership not acquired | The process serves the API only |
@@ -373,6 +373,7 @@ The shutdown steps run in this order:
 | REQ-ARCH-018 | The scheduler role must not run migrations. |
 | REQ-ARCH-019 | The application must not accept requests when persistence startup fails. |
 | REQ-ARCH-020 | Shutdown must run after a failed startup, so that partial resources close. |
+| REQ-ARCH-037 | The API and the scheduler must start when an OpenID provider does not answer or has a wrong configuration. They must apply the other stored settings and must load the provider later. [Auth](domains/auth.md) owns the rules. |
 | REQ-ARCH-021 | Each asynchronous shutdown step must have a limit of 10 seconds. A step that fails or exceeds its limit must not stop the next step. The stop of DBOS inside the scheduler step is an exception, because it blocks the event loop and the limit cannot act. |
 | REQ-ARCH-022 | A cancellation during shutdown must wait until all steps are done. |
 | REQ-ARCH-023 | A scheduler worker failure must not stop the API. |
@@ -429,14 +430,14 @@ The container health check calls `/api/v1/health` on port 8000. It shows that th
 2. Create a database with the prefix `miramedia_smoke_`.
 3. Write a temporary config with external features off.
 4. Run the migrations and create a random administrator.
-5. Start Uvicorn on `127.0.0.1`, port 43219 by default, with the scheduler, event bridge, and library watcher off.
+5. Start Uvicorn with `--no-proxy-headers` on `127.0.0.1`, port 43219 by default, with the scheduler, event bridge, and library watcher off.
 6. Wait for up to 120 seconds until the database reports healthy.
 7. On exit, stop the server, drop the database, and delete the credentials and temporary files.
 
 | ID | Requirement |
 |---|---|
 | REQ-ARCH-032 | The smoke stack must refuse a configured database URL when its database name does not contain `test`, `integration`, or `smoke`, in any letter case. |
-| REQ-ARCH-033 | The smoke credentials file must be new, and the code must set its mode to 0600. |
+| REQ-ARCH-033 | The smoke credentials file must be new and readable only by its owner. The code must create the file with the mode 0600 in one step. |
 | REQ-ARCH-034 | The smoke stack must remove its database and credentials when it stops normally, or by a signal after the server starts. |
 
 ## Deployment
@@ -496,7 +497,7 @@ Defects in code:
 - The 404 handler in `miramedia/main.py` also receives each `HTTPException` with status 404 from a route. It replaces the JSON detail with the plain text `Not Found`. `NotFoundError` is not affected.
 - `miramedia/streams/transcode.py` and `miramedia/indexers/explanation.py` call `Task.uncancel()`, which breaks REQ-ARCH-013.
 - `ShowService.delete_season_files` in `miramedia/shows/service.py` reads the show and then deletes the directory without a release of the session, which breaks REQ-ARCH-008. The import tasks in `miramedia/imports/tasks.py` have the same problem. See [background jobs](background-jobs.md#known-gaps).
-- `miramedia/movies/service.py`, `miramedia/shows/service.py`, and `miramedia/media_service.py` delete files with a plain `asyncio.to_thread`. A cancelled request stops the wait, and the later database step does not run. `miramedia/streams/transcode.py`, `miramedia/imports/queue_hooks.py`, `miramedia/events/bus.py`, and `miramedia/indexers/explanation.py` use their own shields. This breaks REQ-ARCH-011.
+- `miramedia/streams/transcode.py`, `miramedia/imports/queue_hooks.py`, `miramedia/events/bus.py`, and `miramedia/indexers/explanation.py` use their own shields and not `wait_owned`. This breaks REQ-ARCH-011.
 - `miramedia/streams/transcode.py`, `miramedia/indexers/explanation.py`, and `_finish_run` in `miramedia/prune/service.py` raise a new `CancelledError`. Cleanup in `miramedia/encode/commit.py` and `miramedia/encode/service.py` drops a cancellation that arrives while another error is handled. This breaks REQ-ARCH-012.
 - `password_login_enabled` in `miramedia/auth/runtime.py` does not use the generation that the request holds, which breaks REQ-ARCH-010. A settings change during a request can thus give a mixed result.
 - `miramedia/auth/runtime.py`, `miramedia/encode/preview_service.py`, `miramedia/metadata/dependencies.py`, and files in `miramedia/subtitles/arr_shim/` raise HTTP exceptions outside a router, which breaks REQ-ARCH-015. Background tasks also call the metadata provider lookup.

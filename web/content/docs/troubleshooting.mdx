@@ -21,10 +21,21 @@ Imports** can unblock a hash or stop ignoring a folder. See
 ## I can't log in
 
 - Make sure you're **logging in**, not signing up.
-- First boot creates a bootstrap admin and prints the credentials to the
-  container log. Find them with `docker compose logs api`.
+- A new install has no default login. Open MiraMedia and
+  [create the administrator](quick-start#4-create-the-administrator) on the
+  setup page. Sign-up and most provider logins are refused until then.
 - If you've lost access, a superuser can reset another user's password from
   **System → Users**.
+- If nobody knows an administrator password, use one of these ways:
+  - Turn on `email_password_resets` and configure
+    [SMTP](configuration/notifications#smtp-notificationssmtp_config), restart,
+    then select **Forgot your password?** on the login page. The administrator
+    account must have an email address that you can read.
+  - Set up OpenID Connect with
+    [`admin_groups`](configuration/authentication#admin-groups) and log in as a
+    member of a listed group. The provider must report the email as verified.
+    If the email already belongs to an account that is not linked to the
+    provider, the login is refused.
 
 ## Everyone is logged out after every restart
 

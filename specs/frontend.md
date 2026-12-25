@@ -8,7 +8,7 @@ This spec describes the web app in `web/`: what it does now and where it goes ne
 | ID prefix | FE |
 | Baseline | Version 1.2.0, `main` at `0933aa11` plus uncommitted working-tree changes |
 | Framework | Next.js 16 static export, React 19, Tailwind CSS 4, shadcn/ui on Base UI |
-| Routes | 32 |
+| Routes | 33 |
 | Related specs | [Architecture](architecture.md), [API](api.md), [Security](security.md), [Configuration](configuration.md), [Quality and release](quality-and-release.md) |
 
 ## Purpose and scope
@@ -172,6 +172,7 @@ The 15 settings tabs are `general`, `updates`, `metadata`, `torrents`, `indexers
 | `/login` | `web/src/app/(login)/login/page.tsx` | Logs in with a password or an OAuth provider. | Public | LoginCard | [Auth](domains/auth.md) |
 | `/login/forgot-password` | `web/src/app/(login)/login/forgot-password/page.tsx` | Asks for a password reset email. | Public | Page form | [Auth](domains/auth.md) |
 | `/login/reset-password` | `web/src/app/(login)/login/reset-password/page.tsx` | Sets a new password with the `token` URL parameter. | Public | Page form | [Auth](domains/auth.md) |
+| `/login/setup` | `web/src/app/(login)/login/setup/page.tsx` | Creates the first administrator while no account exists. | Public | SetupCard, ProviderSetupCard | [Auth](domains/auth.md) |
 | `/login/signup` | `web/src/app/(login)/login/signup/page.tsx` | Registers a user, or shows that registration is unavailable. | Public | SignupCard | [Auth](domains/auth.md) |
 | `/login/verify` | `web/src/app/(login)/login/verify/page.tsx` | Tells a user that the account waits for activation, and offers logout. | Public | Page card | [Auth](domains/auth.md) |
 
@@ -246,12 +247,15 @@ Orval reads `web/public/openapi.json` and writes the client to `web/src/lib/api/
 | REQ-FE-091 | New query keys for torrents, shows, movies, imports, prune, encode, and diagnostics must use the factories in `web/src/lib/query-keys.ts`. |
 | REQ-FE-092 | A mutation must invalidate every query that shows the changed data. For example, a file or torrent change on a show invalidates the show, the show lists, the torrent list, and the dashboard summary. A preference change invalidates only the title detail. "Keep forever" also invalidates the lists and the prune data. |
 | REQ-FE-093 | An optimistic change must return to the previous value when the request fails. |
-| REQ-FE-094 | A bulk write that sends one request per item must use `bulkMutate` from `web/src/lib/bulk-mutate.ts` with a maximum of 8 requests at the same time. The subtitle search for a show or season uses its own batch function with a maximum of 5. |
+| REQ-FE-094 | A bulk write that sends one request per item must use `bulkMutate` from `web/src/lib/bulk-mutate.ts` with a maximum of 8 requests at the same time. The movie file delete and the delete of the files of one episode must send one request at a time, because the server locks the title. The subtitle search for a show or season uses its own batch function with a maximum of 5. |
 | REQ-FE-095 | One failed item in a bulk write must not stop or hide the other items. The result must count successes and failures separately. |
 | REQ-FE-096 | Changes of the quality, codec, and subtitle language of a title must run one at a time per field. The latest waiting value wins, and a failure restores the last confirmed value. Continuous download, skip, and "Keep forever" do not use this queue. |
 | REQ-FE-097 | A dashboard summary that fails before any counts load must show a failure. The page must not show zero as the count. A failed refresh keeps the last loaded counts and shows no error. |
 | REQ-FE-098 | A failed read must not look like an empty list. With cached rows, the error appears above the rows. Without rows, the error replaces the list. Notifications and the Storage tab follow this rule in full, and "Known gaps" names the pages that do not. |
 | REQ-FE-099 | The error state of a list must have a Retry button. The watchlist hub, the Encodes tab of the Status page, and the subtitle dialog have none. |
+| REQ-FE-335 | A delete that the server refuses with 409 must show the message of the server. `conflictReason` in `web/src/lib/api/error-detail.ts` reads it. |
+| REQ-FE-336 | "Reset All" on the Settings page must ask for a confirmation in an app dialog. The focus must return to the button after the reset. |
+| REQ-FE-337 | The note field of a request must stop at 5,000 characters. `web/src/lib/request-limits.ts` holds the limit, and it must equal the limit of the API. |
 
 A complex data hook uses three files. The facade is the public hook, one module holds actions, and one module holds observation. `web/src/hooks/use-imports-queue.ts`, `web/src/hooks/use-imports-queue-actions.ts`, and `web/src/hooks/use-imports-queue-observation.ts` are the reference example. New complex hooks must copy this structure.
 
@@ -286,6 +290,7 @@ The app uses server-sent events for changes and slow polling as a backup. The ev
 |---|---|
 | REQ-FE-110 | The torrent, import, and encode list hooks must subscribe through `web/src/hooks/use-event-stream.ts` to `/api/v1/events/stream`. Other lists have no subscription. |
 | REQ-FE-111 | The stream must reconnect with a delay that starts at 1 second and grows to a maximum of 16 seconds. |
+| REQ-FE-338 | After a reconnect the torrent and import list hooks must fetch their data one time. The server does not replay events. |
 | REQ-FE-112 | The torrent and import hooks must combine update events that arrive within 250 ms into one refetch. Torrent create, delete, and refresh events and import refresh events cause a refetch at once. Every encode event also causes a refetch at once. |
 | REQ-FE-113 | List and detail polling must stop while the browser tab is in the background. |
 | REQ-FE-114 | A download search must read `/api/v1/torrents/search/stream` through `web/src/lib/managed-event-source.ts`. |
@@ -295,7 +300,7 @@ The app uses server-sent events for changes and slow polling as a backup. The ev
 
 ## Client authentication
 
-Session rules are in [auth](domains/auth.md). `web/src/lib/auth.ts` and `web/src/lib/auth-generation.ts` hold the client part.
+Session rules are in [auth](domains/auth.md). `web/src/lib/auth.ts` and `web/src/lib/auth-generation.ts` hold the client part. `web/src/hooks/use-setup-gate.ts` selects the setup page or the login page. `web/src/components/auth/setup-card.tsx` and `web/src/components/auth/oauth-button.tsx` show the forms and the provider buttons.
 
 | ID | Requirement |
 |---|---|
@@ -308,9 +313,12 @@ Session rules are in [auth](domains/auth.md). `web/src/lib/auth.ts` and `web/src
 | REQ-FE-126 | Several 401 responses at the same time must cause only one exit to the login page. |
 | REQ-FE-127 | A successful login must open `/dashboard`. |
 | REQ-FE-128 | The login page must read `/api/v1/auth/metadata` and show only the enabled methods: password login, OAuth providers, and registration. The registration link also needs password login. Until the metadata loads, or when it fails, the page shows only the password form. |
-| REQ-FE-129 | The success message of the forgot-password page must not state whether the email exists. |
+| REQ-FE-129 | The forgot-password page must show the same message whether or not the email exists. |
 | REQ-FE-130 | The reset page must send a visitor without a token to `/login`. It must not show or log the token. |
 | REQ-FE-131 | A reset request must clear its loading state after every result, so that the user can retry. |
+| REQ-FE-132 | While no account exists, `/login` and `/login/signup` must send the visitor to `/login/setup`. When an account exists, `/login/setup` must send the visitor to `/login`. |
+| REQ-FE-133 | When the setup status request fails, the login pages must act as if an account exists, so that an install with accounts stays usable. |
+| REQ-FE-339 | When the sign-in options do not load, the login page and the setup page must show "Couldn't load sign-in options" with a Retry button (`web/src/components/auth/sign-in-options-alert.tsx`). |
 
 ```mermaid
 flowchart TD
@@ -536,7 +544,7 @@ The sections are `installation`, `configuration`, `features`, `user-guide`, `adv
 | `mobile` | iPhone 15 Pro Max size, Chromium engine | Mobile layout |
 | `mobile-landscape` | The same phone in landscape | Mobile layout |
 
-There are 94 vitest files. The default environment is Node.js, and 38 files select jsdom.
+There are 100 vitest files. The default environment is Node.js, and 44 files select jsdom.
 
 | ID | Requirement |
 |---|---|
@@ -580,7 +588,6 @@ No code enforces a bundle size limit or a target value for a web vital.
 |---|---|
 | `web/src/components/web-vitals.tsx` | The endpoint ignores `NEXT_PUBLIC_API_URL` and the URL prefix, so metrics do not reach an app under a prefix. |
 | `web/src/app/(login)/layout.tsx` | The background image source has no URL prefix. The Next.js guide says that the app must add it. The visible result is Not verified. |
-| `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` | "Reset All" runs without a confirmation. |
 | `web/src/app/(dashboard)/dashboard/system/settings/use-settings-editor.ts` | On settings import, Cancel in the browser prompt means "merge", so the user cannot stop the import there. |
 | `web/src/app/(dashboard)/dashboard/system/settings/use-settings-editor.ts` | A server refresh can overwrite an unsaved draft in a changed section. Only the `misc` values merge the two. They appear in the General, Libraries, and Torrents tabs. |
 | `web/src/components/data-list/use-list-hotkeys.ts` | The `f` and `c` keys map to actions that the list does not handle. The `f` key also blocks the browser default. |
@@ -645,7 +652,7 @@ No code enforces a bundle size limit or a target value for a web vital.
 | `web/AGENTS.md` | It says to use the responsive dialog. 14 production files import the desktop dialog directly. |
 | `web/AGENTS.md` | It says that filters collapse into a drawer. Only sort and group collapse, and filters stay in the search field. |
 | `web/AGENTS.md` | It says that the mobile spec covers every dashboard route. The spec covers part of them. |
-| `web/vitest.config.mts` | Its comment says that there are no DOM tests. 38 test files use jsdom. |
+| `web/vitest.config.mts` | Its comment says that there are no DOM tests. 44 test files use jsdom. |
 
 ### Tests that differ from the rules
 

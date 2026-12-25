@@ -81,11 +81,13 @@ deleted freely.
 
 ### Mirror failover
 
-HTML-scraper sites that move between domains (EXT, LimeTorrents, and others)
+Preloaded sites that move between domains (EXT, LimeTorrents, and others)
 carry an **ordered mirror list** instead of a single URL. A search tries each
-**enabled** mirror in order and moves on when one is down, blocked, or
-redirects to an unconfigured domain — so a dead primary domain never breaks the
-site. The same ordered list drives the connectivity probe.
+**enabled** mirror in order and moves on when one is down or blocked, so a dead
+primary domain never breaks the site. If a mirror redirects to a domain that is
+not in the list, MiraMedia ignores the answer and tries the next mirror. The
+`www.` form of a mirror counts as the same domain. The same ordered list drives
+the connectivity probe.
 
 Each mirror is tagged by source:
 
@@ -95,9 +97,12 @@ Each mirror is tagged by source:
 - **User** — mirrors you add yourself. Fully deletable.
 
 Manage the list per site at **System → Indexers**: reorder, enable/disable, add
-your own mirror, or delete a user mirror. Two rules are enforced (a violation
-returns a `400`): a seeded mirror can't be deleted, and the site's active URL
-must stay present and enabled.
+your own mirror, or delete a user mirror. Three rules are enforced (a violation
+returns a `400`): a seeded mirror can't be deleted, the site's active URL
+must stay present and enabled, and a new URL must be a bare `https://` origin
+such as `https://example.org`, without a path, query, or credentials. The last
+rule also applies when you create a site of type `native` through the API.
+Custom Torznab URLs can have a path.
 
 ### Custom Torznab sites
 

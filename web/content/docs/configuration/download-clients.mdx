@@ -44,7 +44,10 @@ If you change `listen_port_start`, update the published port in
 ## qBittorrent (`[torrents.qbittorrent]`)
 
 - `enabled` — default `false`.
-- `host` — include the protocol, e.g. `http://qbittorrent`.
+- `host` — include the protocol, e.g. `http://qbittorrent`. Set `host` and
+  `port` to the final address, because MiraMedia does not log in through a
+  redirect. MiraMedia uses the protocol that you give and does not change to
+  the other one.
 - `port` — Web UI/API port. Default `8080`.
 - `username` / `password` — Web UI credentials.
 - `category_name` — category MiraMedia applies to its torrents. Default
@@ -73,12 +76,27 @@ Usenet downloader. Results from Usenet bypass seeder gates and are ranked by
 age rather than seeders.
 
 - `enabled` — default `false`.
-- `host` — include `http(s)://`.
+- `host` — must start with `http://` or `https://`. Set the final address,
+  because MiraMedia does not follow a redirect from SABnzbd.
 - `port` — API port. Default `8080`.
 - `api_key` — from SABnzbd → General → API Key.
-- `base_path` — API base path, usually `/api`.
+- `base_path` — API base path. Default `/api`.
+- `verify_tls` — check the certificate of an `https://` host. Default `true`.
+  Set `false` only for a server that you trust and that has a self-signed
+  certificate. The settings page has no field for this key. Use `config.toml` or
+  `MIRAMEDIA_TORRENTS__SABNZBD__VERIFY_TLS`.
 
 ![SABnzbd settings with host, port, API key field, and base path](../../screenshots/sabnzbd.png)
+
+### Delete a SABnzbd job
+
+When you delete a download, MiraMedia removes the job from the SABnzbd queue or,
+after the download ends, from the SABnzbd history. SABnzbd keeps the files of a
+completed job on disk. Delete them yourself if you do not need them. This also
+applies to the automatic removal by `misc.cleanup_after_import`.
+
+If SABnzbd refuses the delete or still processes the job, the delete fails and
+the download stays in **Torrents**. Try again when SABnzbd is done.
 
 ## Example
 
@@ -115,6 +133,7 @@ host = "http://sabnzbd"
 port = 8080
 api_key = "your_sabnzbd_api_key"
 base_path = "/api"
+verify_tls = true
 ```
 
 ## Shared storage

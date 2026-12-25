@@ -40,10 +40,10 @@ Three limits apply to the promise:
 
 | Role | How a person or client gets it | What it can do | Page areas | Route areas |
 |---|---|---|---|---|
-| Anonymous visitor | No session | Sign in. Create an account only when `[auth] allow_registration` is on. Reset a password. | `/login`, `/login/signup`, `/login/forgot-password`, `/login/reset-password`, `/docs` | `/api/v1/health`, `/api/v1/features`, `/api/v1/static/image/{filename}`, and the login routes |
+| Anonymous visitor | No session | Sign in. Create the first administrator while no account exists. Later, create an account only when `[auth] allow_registration` is on. Reset a password. | `/login`, `/login/setup`, `/login/signup`, `/login/forgot-password`, `/login/reset-password`, `/docs` | `/api/v1/health`, `/api/v1/features`, `/api/v1/static/image/{filename}`, and the login routes |
 | Unverified user | Creates an account that no administrator approved | Sign in and see the "Account Pending Activation" page. Sign out. | `/login/verify` | Only the routes that accept unverified users |
 | User | An administrator verifies the account, or creates it as verified | Browse and play the library, keep private watchlists, see Upcoming, request titles, read notifications, manage the own account and tokens | `/dashboard`, `/dashboard/shows`, `/dashboard/movies`, `/dashboard/watchlists`, `/dashboard/requests`, `/dashboard/notifications`, `/dashboard/account/settings` | Library reads, streams, playback, watchlists, own requests, notifications |
-| Superuser | The bootstrap account, a grant by another superuser, or an OIDC group | Everything a user can do, plus downloads, imports, encodes, prune, users, indexers, settings, status, and logs | All user pages, plus `/dashboard/torrents`, `/dashboard/imports`, `/dashboard/encodes`, `/dashboard/system/users`, `/dashboard/system/indexers`, `/dashboard/system/settings`, `/dashboard/system/status`, `/dashboard/system/logs` | All routes that use `current_superuser` |
+| Superuser | The setup page of a new install, a grant by another superuser, or an OIDC group | Everything a user can do, plus downloads, imports, encodes, prune, users, indexers, settings, status, and logs | All user pages, plus `/dashboard/torrents`, `/dashboard/imports`, `/dashboard/encodes`, `/dashboard/system/users`, `/dashboard/system/indexers`, `/dashboard/system/settings`, `/dashboard/system/status`, `/dashboard/system/logs` | All routes that use `current_superuser` |
 | API token client | A user creates a token with the prefix `mm_` and one or more scopes | Only the routes that declare one of its scopes, with the rights of the owner | None | 20 route handlers that carry a scope mark |
 | Bazarr | The operator sets the shim API key | Read the library in the Sonarr and Radarr format | None | The arr-compatible shim, see [subtitles](domains/subtitles.md) |
 
@@ -51,7 +51,7 @@ Notes on the roles:
 
 - The UI calls a superuser "Admin" or "Administrator". The code name is `is_superuser` (`miramedia/auth/db.py`).
 - "Verified" means that an administrator approved the account. It does not mean that a user proved the email address by a link.
-- The first start creates one superuser when the user table is empty. The email is `admin@example.com`, or the first entry of `[auth] admin_emails`. The container log shows the email and the password (`miramedia/auth/users.py`, `create_default_admin_user`).
+- A new install has no account and no default login. The first visitor creates the administrator on the setup page (`/login/setup`), or a member of `[auth.openid_connect] admin_groups` logs in through the provider (`miramedia/auth/users.py`, `create_first_admin`).
 - While requests are enabled, a regular user gets 403 from the direct add routes (`miramedia/auth/users.py`, `require_can_add_media`). The UI shows the add button only to superusers (`web/src/components/add-media-card.tsx`).
 - A user can read the torrent list and the import queue through the API. Only a superuser can change them (`miramedia/torrents/router.py`, `miramedia/imports/router.py`).
 
@@ -61,7 +61,7 @@ Notes on the roles:
 | REQ-PROD-002 | A route that needs a verified user must return 403 to an unverified user. | `miramedia/auth/users.py` (`_current_user_dependency`) |
 | REQ-PROD-003 | A superuser route must return 403 when the authenticated user record is active and is not a superuser. | `miramedia/auth/users.py` (`_current_user_dependency`) |
 | REQ-PROD-004 | The dashboard must send an unverified user to `/login/verify`. | `web/src/app/(dashboard)/layout.tsx` (`AuthGate`) |
-| REQ-PROD-005 | The bootstrap superuser must be created only when the user table is empty. | `miramedia/auth/users.py` (`create_default_admin_user`) |
+| REQ-PROD-005 | The first administrator must be created only while no account exists. Startup must create no account. | `miramedia/auth/users.py` (`create_first_admin`), `miramedia/auth/db.py` (`create_first`) |
 | REQ-PROD-006 | While requests are enabled, a regular user must get 403 from the direct add routes. | `miramedia/auth/users.py` (`require_can_add_media`) |
 
 ## Capability map
@@ -108,10 +108,10 @@ Each step names the screen. **A > B** means: open A, then open B.
 
 Owner specs: [auth](domains/auth.md), [architecture](architecture.md).
 
-1. On the host, start the Compose stack. The container runs the migrations and creates the bootstrap superuser.
-2. In the container log, read the email and the password.
-3. On the **Login** page (`/login`), sign in.
-4. In the user menu, open **My Account** (`/dashboard/account/settings`) and change the password.
+1. On the host, start the Compose stack. The container runs the migrations. It creates no account.
+2. Open MiraMedia. The app shows the setup page (`/login/setup`) while no account exists.
+3. Enter an email and a password to create the administrator.
+4. On the **Login** page (`/login`), sign in.
 5. On **System > Settings** (`/dashboard/system/settings`), set the library paths and the frontend URL.
 6. On **System > Users** (`/dashboard/system/users`), add the other users.
 
@@ -149,7 +149,7 @@ Owner spec: [imports](domains/imports.md). This journey has no manual step.
 3. MiraMedia extracts supported archives and matches each video to a title.
 4. It creates a hard link in the library. When a hard link is not possible, it copies the file.
 5. Each file gets an import status: `imported`, `pending`, `failed_no_match`, `failed_io`, or `ambiguous` (`miramedia/file_status.py`).
-6. With `[misc] cleanup_after_import` on, MiraMedia removes the torrent and its download data. The library file stays.
+6. With `[misc] cleanup_after_import` on, MiraMedia removes the torrent and its download data. The library file stays. SABnzbd keeps the files of a completed job.
 7. The title page shows the file, and the play icon becomes available.
 
 ### Recover a failed import
@@ -308,16 +308,16 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 | ID | Requirement | Evidence |
 |---|---|---|
 | REQ-PROD-080 | A route that needs a user and has no scope mark must return 403 to a valid API token. A route with the session-only mark also returns 403. An interactive route and an invalid token give 401. A public route ignores the token. | `miramedia/auth/token_scopes.py` (`enforce_api_token_scopes`) |
-| REQ-PROD-081 | A request of another user must look absent. A read, an update, or a delete must return 404 to a user who is not the owner or a superuser. Approve and reject return 403 to a regular user. | `miramedia/requests/router.py` (`_authorize_owner`) |
+| REQ-PROD-081 | A request of another user must look absent. A read, an update, or a delete must return 404 to a user who is not the owner or a superuser. Approve and reject return 403 to a regular user. The request count of a regular user must include only the requests of that user. | `miramedia/requests/router.py` (`_authorize_owner`) |
 | REQ-PROD-082 | Watchlists and watch state must belong to one user. | `miramedia/watchlists/router.py`, `web/content/docs/user-guide/watchlists.mdx` |
-| REQ-PROD-083 | The code must redact the download URL of a feed item before it stores the item. | `miramedia/feeds/redact.py`, `miramedia/feeds/repository.py` |
+| REQ-PROD-083 | Feed records must not hold secrets in URLs. The code must store only the scheme, the host, and a fingerprint of a download URL. It must store a provider GUID that is a URL or a magnet link as a fingerprint. | `miramedia/feeds/redact.py`, `miramedia/feeds/repository.py` |
 
 ### Safe operation
 
 | ID | Requirement | Evidence |
 |---|---|---|
 | REQ-PROD-090 | Each background task must be safe to repeat. DBOS runs an interrupted job again from the start, for at most 3 recovery attempts. It does not repeat a job that ended with an exception. | `CLAUDE.md`, `miramedia/task_runtime.py`, [background jobs](background-jobs.md) |
-| REQ-PROD-091 | Work that must finish after a cancelled caller must run in an owned task. File deletes that a user starts on a title, a season, or a file do not follow this rule. | `miramedia/owned_tasks.py`, `CLAUDE.md` |
+| REQ-PROD-091 | Work that must finish after a cancelled caller must run in an owned task. File deletes and moves that a user starts follow this rule. | `miramedia/owned_tasks.py`, `CLAUDE.md` |
 | REQ-PROD-092 | Code must release its database session before slow external I/O. Some paths do not. See [Product gaps](#product-gaps). | `miramedia/database/__init__.py` (`release_session_before_external_io`), `CLAUDE.md` |
 | REQ-PROD-093 | The product must have a deployment profile for a NAS with about 2 GB of RAM. | `docker-compose.synology.yaml`, `web/content/docs/installation/synology.mdx` |
 | REQ-PROD-094 | The default image must not include Chromium. A separate `-cf` image must include it. | `Dockerfile`, `.github/workflows/release.yml` |
@@ -409,7 +409,7 @@ All specs use these names. The names follow the UI and the docs.
 | Alternative title | Another name of a show that search and matching accept. |
 | API token | A personal credential with the prefix `mm_`, limited by scopes. |
 | Block, blocked release | An info-hash that MiraMedia refuses to download. Some code and docs say "deny-list". |
-| Bootstrap superuser | The first superuser, created when the user table is empty. |
+| First administrator | The first superuser, created on the setup page or by a provider login while no account exists. |
 | Candidate | A possible match for a scanned item, or a release that a search considers. |
 | Cloudflare bypass | The shared solver that gets a session for a protected site. |
 | Codec option | A named codec tier with keywords and a score. |
@@ -492,7 +492,6 @@ All specs use these names. The names follow the UI and the docs.
 - When watchlists are off, the phone tab bar shows **Torrents** to every user, although it is a superuser page (`web/src/components/nav/mobile-tab-active.ts`).
 - The browser does not send a settings revision. A save from an old browser tab can overwrite the newer change of another administrator without notice (`miramedia/settings/router.py`).
 - An import can replace a library file that has the same target name and a different size. `import_file` in `miramedia/imports/files.py` overwrites by default, and the import gives no preview.
-- File deletes that a user starts in `miramedia/movies/service.py` and `miramedia/shows/service.py` do not run in an owned task. A cancelled request can leave the database row after the file is gone.
 - The three pilots (quality upgrades, release feeds, and viewing sync) have no settings page. The operator must edit the config file and restart.
 - With a `[misc.naming] movie_file_format` that gives both files the same name, a quality upgrade replaces the old file. This needs an equal extension and a different size. The settings do not check the template (`miramedia/naming.py`).
 - When the connection query fails, the Database tab shows `0` connections. A table size that the database does not return also becomes 0 (`miramedia/diagnostics/database.py`).

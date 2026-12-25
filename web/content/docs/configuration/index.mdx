@@ -43,9 +43,13 @@ MIRAMEDIA_AUTH__TOKEN_SECRET=your-secret
 MIRAMEDIA_AUTH__OPENID_CONNECT__CLIENT_SECRET=from-provider
 ```
 
-Environment variables **override** the TOML file (precedence, highest to
-lowest: process env → `.env` → TOML file). Use them for secrets so credentials
-stay out of `config.toml`.
+Environment variables **override** the TOML file. Use them for secrets so
+credentials stay out of `config.toml`. Only names with the `MIRAMEDIA_` prefix
+change a config value.
+
+MiraMedia does not read a `.env` file. To keep the variables in one, add
+`env_file: .env` to the `api` service. Docker Compose then passes the values to
+the container as environment variables.
 
 <Callout type="warn">
 
@@ -63,8 +67,8 @@ operational variables also take the prefix (`MIRAMEDIA_CONFIG_DIR`,
 
 Most settings can also be edited from **System → Settings** in the dashboard.
 Those overrides are stored in the database and layered on top of the file, so
-the effective order is: **DB overrides → environment → `.env` → `config.toml`
-→ built-in defaults**.
+the effective order is: **DB overrides → environment → `config.toml` →
+built-in defaults**.
 
 Saving applies immediately — no restart. Every editable section (`misc`,
 `auth`, `notifications`, `torrents`, `indexers`, `metadata`, `requests`,

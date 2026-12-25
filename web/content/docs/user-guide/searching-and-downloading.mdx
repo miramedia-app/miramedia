@@ -62,6 +62,9 @@ Sidebar → **Torrents** → **Add Torrent**. Three steps:
 
    A live preview shows the destination directory. **Download Torrent**.
 
+   Finish this step within 30 minutes after you parse the torrent. After that,
+   the download is refused. Parse the torrent again.
+
 3. **Add-new** (via **+ Search for new show/movie** on step 2) — pick a
    provider (native / TMDB / TVDB), search, and click **Add & select** on a
    result row to create the show/movie and return to step 2 with it
@@ -82,7 +85,8 @@ Row actions are conditional:
 - **Resume** — only when _Paused_.
 - **Retry** — for anything except _Finished_.
 - `⋮` → **View Media** (when linked) / **Delete**. The delete dialog removes
-  the download client's working copy (hard-linked library files are preserved)
+  the download client's working copy (hard-linked library files are preserved,
+  and [SABnzbd keeps the files of a completed job](/docs/configuration/download-clients#delete-a-sabnzbd-job))
   and offers an **Add to deny-list** checkbox to block the release's info-hash
   from being re-queued.
 

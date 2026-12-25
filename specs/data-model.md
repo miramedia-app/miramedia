@@ -92,7 +92,7 @@ The Synology file also sets smaller pools: 10 and 5 for requests, 5 and 5 for ba
 
 ### Configuration
 
-The section `[database]` in `config.toml` maps to `DbConfig` in `miramedia/database/config.py`. An environment variable with the prefix `MIRAMEDIA_DATABASE__` overrides a key. [Configuration](configuration.md) owns the precedence rules.
+The section `[database]` in `config.toml` maps to `DbConfig` in `miramedia/database/config.py`. An environment variable with the prefix `MIRAMEDIA_DATABASE__` overrides a key. No other environment variable changes the section. [Configuration](configuration.md) owns the precedence rules.
 
 | Key | Default | Effect |
 |---|---|---|
@@ -164,6 +164,7 @@ PostgreSQL advisory locks coordinate work between processes.
 | 4871260043 | Transaction | Promotion of `admin_emails` | `miramedia/auth/startup_migrations.py` |
 | 4871260043 | Session | Creation of the `dbos` schema | `miramedia/task_runtime.py` |
 | 4871260044 | Transaction | Encode preview retention | `miramedia/encode/preview_repository.py` |
+| 4871260045 | Transaction | Creation of the first administrator | `miramedia/auth/db.py` |
 | 4871260100 plus the Seerr or local request number modulo 1000000000 | Transaction | Order of outbound Seerr actions | `miramedia/requests/repository.py` |
 | A 64-bit BLAKE2b hash of the media kind and ID | Session, on its own autocommit connection from the request pool | Changes to one movie or show | `miramedia/media_mutation_lock.py` |
 
@@ -662,9 +663,9 @@ One observed release and its decision. The feature only observes.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `provider_guid` | varchar(512), null | Item ID in the feed |
+| `provider_guid` | varchar(512), null | Item ID in the feed. An ID that is a URL or a magnet link is stored as a fingerprint. |
 | `info_hash` | varchar(64), null | Torrent hash |
-| `download_url_redacted` | text, null | Download URL after redaction |
+| `download_url_redacted` | text, null | Scheme, host, and fingerprint of the download URL |
 | `title`, `size`, `indexer`, `usenet`, `seeders`, `age` | text, bigint, varchar(128) null, boolean, integer null, integer | Release data |
 | `imdb_id`, `tmdb_id`, `tvdb_id` | varchar(32), null | Provider IDs in the feed |
 | `bound_media_type`, `bound_media_id` | varchar(16) and uuid, null | Library title that the release matched |
@@ -989,7 +990,7 @@ A local account.
 | `is_superuser` | boolean | Administrator |
 | `is_verified` | boolean | The account is approved. |
 | `last_login_at` | timestamptz, null | Last login |
-| `credentials_changed_at` | timestamptz, null | Last password change. The session check compares the issue time of a session with this value. |
+| `credentials_changed_at` | timestamptz, null | Last password change. The session check refuses a session that was issued before the second of this value in the user record. |
 
 ### `oauth_account`
 
@@ -1056,14 +1057,14 @@ A request for a movie or a show, native or from Seerr.
 | Column | Type | Meaning |
 |---|---|---|
 | `media_type` | varchar(10) | `movie` or `show`. A movie request cannot have a `show_id`. A show request cannot have a `movie_id`. |
-| `title`, `external_id`, `metadata_provider` | varchar | Requested title |
+| `title`, `external_id`, `metadata_provider` | varchar | Requested title. The API accepts at most 1,000 characters for the title and 255 for the other two. |
 | `imdb_id` | varchar, null | IMDb ID |
 | `movie_id`, `show_id` | uuid, null | Library title after fulfilment |
 | `season_number` | integer, null | One season of a show |
 | `status` | varchar(20) | See the state table. |
 | `wanted_quality` | integer, null | Requested quality number |
 | `requested_by_id`, `decided_by_id` | uuid, null | Users |
-| `note` | varchar, null | Note |
+| `note` | varchar, null | Note. The API accepts at most 5,000 characters. |
 | `source` | varchar(10) | `native` or `seerr` |
 | `tmdb_id`, `seerr_request_id`, `seerr_media_id` | integer, null | External IDs |
 | `created_at`, `updated_at` | timestamptz | Row times |
@@ -1359,7 +1360,7 @@ The application keeps these derived values correct. The database does not check 
 
 | Table | User column | Result of user deletion |
 |---|---|---|
-| `oauth_account` | `user_id` | CASCADE in the database. The ORM breaks the deletion. See "Known gaps". |
+| `oauth_account` | `user_id` | Deleted |
 | `user_api_tokens` | `user_id` | Deleted |
 | `playback_progress` | `user_id` | Deleted |
 | `media_watch_state` | `user_id` | Deleted |
@@ -1371,7 +1372,7 @@ The application keeps these derived values correct. The database does not check 
 
 | ID | Requirement |
 |---|---|
-| REQ-DATA-040 | Deletion of a user without an external identity must delete the API tokens, progress, watch states, watchlists, and encode previews of the user. |
+| REQ-DATA-040 | Deletion of a user must delete the external identities, API tokens, progress, watch states, watchlists, and encode previews of the user. |
 | REQ-DATA-041 | Deletion of a user must keep the requests of the user and clear the user columns. |
 | REQ-DATA-042 | The database must store only the SHA-256 hash and a short preview of an API token. |
 
@@ -1379,10 +1380,10 @@ The application keeps these derived values correct. The database does not check 
 
 | Table | Rule | Owner |
 |---|---|---|
-| `activity_log` | `[misc] log_retention_days`, default 30 | [System](domains/system.md) |
+| `activity_log` | `[misc] log_retention_days`, default 30. A value of 0 or less stops the cleanup. | [System](domains/system.md) |
 | `indexer_query_result` | `[misc] indexer_query_result_retention_days`, default 7. A value of 0 or less stops the cleanup. | [Indexers](domains/indexers.md) |
-| `notification` | Read rows older than the notification setting `retention_days`, default 30 | [Notifications and events](domains/notifications-and-events.md) |
-| `manual_parse_token` | The first use deletes the row. A cleanup job deletes rows older than 30 minutes. | [Downloads](domains/downloads.md) |
+| `notification` | Read rows older than the notification setting `retention_days`, default 30. A value of 0 or less stops the cleanup. | [Notifications and events](domains/notifications-and-events.md) |
+| `manual_parse_token` | 30 minutes, or first use. A download refuses an older token. | [Downloads](domains/downloads.md) |
 | `feed_item` | 14 days, and at most the newest 5000 rows for each source | [Feeds](domains/feeds.md) |
 | `viewing_sync_proposal`, `viewing_sync_quarantine` | 14 days by default, only when the table has more than 5000 rows | [Viewing sync](domains/viewing-sync.md) |
 | `encode_preview_run`, `encode_preview_item` | Report for 24 hours, marker row for 1 hour more, and room for at most 20 stored reports | [Encode](domains/encode.md) |
@@ -1505,11 +1506,10 @@ Some data changes need the application and run in `start_persistence`, not in Al
 
 | Change | Runs | Repeat safety |
 |---|---|---|
-| Promotion of users in the deprecated setting `[auth] admin_emails` | At startup | An advisory lock and the row `admin_emails_superuser_promotion` in `auth_startup_migration`. After the row exists, a start promotes no user. |
+| Promotion of verified users in the deprecated setting `[auth] admin_emails` | At the first start with a nonempty list | An advisory lock and the row `admin_emails_superuser_promotion` in `auth_startup_migration`. After the row exists, a start promotes no user. |
 | Seed of the preloaded indexer sites | Every start | [Indexers](domains/indexers.md) |
 | Deletion of torrents without a media file | Every start | The query finds no rows on a second run. |
 | Removal of disabled quality and codec names from `show` and `movie` preferences | Every start | The query finds no change on a second run. |
-| Creation of the first administrator | When no user exists | [Auth](domains/auth.md) |
 
 ### Head audit
 
@@ -1558,7 +1558,7 @@ The default test suite must run without PostgreSQL. `pyproject.toml` ignores `te
 
 Gaps in the tests:
 
-- No test deletes a real user row that has an OAuth account. `tests/test_auth_cache_expiry.py` uses an in-memory store.
+- No test deletes a user row that has an external identity on PostgreSQL.
 - The parity test ignores index differences and does not compare column types.
 - No test checks query plans on a large library, except the cost test for storage search.
 
@@ -1568,8 +1568,6 @@ Gaps in the tests:
 
 | Problem | Source |
 |---|---|
-| Deletion of a user with an `oauth_account` row fails. The relationship `User.oauth_accounts` has no delete cascade and no `passive_deletes`, so SQLAlchemy sets `user_id` to NULL first. The column is NOT NULL. A run of the two models on SQLite in memory gave `IntegrityError`. The route is the delete method of `/api/v1/users/{id}`. | `miramedia/auth/db.py` |
-| When `port` is missing from `[database]`, the environment variable `PORT` replaces the default. A test with a missing `port` and `PORT=8000` gave database port 8000. The startup script uses `PORT` for the web server. | `miramedia/database/config.py` |
 | The manual file mapping stores the SABnzbd job ID in `source_info_hash`. The helper `_source_info_hash_for_torrent` returns NULL for Usenet, but `map_torrent_files` passes `torrent.hash` directly. A job ID above 40 characters does not fit the column. | `miramedia/torrents/route_orchestration.py` |
 | Three unrelated tasks share the advisory lock key 4871260043: the import queue, the `admin_emails` promotion, and the `dbos` schema creation. They can wait for each other. The key list in the encode preview module names only the first two. | `miramedia/task_runtime.py`, `miramedia/imports/queue/sync.py`, `miramedia/auth/startup_migrations.py`, `miramedia/encode/preview_repository.py` |
 

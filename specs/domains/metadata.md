@@ -80,7 +80,7 @@ These library columns belong to the exchange between the two domains:
 
 ### Provider selection
 
-`_PROVIDER_ORDER` in `miramedia/metadata/dependencies.py` is the one order for all uses: `tmdb`, then `tvdb`, then `native`. The native provider then prefers Cinemeta and uses TVmaze only as a fallback for shows.
+`_PROVIDER_ORDER` in `miramedia/metadata/dependencies.py` is the order for discovery and search: `tmdb`, then `tvdb`, then `native`. A refresh uses the provider of the title first (REQ-META-081). The native provider then prefers Cinemeta and uses TVmaze only as a fallback for shows.
 
 | Media | Order |
 |---|---|
@@ -93,7 +93,7 @@ These library columns belong to the exchange between the two domains:
 | REQ-META-002 | The service must offer `tvdb` only when `[metadata.tvdb] enabled` is true and the key is not empty. |
 | REQ-META-003 | The service must offer `native` when at least one of its two sources is enabled. |
 | REQ-META-004 | `get_metadata_provider` must raise HTTP 400 with a reason when the named provider is off, has no key, or does not exist. Exception: a failed TVDB login raises `TvdbError`, not HTTP 400. |
-| REQ-META-005 | `resolve_metadata_provider` must try the original provider first and then the other providers in the shared order. It must return nothing when no provider is available. |
+| REQ-META-005 | `resolve_metadata_provider` must try the original provider first and then the `native` provider. It must return nothing when neither is available. It must not give a TMDB title to TVDB, or a TVDB title to TMDB, because the external ID belongs to one provider. |
 | REQ-META-006 | `get_all_enabled_providers` must skip a provider that raises any error during construction. |
 | REQ-META-007 | Each provider instance must copy the metadata settings when it is constructed. |
 
@@ -185,6 +185,7 @@ Only shows have alternative titles. TMDB and TVmaze entries count when the count
 | REQ-META-063 | The TVDB provider must resolve an IMDb ID with a TVDB search and use the first result. |
 | REQ-META-064 | The library must reuse an existing row when a new title has the same IMDb ID. |
 | REQ-META-065 | A refresh with a fallback provider must not change the stored external ID. |
+| REQ-META-128 | The native provider must raise a "not found" error for a movie that Cinemeta does not know. A refresh must keep the stored data and record a failure, and an add must not create a title with the name "Unknown". |
 
 ### Movie lookup by IMDb ID
 
@@ -210,13 +211,14 @@ The first delivery of a small size creates a variant in the `.variants` folder. 
 | ID | Requirement |
 |---|---|
 | REQ-META-080 | The download must accept only `http` and `https` URLs. |
-| REQ-META-081 | The download must reject a host that resolves to a private, loopback, or link-local address. |
+| REQ-META-081 | The download must reject a host that resolves to a private, loopback, link-local, or site-local address. An IPv6 form of an IPv4 address must follow the rule of that IPv4 address. Each address of the host must pass, and the download must connect only to an address that passed. |
 | REQ-META-082 | The download must check each redirect target with the same rules and follow at most 5 redirects. |
 | REQ-META-083 | The download must stop at 50 MiB, from the `Content-Length` header or from the received bytes. |
-| REQ-META-084 | The download must use a timeout of 60 seconds for the connection and for each read. |
-| REQ-META-085 | The service must delete all three files when Pillow raises its bomb error, `UnidentifiedImageError`, or `OSError` during the decode or the conversion. An error of another type goes to the caller and leaves the files. |
-| REQ-META-086 | A failed poster download must not fail the add or the refresh of a title. |
+| REQ-META-084 | The download must use a connection timeout of 10 seconds and a total limit of 120 seconds. |
+| REQ-META-085 | The service must write the image and its two copies to temporary files and must replace the stored files only after a successful decode and conversion, the `.jpg` last. A failed download or decode must keep the old poster. The three replacements are separate steps. |
+| REQ-META-086 | A failed poster download must not fail the add or the refresh of a title. It must log one warning without the URL. |
 | REQ-META-087 | A movie refresh must download the poster only when the `.jpg` file is missing. A show refresh must also download it when a new season appears. |
+| REQ-META-127 | A poster download must remove its temporary files. It must also remove temporary files that are older than 3,600 seconds. |
 
 The pixel limit is set to 64,000,000 in Pillow. Pillow raises its bomb error above twice this value. Between the two values it only warns.
 
@@ -253,7 +255,7 @@ The pixel limit is set to 64,000,000 in Pillow. Pillow raises its bomb error abo
 | TVDB | 30 seconds, connect 10 seconds | None | None |
 | Poster hosts | 60 seconds | None | None |
 
-The 60 second timeouts apply to the connection and to each read.
+The 60 second timeouts apply to the connection and to each read. A poster download has its own limits (REQ-META-084).
 
 The native provider uses one shared HTTP session that prefers IPv4. Shutdown closes this session.
 
@@ -399,11 +401,9 @@ Defects:
 - `miramedia/metadata/backends/tvdb.py` logs in on each construction. The async discovery code constructs providers on the event loop, so the login blocks the loop. The "added" check constructs one provider per unmatched result when the library has native rows. No caller closes the client.
 - `miramedia/metadata/backends/tvdb.py` returns success and logs success when the poster download fails.
 - `miramedia/metadata/backends/tvdb.py` always returns `ended` as false and stores the text "Overviews are not supported with TVDB" as the movie overview.
-- `miramedia/metadata/backends/native.py` (`get_movie_metadata`) returns the name "Unknown" when Cinemeta has no data for the ID. An add or a refresh stores this name.
 - `miramedia/metadata/backends/native.py` keeps the TVmaze limiter on the instance. Each request can construct a new instance, so the limit does not hold for the process.
 - `miramedia/metadata/backends/native.py` (`_ipv4_session`) changes a global function in `urllib3`. All later `urllib3` connections in the process use IPv4, not only the native provider.
 - `miramedia/metadata/backends/tmdb.py` sets no HTTP timeout. A stalled TMDB connection can hold a worker thread without a limit.
-- `miramedia/metadata/utils.py` (`download_poster_image`) writes directly to the final file. A connection error in the middle leaves a partial `.jpg`, and later movie refreshes treat it as present. A bad new image also deletes the old poster.
 - `miramedia/recommended_discovery_cache.py` stores an empty result for one hour. A change of `[metadata]` does not clear this cache.
 - `miramedia/media_service.py` (`_assign_search_result_id`) does not clear an old ID. The recommendation cache stores results that already have an `id`. After a user deletes the title, the result has `added` false and the ID of the deleted title for up to one hour.
 - `miramedia/metadata/backends/native.py` (`_build_show_from_tvmaze`) takes the date from `airdate` and the time from the converted `airstamp`. The date and the time of one episode can belong to different days when the configured timezone is not the timezone of the channel.
@@ -411,7 +411,6 @@ Defects:
 - `miramedia/media_service.py` (`_bridge_native_added_status`) asks the provider for IMDb IDs after a database read and does not release the session first. This affects the search routes and the recommended routes when the library has native rows.
 - `miramedia/media_service.py` (`_try_update_media_metadata_id_impl`) reads the title and then constructs the provider without a session release. The TVDB login runs with the transaction open.
 - `miramedia/metadata/utils.py` (`parse_iso_date`, `parse_iso_time`) does not catch `OverflowError`. The value `0001-01-01T00:00:00Z` raises it when the configured timezone is behind UTC, and the title lookup fails.
-- `miramedia/media_service.py` (`_try_update_media_metadata_id_impl`) uses the IMDb ID only when the scheduled refresh falls back to `native`. A fallback from TMDB to TVDB, or from TVDB to TMDB, sends the stored numeric ID to the other provider. The refresh can then store the metadata of a different title.
 - `miramedia/media_service.py` does not treat `MetadataProviderUnavailableError` as an unreachable provider in the scheduled refresh. A TMDB outage gives a full traceback and the reason "unexpected failure". The backoff still applies.
 
 Limits:
@@ -434,7 +433,6 @@ Not verified:
 | FUT-META-02 | Refresh stored titles from Seerr when a title is renamed at the provider. The current code reuses the stored title until the title identity changes. [Requests](requests.md) owns the behavior. | Candidate | Plan 586 (local plan) |
 | FUT-META-03 | Page recommendations the same way for all providers. The discovery hub in Design 312 needs this. [Requests](requests.md) owns the hub. | Candidate | Design 312 (local plan) |
 | FUT-META-04 | Make TVDB failures follow the same fallback and HTTP 503 rules as the other providers, and reuse one TVDB login. | Proposal | Known gaps |
-| FUT-META-05 | Write posters to a temporary file and replace the old file only after a successful decode. | Proposal | Known gaps |
 
 Open questions:
 

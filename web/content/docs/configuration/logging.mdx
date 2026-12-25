@@ -25,6 +25,27 @@ docker compose logs -f api   # stream the console log
 The console handler uses a human-readable line format; the file handler writes
 structured JSON (with an ISO-8601 timestamp and correlation ID per line).
 
+### Secrets in URLs
+
+Log lines for outgoing HTTP requests and for requests to MiraMedia keep the host
+(outgoing requests only), the path, and the status. MiraMedia replaces the query
+string with `?[redacted]` and removes a user name and password from the URL,
+because these parts can contain API keys, password reset tokens, and login codes:
+
+```text
+HTTP Request: GET http://sabnzbd:8080/api?[redacted] "HTTP/1.1 200 OK"
+```
+
+This applies at every log level. You cannot turn it off.
+
+<Callout type="warn">
+
+Log files from earlier versions can contain these secrets in full. Before you
+share an old log file, remove the query strings and the paths of torrent links.
+If you already shared one, replace the API keys and passkeys that it contains.
+
+</Callout>
+
 ### Development mode raises verbosity
 
 Setting `development = true` (under `[misc]` in `config.toml`, or via the
@@ -44,6 +65,11 @@ runs on its own thread with a bounded in-memory queue (default 20,000 entries)
 and batches inserts (up to 1,000 records per tick) so application threads are
 never blocked. On a sustained log storm the queue is best-effort: overflowing
 records are dropped and the drop count is surfaced as a single `WARNING`.
+
+If the database is not available, the records wait in memory and appear in the
+viewer after the database recovers. MiraMedia logs one warning for each outage.
+A long outage can fill the queue. New records are then missing from the viewer,
+but the console and the log file still get them.
 
 ![System logs with timestamps, levels, modules, and messages](../../screenshots/logs.png)
 

@@ -37,7 +37,9 @@ The default `docker-compose.yaml` defines two services:
 
 The `api` service serves both the REST API and the static frontend on
 host port `8000` — front it with your own reverse proxy (nginx, Caddy,
-DSM, Traefik, …) if you want HTTPS on a custom hostname. Port `6881`
+DSM, Traefik, …) if you want HTTPS on a custom hostname. If the proxy is not on
+a private network address, add it to
+[`misc.trusted_proxy_hosts`](../configuration/paths-and-naming#url-and-cors). Port `6881`
 (TCP and UDP) is published for the built-in native torrent client.
 Database migrations and the background scheduler run inside the `api`
 container automatically — there is no separate worker by default. For
@@ -76,23 +78,34 @@ else.
 
 #### Start the stack
 
+<Callout type="warn">
+
+The first person who opens a new install can create the administrator. Do the
+setup directly after the first start, before you open port `8000` or a reverse
+proxy to a network that you do not trust.
+
+</Callout>
+
 ```bash
 docker compose up -d
 ```
 
-On first run MiraMedia:
+On first run MiraMedia runs the Alembic migrations. It creates no account.
 
-- runs Alembic migrations,
-- creates a bootstrap admin user **because the user table is empty** — the
-  generated credentials are printed in the container logs. Log in and change
-  the password immediately.
+#### Create the administrator
+
+Open the address that you set as `misc.frontend_url`. MiraMedia shows the setup
+page while no account exists. Enter your email and a password, then log in with
+them. If you turned password login off, see
+[OIDC-only login](../configuration/authentication#oidc-only-login).
 
 <Callout type="info">
 
 Superusers are managed from the dashboard at **System → Users** — there is no
 longer a required `admin_emails` setting. The legacy `auth.admin_emails` option
-promoted matching accounts **once** on first startup after upgrade and is
-deprecated; prefer the UI and remove the list once migration is complete.
+is deprecated. It promotes matching existing accounts **once**, at the first
+start after an upgrade. It gives no rights to new accounts. Remove the list
+after that start.
 
 </Callout>
 

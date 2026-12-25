@@ -24,9 +24,24 @@ Authentication**. A search box filters fields across all tabs.
 - Dirty tabs are marked with a coloured dot next to the tab label.
 - The toolbar shows the number of unsaved sections. Select **Save** to
   apply changes. You can also select **Reset All**, **Export**, or **Import**.
+- **Reset All** asks for confirmation first. It deletes every saved override,
+  including passwords and API keys, and discards unsaved changes. All settings
+  return to the values from `config.toml`. You cannot undo a reset. To keep a
+  copy of the overrides, select **Export** first.
+- **Export** downloads the overrides as a JSON file without secrets. The file
+  does not contain passwords, API keys, the Pushover user key, or a proxy address
+  with a user name and password. The settings page also hides these values. After
+  you import the file on a new instance, enter them again.
 - **Import** asks via a confirm dialog: **OK** = replace all overrides with
   the file, **Cancel** = merge. Toast confirms `Settings imported (replace)`
-  or `(merge)`.
+  or `(merge)`. MiraMedia refuses a file that contains `auth.admin_emails` or
+  `auth.token_secret` and changes nothing. Remove the key from the file and
+  import it again.
+- **Test connection** in a card uses the values on the page. If you
+  change the address of a saved connection, or turn off TLS or the certificate
+  check for the mail server, enter the password or API key again before you test.
+  Otherwise the test reports
+  `Connection target changed — re-enter the credential to test it.`
 - Footer line: **"Changes apply immediately, no restart required."** Overrides
   are the live source of truth; `config.toml` provides the file defaults.
 - Saves are **compare-and-swap** against a stored settings revision. If

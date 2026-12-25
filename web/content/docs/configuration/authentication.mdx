@@ -1,6 +1,6 @@
 ---
 title: Authentication
-description: "Sessions, the bootstrap admin, superuser management, and OpenID Connect."
+description: "Sessions, the first administrator, superuser management, and OpenID Connect."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -34,33 +34,56 @@ default; OpenID Connect can be enabled alongside it.
   The default is `false`. See [account setup](/docs/user-guide/sign-in).
 - `email_password_resets` — enable emailed password-reset links. Default
   `false`. Requires SMTP (see [Notifications](/docs/configuration/notifications)).
-- `admin_emails` — _deprecated._ A list of emails that were auto-promoted to
-  superuser **once** on the first startup after upgrade. Optional and no longer
-  the recommended path — manage superusers from the UI instead. After that
-  one-time migration, leaving addresses here only logs a warning; demotions from
-  **System → Users** persist across restarts.
+- `admin_emails` — _deprecated._ MiraMedia uses the list **one time**, at the
+  first start with a nonempty list. An existing account with a listed email
+  becomes a superuser only if the account is verified. The list
+  gives no rights to new accounts, from sign-up or from a provider login. After
+  that start, the list only logs a warning. Demotions from **System → Users**
+  persist across restarts. Manage superusers there instead.
 
 ## Upgrading from legacy `admin_emails`
 
 If you still have `admin_emails` in `config.toml` from an older install:
 
-1. Start MiraMedia once so matching accounts are promoted and the one-time
-   migration is recorded.
+1. Start MiraMedia once. It promotes the existing verified accounts that match
+   and records the one-time migration, also when no account matches.
 2. Confirm at least one intended superuser exists at **System → Users**.
 3. Remove `admin_emails` from your config to silence deprecation warnings.
 
 If no superuser remains, recover access through your existing supported path
-(bootstrap credentials on a fresh database, OIDC admin assignment, or direct
-database access) — do not rely on `admin_emails` to re-grant privileges after
-the one-time migration has completed.
+(the setup page on a fresh database, `admin_groups` for provider logins,
+or direct database access). `admin_emails` does not grant privileges again after
+the one-time migration. An account that is created later with a listed email is
+a normal account.
 
-## Bootstrap admin
+## First administrator
 
-On first start, **if the user table is empty**, MiraMedia creates a
-superuser with email `admin@example.com` and password `miramedia`. Log in, then
-**change the password immediately** from the account menu. After that, manage
+A new install has no accounts and no default login. While no account exists,
+the login page sends you to the setup page. Enter your email and a password
+to create the administrator, then log in with them. The password must have at
+least 8 characters and must not be the same as the email. After that, manage
 all users and superuser status at **System → Users** in the dashboard.
 
+Until the administrator exists:
+
+- Anyone who can open MiraMedia can create the administrator. Do the setup
+  directly after the first start, before you open the install to a network
+  that you do not trust.
+- Sign-up is refused.
+- A provider login is accepted only for a member of `admin_groups`. That
+  person becomes the first administrator. See [Admin groups](#admin-groups).
+
+If you turned password login off, the setup page cannot create an account, also
+while the provider does not load. See [OIDC-only login](#oidc-only-login).
+
+If you delete the last account, the setup opens again.
+
+An upgrade keeps the existing accounts. If an administrator account from an
+older version still has the default password `miramedia`, change it now under
+**My Account**.
+
+A password change or reset ends every session of that user and deletes the
+user's API tokens. Log in again with the new password.
 
 ## API tokens
 
@@ -125,11 +148,17 @@ Provider requirements:
 
 - The discovery document must list `issuer`, `authorization_endpoint`,
   `token_endpoint` and `jwks_uri`. Every OIDC-compliant provider publishes them.
+- If the discovery URL uses `https`, all endpoints in the document must use
+  `https`.
 - The client authenticates with `client_secret_basic` or `client_secret_post`.
 - The token response must contain an `id_token` signed with an asymmetric
   algorithm (RS256, ES256, PS256, EdDSA, …). MiraMedia checks its signature,
   issuer, audience, expiry and nonce, and rejects the login if any check fails.
 - Each login uses PKCE (S256). A provider that does not support PKCE ignores it.
+
+If the provider does not load at startup, MiraMedia starts without the provider
+button and logs an error with the reason. Correct the provider in the settings
+page. MiraMedia also tries again every 30 seconds.
 
 For step-by-step setup with Keycloak, Zitadel, Authentik, Authelia, Pocket ID
 or Kanidm, see [Identity providers](/docs/configuration/identity-providers).
@@ -158,13 +187,34 @@ API tokens keep working.
 <Callout type="warn">
 
 Password login comes back automatically when the provider is disabled or its
-configuration does not load. If the provider loads but login still fails, set
-the environment variable `MIRAMEDIA_FORCE_PASSWORD_LOGIN=1` and restart to log
-in with a password again.
+configuration does not load. Only login with an existing password comes back.
+The setup page, registration and password resets stay off.
+
+If the provider loads but login still fails, set the environment variable
+`MIRAMEDIA_FORCE_PASSWORD_LOGIN=1` and restart to log in with a password again.
+This variable also turns on the setup page. Registration and password resets
+follow their own settings again.
 
 </Callout>
 
-When enabled, a provider account that is already linked can still sign in.
+If people sign in only through the provider, choose one way to get
+administrators:
+
+- Set `admin_groups` (see [Admin groups](#admin-groups)). Members become
+  superusers when they log in through the provider. On a new install, a member
+  must log in first. Other people are refused until an administrator exists.
+- Promote an account by hand, one time:
+  1. Set `MIRAMEDIA_FORCE_PASSWORD_LOGIN=1` and restart MiraMedia.
+  2. On a new install, open MiraMedia and create the
+     [first administrator](#first-administrator).
+  3. Let the person log in once through the provider, so that the account exists.
+  4. Log in with the password of the administrator account.
+  5. Promote the person's account in **System → Users**. If the account is not
+     verified, mark it verified too.
+  6. Remove the variable and restart MiraMedia.
+
+When OpenID Connect is enabled, a provider account that is already linked can
+still sign in.
 A provider identity with no existing link creates a new account when that
 email is not already registered. MiraMedia does not join a provider identity
 to an existing account when only the email matches. If sign-in reports that
@@ -172,7 +222,9 @@ the account already exists, use your current login method and ask an
 administrator for help.
 
 A new account is verified only when the provider reports that the email is
-verified. A change to your email in MiraMedia does not verify that address.
+verified. There is one exception: the first administrator, created when a member
+of `admin_groups` logs in through the provider while no account exists, is
+always verified. A change to your email in MiraMedia does not verify that address.
 An administrator can mark the account verified from **System → Users**.
 MiraMedia sends no verification link to the user: "verified" means approved by
 an administrator. When someone signs up (form or a new, unverified provider
