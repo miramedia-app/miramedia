@@ -45,4 +45,5 @@ export interface SystemSettingsRead {
   encode: SystemSettingsReadEncode;
   overrides: SystemSettingsReadOverrides;
   defaults: SystemSettingsReadDefaults;
+  revision: number | null;
 }

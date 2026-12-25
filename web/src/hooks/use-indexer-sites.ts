@@ -10,7 +10,6 @@ import {
   listIndexerSites,
   updateIndexerSite,
 } from "@/lib/api/gen/endpoints/indexers/indexers";
-import { ApiError } from "@/lib/api/fetch";
 import { apiErrorDetail } from "@/lib/api/error-detail";
 import {
   type MirrorEntry,
@@ -67,8 +66,8 @@ export function useIndexerSites() {
     async (siteId: string, body: Record<string, unknown>) => {
       try {
         await updateIndexerSite(siteId, body as never);
-      } catch {
-        toast.error("Failed to update site");
+      } catch (err) {
+        toast.error(apiErrorDetail(err, "Failed to update site"));
         return;
       }
       await qc.invalidateQueries({ queryKey: SITES_KEY });
@@ -151,8 +150,8 @@ export function useIndexerSites() {
       setEditOpen(false);
       setEditSite(null);
       await qc.invalidateQueries({ queryKey: SITES_KEY });
-    } catch {
-      toast.error("Failed to update site");
+    } catch (err) {
+      toast.error(apiErrorDetail(err, "Failed to update site"));
     } finally {
       setEditLoading(false);
     }
@@ -231,11 +230,7 @@ export function useIndexerSites() {
       setUrlOpen(false);
       await qc.invalidateQueries({ queryKey: SITES_KEY });
     } catch (err) {
-      toast.error(
-        err instanceof ApiError
-          ? apiErrorDetail({ detail: err.detail }, "Failed to update mirrors")
-          : "Failed to update mirrors",
-      );
+      toast.error(apiErrorDetail(err, "Failed to update mirrors"));
     } finally {
       setUrlLoading(false);
     }

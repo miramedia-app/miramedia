@@ -297,7 +297,6 @@ beforeEach(() => {
   ) {
     if (this.type === "file") pickedInputs.push(this);
   });
-  vi.spyOn(window, "confirm").mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -466,6 +465,9 @@ describe("settings editor pending boundary", () => {
     await deliverFile(pickedInputs[1]!, later.file);
     expect(result.current.importing).toBe(true);
     await act(async () => later.text.resolve(JSON.stringify({ overrides: { misc: {} } })));
+    await waitFor(() => expect(result.current.answerImport).not.toBeNull());
+    expect(result.current.mutationPending).toBe(true);
+    await act(async () => result.current.answerImport?.("merge"));
     await waitFor(() => expect(result.current.mutationPending).toBe(false));
     expect(api.callsTo(IMPORT)[0]!.body).toEqual({ overrides: { misc: {} }, mode: "merge" });
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Settings imported (merge)");
@@ -560,6 +562,8 @@ describe("settings editor pending boundary", () => {
       await deliverFile(pickedInputs.at(-1)!, gate.file);
       expect(result.current.mutationPending).toBe(true);
       await act(async () => fail(gate));
+      // Only the valid file of the last failure asks for the import mode.
+      await act(async () => result.current.answerImport?.("merge"));
       await waitFor(() => expect(result.current.mutationPending).toBe(false));
       expect(result.current.importing).toBe(false);
     }
@@ -726,6 +730,7 @@ describe("settings page pending boundary", () => {
     await waitFor(() => expect(screen.queryByPlaceholderText("Search timezone...")).toBeNull());
 
     await act(async () => gate.text.resolve(JSON.stringify({ overrides: {} })));
+    fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
     await waitFor(() => expect(screen.queryByText(PENDING_NOTICE)).toBeNull());
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Settings imported (merge)");
     expect(trigger.textContent).toContain("Europe/London");

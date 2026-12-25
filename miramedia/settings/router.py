@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -19,6 +20,7 @@ from miramedia.config import MiraMediaConfig
 from miramedia.core.schemas import ResponseModel
 from miramedia.movies.cleanup import cleanup_stale_movie_preferences
 from miramedia.rate_limit import SlidingWindowLimiter
+from miramedia.settings.composition import deep_merge
 from miramedia.settings.dependencies import settings_repository_dep
 from miramedia.settings.integration_tests import (
     HANDLERS,
@@ -47,6 +49,8 @@ from miramedia.settings.service import (
 from miramedia.settings.validation import (
     SettingsValidationError,
     carry_forward_secrets,
+    clear_paths,
+    credentials_with_new_target,
     mask_secret_values,
     masked_credential_with_changed_target,
     reject_restart_only_clear_path,
@@ -189,6 +193,7 @@ def _build_settings_read(
     *,
     overrides: dict,
     defaults: dict | None = None,
+    revision: int | None = None,
 ) -> SystemSettingsRead:
     effective = mask_secret_values(get_effective_config(overrides))
     masked_overrides = mask_secret_values(overrides)
@@ -197,6 +202,7 @@ def _build_settings_read(
         **effective,
         overrides=masked_overrides,
         defaults=masked_defaults,
+        revision=revision,
     )
 
 
@@ -205,8 +211,35 @@ async def get_system_settings(
     repo: settings_repository_dep,
 ) -> SystemSettingsRead:
     """Get the effective system configuration (TOML defaults + DB overrides)."""
-    overrides = await repo.get_overrides()
-    return _build_settings_read(overrides=overrides, defaults=get_toml_defaults())
+    overrides, revision = await repo.get_overrides_with_revision()
+    return _build_settings_read(
+        overrides=overrides, defaults=get_toml_defaults(), revision=revision
+    )
+
+
+def _credentials_at_risk(
+    prior: dict, merged: dict, supplied: dict
+) -> list[tuple[str, ...]]:
+    defaults = get_toml_defaults()
+    return credentials_with_new_target(
+        deep_merge(copy.deepcopy(defaults), prior),
+        deep_merge(copy.deepcopy(defaults), merged),
+        supplied,
+    )
+
+
+def _refuse_credential_for_new_target(paths: list[tuple[str, ...]]) -> None:
+    if not paths:
+        return
+    names = ", ".join(".".join(path) for path in paths)
+    raise HTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        detail={
+            "code": "CREDENTIAL_REQUIRED",
+            "reason": "The address or the protection of a connection changed. "
+            f"Enter the credential again: {names}.",
+        },
+    )
 
 
 @router.put("/settings")
@@ -221,7 +254,9 @@ async def update_system_settings(
     Interval-driven scheduler tasks are also re-synced on save.
     """
     try:
-        raw_patch = data.model_dump(mode="json", exclude_unset=True)
+        raw_patch = data.model_dump(
+            mode="json", exclude_unset=True, exclude={"revision"}
+        )
         prior_overrides = await repo.get_overrides()
         incoming_patch = validate_incoming_settings_update(
             strip_masked_values(raw_patch, existing=prior_overrides)
@@ -241,11 +276,20 @@ async def update_system_settings(
 
     async def _prepare() -> tuple[dict, dict, int]:
         prior_overrides, revision = await repo.get_overrides_with_revision()
-        return (
-            compute_mutation_overrides(prior_overrides, incoming_patch),
-            prior_overrides,
-            revision,
+        if data.revision is not None and data.revision != revision:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "SETTINGS_CHANGED",
+                    "reason": "The settings changed after you opened this page. "
+                    "Reload the page, then make your change again.",
+                },
+            )
+        merged = compute_mutation_overrides(prior_overrides, incoming_patch)
+        _refuse_credential_for_new_target(
+            _credentials_at_risk(prior_overrides, merged, incoming_patch)
         )
+        return merged, prior_overrides, revision
 
     merged_overrides = await _commit_settings_mutation(
         repo=repo,
@@ -325,7 +369,8 @@ async def import_settings(
 
     ``mode='replace'`` overwrites the entire override blob; ``'merge'`` deep-merges into
     the existing overrides (incoming values win on conflicts). Section names are validated
-    against the known set so a malformed file can't poison the singleton.
+    against the known set so a malformed file can't poison the singleton. An export has no
+    credentials, so the import clears a stored credential when its address changes.
     """
     existing_overrides = await repo.get_overrides()
     incoming = strip_masked_values(body.overrides or {}, existing=existing_overrides)
@@ -355,6 +400,13 @@ async def import_settings(
             )
         else:
             merged = compute_mutation_overrides(existing, incoming)
+        at_risk = _credentials_at_risk(existing, merged, incoming)
+        if at_risk:
+            merged = compute_mutation_overrides({}, clear_paths(merged, at_risk))
+            log.warning(
+                "Settings import cleared credentials because their address changed: %s",
+                ", ".join(".".join(path) for path in at_risk),
+            )
         return merged, existing, revision
 
     merged = await _commit_settings_mutation(

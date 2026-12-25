@@ -271,7 +271,8 @@ export const getImportSettingsUrl = () => {
  *
  * ``mode='replace'`` overwrites the entire override blob; ``'merge'`` deep-merges into
  * the existing overrides (incoming values win on conflicts). Section names are validated
- * against the known set so a malformed file can't poison the singleton.
+ * against the known set so a malformed file can't poison the singleton. An export has no
+ * credentials, so the import clears a stored credential when its address changes.
  * @summary Import Settings
  */
 export const importSettings = async (settingsImportRequest: SettingsImportRequest, options?: Parameters<typeof apiFetch>[1]): Promise<SystemSettingsRead> => {

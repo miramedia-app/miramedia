@@ -41,4 +41,5 @@ export interface SystemSettingsUpdate {
   playback?: PlaybackSettingsSchema | null;
   prune?: PruneSettingsSchema | null;
   encode?: EncodeSettingsSchema | null;
+  revision?: number | null;
 }

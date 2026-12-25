@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -28,6 +29,21 @@ from miramedia.indexers.schemas import (
 from miramedia.indexers.seeders import parse_seeders
 
 log = logging.getLogger(__name__)
+
+
+def _origin(url: str) -> tuple[str, str | None, int | None]:
+    parts = urlsplit(url)
+    return parts.scheme, parts.hostname, parts.port
+
+
+def _refuse_key_for_new_origin(urls: list[str], *, known: list[str]) -> None:
+    """A stored API key must not go to a server that the site did not use before."""
+    if {_origin(url) for url in urls} - {_origin(url) for url in known}:
+        msg = (
+            "The site has a new address. Open Edit, and enter the new URL "
+            "together with the API key."
+        )
+        raise MirrorRuleError(msg)
 
 
 class IndexerRepository:
@@ -174,6 +190,8 @@ class IndexerRepository:
         # seeded/user classification is read from storage, not the client.
         existing_mirrors = load_entries(site.mirrors, site.available_urls, site.url)
 
+        stored_url = site.url
+
         update_data = data.model_dump(exclude_none=True)
         # Mirror fields are reconciled separately (see below), not blindly set.
         update_data.pop("mirrors", None)
@@ -215,6 +233,12 @@ class IndexerRepository:
                 ],
                 new_url,
                 validate_new_urls=site.site_type == "native",
+            )
+
+        if site.api_key and data.api_key is None:
+            _refuse_key_for_new_origin(
+                [new_url, *derive_available_urls(reconciled or [])],
+                known=[stored_url, *(entry.url for entry in existing_mirrors)],
             )
 
         if reconciled is not None:

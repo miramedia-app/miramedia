@@ -97,6 +97,8 @@ const tab = (name, html) => () => ({ title: 'Settings', nav: 'set-general', crum
 
 const resetAll = () => dialog({ title: 'Reset all settings?', desc: 'This will delete every setting saved here, including passwords and API keys, and discard unsaved changes. All settings return to the values from config.toml. This action cannot be undone.', foot: [btn('Cancel', { v: 'outline' }), btn('Reset All', { v: 'danger' })] });
 
+const importFile = () => dialog({ title: 'Import settings?', desc: 'Replace deletes the settings saved here and uses only the file. Merge keeps them and adds the values of the file. Saved passwords and API keys stay, except when the address of their connection changes.', foot: [btn('Cancel', { v: 'outline' }), btn('Merge', { v: 'outline' }), btn('Replace', { v: 'danger' })] });
+
 const pages = {
   'set-general': tab('General', () => cards([
     ['General Settings', 'App-wide configuration: public URL, allowed origins, retention, and developer mode.', [
@@ -238,4 +240,4 @@ const pages = {
   ])),
 };
 
-export default { ...pages, 'set-reset': () => ({ ...pages['set-general'](), over: resetAll() }) };
+export default { ...pages, 'set-reset': () => ({ ...pages['set-general'](), over: resetAll() }), 'set-import': () => ({ ...pages['set-general'](), over: importFile() }) };

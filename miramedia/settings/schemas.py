@@ -611,6 +611,8 @@ class SystemSettingsUpdate(SettingsSectionSchema):
     playback: PlaybackSettingsSchema | None = None
     prune: PruneSettingsSchema | None = None
     encode: EncodeSettingsSchema | None = None
+    # The revision that the client read. A save with an old revision answers 409.
+    revision: int | None = Field(default=None, ge=0)
 
 
 class SystemSettingsRead(ResponseModel):
@@ -636,3 +638,5 @@ class SystemSettingsRead(ResponseModel):
     defaults: dict | None = (
         None  # TOML-only defaults, used for "Reset to default" tooltips
     )
+    # Only the read route sets it. After a write, read the settings again.
+    revision: int | None = None

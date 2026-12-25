@@ -373,7 +373,7 @@ The shared fetch stops at the first mirror that answers, also when the answer ha
 |---|---|
 | REQ-IDX-071 | The site list must be in order of priority, then name. |
 | REQ-IDX-072 | The API must return a mask in place of a stored API key. |
-| REQ-IDX-073 | An update with the mask as the API key must keep the stored key. |
+| REQ-IDX-073 | An update with the mask as the API key must keep the stored key. It must answer 400 when a stored key would go to a scheme, host, or port that the site did not have before. |
 | REQ-IDX-074 | A creation request with the mask as the API key must store an empty key. |
 | REQ-IDX-075 | The app must reject the deletion of a preloaded site with status 403. |
 | REQ-IDX-076 | The app must clear the native backend cache of the process after each site change. |

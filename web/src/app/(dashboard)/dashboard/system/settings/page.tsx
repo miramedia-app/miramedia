@@ -643,6 +643,33 @@ export default function SystemSettingsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog
+        open={editor.answerImport !== null}
+        onOpenChange={(open) => {
+          if (!open) editor.answerImport?.(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Import settings?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Replace deletes the settings saved here and uses only the file. Merge keeps them and
+              adds the values of the file. Saved passwords and API keys stay, except when the
+              address of their connection changes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button variant="outline" onClick={() => editor.answerImport?.("merge")}>
+              Merge
+            </Button>
+            <Button variant="destructive" onClick={() => editor.answerImport?.("replace")}>
+              Replace
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OverrideCtx.Provider>
   );
 }

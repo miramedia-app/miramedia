@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { knownErrorText } from "@/lib/api/error-detail";
 import { ApiError } from "@/lib/api/fetch";
 import {
   clearOverridePath,
@@ -107,7 +108,10 @@ export type SettingsEditorSections = {
 export type SettingsSnapshot = Partial<SettingsEditorSections> & {
   overrides?: AnyObj;
   defaults?: AnyObj;
+  revision?: number | null;
 };
+
+export type ImportMode = "replace" | "merge";
 
 export function splitIndexer(obj: AnyObj | undefined, want: "providers" | "scoring"): AnyObj {
   const out: AnyObj = {};
@@ -568,6 +572,10 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
   const [resetting, setResetting] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
+  // Set while the import waits for the administrator. `null` as the answer cancels it.
+  const [answerImport, setAnswerImport] = React.useState<
+    ((mode: ImportMode | null) => void) | null
+  >(null);
 
   // One settings write at a time. The ref is authoritative (read synchronously
   // by entry points and retained callbacks); the state only drives rendering.
@@ -676,9 +684,10 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
       );
       await cancelSettingsRead();
       try {
-        await updateSystemSettings(body);
-      } catch {
-        toast.error("Failed to save settings");
+        await updateSystemSettings({ ...body, revision: settings.revision });
+      } catch (error) {
+        // The draft stays, so the administrator can correct it.
+        toast.error(knownErrorText(error) ?? "Failed to save settings");
         return;
       }
       toast.success("Settings saved.");
@@ -764,11 +773,12 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
         toast.error(parsed.error);
         return;
       }
-      const mode: "replace" | "merge" = confirm(
-        "Click OK to REPLACE all current overrides with this file, or Cancel to MERGE.",
-      )
-        ? "replace"
-        : "merge";
+      const mode = await new Promise<ImportMode | null>((resolve) =>
+        // A function in state needs the updater form.
+        setAnswerImport(() => resolve),
+      );
+      setAnswerImport(null);
+      if (mode === null) return;
       try {
         await importSettingsApi({ overrides: parsed.overrides as never, mode });
       } catch (err) {
@@ -848,6 +858,7 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
     resetAll,
     exportSettings,
     pickImportFile,
+    answerImport,
     isOverridden,
     resetField,
     defaults,
