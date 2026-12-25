@@ -633,7 +633,6 @@ Status values: **Planned** means that a design exists and work started. **Candid
 |---|---|---|---|
 | FUT-FE-05 | Virtual scrolling for long lists. Lists now use pages and `content-visibility`. Build this item only if a measurement shows that they are not sufficient. | Candidate | Unified list design (local plan) |
 | FUT-FE-06 | Accessibility review by a person. An automatic check covers the names of controls, the page heading, and the main landmark (REQ-FE-348). Test the main flows with a real screen reader. | Candidate | Mobile UI report (local report) |
-| FUT-FE-07 | One generated docs page per API endpoint. The present reference is one interactive page. Open decision: whether to add the pages at all. | Candidate | Scalar API docs plan (local plan) |
 
 ### Open questions
 
