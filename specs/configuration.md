@@ -465,6 +465,7 @@ Watchlists are on when `[watchlists.native] enabled` is on.
 | `custom_lists` | boolean | `true` | Turns on the private lists that users make. | [watchlists](domains/watchlists.md) |
 | `watch_next` | boolean | `true` | Turns on Watch Next. | [watchlists](domains/watchlists.md) |
 | `watch_next_include_specials` | boolean | `false` | Default for season 0 in the Watch Next queue. | [streaming and playback](domains/streaming-and-playback.md) |
+| `watch_next_include_unstarted` | boolean | `false` | Adds shows that the user never started to the Watch Next queue. | [streaming and playback](domains/streaming-and-playback.md) |
 | `upcoming` | boolean | `true` | Turns on the Upcoming schedule. | [watchlists](domains/watchlists.md) |
 | `upcoming_default_past_days` | integer | `0` | Days before today in the default Upcoming window, 0 to 183. | [library](domains/library.md) |
 | `upcoming_default_future_days` | integer | `30` | Days after today in the default Upcoming window, 0 to 183. | [library](domains/library.md) |

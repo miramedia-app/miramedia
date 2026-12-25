@@ -17,6 +17,7 @@ import {
   removeWatchlistItemOptimistic,
   showStatusCopy,
   upNextPlayLabel,
+  watchNextBadge,
   watchlistDetailViewState,
   watchlistItemCopy,
   watchlistItemIds,
@@ -270,6 +271,15 @@ describe("formatPlaybackProgressMeter", () => {
 
   it("rounds the displayed percent", () => {
     expect(formatPlaybackProgressMeter(1_000, 3_000)?.percent).toBe(33);
+  });
+});
+
+describe("watchNextBadge", () => {
+  it("names the part of the show that is watched, or a show that is not started", () => {
+    expect(watchNextBadge({ started: true, watched_percent: 33 })).toBe("33% of the show watched");
+    expect(watchNextBadge({ started: true, watched_percent: 0 })).toBeNull();
+    expect(watchNextBadge({ started: true, watched_percent: null })).toBeNull();
+    expect(watchNextBadge({ started: false, watched_percent: 0 })).toBe("Not started");
   });
 });
 

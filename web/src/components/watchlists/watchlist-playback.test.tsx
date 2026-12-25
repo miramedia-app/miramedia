@@ -234,6 +234,8 @@ function upNextItem(
     position_ms: positionMs,
     duration_ms: DURATION_MS,
     activity_at: "2026-10-16T00:00:00Z",
+    started: true,
+    watched_percent: 40,
   };
 }
 

@@ -221,11 +221,13 @@ class PlaybackService:
         user_id: UUID,
         limit: int,
         include_specials: bool = False,
+        include_unstarted: bool = False,
     ) -> list[UpNextItem]:
         return await self.repository.list_up_next(
             user_id=user_id,
             limit=limit,
             include_specials=include_specials,
+            include_unstarted=include_unstarted,
         )
 
     async def _resolve_logical_media(

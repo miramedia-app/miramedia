@@ -241,7 +241,7 @@ const pages = {
       g(N('Max lists per user', 0, '0 = unlimited.'), N('Max items per list', 0, '0 = unlimited.')),
     ]],
     ['Native Watchlists', 'Built-in custom lists, Watch Next, and Upcoming. No external service required. Disabling hides the Watchlists sidebar link.', [
-      switchRow('Custom lists', 'User-created private lists on the Watchlists hub. Disabling hides Create list and Add to Watchlist.', true), switchRow('Watch Next', 'Next downloaded episode for each started show. Shown as a pinned hub card.', true), switchRow('Include Specials', 'When on, Watch Next includes season 0 / specials unless a request overrides it.'),
+      switchRow('Custom lists', 'User-created private lists on the Watchlists hub. Disabling hides Create list and Add to Watchlist.', true), switchRow('Watch Next', 'Next downloaded episode for each started show. Shown as a pinned hub card.', true), switchRow('Include Specials', 'When on, Watch Next includes season 0 / specials unless a request overrides it.'), switchRow('Include Shows Not Started', 'When on, Watch Next also shows the first episode of each show that a user never started. The newest imports are first, after the started shows.'),
       switchRow('Upcoming', 'Release schedule for tracked library items. Shown as a pinned hub card.', true), g(N('Default past days', 0), N('Default future days', 30)), '<p class="hint">Initial Upcoming date window when no range is chosen (e.g. today → +30).</p>',
     ], toggle('Native Watchlists', true)],
   ])),

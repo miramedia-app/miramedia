@@ -219,6 +219,8 @@ function computeUpNext(store: UserStore) {
       position_ms: 0,
       duration_ms: next.duration_ms,
       activity_at: NOW,
+      started: true,
+      watched_percent: null,
     });
   }
   return items;

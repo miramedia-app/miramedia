@@ -299,6 +299,8 @@ enabled = true
 custom_lists = true
 watch_next = true
 watch_next_include_specials = false
+# Add shows that the user never started, after the started shows.
+watch_next_include_unstarted = false
 upcoming = true
 upcoming_default_past_days = 0
 upcoming_default_future_days = 30

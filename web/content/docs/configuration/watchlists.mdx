@@ -28,6 +28,7 @@ applies immediately; no restart.
 | `custom_lists` | `true` | User-created private lists. When false, **Add Watchlist** and **Add to Watchlist** are hidden. |
 | `watch_next` | `true` | Next downloaded episode for each started show. |
 | `watch_next_include_specials` | `false` | Include season 0 in Watch Next unless a request overrides it. |
+| `watch_next_include_unstarted` | `false` | Add the first episode of each show that a user never started, after the started shows. |
 | `upcoming` | `true` | Release schedule for tracked library items. |
 | `upcoming_default_past_days` | `0` | Initial Upcoming window, days before today. From 0 to 183. |
 | `upcoming_default_future_days` | `30` | Initial Upcoming window, days after today. From 0 to 183. |
@@ -49,6 +50,7 @@ enabled = true
 custom_lists = true
 watch_next = true
 watch_next_include_specials = false
+watch_next_include_unstarted = false
 upcoming = true
 upcoming_default_past_days = 0
 upcoming_default_future_days = 30

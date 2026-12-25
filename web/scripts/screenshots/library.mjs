@@ -281,6 +281,8 @@ const progressRows = [train, circus, elaine, houdini, raider].map((m, i) => ({
   duration_ms: [807709, 4320000, 1180000, 1070000, 1120000][i],
   activity_at: ago(i * 17 + 3),
   watched: false,
+  started: true,
+  watched_percent: [null, null, 33, 13, 12][i],
 }));
 const explanation = {
   version: "1",

@@ -451,3 +451,72 @@ def test_up_next_query_plan_is_set_based(db, run_async) -> None:
         assert "Execution Time" in plan_text
 
     run_async(_run())
+
+
+def test_up_next_tells_how_much_of_the_show_is_watched(db, run_async) -> None:
+    async def _run() -> None:
+        user_id = await _seed_user(db)
+        episodes = [(0, 1, "Special", False)]
+        episodes += [(1, n, f"E{n}", n == 4) for n in range(1, 6)]
+        _, files = await _insert_show_with_episodes(
+            db,
+            name="Counted",
+            episodes=episodes,
+            files={(1, n): [(uuid.uuid4(), None, "")] for n in range(1, 4)},
+        )
+        future = await db.get(Episode, files[(1, 3)][0].episode_id)
+        future.air_date = datetime.now(UTC).date() + timedelta(days=9)
+        await db.commit()
+        await _mark_watched(
+            db, user_id=user_id, episode_id=files[(1, 1)][0].episode_id, watched=True
+        )
+
+        [item] = await PlaybackRepository(db).list_up_next(user_id=user_id, limit=20)
+
+        # Episodes 1, 2, and 5 count: 3 is in the future, 4 is skipped.
+        assert (item.started, item.watched_percent) == (True, 33)
+
+    run_async(_run())
+
+
+def test_shows_that_were_never_started_come_last_and_only_on_request(
+    db, run_async
+) -> None:
+    async def _run() -> None:
+        user_id = await _seed_user(db)
+        now = datetime.now(UTC)
+        made = {}
+        for name, days in (("Old", 30), ("New", 1), ("Started", 90)):
+            made[name] = await _insert_show_with_episodes(
+                db,
+                name=name,
+                episodes=[(1, 1, "One", False), (1, 2, "Two", False)],
+                files={
+                    (1, n): [(uuid.uuid4(), now - timedelta(days=days), "")]
+                    for n in (1, 2)
+                },
+            )
+        await _insert_show_with_episodes(
+            db, name="Without a file", episodes=[(1, 1, "One", False)]
+        )
+        await _add_progress(
+            db, user_id=user_id, episode_file_id=made["Started"][1][(1, 1)][0].id
+        )
+        repo = PlaybackRepository(db)
+
+        def view(items):
+            return [(i.show_name, i.started, i.episode_number) for i in items]
+
+        assert view(await repo.list_up_next(user_id=user_id, limit=20)) == [
+            ("Started", True, 1)
+        ]
+        found = await repo.list_up_next(
+            user_id=user_id, limit=2, include_unstarted=True
+        )
+        assert view(found) == [("Started", True, 1), ("New", False, 1)]
+        found = await repo.list_up_next(
+            user_id=user_id, limit=20, include_unstarted=True
+        )
+        assert view(found)[2:] == [("Old", False, 1)]
+
+    run_async(_run())

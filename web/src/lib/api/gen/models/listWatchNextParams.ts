@@ -12,4 +12,5 @@ export type ListWatchNextParams = {
    */
   limit?: number;
   include_specials?: boolean | null;
+  include_unstarted?: boolean | null;
 };

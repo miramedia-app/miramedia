@@ -456,6 +456,7 @@ class NativeWatchlistsSettingsSchema(SettingsSectionSchema):
     custom_lists: bool | None = None
     watch_next: bool | None = None
     watch_next_include_specials: bool | None = None
+    watch_next_include_unstarted: bool | None = None
     upcoming: bool | None = None
     upcoming_default_past_days: int | None = Field(
         default=None, ge=0, le=MAX_UPCOMING_DEFAULT_DAYS

@@ -20,8 +20,8 @@ const NIGHT = [[circus, '1928'], [train, '1903'], [houdini, 'S01E03'], [elaine, 
 const item = ([m, sub], i, all) => `<li class="row-item"><a href="${m.page}.html">${thumb(m)}</a>${two(m.name, sub)}<div class="td-a">${rowBtn('Play', 'play', { href: 'player.html' })}${rowBtn('Move up', 'arrow-up', { off: i === 0, cls: 'mv' })}${rowBtn('Move down', 'arrow-down', { off: i === all.length - 1, cls: 'mv' })}${more()}</div></li>`;
 const head = (m, title, desc, count, actions = []) => hero({ m, badges: [], title, text: desc, meta: count, actions });
 
-const NEXT = [[elaine, 'S01E03 · The Vanishing Jewels', '8:50', '10:50', 45], [houdini, 'S01E03', '12:45', '5:05', 71], [raider, 'S01E03', '3:35', '15:05', 19]];
-const next = ([m, sub, a, b, pct]) => `<li class="row-item"><a href="${m.page}.html">${thumb(m)}</a>${two(`<a href="${m.page}.html">${m.name}</a>`, sub)}<div class="meter">${progress(pct)}<p><span>${a}</span><span>${b}</span><span>${pct}%</span></p></div><div class="td-a">${btn('Resume', { v: 'ghost', icon: 'play', only: true, size: 'sm', href: 'player.html' })}${more()}</div></li>`;
+const NEXT = [[elaine, 'S01E03 · The Vanishing Jewels', '8:50', '10:50', 45, '33% of the show watched'], [houdini, 'S01E03', '12:45', '5:05', 71, '13% of the show watched'], [raider, 'S01E03', '3:35', '15:05', 19, '12% of the show watched']];
+const next = ([m, sub, a, b, pct, badge]) => `<li class="row-item"><a href="${m.page}.html">${thumb(m)}</a>${two(`<a href="${m.page}.html">${m.name}</a>`, `${sub} <span class="badge badge-soft">${badge}</span>`)}<div class="meter">${progress(pct)}<p><span>${a}</span><span>${b}</span><span>${pct}%</span></p></div><div class="td-a">${btn('Resume', { v: 'ghost', icon: 'play', only: true, size: 'sm', href: 'player.html' })}${more()}</div></li>`;
 
 const DATES = ['Mon, Dec 28, 1914', 'Mon, Jan 4, 1915', 'Mon, Jan 11, 1915', 'Mon, Jan 18, 1915', 'Mon, Jan 25, 1915'];
 const soon = (d, i) => `<h2 class="row-h">${d}</h2><ul class="rows"><li class="row-item"><a href="show.html">${thumb(elaine)}</a>${two(elaine.name, `S01E0${i + 1}`)}</li></ul>`;
