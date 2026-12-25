@@ -161,6 +161,7 @@ export function SubtitlesTab({
               </CardDescription>
             </div>
             <Switch
+              aria-label="Native Subtitles"
               checked={Boolean(subNative.enabled)}
               onCheckedChange={(v) => setSubtitlesPath(["native", "enabled"], v)}
             />
@@ -193,6 +194,7 @@ export function SubtitlesTab({
                   <p className="text-xs text-muted-foreground">{desc}</p>
                 </div>
                 <Switch
+                  aria-label={label}
                   checked={Boolean((subNative[k] as AnyObj | undefined)?.enabled ?? true)}
                   onCheckedChange={(v) => setSubtitlesPath(["native", k, "enabled"], v)}
                 />
@@ -223,6 +225,7 @@ export function SubtitlesTab({
                       <p className="text-xs text-muted-foreground">{desc}</p>
                     </div>
                     <Switch
+                      aria-label={label}
                       checked={Boolean(cfg.enabled)}
                       onCheckedChange={(v) => setSubtitlesPath(["native", k, "enabled"], v)}
                     />
@@ -234,6 +237,7 @@ export function SubtitlesTab({
                         <OverrideMarker path={["subtitles", "native", k, "username"]} />
                       </Label>
                       <Input
+                        aria-label="Username"
                         value={String(cfg.username ?? "")}
                         onChange={(e) =>
                           setSubtitlesPath(["native", k, "username"], e.target.value)
@@ -246,6 +250,7 @@ export function SubtitlesTab({
                         <OverrideMarker path={["subtitles", "native", k, "password"]} />
                       </Label>
                       <SecretInput
+                        aria-label="Password"
                         value={String(cfg.password ?? "")}
                         onValueChange={(v) => setSubtitlesPath(["native", k, "password"], v)}
                       />
@@ -268,6 +273,7 @@ export function SubtitlesTab({
                       <p className="text-xs text-muted-foreground">{desc}</p>
                     </div>
                     <Switch
+                      aria-label={label}
                       checked={Boolean(cfg.enabled)}
                       onCheckedChange={(v) => setSubtitlesPath(["native", k, "enabled"], v)}
                     />
@@ -278,6 +284,7 @@ export function SubtitlesTab({
                       <OverrideMarker path={["subtitles", "native", k, "api_key"]} />
                     </Label>
                     <SecretInput
+                      aria-label="API Key"
                       value={String(cfg.api_key ?? "")}
                       onValueChange={(v) => setSubtitlesPath(["native", k, "api_key"], v)}
                     />
@@ -302,6 +309,7 @@ export function SubtitlesTab({
                   <p className="text-xs text-muted-foreground">{desc}</p>
                 </div>
                 <Switch
+                  aria-label={label}
                   checked={Boolean((subNative[k] as AnyObj | undefined)?.enabled)}
                   onCheckedChange={(v) => setSubtitlesPath(["native", k, "enabled"], v)}
                 />
@@ -326,6 +334,7 @@ export function SubtitlesTab({
             <div className="flex items-center gap-2">
               <TestButton integration="bazarr" getConfig={() => bazarr} />
               <Switch
+                aria-label="Bazarr Integration"
                 checked={Boolean(bazarr.enabled)}
                 onCheckedChange={(v) => setSubtitlesPath(["bazarr", "enabled"], v)}
               />
@@ -340,6 +349,7 @@ export function SubtitlesTab({
                 <OverrideMarker path={["subtitles", "bazarr", "url"]} />
               </Label>
               <Input
+                aria-label="URL"
                 value={String(bazarr.url ?? "")}
                 onChange={(e) => setSubtitlesPath(["bazarr", "url"], e.target.value)}
                 placeholder="http://localhost:6767"
@@ -351,6 +361,7 @@ export function SubtitlesTab({
                 <OverrideMarker path={["subtitles", "bazarr", "api_key"]} />
               </Label>
               <SecretInput
+                aria-label="API Key"
                 value={String(bazarr.api_key ?? "")}
                 onValueChange={(v) => setSubtitlesPath(["bazarr", "api_key"], v)}
               />

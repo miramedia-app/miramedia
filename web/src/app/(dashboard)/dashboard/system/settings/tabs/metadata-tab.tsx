@@ -62,6 +62,7 @@ export function MetadataTab({
               </p>
             </div>
             <Switch
+              aria-label="TVmaze"
               checked={Boolean(tvmaze.enabled ?? true)}
               onCheckedChange={(v) => setMetadataPath(["native", "tvmaze", "enabled"], v)}
             />
@@ -78,6 +79,7 @@ export function MetadataTab({
               </p>
             </div>
             <Switch
+              aria-label="Cinemeta"
               checked={Boolean(cinemeta.enabled ?? true)}
               onCheckedChange={(v) => setMetadataPath(["native", "cinemeta", "enabled"], v)}
             />
@@ -106,6 +108,7 @@ export function MetadataTab({
               <div className="flex items-center gap-2">
                 <TestButton integration="tmdb" getConfig={() => tmdb} />
                 <Switch
+                  aria-label="TMDB"
                   checked={Boolean(tmdb.enabled)}
                   onCheckedChange={(v) => setMetadataPath(["tmdb", "enabled"], v)}
                 />
@@ -130,6 +133,7 @@ export function MetadataTab({
                   <OverrideMarker path={["metadata", "tmdb", "default_language"]} />
                 </Label>
                 <Input
+                  aria-label="Default Language"
                   value={String(tmdb.default_language ?? "")}
                   onChange={(e) => setMetadataPath(["tmdb", "default_language"], e.target.value)}
                   placeholder="en"
@@ -141,6 +145,7 @@ export function MetadataTab({
                   <OverrideMarker path={["metadata", "tmdb", "primary_languages"]} />
                 </Label>
                 <Input
+                  aria-label="Primary Languages (comma-separated)"
                   value={
                     Array.isArray(tmdb.primary_languages)
                       ? (tmdb.primary_languages as string[]).join(", ")
@@ -178,6 +183,7 @@ export function MetadataTab({
               <div className="flex items-center gap-2">
                 <TestButton integration="tvdb" getConfig={() => tvdb} />
                 <Switch
+                  aria-label="TVDB"
                   checked={Boolean(tvdb.enabled)}
                   onCheckedChange={(v) => setMetadataPath(["tvdb", "enabled"], v)}
                 />

@@ -41,6 +41,7 @@ export function NotificationsTab({
               <OverrideMarker path={["notifications", "subject_prefix"]} />
             </Label>
             <Input
+              aria-label="Subject Prefix"
               value={String(not.subject_prefix ?? "")}
               onChange={(e) => setNotificationsPath(["subject_prefix"], e.target.value)}
               placeholder="[MiraMedia]"
@@ -66,6 +67,7 @@ export function NotificationsTab({
               </CardDescription>
             </div>
             <Switch
+              aria-label="Native Notifications"
               checked={Boolean(native.enabled ?? true)}
               onCheckedChange={(v) => setNotificationsPath(["native", "enabled"], v)}
             />
@@ -95,6 +97,7 @@ export function NotificationsTab({
             <div className="flex items-center gap-2">
               <TestButton integration="smtp" getConfig={() => smtp} />
               <Switch
+                aria-label="Email"
                 checked={Boolean(email.enabled)}
                 onCheckedChange={(v) => setNotificationsPath(["email_notifications", "enabled"], v)}
               />
@@ -109,6 +112,7 @@ export function NotificationsTab({
                 <OverrideMarker path={["notifications", "smtp_config", "smtp_host"]} />
               </Label>
               <Input
+                aria-label="SMTP Host"
                 value={String(smtp.smtp_host ?? "")}
                 onChange={(e) => setNotificationsPath(["smtp_config", "smtp_host"], e.target.value)}
               />
@@ -127,6 +131,7 @@ export function NotificationsTab({
                 <OverrideMarker path={["notifications", "smtp_config", "smtp_user"]} />
               </Label>
               <Input
+                aria-label="SMTP User"
                 value={String(smtp.smtp_user ?? "")}
                 onChange={(e) => setNotificationsPath(["smtp_config", "smtp_user"], e.target.value)}
               />
@@ -137,6 +142,7 @@ export function NotificationsTab({
                 <OverrideMarker path={["notifications", "smtp_config", "smtp_password"]} />
               </Label>
               <SecretInput
+                aria-label="SMTP Password"
                 value={String(smtp.smtp_password ?? "")}
                 onValueChange={(v) => setNotificationsPath(["smtp_config", "smtp_password"], v)}
               />
@@ -147,6 +153,7 @@ export function NotificationsTab({
                 <OverrideMarker path={["notifications", "smtp_config", "from_email"]} />
               </Label>
               <Input
+                aria-label="From Email"
                 value={String(smtp.from_email ?? "")}
                 onChange={(e) =>
                   setNotificationsPath(["smtp_config", "from_email"], e.target.value)
@@ -156,6 +163,7 @@ export function NotificationsTab({
           </div>
           <div className="flex items-center gap-2">
             <Switch
+              aria-label="Use TLS"
               checked={Boolean(smtp.use_tls)}
               onCheckedChange={(v) => setNotificationsPath(["smtp_config", "use_tls"], v)}
             />
@@ -191,6 +199,7 @@ export function NotificationsTab({
               <OverrideMarker path={["notifications", "email_notifications", "emails"]} />
             </Label>
             <Input
+              aria-label="Recipient Emails (comma-separated)"
               value={Array.isArray(email.emails) ? (email.emails as string[]).join(", ") : ""}
               onChange={(e) =>
                 setNotificationsPath(["email_notifications", "emails"], csvToArray(e.target.value))
@@ -210,6 +219,7 @@ export function NotificationsTab({
             <div className="flex items-center gap-2">
               <TestButton integration="gotify" getConfig={() => gotify} />
               <Switch
+                aria-label="Gotify"
                 checked={Boolean(gotify.enabled)}
                 onCheckedChange={(v) => setNotificationsPath(["gotify", "enabled"], v)}
               />
@@ -236,6 +246,7 @@ export function NotificationsTab({
                 <OverrideMarker path={["notifications", "gotify", "api_key"]} />
               </Label>
               <SecretInput
+                aria-label="API Key"
                 value={String(gotify.api_key ?? "")}
                 onValueChange={(v) => setNotificationsPath(["gotify", "api_key"], v)}
               />
@@ -254,6 +265,7 @@ export function NotificationsTab({
             <div className="flex items-center gap-2">
               <TestButton integration="ntfy" getConfig={() => ntfy} />
               <Switch
+                aria-label="ntfy"
                 checked={Boolean(ntfy.enabled)}
                 onCheckedChange={(v) => setNotificationsPath(["ntfy", "enabled"], v)}
               />
@@ -267,6 +279,7 @@ export function NotificationsTab({
               <OverrideMarker path={["notifications", "ntfy", "url"]} />
             </Label>
             <SecretInput
+              aria-label="URL"
               value={ntfy.url as string | null}
               onValueChange={(v) => setNotificationsPath(["ntfy", "url"], v || null)}
               placeholder="https://ntfy.sh/your-topic"
@@ -285,6 +298,7 @@ export function NotificationsTab({
             <div className="flex items-center gap-2">
               <TestButton integration="pushover" getConfig={() => pushover} />
               <Switch
+                aria-label="Pushover"
                 checked={Boolean(pushover.enabled)}
                 onCheckedChange={(v) => setNotificationsPath(["pushover", "enabled"], v)}
               />
@@ -299,6 +313,7 @@ export function NotificationsTab({
                 <OverrideMarker path={["notifications", "pushover", "api_key"]} />
               </Label>
               <SecretInput
+                aria-label="API Key"
                 value={String(pushover.api_key ?? "")}
                 onValueChange={(v) => setNotificationsPath(["pushover", "api_key"], v)}
               />
@@ -309,6 +324,7 @@ export function NotificationsTab({
                 <OverrideMarker path={["notifications", "pushover", "user"]} />
               </Label>
               <SecretInput
+                aria-label="User Key"
                 value={String(pushover.user ?? "")}
                 onValueChange={(v) => setNotificationsPath(["pushover", "user"], v)}
               />

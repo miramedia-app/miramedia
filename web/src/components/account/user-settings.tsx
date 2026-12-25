@@ -90,11 +90,12 @@ export function UserSettings() {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <Label>Current Email</Label>
-              <Input value={user?.email ?? ""} disabled />
+              <Input aria-label="Current Email" value={user?.email ?? ""} disabled />
             </div>
             <div className="space-y-2">
               <Label>New Email</Label>
               <Input
+                aria-label="New Email"
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
                 placeholder="Leave empty to keep current email"

@@ -18,6 +18,7 @@ type Props = {
   placeholder?: string;
   className?: string;
   disabled?: boolean;
+  "aria-label"?: string;
 };
 
 export function SecretInput({
@@ -27,6 +28,7 @@ export function SecretInput({
   placeholder = "not set",
   className,
   disabled = false,
+  "aria-label": ariaLabel,
 }: Props) {
   const [revealed, setRevealed] = React.useState(false);
   const displayValue = secretInputDisplayValue(value);
@@ -42,6 +44,7 @@ export function SecretInput({
     <div className={cn("relative", className)}>
       <Input
         id={id}
+        aria-label={ariaLabel}
         type={revealed && showReveal ? "text" : "password"}
         value={displayValue}
         onChange={(e) => onValueChange?.(e.target.value)}

@@ -53,6 +53,7 @@ function TimezoneCombobox({
       autoHighlight
     >
       <ComboboxTrigger
+        aria-label={`Timezone: ${value || SERVER_DEFAULT_LABEL}`}
         render={<Button variant="outline" className="w-full justify-between font-normal" />}
       >
         <span className={cn("truncate", !value && "text-muted-foreground")}>
@@ -153,6 +154,7 @@ export function GeneralTab({
                 <OverrideMarker path={["misc", "frontend_url"]} />
               </Label>
               <Input
+                aria-label="Frontend URL"
                 value={String(m.frontend_url ?? "")}
                 onChange={(e) => setMiscPath(["frontend_url"], e.target.value)}
                 placeholder="https://miramedia.example.com"
@@ -168,6 +170,7 @@ export function GeneralTab({
                 <OverrideMarker path={["misc", "cors_urls"]} />
               </Label>
               <Input
+                aria-label="CORS URLs (comma-separated)"
                 value={Array.isArray(m.cors_urls) ? (m.cors_urls as string[]).join(", ") : ""}
                 onChange={(e) => setMiscPath(["cors_urls"], csvToArray(e.target.value))}
                 placeholder="http://localhost:5555"
@@ -210,6 +213,7 @@ export function GeneralTab({
               </p>
             </div>
             <Switch
+              aria-label="Development mode"
               checked={Boolean(m.development)}
               onCheckedChange={(v) => setMiscPath(["development"], v)}
             />
@@ -233,6 +237,7 @@ export function GeneralTab({
                   <OverrideMarker path={["misc", k]} />
                 </Label>
                 <Input
+                  aria-label={label}
                   value={String(m[k] ?? "")}
                   onChange={(e) => setMiscPath([k], e.target.value)}
                 />
@@ -262,6 +267,7 @@ export function GeneralTab({
             <div className="flex shrink-0 items-center gap-2">
               <OverrideMarker path={["cloudflare", "enabled"]} />
               <Switch
+                aria-label="Cloudflare Bypass"
                 checked={cf.enabled !== false}
                 onCheckedChange={(v) => setCloudflarePath(["enabled"], v)}
               />
@@ -277,7 +283,7 @@ export function GeneralTab({
                 <OverrideMarker path={["cloudflare", "solver"]} />
               </Label>
               <Select value={solver} onValueChange={(v) => setCloudflarePath(["solver"], v)}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger aria-label="Backend Provider" className="w-full">
                   {/* Render the label from the same source as the items so the
                       selected text matches what's shown in the open dropdown. */}
                   {CF_SOLVERS.find(([v]) => v === solver)?.[1] ?? "Native"}
@@ -300,6 +306,7 @@ export function GeneralTab({
                 <OverrideMarker path={["cloudflare", "proxy"]} />
               </Label>
               <Input
+                aria-label="Proxy"
                 value={secretInputDisplayValue(proxy)}
                 onChange={(e) => setCloudflarePath(["proxy"], e.target.value)}
                 placeholder={proxy === SECRET_MASK ? "unchanged" : "scheme://[user:pass@]host:port"}
@@ -318,6 +325,7 @@ export function GeneralTab({
                 <OverrideMarker path={["cloudflare", "remote", "endpoint"]} />
               </Label>
               <Input
+                aria-label="Remote Browser Endpoint"
                 value={String(remote.endpoint ?? "")}
                 onChange={(e) => setCloudflarePath(["remote", "endpoint"], e.target.value)}
                 placeholder="http://host.docker.internal:9222"
@@ -338,6 +346,7 @@ export function GeneralTab({
                 <OverrideMarker path={["cloudflare", "byparr", "url"]} />
               </Label>
               <Input
+                aria-label="Byparr URL"
                 value={String(byparr.url ?? "")}
                 onChange={(e) => setCloudflarePath(["byparr", "url"], e.target.value)}
                 placeholder="http://byparr:8191"
@@ -356,6 +365,7 @@ export function GeneralTab({
                 <OverrideMarker path={["cloudflare", "flaresolverr", "url"]} />
               </Label>
               <Input
+                aria-label="FlareSolverr URL"
                 value={String(flaresolverr.url ?? "")}
                 onChange={(e) => setCloudflarePath(["flaresolverr", "url"], e.target.value)}
                 placeholder="http://flaresolverr:8191"
@@ -372,6 +382,7 @@ export function GeneralTab({
                   <OverrideMarker path={["cloudflare", "browser_run", "account_id"]} />
                 </Label>
                 <Input
+                  aria-label="Cloudflare Account ID"
                   value={String(browserRun.account_id ?? "")}
                   onChange={(e) => setCloudflarePath(["browser_run", "account_id"], e.target.value)}
                   placeholder="Cloudflare account id"
@@ -383,6 +394,7 @@ export function GeneralTab({
                   <OverrideMarker path={["cloudflare", "browser_run", "api_token"]} />
                 </Label>
                 <SecretInput
+                  aria-label="Cloudflare API Token"
                   value={String(browserRun.api_token ?? "")}
                   onValueChange={(v) => setCloudflarePath(["browser_run", "api_token"], v)}
                   placeholder="token with Browser Rendering permission"
@@ -399,6 +411,7 @@ export function GeneralTab({
                   <OverrideMarker path={["cloudflare", "firecrawl", "base_url"]} />
                 </Label>
                 <Input
+                  aria-label="Firecrawl API URL"
                   value={String(firecrawl.base_url ?? "")}
                   onChange={(e) => setCloudflarePath(["firecrawl", "base_url"], e.target.value)}
                   placeholder="https://api.firecrawl.dev"
@@ -410,6 +423,7 @@ export function GeneralTab({
                   <OverrideMarker path={["cloudflare", "firecrawl", "api_key"]} />
                 </Label>
                 <SecretInput
+                  aria-label="Firecrawl API Key"
                   value={String(firecrawl.api_key ?? "")}
                   onValueChange={(v) => setCloudflarePath(["firecrawl", "api_key"], v)}
                   placeholder="fc-..."
@@ -427,6 +441,7 @@ export function GeneralTab({
                 <OverrideMarker path={["cloudflare", "browser_path"]} />
               </Label>
               <Input
+                aria-label="Browser Path"
                 value={String(cf.browser_path ?? "")}
                 onChange={(e) => setCloudflarePath(["browser_path"], e.target.value)}
                 placeholder="Auto-detect"
@@ -451,6 +466,7 @@ export function GeneralTab({
                 </p>
               </div>
               <Switch
+                aria-label="Warm up browser on startup"
                 checked={cf.warmup_on_startup !== false}
                 onCheckedChange={(v) => setCloudflarePath(["warmup_on_startup"], v)}
               />
@@ -473,6 +489,7 @@ export function GeneralTab({
                 <OverrideMarker path={["cloudflare", "impersonate_profile"]} />
               </Label>
               <Input
+                aria-label="Impersonation Profile"
                 value={String(cf.impersonate_profile ?? "")}
                 onChange={(e) => setCloudflarePath(["impersonate_profile"], e.target.value)}
                 placeholder="chrome131"

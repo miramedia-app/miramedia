@@ -325,6 +325,7 @@ Session rules are in [auth](domains/auth.md). `web/src/lib/auth.ts` and `web/src
 | REQ-FE-342 | The filters, the search, the sort, and the page of the Shows, Movies, Requests, and Torrents lists must be in the URL, so that a reload or a shared link keeps them. |
 | REQ-FE-343 | A question before an action must use `confirmAction` from `web/src/components/confirm-dialog.tsx`. Code must not use the `confirm` function of the browser. Cancel, Escape, and a click outside the dialog must stop the action. |
 | REQ-FE-347 | Each dashboard page must have one level-1 heading. The last breadcrumb is that heading, unless the content has its own (`pageHasHeading` of `web/src/components/dashboard-header.tsx`). A page with one breadcrumb must show it on a phone too. |
+| REQ-FE-348 | Each button, link, tab, switch, and field must have a name for a screen reader, and each page must have one `main` landmark. `unnamedControls` in `web/e2e/fixtures.ts` checks the dashboard routes and each settings tab. A field must not be inside a button: the search filter of a list is a field with a list of results next to it. |
 
 ```mermaid
 flowchart TD
@@ -631,7 +632,7 @@ Status values: **Planned** means that a design exists and work started. **Candid
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-FE-05 | Virtual scrolling for long lists. Lists now use pages and `content-visibility`. Build this item only if a measurement shows that they are not sufficient. | Candidate | Unified list design (local plan) |
-| FUT-FE-06 | Accessibility review. Check the focus and `aria-hidden` warnings that shared drawers caused in October 2026, then test the main flows with a screen reader. The warnings are not reproduced since then. | Candidate | Mobile UI report (local report) |
+| FUT-FE-06 | Accessibility review by a person. An automatic check covers the names of controls, the page heading, and the main landmark (REQ-FE-348). Test the main flows with a real screen reader. | Candidate | Mobile UI report (local report) |
 | FUT-FE-07 | One generated docs page per API endpoint. The present reference is one interactive page. Open decision: whether to add the pages at all. | Candidate | Scalar API docs plan (local plan) |
 
 ### Open questions

@@ -41,6 +41,7 @@ export function PlaybackTab({
                 </p>
               </div>
               <Switch
+                aria-label="Streaming"
                 checked={Boolean(streams.enabled ?? true)}
                 onCheckedChange={(v) => setStreamsPath(["enabled"], v)}
               />
@@ -60,6 +61,7 @@ export function PlaybackTab({
                 </p>
               </div>
               <Switch
+                aria-label="Continue Watching"
                 checked={Boolean(playback.continue_watching ?? true)}
                 onCheckedChange={(v) => setPlaybackPath(["continue_watching"], v)}
                 disabled={!(streams.enabled ?? true)}
@@ -104,6 +106,7 @@ export function PlaybackTab({
               </p>
             </div>
             <Switch
+              aria-label="Downloads"
               checked={Boolean(streams.downloads ?? true)}
               onCheckedChange={(v) => setStreamsPath(["downloads"], v)}
             />

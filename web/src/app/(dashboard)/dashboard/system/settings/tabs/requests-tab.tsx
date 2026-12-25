@@ -37,6 +37,7 @@ export function RequestsTab({
               <OverrideMarker path={["requests", "auto_approve_users"]} />
             </Label>
             <Switch
+              aria-label="Auto-approve user requests"
               checked={Boolean(req.auto_approve_users)}
               onCheckedChange={(v) => setRequestsPath(["auto_approve_users"], v)}
             />
@@ -76,6 +77,7 @@ export function RequestsTab({
               </CardDescription>
             </div>
             <Switch
+              aria-label="Native Requests"
               checked={Boolean(native.enabled ?? true)}
               onCheckedChange={(v) => setRequestsPath(["native", "enabled"], v)}
             />
@@ -98,6 +100,7 @@ export function RequestsTab({
             <div className="flex items-center gap-2">
               <TestButton integration="seerr" getConfig={() => seerr} />
               <Switch
+                aria-label="Seerr Integration"
                 checked={Boolean(seerr.enabled)}
                 onCheckedChange={(v) => setRequestsPath(["seerr", "enabled"], v)}
               />
@@ -112,6 +115,7 @@ export function RequestsTab({
                 <OverrideMarker path={["requests", "seerr", "url"]} />
               </Label>
               <Input
+                aria-label="URL"
                 value={String(seerr.url ?? "")}
                 onChange={(e) => setRequestsPath(["seerr", "url"], e.target.value)}
                 placeholder="https://seerr.example.com"
@@ -123,6 +127,7 @@ export function RequestsTab({
                 <OverrideMarker path={["requests", "seerr", "api_key"]} />
               </Label>
               <SecretInput
+                aria-label="API Key"
                 value={String(seerr.api_key ?? "")}
                 onValueChange={(v) => setRequestsPath(["seerr", "api_key"], v)}
               />

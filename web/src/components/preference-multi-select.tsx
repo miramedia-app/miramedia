@@ -88,7 +88,9 @@ export function PreferenceMultiSelect({
               {(sel: string[]) => (
                 <>
                   {sel.map((name) => (
-                    <ComboboxChip key={name}>{name}</ComboboxChip>
+                    <ComboboxChip key={name} removeLabel={`Remove ${name}`}>
+                      {name}
+                    </ComboboxChip>
                   ))}
                   <ComboboxChipsInput placeholder="Add an option" />
                 </>

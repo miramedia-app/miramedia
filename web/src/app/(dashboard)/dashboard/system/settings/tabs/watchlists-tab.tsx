@@ -40,6 +40,7 @@ export function WatchlistsTab({
               </p>
             </div>
             <Switch
+              aria-label="Auto-remove watched items"
               checked={Boolean(wl.auto_remove_watched)}
               onCheckedChange={(v) => setWatchlistsPath(["auto_remove_watched"], v)}
             />
@@ -81,6 +82,7 @@ export function WatchlistsTab({
               </CardDescription>
             </div>
             <Switch
+              aria-label="Native Watchlists"
               checked={Boolean(native.enabled ?? true)}
               onCheckedChange={(v) => setWatchlistsPath(["native", "enabled"], v)}
             />
@@ -99,6 +101,7 @@ export function WatchlistsTab({
               </p>
             </div>
             <Switch
+              aria-label="Custom lists"
               checked={Boolean(native.custom_lists ?? true)}
               onCheckedChange={(v) => setWatchlistsPath(["native", "custom_lists"], v)}
             />
@@ -116,6 +119,7 @@ export function WatchlistsTab({
                 </p>
               </div>
               <Switch
+                aria-label="Watch Next"
                 checked={Boolean(native.watch_next ?? true)}
                 onCheckedChange={(v) => setWatchlistsPath(["native", "watch_next"], v)}
               />
@@ -135,6 +139,7 @@ export function WatchlistsTab({
                 </p>
               </div>
               <Switch
+                aria-label="Include Specials"
                 checked={Boolean(native.watch_next_include_specials)}
                 onCheckedChange={(v) =>
                   setWatchlistsPath(["native", "watch_next_include_specials"], v)
@@ -180,6 +185,7 @@ export function WatchlistsTab({
                 </p>
               </div>
               <Switch
+                aria-label="Upcoming"
                 checked={Boolean(native.upcoming ?? true)}
                 onCheckedChange={(v) => setWatchlistsPath(["native", "upcoming"], v)}
               />

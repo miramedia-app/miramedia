@@ -49,6 +49,7 @@ export function ImportsTab({
                 </p>
               </div>
               <Switch
+                aria-label="Automatic Library Scan"
                 checked={Boolean(imp.auto_scan_enabled)}
                 onCheckedChange={(v) => setImportsPath(["auto_scan_enabled"], v)}
               />
@@ -79,6 +80,7 @@ export function ImportsTab({
                 </p>
               </div>
               <Switch
+                aria-label="Automatic Import on Scan"
                 checked={Boolean(imp.auto_import_on_scan)}
                 onCheckedChange={(v) => setImportsPath(["auto_import_on_scan"], v)}
               />
@@ -111,6 +113,7 @@ export function ImportsTab({
                 </p>
               </div>
               <Switch
+                aria-label="Provider Matching"
                 checked={Boolean(imp.provider_search_on_scan ?? true)}
                 onCheckedChange={(v) => setImportsPath(["provider_search_on_scan"], v)}
               />

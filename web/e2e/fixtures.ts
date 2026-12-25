@@ -293,3 +293,12 @@ export async function installApiMock(
 
   return mock;
 }
+
+/** Controls that a screen reader announces without a name. */
+export async function unnamedControls(page: Page): Promise<string[]> {
+  const lines = (await page.locator("body").ariaSnapshot()).split("\n").map((line) => line.trim());
+  const control = /^- (button|textbox|spinbutton|switch|checkbox|combobox|radio|tab|link)\b(?! ")/;
+  return lines.flatMap((line, i) =>
+    control.test(line) ? [`${line} (after: ${lines.slice(Math.max(0, i - 2), i).join(" ")})`] : [],
+  );
+}

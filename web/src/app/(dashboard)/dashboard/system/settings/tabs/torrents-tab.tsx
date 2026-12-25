@@ -101,6 +101,7 @@ export function TorrentsTab({
                 {basePrefix || "(set Torrents Directory)"}
               </span>
               <Input
+                aria-label="Completed Downloads"
                 value={splitSuffix(completedStored)}
                 onChange={(e) =>
                   setMiscPath(["completed_torrent_path"], joinSuffix(e.target.value))
@@ -133,6 +134,7 @@ export function TorrentsTab({
                 {basePrefix || "(set Torrents Directory)"}
               </span>
               <Input
+                aria-label="Incomplete Downloads (optional)"
                 value={splitSuffix(incompleteStored)}
                 onChange={(e) =>
                   setMiscPath(["incomplete_torrent_path"], joinSuffix(e.target.value))
@@ -165,6 +167,7 @@ export function TorrentsTab({
               </p>
             </div>
             <Switch
+              aria-label="Cleanup after import"
               checked={Boolean(m.cleanup_after_import)}
               onCheckedChange={(v) => setMiscPath(["cleanup_after_import"], v)}
             />
@@ -197,6 +200,7 @@ export function TorrentsTab({
               </p>
             </div>
             <Switch
+              aria-label="Continuous download"
               checked={Boolean(m.continuous_download)}
               onCheckedChange={(v) => setMiscPath(["continuous_download"], v)}
             />
@@ -305,6 +309,7 @@ export function TorrentsTab({
               </p>
             </div>
             <Switch
+              aria-label="Auto-download specials"
               checked={Boolean(m.download_specials)}
               onCheckedChange={(v) => setMiscPath(["download_specials"], v)}
             />
@@ -357,6 +362,7 @@ export function TorrentsTab({
               </p>
             </div>
             <Switch
+              aria-label="File integrity audit"
               checked={Boolean(m.integrity_check_enabled)}
               onCheckedChange={(v) => setMiscPath(["integrity_check_enabled"], v)}
             />
@@ -383,6 +389,7 @@ export function TorrentsTab({
               <OverrideMarker path={["torrents", "native", "enabled"]} />
             </CardTitle>
             <Switch
+              aria-label="Native Torrents"
               checked={Boolean(native.enabled)}
               onCheckedChange={(v) => setTorrentsPath(["native", "enabled"], v)}
             />
@@ -424,6 +431,7 @@ export function TorrentsTab({
                 <div className="flex items-center gap-2">
                   <TestButton integration={client} getConfig={() => cfg} />
                   <Switch
+                    aria-label={clientLabel(client)}
                     checked={Boolean(cfg.enabled)}
                     onCheckedChange={(v) => setTorrentsPath([client, "enabled"], v)}
                   />
@@ -438,6 +446,7 @@ export function TorrentsTab({
                     <OverrideMarker path={["torrents", client, "host"]} />
                   </Label>
                   <Input
+                    aria-label="Host"
                     value={String(cfg.host ?? "")}
                     onChange={(e) => setTorrentsPath([client, "host"], e.target.value)}
                   />
@@ -458,6 +467,7 @@ export function TorrentsTab({
                         <OverrideMarker path={["torrents", client, "username"]} />
                       </Label>
                       <Input
+                        aria-label="Username"
                         value={String(cfg.username ?? "")}
                         onChange={(e) => setTorrentsPath([client, "username"], e.target.value)}
                       />
@@ -468,6 +478,7 @@ export function TorrentsTab({
                         <OverrideMarker path={["torrents", client, "password"]} />
                       </Label>
                       <SecretInput
+                        aria-label="Password"
                         value={String(cfg.password ?? "")}
                         onValueChange={(v) => setTorrentsPath([client, "password"], v)}
                       />
@@ -482,6 +493,7 @@ export function TorrentsTab({
                         <OverrideMarker path={["torrents", client, "category_name"]} />
                       </Label>
                       <Input
+                        aria-label="Category Name"
                         value={String(cfg.category_name ?? "")}
                         onChange={(e) => setTorrentsPath([client, "category_name"], e.target.value)}
                       />
@@ -492,6 +504,7 @@ export function TorrentsTab({
                         <OverrideMarker path={["torrents", client, "category_save_path"]} />
                       </Label>
                       <Input
+                        aria-label="Category Save Path"
                         value={String(cfg.category_save_path ?? "")}
                         onChange={(e) =>
                           setTorrentsPath([client, "category_save_path"], e.target.value)
@@ -507,6 +520,7 @@ export function TorrentsTab({
                       <OverrideMarker path={["torrents", client, "path"]} />
                     </Label>
                     <Input
+                      aria-label="RPC Path"
                       value={String(cfg.path ?? "")}
                       onChange={(e) => setTorrentsPath([client, "path"], e.target.value)}
                     />
@@ -520,6 +534,7 @@ export function TorrentsTab({
                         <OverrideMarker path={["torrents", client, "api_key"]} />
                       </Label>
                       <SecretInput
+                        aria-label="API Key"
                         value={String(cfg.api_key ?? "")}
                         onValueChange={(v) => setTorrentsPath([client, "api_key"], v)}
                       />
@@ -530,6 +545,7 @@ export function TorrentsTab({
                         <OverrideMarker path={["torrents", client, "base_path"]} />
                       </Label>
                       <Input
+                        aria-label="Base Path"
                         value={String(cfg.base_path ?? "")}
                         onChange={(e) => setTorrentsPath([client, "base_path"], e.target.value)}
                       />
@@ -540,6 +556,7 @@ export function TorrentsTab({
               {isTrans && (
                 <div className="flex items-center gap-2">
                   <Switch
+                    aria-label="HTTPS"
                     checked={Boolean(cfg.https_enabled)}
                     onCheckedChange={(v) => setTorrentsPath([client, "https_enabled"], v)}
                   />

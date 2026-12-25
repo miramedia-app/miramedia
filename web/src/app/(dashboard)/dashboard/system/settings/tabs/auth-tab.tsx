@@ -40,6 +40,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
               <OverrideMarker path={["auth", "email_password_resets"]} />
             </Label>
             <Switch
+              aria-label="Email Password Resets"
               checked={Boolean(au.email_password_resets)}
               onCheckedChange={(v) => setAuthPath(["email_password_resets"], v)}
             />
@@ -71,6 +72,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
         <CardContent className="space-y-4">
           <div className="flex items-center gap-2">
             <Switch
+              aria-label="OpenID Connect"
               checked={Boolean(oidc.enabled)}
               onCheckedChange={(v) => setAuthPath(["openid_connect", "enabled"], v)}
             />
@@ -88,6 +90,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
                 <OverrideMarker path={["auth", "openid_connect", "name"]} />
               </Label>
               <Input
+                aria-label="Provider Name"
                 value={String(oidc.name ?? "")}
                 onChange={(e) => setAuthPath(["openid_connect", "name"], e.target.value)}
                 placeholder="OAuth2"
@@ -99,6 +102,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
                 <OverrideMarker path={["auth", "openid_connect", "client_id"]} />
               </Label>
               <Input
+                aria-label="Client ID"
                 value={String(oidc.client_id ?? "")}
                 onChange={(e) => setAuthPath(["openid_connect", "client_id"], e.target.value)}
               />
@@ -109,6 +113,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
                 <OverrideMarker path={["auth", "openid_connect", "client_secret"]} />
               </Label>
               <SecretInput
+                aria-label="Client Secret"
                 value={String(oidc.client_secret ?? "")}
                 onValueChange={(v) => setAuthPath(["openid_connect", "client_secret"], v)}
               />
@@ -119,6 +124,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
                 <OverrideMarker path={["auth", "openid_connect", "configuration_endpoint"]} />
               </Label>
               <Input
+                aria-label="Configuration Endpoint"
                 value={String(oidc.configuration_endpoint ?? "")}
                 onChange={(e) =>
                   setAuthPath(["openid_connect", "configuration_endpoint"], e.target.value)
@@ -132,6 +138,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
                 <OverrideMarker path={["auth", "openid_connect", "extra_scopes"]} />
               </Label>
               <Input
+                aria-label="Extra Scopes (comma-separated)"
                 value={listText(oidc.extra_scopes)}
                 onChange={(e) =>
                   setAuthPath(["openid_connect", "extra_scopes"], csvToArray(e.target.value))
@@ -148,6 +155,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
                 <OverrideMarker path={["auth", "openid_connect", "groups_claim"]} />
               </Label>
               <Input
+                aria-label="Groups Claim"
                 value={String(oidc.groups_claim ?? "")}
                 onChange={(e) => setAuthPath(["openid_connect", "groups_claim"], e.target.value)}
                 placeholder="groups"
@@ -159,6 +167,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
                 <OverrideMarker path={["auth", "openid_connect", "admin_groups"]} />
               </Label>
               <Input
+                aria-label="Admin Groups (comma-separated)"
                 value={listText(oidc.admin_groups)}
                 onChange={(e) =>
                   setAuthPath(["openid_connect", "admin_groups"], csvToArray(e.target.value))
@@ -183,6 +192,7 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
               </p>
             </div>
             <Switch
+              aria-label="Disable Password Login"
               checked={Boolean(oidc.disable_password_login)}
               onCheckedChange={(v) => setAuthPath(["openid_connect", "disable_password_login"], v)}
             />

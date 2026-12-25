@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createEncodeMockState, encodeApiRoutes } from "./encode-fixtures";
-import { installApiMock } from "./fixtures";
+import { installApiMock, unnamedControls } from "./fixtures";
 import { createSettingsMockState, settingsApiRoutes } from "./settings-fixtures";
 import { SHOW_ID, createWatchlistMockState, watchlistApiRoutes } from "./watchlist-fixtures";
 
@@ -183,6 +183,11 @@ for (const route of ROUTES) {
       await expect(page.getByRole("tab", { name: "General" })).toBeVisible();
       await expect(page.getByRole("tab", { name: "Authentication" })).toBeVisible();
     }
+
+    // One page heading and one main landmark, and a name for each control.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(page.getByRole("main")).toHaveCount(1);
+    expect(await unnamedControls(page)).toEqual([]);
 
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,

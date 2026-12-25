@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { installApiMock } from "./fixtures";
+import { installApiMock, unnamedControls } from "./fixtures";
 import {
   FRONTEND_URL_DEFAULT,
   FRONTEND_URL_OVERRIDE,
@@ -23,7 +23,6 @@ async function gotoSettingsReady(page: import("@playwright/test").Page) {
 }
 
 function frontendUrlInput(page: import("@playwright/test").Page) {
-  // Labels are siblings of inputs (no htmlFor); use the unique placeholder.
   return page.getByPlaceholder("https://miramedia.example.com");
 }
 
@@ -222,4 +221,16 @@ test("settings: timezone picker selects by keyboard and closes", async ({ page }
   await expect(page.getByRole("combobox").filter({ hasText: "Europe/London" })).toBeVisible();
   await expect(page.getByText(/unsaved section/)).toBeVisible();
   expect(mock.find("PUT /api/v1/system/settings")).toBeUndefined();
+});
+
+test("settings: each control of each tab has a name for a screen reader", async ({ page }) => {
+  await installApiMock(page, settingsApiRoutes(createSettingsMockState()));
+  await gotoSettingsReady(page);
+  const tabs = page.getByRole("tablist").first().getByRole("tab");
+  for (const name of await tabs.allInnerTexts()) {
+    const tab = tabs.filter({ hasText: new RegExp(`^${name}$`) });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(await unnamedControls(page), `tab ${name}`).toEqual([]);
+  }
 });

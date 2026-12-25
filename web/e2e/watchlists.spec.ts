@@ -169,6 +169,30 @@ test.describe("watchlists browser coverage", () => {
     expect(mock.unhandled).toEqual([]);
   });
 
+  test("the search filter stays open for a click in the field and closes for a click outside", async ({
+    page,
+  }) => {
+    await installApiMock(page, watchlistApiRoutes(createWatchlistMockState()));
+    await login(page, USER_A_EMAIL);
+    await page.goto("/dashboard/watchlists/");
+
+    // The field keeps its name, and it is not inside a button.
+    const search = page.getByRole("combobox", { name: "Search or filter watchlists…" });
+    await search.click();
+    const option = page.getByRole("option", { name: "Type" });
+    await expect(option).toBeVisible();
+    await search.click();
+    await expect(option).toBeVisible();
+    expect(await search.evaluate((el) => el.closest("button, [role=button]"))).toBeNull();
+
+    await page.getByRole("heading", { level: 1, name: "Watchlists" }).click();
+    await expect(option).toHaveCount(0);
+    await search.click();
+    await expect(option).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(option).toHaveCount(0);
+  });
+
   test("watch next disabled flag and load-failure retry", async ({ page }) => {
     const state = createWatchlistMockState();
     const disabledMock = await installApiMock(page, {
