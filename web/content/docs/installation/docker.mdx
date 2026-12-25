@@ -121,7 +121,8 @@ The compose file bind-mounts:
   the media tree.
 
 Apply updates on the host with `docker compose pull && docker compose up -d`
-(see [Updates](../configuration/updates)).
+(see [Updates](../configuration/updates)). Make a
+[backup](../advanced-features/backup-and-restore) first.
 
 Hard-linking only works within a single filesystem. Keep your downloads and
 your media library on the **same volume/mount** or imports fall back to slow

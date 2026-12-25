@@ -112,6 +112,7 @@ The section `[database]` in `config.toml` maps to `DbConfig` in `miramedia/datab
 | `MIRAMEDIA_LOG_POOL_SIZE` | 5 | Pool of the database log handler |
 | `DATABASE_URL` | Not set | Alembic uses it before `[database]`. `init_engine` uses it only when the caller passes no configuration. The API and the scheduler always pass `[database]`. |
 | `MIRAMEDIA_TEST_DATABASE_URL` | Not set | Disposable database for the PostgreSQL tests |
+| `MIRAMEDIA_TEST_PG_CONTAINER` | Not set | Docker container of that database. The backup and restore test runs `pg_dump` and `pg_restore` in it. The test is skipped without the variable. |
 
 If a proxy such as PgBouncer in transaction mode sits in front of PostgreSQL, the code needs a change. asyncpg prepares statements, so the engine must then pass `statement_cache_size` 0. No setting exists for this.
 
@@ -1645,7 +1646,7 @@ Both stop the upgrade with an error when the configuration cannot load.
 - `d1e2f3a4b5c6` does not recreate the taskiq tables.
 - `s7t8u9v0w1x2` keeps only the newest cursor of all users.
 - The other downgrades drop the added tables, columns, indexes, or view. The data in them is lost.
-- The app never runs a downgrade. The recovery path is a backup.
+- The app never runs a downgrade. The recovery path is a backup. See [system](domains/system.md#back-up-and-restore).
 
 ### Startup data changes
 
@@ -1696,6 +1697,7 @@ The default test suite must run without PostgreSQL. `pyproject.toml` ignores `te
 | Migration rules, no database | `tests/test_alembic_migration_url.py`, `tests/test_base_migration_downgrade.py`, `tests/test_import_queue_migration_guard.py`, `tests/test_specials_migration_guard.py`, `tests/test_feed_retry_migration.py`, `tests/test_seerr_action_migration.py`, `tests/test_sabnzbd_identity_migration.py`, `tests/test_admin_email_migration.py` |
 | Migrations on PostgreSQL | `tests/integration/test_migrations.py`, `tests/test_oauth_provider_migration.py`, `tests/test_specials_migration_audit.py` |
 | ORM and migration parity | `tests/integration/test_model_migration_parity.py` |
+| Backup and restore | `tests/integration/test_recovery_roundtrip.py` |
 | Constraints on PostgreSQL | `tests/integration/test_watchlist_models.py`, `tests/integration/test_indexer_query_result_seeders.py`, `tests/integration/test_encode_preview_concurrency.py` |
 
 | ID | Requirement |
@@ -1724,5 +1726,4 @@ Gaps in the tests:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-DATA-05 | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. A report without secrets and a round-trip test on a disposable database support it. Media files are not included. Open: a command that wraps the steps. | Candidate | Design 321 (local plan) |
 | FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on index changes. | Candidate | Plans 334, 335, and 489 (local plans) |

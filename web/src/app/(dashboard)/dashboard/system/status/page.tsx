@@ -13,6 +13,7 @@ import { StatusDatabasePanel } from "./database-panel";
 import { StatusFeedsPanel } from "./feeds-panel";
 import { StatusIgnoredImportsPanel } from "./ignored-imports-panel";
 import { StatusNotificationsPanel } from "./notifications-panel";
+import { StatusRecoveryPanel } from "./recovery-panel";
 import { StatusSchedulerPanel } from "./scheduler-panel";
 import { StatusStoragePanel } from "./storage-panel";
 
@@ -29,6 +30,7 @@ const TAB_DEFS: ReadonlyArray<{ value: StatusTab; label: string }> = [
   { value: "feeds", label: "Release Feeds" },
   { value: "blocked", label: "Blocked Releases" },
   { value: "ignored", label: "Ignored Imports" },
+  { value: "recovery", label: "Recovery" },
 ];
 
 export default function StatusPage() {
@@ -92,6 +94,9 @@ export default function StatusPage() {
               </TabsContent>
               <TabsContent value="ignored" className="flex flex-col gap-4">
                 <StatusIgnoredImportsPanel enabled={activeTab === "ignored"} />
+              </TabsContent>
+              <TabsContent value="recovery" className="flex flex-col gap-4">
+                <StatusRecoveryPanel enabled={activeTab === "recovery"} />
               </TabsContent>
             </div>
           </div>

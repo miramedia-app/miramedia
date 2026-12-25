@@ -1,32 +1,14 @@
-// Planned pages: the future direction of specs/ (FUT-… items). They use the parts and the page shapes of the present app.
-import { general } from '../library.mjs';
-import { badge, btn, card, code, dialog, facts, field, fields, icon, input, list, note, section, select, sideTabs, toggle, toolbar, two } from '../parts.mjs';
+// Pages about mirrors, flagged releases, and Usenet. A new planned page (a FUT-… item of specs/) can start here.
+import { badge, btn, card, code, dialog, field, fields, input, list, note, toggle } from '../parts.mjs';
 import { movieBody } from './library.mjs';
-import activity from './activity.mjs';
 import system from './system.mjs';
 
 const crumbs = (...rest) => [['Dashboard', 'dashboard'], ...rest];
 const app = (title, nav, trail, body, rest = {}) => ({ title, nav, crumbs: crumbs(...trail), body, ...rest });
 const cancel = btn('Cancel', { v: 'outline' });
 const small = (label, name, off = false) => btn(label, { v: 'ghost', icon: name, only: true, size: 'sm', off });
-const row = (...parts) => `<div class="pl-row">${parts.join('')}</div>`;
-const lab = (text) => `<span class="pl-lab">${text}</span>`;
-const mono = (text) => `<span class="mono">${text}</span>`;
-
-/* ---------- Frames ---------- */
-const SET_TABS = [['General', 'set-general'], ['Updates', 'set-updates'], ['Metadata', 'set-metadata'], ['Torrents', 'set-torrents'], ['Indexers', 'set-indexers'], ['Scores', 'set-scores'], ['Subtitles', 'set-subtitles'], ['Imports', 'set-imports'], ['Libraries', 'set-libraries'], ['Playback', 'set-playback'], ['Encodes', 'set-encodes'], ['Viewing Sync', 'set-viewing-sync'], ['Watchlists', 'set-watchlists'], ['Requests', 'set-requests'], ['Notifications', 'set-notifications'], ['Authentication', 'set-authentication']];
-const settingsBar = toolbar('Search settings…', { count: 0, actions: [btn('Export', { v: 'outline', icon: 'download' }), btn('Import', { v: 'outline', icon: 'upload' }), btn('Reset All', { v: 'outline', icon: 'rotate-ccw' })], primary: btn('Save', { v: 'secondary', icon: 'check', off: true }) });
-const settingsFoot = `<p class="tiny">Saved values override ${code('config.toml')}. Fields with an ${badge('overridden', 'line')} badge differ from the file default — hover for the original or click the reset icon to revert. Changes apply immediately, no restart required.</p>`;
-const settings = (tab, title, cards) => app(title, 'set-general', [['System', 'users'], ['Settings']], [settingsBar, sideTabs(SET_TABS, tab, [...cards, settingsFoot], 'Settings')]);
-const T = (label, value = '', hint = '', ph = '') => field(label, input({ value, label, placeholder: ph }), hint);
-const S = (label, value, hint = '') => field(label, select(value, { label }), hint);
-
-const STATUS_TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Release Feeds', 'release-feeds'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports'], ['Recovery', 'recovery']];
-const status = (tab, body, over = '') => app('Status', 'storage', [['System', 'users'], ['Status']], sideTabs(STATUS_TABS, tab, body, 'Status'), { over });
-const sec = (title, body) => section(title, body).replace('<h2>', '<h2 class="is-small">');
 const tiny = (text) => `<p class="tiny">${text}</p>`;
 
-/* ---------- Discover ---------- */
 /* ---------- Mirror health ---------- */
 const MIRRORS = [['archive.example.org', true, true, true, 0], ['mirror-1.archive.example.org', false, true, true, 4], ['mirror-2.archive.example.org', false, true, false, 1]];
 const mirrorRow = ([host, active, on, builtIn, fails], i) => {
@@ -82,24 +64,8 @@ const usenet = () => searchDialog({
   foot: [`<p class="pl-nzb">${btn('Upload .nzb', { v: 'outline', icon: 'upload', off: true })}<span class="tiny">An .nzb file can be up to 5 MiB. Needs SABnzbd.</span></p>`],
 });
 
-/* ---------- Recovery ---------- */
-const step = ([title, cmd]) => `<li><div class="pl-step-h"><b>${title}</b>${small('Copy command', 'copy')}</div><pre>${cmd}</pre></li>`;
-const BACKUP = [['Stop the API', 'docker compose stop api'], ['Dump the database', 'docker compose exec -T db pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/miramedia.dump'], ['Copy the dump and write a checksum', 'docker compose cp db:/tmp/miramedia.dump ./backup/postgres/miramedia.dump\nsha256sum ./backup/postgres/miramedia.dump > ./backup/sha256sums'], ['Start the API', 'docker compose start api']];
-const RESTORE = [['Start an empty database', 'docker compose up -d db'], ['Restore the dump', 'docker compose cp ./backup/postgres/miramedia.dump db:/tmp/miramedia.dump\ndocker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /tmp/miramedia.dump'], ['Start the API. It migrates the schema.', 'docker compose up -d api']];
-const COMPONENTS = [['PostgreSQL dump', 'postgres/miramedia.dump', 'Required'], ['config.toml', 'config/config.toml', 'Required'], ['Media folders', '/data/shows, /data/movies', 'Not included'], ['Download resume data', 'data/torrents/.resume_data/', 'Optional'], ['Image cache', './images', 'Optional']];
-const recovery = () => status('Recovery', [
-  note('MiraMedia makes no backup. It gives you the commands and a report of your setup. Media files are not in the database dump.'),
-  card({ title: 'Recovery report', desc: 'No secrets. Keep it next to your backup.', action: `${btn('Copy', { v: 'outline', icon: 'copy', size: 'sm' })}${btn('Download', { v: 'outline', icon: 'download', size: 'sm' })}`, body: [
-    facts([['Version', '1.2.0'], ['Image', mono('ghcr.io/miramedia-app/miramedia:1.2.0')], ['Schema revision', mono('k9f0a1b2c3d4')], ['Restore needs', 'The same revision']]),
-    list({ label: 'Components', select: false, cols: [{ label: 'Component', w: 'minmax(0,2fr)', m: 'title' }, { label: 'Needed', w: '130px', m: 'status' }], rows: COMPONENTS.map(([name, path, need]) => ({ cells: [two(name, path), badge(need, need === 'Required' ? 'solid' : need === 'Optional' ? 'line' : 'danger')] })) }),
-  ] }),
-  card({ title: 'Back up', desc: 'Run these on the host that runs Docker Compose.', body: [`<ol class="pl-steps">${BACKUP.map(step).join('')}</ol>`] }),
-  card({ title: 'Restore', desc: 'Use a new, empty database volume.', body: [`<ol class="pl-steps" style="--from:4">${RESTORE.map(step).join('')}</ol>`, note('A restore stops when the dump has a newer revision than the image. MiraMedia does not downgrade. Test a restore on a disposable database before you need it.', { v: 'warn' })] }),
-]);
-
 export default {
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),
-  recovery,
 };

@@ -55,7 +55,7 @@ def test_detailed_health_db_connect_timeout_is_quiet(
         patch("miramedia.database.get_engine", return_value=request_engine),
         patch("miramedia.database.background_engine", None),
         patch("miramedia.database.export_pool_gauges"),
-        patch("miramedia.core.router._get_expected_alembic_head", return_value="abc"),
+        patch("miramedia.core.router.expected_alembic_head", return_value="abc"),
         patch("miramedia.metadata.cache.get_all_cache_stats", return_value={}),
     ):
         payload = asyncio.run(_detailed_health())
@@ -101,7 +101,7 @@ def healthy_engine(monkeypatch: pytest.MonkeyPatch) -> _CountingEngine:
     monkeypatch.setattr("miramedia.database.healthcheck_engine", engine)
     monkeypatch.setattr("miramedia.database.get_engine", lambda: None)
     monkeypatch.setattr("miramedia.database.background_engine", None)
-    monkeypatch.setattr(core_router, "_get_expected_alembic_head", lambda: "abc")
+    monkeypatch.setattr(core_router, "expected_alembic_head", lambda: "abc")
     # Isolate the shared result, so that it cannot leak into or out of a test.
     monkeypatch.setattr(core_router, "_health_result", None, raising=False)
     monkeypatch.setattr(core_router, "_health_lock", asyncio.Lock(), raising=False)

@@ -297,7 +297,7 @@ Five workflow files are in `.github/workflows/`.
 | Job | Steps |
 |---|---|
 | `backend` | `uv sync --frozen`, Ruff lint, Ruff format check, `ty`, `pytest` |
-| `postgres-integration` | `postgres:17-alpine` service, `uv sync --frozen`, migration head audit, `alembic upgrade head` on a clean database, head audit with `--verify-db`, both PostgreSQL suites |
+| `postgres-integration` | `postgres:17-alpine` service, `uv sync --frozen`, migration head audit, `alembic upgrade head` on a clean database, head audit with `--verify-db`, both PostgreSQL suites with the backup and restore test |
 | `frontend` | Frozen `pnpm` installation, screenshot check, Next build cache, `next typegen`, Vitest, lint, format check, `tsc`, `pnpm build` |
 
 The input `release_screenshots` is `false` by default. When it is `true`, the `frontend` job also installs Chromium, captures all screenshots from the build, and uploads them as the `docs-screenshots` artifact for 1 day.

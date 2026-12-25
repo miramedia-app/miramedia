@@ -34,7 +34,8 @@ change the password here, change it for the `db` service's
 </Callout>
 
 Database migrations run automatically on container startup — there is no
-manual migration step for the Docker deployment.
+manual migration step for the Docker deployment. To copy the database, see
+[Backup and Restore](/docs/advanced-features/backup-and-restore).
 
 The migration commands read the address from `DATABASE_URL` when that variable
 is set. The app itself always reads `[database]`. Both must name the same

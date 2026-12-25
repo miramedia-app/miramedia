@@ -258,6 +258,7 @@ export const scenes = [
   panel("release-feeds.png", "Release Feeds", "Public Domain Shorts Volume 4 720p", 1450, 860),
   panel("blocked-releases.png", "Blocked Releases", "Blocked by user", 1450, 374),
   panel("ignored-imports.png", "Ignored Imports", "Stop ignoring", 1450, 374),
+  panel("recovery.png", "Recovery", "auth.token_secret", 1450, 860),
 
   setting("general.png", "General", "General Settings", 656),
   setting("url-prefix.png", "General", "Frontend URL", 780, {

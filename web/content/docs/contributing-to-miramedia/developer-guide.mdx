@@ -284,7 +284,10 @@ Related targets:
   change to request/response shapes (and commit the changed files).
 - `make integration-test` — the PostgreSQL-backed suites, which `make test`
   deliberately does not collect. Needs `MIRAMEDIA_TEST_DATABASE_URL` pointing at
-  a disposable database.
+  a disposable database. The backup and restore test also needs
+  `MIRAMEDIA_TEST_PG_CONTAINER`, the name of the Docker container of that
+  database, because it runs `pg_dump` and `pg_restore` there. Without the name it
+  is skipped.
 - `make frontend-e2e` — the Playwright browser smoke suite. Install Chromium
   once with `cd web && pnpm exec playwright install --with-deps chromium`.
 - `make frontend-smoke-real` — one real browser workflow against FastAPI serving

@@ -232,6 +232,18 @@ The route returns `EncodeService.status()`: the enabled and paused flags, the ti
 |---|---|
 | REQ-SYS-050 | The route must return the encode queue snapshot and must not add its own encode rules. |
 
+### Back up and restore
+
+MiraMedia makes no backup. The guide `web/content/docs/advanced-features/backup-and-restore.mdx` and the tab Recovery give the operator the commands: stop the app, write a database file with `pg_dump`, copy the configuration, write checksums, and restore into an empty database with `pg_restore --single-transaction`. The report (`miramedia/diagnostics/recovery.py`) lists the parts of a backup with their paths, the version, the database revision, and the names of the secrets in use.
+
+| ID | Requirement |
+|---|---|
+| REQ-SYS-128 | The recovery report must contain the names of the secrets in use and no secret value. |
+| REQ-SYS-129 | The recovery report must mark each part as `required` (database, configuration), `own_backup` (each library folder), or `optional` (unfinished downloads, pictures). |
+| REQ-SYS-130 | A restore over existing tables must stop and change nothing. |
+| REQ-SYS-131 | An app that is older than the database must stop at the start and must not change the database. An app that is newer must migrate the database. |
+| REQ-SYS-132 | The commands of the tab Recovery and of the guide must be the same. A test compares them. `tests/integration/test_recovery_roundtrip.py` runs the PostgreSQL commands against a disposable database. |
+
 ### Manage blocked releases and ignored imports
 
 Three tabs of the Status page use routes of other domains.
@@ -387,6 +399,7 @@ The route returns the 10 statements with the highest mean time from `pg_stat_sta
 | GET | `/api/v1/diagnostics/scheduler` | superuser | Scheduled tasks, queues, and worker health |
 | GET | `/api/v1/diagnostics/notifications` | superuser | Delivery state of the external providers |
 | GET | `/api/v1/diagnostics/encode` | superuser | Encode queue snapshot |
+| GET | `/api/v1/diagnostics/recovery` | superuser | Parts of a backup, versions, and the names of the secrets in use |
 | GET | `/api/v1/ops/summary` | superuser | Slow statements and pool status |
 | GET | `/api/v1/system/logs` | superuser | Log list. Parameters: `offset`, `limit`, `level`, `module`, `search`, `start`, `end`. |
 | DELETE | `/api/v1/system/logs` | superuser | Delete all log rows. Returns 204. |
@@ -455,6 +468,7 @@ Route: `/dashboard/system/status` (`web/src/app/(dashboard)/dashboard/system/sta
 | Release Feeds | `feeds` | On open |
 | Blocked Releases | `blocked` | On open and after an action |
 | Ignored Imports | `ignored` | On open and after an action |
+| Recovery | `recovery` | On open |
 
 - A tab reads its data only while it is active.
 - The Storage tab has volume cards, library badges, state cards that act as filters, a search, and a file list. The URL keeps the search, the filters, the page, and the open file.
@@ -512,6 +526,7 @@ See [security](../security.md) for headers, sessions, and secrets.
 | Topic | Files |
 |---|---|
 | Diagnostics routes and collectors | `tests/test_diagnostics_api.py`, `tests/test_diagnostics_collectors.py` |
+| Backup and restore on PostgreSQL | `tests/integration/test_recovery_roundtrip.py` |
 | Notification delivery report | `tests/test_notification_delivery_diagnostics.py`, `web/src/app/(dashboard)/dashboard/system/status/notifications-panel.test.tsx` |
 | Worker health | `tests/integration/test_scheduler_worker_health.py` |
 | Storage states, probes, and service | `tests/test_storage_health_states.py`, `tests/test_storage_health_probe.py`, `tests/test_storage_health_repository.py`, `tests/test_storage_health_service.py`, `tests/test_storage_health_characterization.py` |
@@ -552,10 +567,7 @@ Not verified:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-SYS-04 | Document and test disaster recovery: stop, dump, and restore into empty volumes. Add a recovery report without secrets and with the command text. A restore must stop when the database revision does not match the application. Media files are not part of the backup. A settings export is not a backup. | Candidate | Design 321 (local plan), plan 366 |
 
 Open questions:
 
-- Does disaster recovery need a built-in command, or are documented commands enough?
-- Must the guide cover volume snapshots?
 - Does the storage search need a cost limit for very large libraries?

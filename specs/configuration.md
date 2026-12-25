@@ -1022,7 +1022,7 @@ Column "Example" shows whether the variable is in `.env.example`.
 | `NEXT_PUBLIC_BASE_PATH`, `NEXT_PUBLIC_VERSION` | calculated | The frontend build sets them. Do not set them. | No |
 | `NEXT_PUBLIC_OPENAPI_URL` | not set | OpenAPI file for the API reference page. | No |
 
-Test and tool variables: `MIRAMEDIA_TEST_DATABASE_URL`, `MIRAMEDIA_INTEGRATION_ALLOW_ANY_DATABASE`, `MIRAMEDIA_SMOKE_DATABASE_URL`, `SMOKE_PORT` (43219), `SMOKE_CREDS_FILE`, `PLAYWRIGHT_PORT` (43117), `CI`, `MEASURE_254`, `GITHUB_TOKEN`, `XVFB_SOCKET_DIR`, and `XVFB_READY_TIMEOUT_S` (10). See [quality and release](quality-and-release.md).
+Test and tool variables: `MIRAMEDIA_TEST_DATABASE_URL`, `MIRAMEDIA_TEST_PG_CONTAINER`, `MIRAMEDIA_INTEGRATION_ALLOW_ANY_DATABASE`, `MIRAMEDIA_SMOKE_DATABASE_URL`, `SMOKE_PORT` (43219), `SMOKE_CREDS_FILE`, `PLAYWRIGHT_PORT` (43117), `CI`, `MEASURE_254`, `GITHUB_TOKEN`, `XVFB_SOCKET_DIR`, and `XVFB_READY_TIMEOUT_S` (10). See [quality and release](quality-and-release.md).
 
 `.env.example` also shows the override variables `MIRAMEDIA_DATABASE__HOST`, `MIRAMEDIA_MISC__DEVELOPMENT`, and `MIRAMEDIA_MISC__CORS_URLS` as examples of the nested form.
 
@@ -1288,7 +1288,6 @@ See [security](security.md).
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-CFG-11 | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | Plan 366 (local plan) |
 
 ### Open questions
 

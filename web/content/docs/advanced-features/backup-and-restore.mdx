@@ -1,0 +1,151 @@
+---
+title: Backup and Restore
+description: "Copy the database and the configuration of MiraMedia, and restore them on the same or on a new server."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+MiraMedia makes no backup itself. This guide has the commands for the Docker
+Compose installation. **System → Status → Recovery** has the same commands and a
+report of the folders and settings of your server.
+
+![Recovery report with the version, the database revision, and the parts of a backup](../../screenshots/recovery.png)
+
+## What to copy
+
+| Part | Where | Necessary |
+|---|---|---|
+| Database | PostgreSQL, service `db` | Yes. It has your library, users, requests, playback positions, indexers, and the settings that you changed in the app |
+| Configuration | `./config/config.toml` | Yes. It has the token secret and the address of the database |
+| Compose file, and `.env` if you use one | Next to each other | Yes, for a new server |
+| Shows and movies | `./data/shows`, `./data/movies`, and the folders of your other libraries | Yes, but with your own backup tool. They are not in the database file |
+| Downloads that are not finished | `./data/torrents` | No. MiraMedia can download them again |
+| Pictures | `./images` | No. MiraMedia downloads them again |
+
+<Callout type="warn">
+
+The database file and `config.toml` contain secrets, for example password hashes
+and the API keys of your indexers. Keep the backup in a place that only you can
+read.
+
+</Callout>
+
+**Export** in **System → Settings** is not a backup. It contains only the
+settings that you changed, and no library and no users.
+
+An external download client, such as qBittorrent, has its own data. Make a backup
+of it with its own instructions.
+
+## Back up
+
+Run these commands in the folder with your `docker-compose.yaml` file.
+
+1. Stop MiraMedia. The database continues. If you use the separate scheduler
+   service, stop `miramedia-scheduler` too.
+
+   ```bash
+   docker compose stop api
+   ```
+
+2. Write the database to a file:
+
+   ```bash
+   mkdir -p backup
+   docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backup/miramedia.dump
+   ```
+
+3. Copy the configuration and the Compose file. Copy your `.env` file too, if you
+   have one.
+
+   ```bash
+   cp -R config docker-compose.yaml backup/
+   ```
+
+4. Write the checksums. They show later if a file of the backup changed:
+
+   ```bash
+   (cd backup && sha256sum miramedia.dump config/config.toml > sha256sums)
+   ```
+
+5. Start MiraMedia:
+
+   ```bash
+   docker compose start api
+   ```
+
+6. In **System → Status → Recovery**, select **Download** and keep the report
+   together with the backup. It tells you which version made the backup. The
+   report has the names of the secrets that you use, but not their values.
+
+Move the `backup` folder to another disk or another computer.
+
+## Restore
+
+Use the same version of MiraMedia as the backup, or a newer one. For an exact
+version, replace `latest` in `docker-compose.yaml` with the version of the report,
+for example `ghcr.io/miramedia-app/miramedia:1.2.0`.
+
+On a new server, first [install Docker](/docs/installation/docker), copy the
+`backup` folder, `docker-compose.yaml`, and `.env`, and put your shows and movies
+back in the same folders.
+
+1. Examine the files of the backup:
+
+   ```bash
+   (cd backup && sha256sum -c sha256sums)
+   ```
+
+2. Stop everything, and keep the old database folder. On a new server, skip this
+   step.
+
+   ```bash
+   docker compose down
+   mv postgres postgres-old
+   ```
+
+3. Start an empty database:
+
+   ```bash
+   docker compose up -d --wait db
+   ```
+
+4. Restore the database. Do this before the first start of MiraMedia, because the
+   database must be empty. A restore over existing tables stops and changes
+   nothing.
+
+   ```bash
+   docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --single-transaction' < backup/miramedia.dump
+   ```
+
+5. Put the configuration back and start MiraMedia:
+
+   ```bash
+   cp -R backup/config .
+   docker compose up -d
+   ```
+
+6. Log in and examine your library. Open **System → Status → Storage** and look
+   for files that are missing. When the folders have new paths, change them in
+   **System → Settings** first.
+
+When everything works, you can delete `postgres-old`.
+
+## When the versions do not match
+
+- **The backup is older than the app.** MiraMedia updates the database at the
+  start. You have to do nothing.
+- **The backup is newer than the app.** MiraMedia does not start, and the log
+  shows "Can't locate revision". The database does not change. Use a newer
+  version of MiraMedia. There is no way to change a database back to an older
+  version.
+
+## After a restore
+
+- With the same `token_secret` in `config.toml`, the sessions from the time of the
+  backup continue. With a new secret, everyone must log in again.
+- Passwords, API tokens, calendar links, and two-factor authentication work as at
+  the time of the backup.
+- Titles and files that came after the backup are not in the database. Use
+  [Imports](/docs/user-guide/importing-media) to scan the folders again.
+
+Try a restore one time on another computer before you need it.

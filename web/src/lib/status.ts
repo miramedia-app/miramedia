@@ -77,6 +77,7 @@ export const STATUS_TABS = [
   "ignored",
   "encode",
   "feeds",
+  "recovery",
 ] as const;
 export type StatusTab = (typeof STATUS_TABS)[number];
 

@@ -22,11 +22,13 @@ from miramedia.diagnostics.notifications import (
     background_session_factory,
     get_notification_delivery_diagnostics,
 )
+from miramedia.diagnostics.recovery import get_recovery_report
 from miramedia.diagnostics.scheduler import get_scheduler_diagnostics
 from miramedia.diagnostics.schemas import (
     DiagnosticsDatabase,
     DiagnosticsNotificationDelivery,
     DiagnosticsScheduler,
+    RecoveryReport,
 )
 from miramedia.encode.schemas import EncodeStatus
 from miramedia.encode.service import EncodeService
@@ -149,6 +151,13 @@ async def get_diagnostics_notifications(
     factory: Annotated[SessionFactory | None, Depends(background_session_factory)],
 ) -> DiagnosticsNotificationDelivery:
     return await get_notification_delivery_diagnostics(factory)
+
+
+@router.get("/recovery", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_OPS_READ)
+async def get_diagnostics_recovery(db: DbSessionDependency) -> RecoveryReport:
+    """What a backup needs, and which versions fit together. It makes no backup."""
+    return await get_recovery_report(db)
 
 
 @router.get("/encode", status_code=status.HTTP_200_OK)
