@@ -79,7 +79,10 @@ imports fall back to copying and may fail on disk space.
 - `download_specials` — include Season 0 specials in automatic downloads.
   Default `false`. While off, specials are surfaced as **skipped** and left
   out of the sweep; you can still download them by hand.
-- `quality_upgrades` — opt-in movie quality-upgrade sweep. Default `false`.
+- `quality_upgrades` — opt-in quality upgrades of movies. Default `false`.
+- `episode_quality_upgrades` — opt-in quality upgrades of episodes. Default `false`.
+- `quality_upgrades_codec_hdr` — opt-in: at the same resolution, also upgrade HDR and
+  codec. Default `false`.
   When on, upgrades **keep** existing library files. See
   [Quality upgrades](/docs/configuration/quality-upgrades).
 - `release_feeds_enabled` — read the newest releases of the indexers and compare

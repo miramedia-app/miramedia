@@ -18,6 +18,7 @@ export interface PublicMovie {
   continuous_download: boolean | null;
   quality_upgrades: boolean | null;
   upgrade_until_quality: string | null;
+  quality_upgrade_checked_at: string | null;
   skipped: boolean;
   prune_exempt: boolean;
   library: string;

@@ -1,103 +1,90 @@
 ---
 title: Quality upgrades
-description: "Opt-in movie quality upgrades: eligibility, retain-all, cutoff precedence, and how to turn them off."
+description: "Let MiraMedia replace a poor copy: movies, episodes, the cutoff, codec and HDR, and how to turn it off."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Movie quality upgrades are an **opt-in pilot**. When they are off (the
-default), auto-download stops once any on-disk movie file exists. When they
-are on, the continuous-download sweep may grab a **strictly better
-resolution** for a movie you already have.
+A quality upgrade downloads a **better** release of a movie or an episode that
+you already have. Upgrades are **off by default**. When they are off, the
+automatic download stops when a file exists.
 
-This is movies only. Turn it on in **System → Settings → Torrents →
-Movie quality upgrades**, or set it in `config.toml` (or
-`MIRAMEDIA_MISC__QUALITY_UPGRADES`). File edits need a restart.
+Turn them on in **System → Settings → Torrents**, or in `config.toml`. An edit
+of the file needs a restart.
 
-## Defaults
+## Settings
 
-| Key                       | Default | Purpose |
-| ------------------------- | ------- | ------- |
-| `misc.quality_upgrades`   | `false` | Master switch for the upgrade sweep |
-| `misc.upgrade_until_quality` | unset | Optional global cutoff (indexer quality option **name**) |
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `misc.quality_upgrades` | `false` | Upgrade movies |
+| `misc.episode_quality_upgrades` | `false` | Upgrade episodes |
+| `misc.quality_upgrades_codec_hdr` | `false` | At the same resolution, also prefer HDR, and then H.265 or AV1 |
+| `misc.upgrade_until_quality` | not set | The quality at which upgrades stop: the **name** of an indexer quality option |
 
-When the cutoff name is unset, the sweep uses the **first enabled** entry in
-`[[indexers.quality_options]]` (the shipped list starts at `4K (UHD)`). If
-none of those names map to a resolution bucket, the cutoff is 1080p.
+Without a cutoff name, MiraMedia uses the first enabled entry in
+`[[indexers.quality_options]]`. The list starts at `4K (UHD)`.
 
-## Prerequisites
+Each movie and each show can have its own rule. Open the title, then
+**Settings → Quality Upgrades** and **Upgrade Until**. The rule of the title
+wins over the global switch: **On** upgrades the title also when the global
+switch is off, and **Off** protects it when the switch is on.
 
-- `misc.continuous_download` must not be disabled for that movie (the
-  upgrade path is the same auto-download sweep).
-- Indexers and a download client must already work for ordinary grabs.
-- The movie must already have an on-disk file. Unknown on-disk quality skips
-  the upgrade rather than guessing.
+## What must be true
 
-## Eligibility and cutoff
+- **Continuous Download** is on for the title. The same scheduled job does both.
+- The title has an imported file with a known resolution.
+- The best file is below the cutoff.
+- No download of the title runs. For a show, this means no download of any of
+  its episodes.
+- MiraMedia made no upgrade search for the title in the last 24 hours. When you
+  change the rule of a title, the next run searches again.
 
-The sweep only searches when **all** of these hold:
+## Which release is better
 
-1. Quality upgrades are effective for that movie.
-2. The movie is already downloaded.
-3. It has no in-flight torrent (`torrent_id` on a file row).
-4. The best **known** on-disk resolution is below the cutoff.
+1. **Resolution:** UHD, then 1080p, then 720p, then SD. A release above the
+   cutoff is never an upgrade.
+2. With **Upgrade codec and HDR** on, at the same resolution: HDR (also Dolby
+   Vision and HLG) is better than SDR.
+3. Then H.265 or AV1 is better than H.264.
 
-A candidate is kept only when it is a **strict resolution improvement** at or
-below the cutoff: UHD &gt; 1080p &gt; 720p &gt; SD. Equal quality, a
-downgrade, a quality above the cutoff, or `unknown` on either side is
-rejected.
+A release with an unknown resolution is never an upgrade. MiraMedia reads the
+codec and HDR of a release from its title. For your files, it uses the values
+that it measured. It does not judge a file that it did not measure yet.
 
-**Override precedence**
+For episodes, MiraMedia accepts only a release of **one** episode. A season pack
+can hold a better copy of some episodes and a poorer copy of others. Specials
+(Season 0) get no upgrades.
 
-- Per-movie `quality_upgrades`: `null` inherits the global flag; explicit
-  `false` wins over a global `true`; explicit `true` enables the movie even
-  when the global flag is off. Set it on the movie page: **Settings → Quality
-  Upgrades** and **Upgrade Until**.
-- Cutoff name: per-movie `upgrade_until_quality` wins over
-  `misc.upgrade_until_quality`, which wins over the first enabled quality
-  option.
+## The old file stays
 
-Preferred-quality scoring on the movie page is a separate whitelist. It does
-not replace the upgrade cutoff.
-
-## Safety boundary: retain-all
-
-Upgrades **keep** the existing library files. The new grab is imported as an
-additional quality/variant; the previous copy is not deleted. Ordinary
-`cleanup_after_import` still removes the **finished torrent** from the
-client after import — that is not the previous library file.
+An upgrade keeps the old file. The new file is an additional copy, and the
+player selects the best one. A codec or HDR upgrade has the same resolution, so
+the new file name gets a variant, for example `hdr-h265`.
 
 <Callout type="info">
 
-Disk use grows with each retained quality. Turn the pilot off if you do not
-want extra copies.
+Each upgrade needs more disk space. Turn upgrades off if you do not want extra copies.
 
 </Callout>
 
-## Observability
+## See what happens
 
-There is no quality-upgrade page. Watch:
+- The notification `Quality upgrade started` comes when a download starts.
+- **System → Logs** shows the lines that start with `Quality upgrade:`.
+- **System → Status → Scheduled Tasks** shows the automatic download job.
 
-- **System → Logs** — lines prefixed `Quality upgrade:`
-  (`eligible`, `started`, `skip_satisfied`, `skip_unknown_best`,
-  `skip_no_candidates`, `skip_rejected`).
-- Notifications — `Quality upgrade started` when a grab begins (if
-  notification providers are configured).
-- **System → Status → Scheduled Tasks** — the movie auto-download cron
-  (same job as missing-movie grabs).
+![Expanded log entry showing that no better release of The Great Train Robbery was found](../../screenshots/quality-upgrades.png)
 
-![Expanded log entry showing why The Great Train Robbery did not get a quality upgrade](../../screenshots/quality-upgrades.png)
+## Turn it off
 
-## Disable / rollback
-
-Turn off **Movie quality upgrades** in the settings, or set
-`quality_upgrades = false` and restart (or apply the equivalent env override).
-A movie with its own **On** value stays on until you change it. In-flight torrents finish as usual; already-imported extra
-qualities stay on disk. The next sweep will not search for further
-upgrades.
+Turn off the switches in the settings, or set the keys to `false` and restart. A
+title with its own **On** value stays on until you change it. Downloads that run
+continue to the end, and all files stay on the disk.
 
 ```toml title="config.toml"
 [misc]
 quality_upgrades = false
+episode_quality_upgrades = false
+quality_upgrades_codec_hdr = false
 # upgrade_until_quality = "1080p (Full HD)"
 ```

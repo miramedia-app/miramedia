@@ -81,10 +81,15 @@ from miramedia.metadata.backends.generic import AbstractMetadataProvider
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.movies.schemas import Movie, MovieId
 from miramedia.notifications.service import NotificationService
-from miramedia.shows.schemas import Show, ShowId
+from miramedia.quality_upgrades import (
+    Grade,
+    UpgradeRule,
+    checked_recently,
+    upgrade_rule,
+)
+from miramedia.shows.schemas import EpisodeFile, Show, ShowId
 from miramedia.torrents.schemas import (
     MediaType,
-    Quality,
     Torrent,
     TorrentId,
     TorrentStatus,
@@ -408,6 +413,20 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
     ) -> TMedia:
         media, _ = await self._update_media_attributes(
             media_id=self._media_id(media), continuous_download=continuous_download
+        )
+        return media
+
+    async def set_quality_upgrades(
+        self,
+        media: TMedia,
+        *,
+        quality_upgrades: bool | None,
+        upgrade_until_quality: str | None,
+    ) -> TMedia:
+        media, _ = await self._update_media_attributes(
+            media_id=self._media_id(media),
+            quality_upgrades=quality_upgrades,
+            upgrade_until_quality=upgrade_until_quality,
         )
         return media
 
@@ -1369,6 +1388,12 @@ async def _auto_download_for_show_impl(
 
     today = now_utc.astimezone(configured_timezone()).date()
     missing_by_season: dict[int, list[int]] = {}
+    config = MiraMediaConfig()
+    rule = upgrade_rule(show, config, enabled=config.misc.episode_quality_upgrades)
+    if checked_recently(show):
+        rule = None
+    # The episodes that can get a better file, with the grade of the best file.
+    upgrades: dict[int, dict[int, tuple[Grade, list[EpisodeFile]]]] = {}
     first_regular_season = min(
         (
             int(season.number)
@@ -1441,9 +1466,22 @@ async def _auto_download_for_show_impl(
                     missing_by_season.setdefault(season.number, []).append(
                         episode.number
                     )
+                elif rule is not None and season.number > 0:
+                    # The title of a special seldom has its episode number.
+                    files = episode.episode_files
+                    best = rule.best(
+                        f for f in files if f.import_status == ImportOutcome.imported
+                    )
+                    if best is not None and not rule.satisfied(best):
+                        upgrades.setdefault(season.number, {})[episode.number] = (
+                            best,
+                            files,
+                        )
 
     if not missing_by_season:
         log.debug("Auto-download: no missing episodes for %s", show.name)
+        if rule is not None and upgrades:
+            await _upgrade_episodes(show, rule, upgrades, max_downloads)
         return
 
     log.info(
@@ -1560,6 +1598,9 @@ async def _auto_download_for_show_impl(
                     ep_number,
                 )
 
+    if rule is not None and upgrades and downloads_started < max_downloads:
+        await _upgrade_episodes(show, rule, upgrades, max_downloads - downloads_started)
+
     try:
         if downloads_started > 0:
             if show.auto_download_backoff_until is not None:
@@ -1581,6 +1622,73 @@ async def _auto_download_for_show_impl(
             )
     except Exception:
         log.exception("Auto-download: failed to update backoff state for %s", show.name)
+
+
+async def _upgrade_episodes(
+    show: Show,
+    rule: UpgradeRule,
+    upgrades: dict[int, dict[int, tuple[Grade, list[EpisodeFile]]]],
+    max_downloads: int,
+) -> None:
+    """Search each season one time, and start a better release of its episodes.
+
+    A pack is no upgrade: it can contain episodes that need no better file.
+    """
+    from miramedia.background_services import bg_show_service
+
+    async with bg_show_service() as svc:
+        await svc.show_repository.stamp_quality_upgrade_check(show.id)
+
+    started = 0
+    for season_number, episodes in sorted(upgrades.items()):
+        if started >= max_downloads:
+            break
+        try:
+            async with bg_show_service() as svc:
+                results = await svc.get_all_available_torrents_for_a_season(
+                    season_number=season_number, show_id=show.id
+                )
+                results = await svc.torrent_service.filter_deny_listed(results)
+                for number, (best, files) in sorted(episodes.items()):
+                    if started >= max_downloads:
+                        break
+                    better = rule.better(
+                        (
+                            r
+                            for r in results
+                            if r.season == [season_number] and r.episode == [number]
+                        ),
+                        best,
+                        files,
+                    )
+                    if not better:
+                        continue
+                    label = f"S{season_number:02d}E{number:02d}"
+                    picked = await svc._auto_download_first_valid(
+                        results=better,
+                        show=show,
+                        label=label,
+                        variant=lambda release, files=files: rule.variant(
+                            release, files
+                        ),
+                    )
+                    if picked is None:
+                        continue
+                    started += 1
+                    if svc.notification_service:
+                        await (
+                            svc.notification_service.send_notification_to_all_providers(
+                                title="Quality upgrade started",
+                                message=(
+                                    f"Upgrading {show.name} ({show.year}) {label}: "
+                                    f"{picked.title}"
+                                ),
+                            )
+                        )
+        except Exception:
+            log.exception(
+                "Quality upgrade: failed for %s S%02d", show.name, season_number
+            )
 
 
 async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> None:
@@ -1616,20 +1724,9 @@ async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> Non
             return
 
         config = MiraMediaConfig()
-        from miramedia.movies.quality_upgrades import (
-            best_on_disk_library_quality,
-            effective_quality_upgrades,
-            filter_upgrade_candidates,
-            library_satisfied_for_cutoff,
-            resolve_upgrade_cutoff_quality,
-        )
-
-        upgrades_effective = effective_quality_upgrades(
-            global_enabled=config.misc.quality_upgrades,
-            movie_override=fresh.quality_upgrades,
-        )
+        rule = upgrade_rule(fresh, config, enabled=config.misc.quality_upgrades)
         downloaded = await svc.is_movie_downloaded(movie=fresh)
-        if downloaded and not upgrades_effective:
+        if downloaded and (rule is None or checked_recently(fresh)):
             return
 
         movie_files = await svc.movie_repository.get_movie_files_by_movie_id(
@@ -1647,84 +1744,44 @@ async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> Non
             )
             return
 
-        upgrade_mode = downloaded and upgrades_effective
-        best_library: Quality | None = None
-        cutoff: Quality | None = None
-        if upgrade_mode:
-            on_disk_qualities = await svc.get_on_disk_movie_file_qualities(movie=fresh)
-            best_library = best_on_disk_library_quality(on_disk_qualities)
-            if best_library is None:
-                log.info(
-                    "Quality upgrade: skip_unknown_best movie_id=%s name=%s",
-                    fresh.id,
+        best: Grade | None = None
+        if downloaded and rule is not None:
+            best = rule.best(await svc.get_on_disk_movie_files(movie=fresh))
+            if best is None or rule.satisfied(best):
+                log.debug(
+                    "Quality upgrade: nothing to do for %s (best=%s cutoff=%s)",
                     fresh.name,
+                    best,
+                    rule.cutoff.name,
                 )
                 return
-            cutoff = resolve_upgrade_cutoff_quality(
-                movie_cutoff_name=fresh.upgrade_until_quality,
-                global_cutoff_name=config.misc.upgrade_until_quality,
-                quality_options=config.indexers.quality_options,
-            )
-            if library_satisfied_for_cutoff(best_library=best_library, cutoff=cutoff):
-                log.info(
-                    "Quality upgrade: skip_satisfied movie_id=%s name=%s best=%s cutoff=%s",
-                    fresh.id,
-                    fresh.name,
-                    best_library.name,
-                    cutoff.name,
-                )
-                return
+            await svc.movie_repository.stamp_quality_upgrade_check(fresh.id)
 
         await release_session_before_external_io(svc.movie_repository.db)
 
         raw_results = await svc.get_all_available_torrents_for_movie(movie=fresh)
         results = await svc.torrent_service.filter_deny_listed(raw_results)
-        # A missing or renamed path can leave a file row behind. Auto-download
-        # uses the empty variant, and _link_movie rejects an occupied pair.
-        occupied = {mf.quality for mf in movie_files if mf.variant == ""}
-        if occupied and results:
-            results = [r for r in results if r.quality not in occupied]
+        if best is not None and rule is not None:
+            results = rule.better(results, best, movie_files)
             if not results:
+                log.info(
+                    "Quality upgrade: no better release of %s in %d result(s)",
+                    fresh.name,
+                    len(raw_results),
+                )
+                return
+        else:
+            # A missing or renamed path can leave a file row behind. Auto-download
+            # uses the empty variant, and _link_movie rejects an occupied pair.
+            occupied = {mf.quality for mf in movie_files if mf.variant == ""}
+            free = [r for r in results if r.quality not in occupied]
+            if results and not free:
                 log.info(
                     "Auto-download: all eligible qualities already linked for movie id=%s",
                     fresh.id,
                 )
                 return
-        if upgrade_mode:
-            if best_library is None or cutoff is None:
-                return
-            results = filter_upgrade_candidates(
-                results,
-                best_library=best_library,
-                cutoff=cutoff,
-            )
-            if not results:
-                if raw_results:
-                    log.info(
-                        "Quality upgrade: skip_no_candidates movie_id=%s name=%s best=%s cutoff=%s raw_count=%d",
-                        fresh.id,
-                        fresh.name,
-                        best_library.name,
-                        cutoff.name,
-                        len(raw_results),
-                    )
-                else:
-                    log.debug(
-                        "Quality upgrade: no indexer results movie_id=%s name=%s",
-                        fresh.id,
-                        fresh.name,
-                    )
-                return
-            log.info(
-                "Quality upgrade: eligible movie_id=%s name=%s best=%s cutoff=%s candidate_count=%d top_quality=%s top_title=%s",
-                fresh.id,
-                fresh.name,
-                best_library.name,
-                cutoff.name,
-                len(results),
-                results[0].quality.name,
-                results[0].title,
-            )
+            results = free
         if not results:
             if raw_results:
                 until = now_utc + timedelta(hours=_auto_download_backoff_hours())
@@ -1742,46 +1799,22 @@ async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> Non
         if fresh.auto_download_backoff_until is not None:
             await svc.movie_repository.set_auto_download_backoff(fresh.id, None)
 
-        picked = await svc._try_download_first_valid(results=results, movie=fresh)
+        upgrade = best is not None and rule is not None
+        picked = await svc._try_download_first_valid(
+            results=results,
+            movie=fresh,
+            variant=(lambda release: rule.variant(release, movie_files))
+            if best is not None and rule is not None
+            else None,
+        )
         if picked is None:
-            if upgrade_mode:
-                log.info(
-                    "Quality upgrade: skip_rejected movie_id=%s name=%s best=%s cutoff=%s",
-                    fresh.id,
-                    fresh.name,
-                    best_library.name if best_library is not None else "unknown",
-                    cutoff.name if cutoff is not None else "unknown",
-                )
-            else:
-                log.info(
-                    "Auto-download: no usable candidates for %s after deny-list/no-video filtering",
-                    fresh.name,
-                )
+            log.info("Auto-download: no usable release of %s", fresh.name)
             return
-
-        if upgrade_mode:
-            log.info(
-                "Quality upgrade: started movie_id=%s name=%s best=%s cutoff=%s candidate_quality=%s title=%s",
-                fresh.id,
-                fresh.name,
-                best_library.name if best_library is not None else "unknown",
-                cutoff.name if cutoff is not None else "unknown",
-                picked.quality.name,
-                picked.title,
-            )
-
         if svc.notification_service:
-            if upgrade_mode:
-                await svc.notification_service.send_notification_to_all_providers(
-                    title="Quality upgrade started",
-                    message=(
-                        f"Upgrading {fresh.name} ({fresh.year}) from "
-                        f"{best_library.name if best_library is not None else 'unknown'}: "
-                        f"{picked.title}"
-                    ),
-                )
-            else:
-                await svc.notification_service.send_notification_to_all_providers(
-                    title="Auto-download started",
-                    message=f"Downloading {fresh.name} ({fresh.year}): {picked.title}",
-                )
+            await svc.notification_service.send_notification_to_all_providers(
+                title="Quality upgrade started" if upgrade else "Auto-download started",
+                message=(
+                    f"{'Upgrading' if upgrade else 'Downloading'} "
+                    f"{fresh.name} ({fresh.year}): {picked.title}"
+                ),
+            )

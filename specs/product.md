@@ -83,7 +83,7 @@ Default state values:
 | Downloads | Torrent and Usenet downloads with progress | Native torrent client | qBittorrent, Transmission, SABnzbd | On | [downloads](domains/downloads.md) |
 | Automatic download | Missing items download on a schedule | Search each hour by default | Uses the configured indexers | On | [downloads](domains/downloads.md) |
 | Release screening | Checks for fake and harmful releases | File-list and name checks, blocks by info-hash | None | On | [downloads](domains/downloads.md) |
-| Quality upgrades | A better resolution for a movie that has a file | `miramedia/movies/quality_upgrades.py` | None | Off, pilot, movies only | [downloads](domains/downloads.md) |
+| Quality upgrades | A better file for a movie or an episode that has a file | `miramedia/quality_upgrades.py` | None | Off | [downloads](domains/downloads.md) |
 | Release feeds | A record of new releases that fit the library, and an optional early search | `miramedia/feeds/` | Prowlarr, Jackett, Torznab, or one of five native sites | Off | [feeds](domains/feeds.md) |
 | Import | Finished files appear in the library with correct names | Hard link or copy, archive extraction | None | On, sweep each 5 minutes | [imports](domains/imports.md) |
 | Library scan | Existing files join the library | Disk scan with match confidence | None | On demand. Automatic scan is off. | [imports](domains/imports.md) |
@@ -291,7 +291,7 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 
 | ID | Requirement | Evidence |
 |---|---|---|
-| REQ-PROD-060 | A quality upgrade must keep the old file. This is true with the default file name template. A template without `{suffix}` or `{quality}` can give both files the same name, and the import then replaces the old file. See [Product gaps](#product-gaps). | `miramedia/movies/quality_upgrades.py`, `web/content/docs/configuration/quality-upgrades.mdx` |
+| REQ-PROD-060 | A quality upgrade must keep the old file. This is true with the default file name template. A template without `{suffix}` or `{quality}` can give both files the same name, and the import then replaces the old file. See [Product gaps](#product-gaps). | `miramedia/quality_upgrades.py`, `web/content/docs/configuration/quality-upgrades.mdx` |
 | REQ-PROD-061 | **Keep forever** on a title must protect its files from prune. | `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx`, [prune](domains/prune.md) |
 
 ### Do not guess
@@ -330,7 +330,7 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 |---|---|---|
 | REQ-PROD-100 | The default test suite must run without a database. A separate CI job must test against PostgreSQL. | `CLAUDE.md`, `.github/workflows/gates.yml` |
 | REQ-PROD-101 | Each new feature must have a guide in the same change. | `CLAUDE.md`, `CONTRIBUTING.md` |
-| REQ-PROD-102 | Each application page must have a documentation screenshot scene. The three redirect pages and the docs pages are exceptions. | `web/scripts/screenshots/coverage.mjs`, `.github/workflows/gates.yml` |
+| REQ-PROD-102 | Each application page must have a documentation screenshot scene. The four redirect pages and the docs pages are exceptions. | `web/scripts/screenshots/coverage.mjs`, `.github/workflows/gates.yml` |
 | REQ-PROD-103 | `pyproject.toml` must be the only source of the version. All copies must match it. | `tests/test_version.py`, `miramedia/version.py` |
 | REQ-PROD-104 | The API client of the frontend must be generated from the OpenAPI file. Event streams, the log export, web vitals, and the video player call the API without this client. | `Makefile`, `web/public/openapi.json` |
 | REQ-PROD-105 | The UI must work on phones. Touch targets must be at least 44 px, and pages must not scroll sideways. Some small controls are below 44 px. See [Product gaps](#product-gaps). | `web/AGENTS.md`, `web/src/components/nav/mobile-tab-bar.tsx` |
@@ -341,8 +341,6 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 |---|---|---|
 | No self-update | MiraMedia reports a new release. The operator updates the containers on the host. | `web/content/docs/configuration/updates.mdx` |
 | No write to Jellyfin | Viewing sync reads Jellyfin only, and it creates no users. By default, it also changes nothing in MiraMedia. | `miramedia/viewing_sync/service.py` |
-| Quality upgrades for movies only | Shows have no upgrade path. | `web/content/docs/configuration/quality-upgrades.mdx` |
-| No recycle bin for prune | A deleted file cannot be restored from MiraMedia. | `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx` |
 | Prune uses the watch history in MiraMedia only | It does not call viewing sync or a media server. Plays that viewing sync imported count. | `CLAUDE.md`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx` |
 | Native encode only | No external encoder, no tone mapping, and no embedded subtitle streams in the output. | `web/content/docs/features/encode.mdx` |
 | Browser playback is not guaranteed | It depends on the codecs of the browser. Download is the fallback. | `web/content/docs/features/streaming.mdx` |
@@ -485,7 +483,6 @@ All specs use these names. The names follow the UI and the docs.
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-PROD-02 | Add quality upgrades for shows. The retain-all rule for files continues to apply. | Planned | Inferred from the trend. Design 309 (local plan) names a later slice for shows. |
 | FUT-PROD-04 | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | Stated in the repository: `miramedia/viewing_sync/config.py` |
 | FUT-PROD-07 | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | Stated in the repository: `pyproject.toml` |
 | FUT-PROD-08 | Reduce the validation cost of long show and movie lists. | Candidate | Stated in the repository: `PERF TODO` in `miramedia/shows/service.py` and `miramedia/movies/service.py` |

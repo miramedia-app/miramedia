@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
@@ -1840,6 +1840,12 @@ class ShowRepository:
             db_show.auto_download_backoff_until = until
             await self.db.flush()
 
+    async def stamp_quality_upgrade_check(self, show_id: ShowId) -> None:
+        db_show = await self.db.get(Show, show_id)
+        if db_show:
+            db_show.quality_upgrade_checked_at = datetime.now(UTC)
+            await self.db.flush()
+
     async def update_show_attributes(
         self,
         show_id: ShowId,
@@ -1848,6 +1854,8 @@ class ShowRepository:
         year: int | None = None,
         ended: bool | None = None,
         continuous_download: bool | None = ...,
+        quality_upgrades: bool | None = ...,
+        upgrade_until_quality: str | None = ...,
         external_id: str | None = None,
         imdb_id: str | None = None,
         preferred_quality: list[str] | None = ...,
@@ -1905,6 +1913,18 @@ class ShowRepository:
             and db_show.continuous_download != continuous_download
         ):
             db_show.continuous_download = continuous_download
+            updated = True
+        if quality_upgrades is not ... and (
+            db_show.quality_upgrades != quality_upgrades
+        ):
+            db_show.quality_upgrades = quality_upgrades
+            db_show.quality_upgrade_checked_at = None
+            updated = True
+        if upgrade_until_quality is not ... and (
+            db_show.upgrade_until_quality != upgrade_until_quality
+        ):
+            db_show.upgrade_until_quality = upgrade_until_quality
+            db_show.quality_upgrade_checked_at = None
             updated = True
         if external_id is not None and db_show.external_id != external_id:
             db_show.external_id = external_id

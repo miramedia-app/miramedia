@@ -194,7 +194,9 @@ The keys `preferred_quality`, `preferred_codec`, `accepted_qualities`, and `acce
 | `timezone` | string | `""` | IANA zone for air dates and the upcoming window. An empty value uses the process zone (`TZ`). | [library](domains/library.md) |
 | `continuous_download` | boolean | `true` | Global default for automatic download. A show or a movie can override it. | [downloads](domains/downloads.md) |
 | `quality_upgrades` | boolean | `false` | Lets automatic download fetch a better resolution of a movie that already has a file. | [downloads](domains/downloads.md) |
-| `upgrade_until_quality` | string, optional | not set | Name of the quality option at which movie upgrades stop. No value means the highest enabled option. | [downloads](domains/downloads.md) |
+| `episode_quality_upgrades` | boolean | `false` | Lets automatic download fetch a better release of an episode that already has a file. | [downloads](domains/downloads.md) |
+| `quality_upgrades_codec_hdr` | boolean | `false` | At the same resolution, an HDR release and then an H.265 or AV1 release is also an upgrade. | [downloads](domains/downloads.md) |
+| `upgrade_until_quality` | string, optional | not set | Name of the quality option at which upgrades stop. No value means the highest enabled option. | [downloads](domains/downloads.md) |
 | `download_specials` | boolean | `false` | Includes season 0 in automatic download. When off, season 0 is skipped. | [library](domains/library.md) |
 | `auto_download_interval_hours` | integer | `1` | Schedule interval of the two automatic download tasks. | [background jobs](background-jobs.md) |
 | `cleanup_after_import` | boolean | `true` | Removes the torrent from the download client after a successful import. | [imports](domains/imports.md) |

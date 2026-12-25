@@ -406,7 +406,7 @@ async def set_movie_quality_upgrades(
         {opt.name for opt in MiraMediaConfig().indexers.quality_options if opt.enabled},
         "quality",
     )
-    movie = await movie_service.set_movie_quality_upgrades(
+    movie = await movie_service.set_quality_upgrades(
         movie,
         quality_upgrades=body.quality_upgrades,
         upgrade_until_quality=body.upgrade_until_quality or None,

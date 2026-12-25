@@ -13,8 +13,8 @@ from miramedia.exceptions import NotFoundError
 from miramedia.file_status import ImportOutcome
 from miramedia.media_mutation_lock import advisory_lock
 from miramedia.metadata.dependencies import resolve_metadata_provider
-from miramedia.movies.quality_upgrades import quality_option_name_to_quality
 from miramedia.movies.schemas import Movie, MovieId
+from miramedia.quality_upgrades import quality_option_name_to_quality
 from miramedia.requests.dependencies import build_seerr_client
 from miramedia.requests.schemas import MediaRequest, MediaType, RequestStatus
 from miramedia.requests.sync import SeerrSyncService

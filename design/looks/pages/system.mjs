@@ -114,8 +114,8 @@ const LOGS = [
   ['2026-10-01T17:57:00.000Z', 'miramedia.viewing_sync.service', 'viewing_sync_summary'],
   ['2026-10-01T17:47:00.000Z', 'miramedia.feeds.service', 'feed_poll_ok'],
   ['2026-10-01T17:42:00.000Z', 'miramedia.feeds.service', 'feed_decision'],
-  ['2026-10-01T17:37:00.000Z', 'miramedia.media_service', 'Quality upgrade: skip_satisfied movie_id=eee00000-0000-4000-8000-000000000008 name=The Circus best=1080p cutoff=1080p'],
-  ['2026-10-01T17:32:00.000Z', 'miramedia.media_service', 'Quality upgrade: skip_no_candidates movie_id=eee00000-0000-4000-8000-000000000010 name=The Great Train Robbery best=480p cutoff=1080p raw_count=0'],
+  ['2026-10-01T17:37:00.000Z', 'miramedia.media_service', 'Auto-download: downloading The Circus (1928): The.Circus.1928.1080p.BluRay'],
+  ['2026-10-01T17:32:00.000Z', 'miramedia.media_service', 'Quality upgrade: no better release of The Great Train Robbery in 3 result(s)'],
 ];
 const EXTRA = '{\n  "indexer": "Archive",\n  "decision": "would_grab",\n  "score": 310,\n  "bound_media_id": "eee00000-0000-4000-8000-000000000010"\n}';
 const logOpen = (message) => `<div class="log-open"><div class="line between"><p class="mono">${message}</p>${btn('Copy', { v: 'outline', icon: 'copy', size: 'sm' })}</div><p class="mono">Extra</p><pre>${EXTRA}</pre></div>`;

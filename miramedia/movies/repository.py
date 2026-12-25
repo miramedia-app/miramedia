@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
@@ -1181,6 +1181,12 @@ class MovieRepository:
             db_movie.auto_download_backoff_until = until
             await self.db.flush()
 
+    async def stamp_quality_upgrade_check(self, movie_id: MovieId) -> None:
+        db_movie = await self.db.get(Movie, movie_id)
+        if db_movie:
+            db_movie.quality_upgrade_checked_at = datetime.now(UTC)
+            await self.db.flush()
+
     async def update_movie_attributes(
         self,
         movie_id: MovieId,
@@ -1269,11 +1275,13 @@ class MovieRepository:
             db_movie.quality_upgrades != quality_upgrades
         ):
             db_movie.quality_upgrades = quality_upgrades
+            db_movie.quality_upgrade_checked_at = None
             updated = True
         if upgrade_until_quality is not ... and (
             db_movie.upgrade_until_quality != upgrade_until_quality
         ):
             db_movie.upgrade_until_quality = upgrade_until_quality
+            db_movie.quality_upgrade_checked_at = None
             updated = True
         if preferred_quality is not ... and not _lists_equal(
             db_movie.preferred_quality, preferred_quality

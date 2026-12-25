@@ -23,6 +23,8 @@ export interface MiscSettingsSchema {
   naming?: NamingSettingsSchema | null;
   continuous_download?: boolean | null;
   quality_upgrades?: boolean | null;
+  episode_quality_upgrades?: boolean | null;
+  quality_upgrades_codec_hdr?: boolean | null;
   upgrade_until_quality?: string | null;
   download_specials?: boolean | null;
   auto_download_interval_hours?: number | null;

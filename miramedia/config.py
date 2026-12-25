@@ -99,9 +99,12 @@ class BasicConfig(SettingsSection):
     naming: NamingConfig = NamingConfig()
 
     continuous_download: bool = True
-    # Opt-in movie quality upgrades (design 309 Slice A). When off, movies keep
-    # today's "stop when any file exists" auto-download behavior.
+    # Opt-in quality upgrades of movies and of episodes. When off, the automatic
+    # download stops when a file exists.
     quality_upgrades: bool = False
+    episode_quality_upgrades: bool = False
+    # Also upgrade to HDR and to H.265 or AV1 at the same resolution.
+    quality_upgrades_codec_hdr: bool = False
     # Global upgrade-until cutoff (indexer quality option name). Null uses the
     # highest enabled quality option.
     upgrade_until_quality: str | None = None

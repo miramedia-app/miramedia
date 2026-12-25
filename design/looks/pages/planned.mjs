@@ -71,19 +71,6 @@ const calendarLink = () => dialog({
   foot: [btn('Close', { v: 'outline' }), btn('New link', { icon: 'plus' })],
 });
 
-/* ---------- Quality upgrades ---------- */
-const upgrades = () => settings('Torrents', 'Settings', [
-  card({ title: 'Torrent Settings', desc: 'Storage, auto-download, and post-import behavior shared across all clients.', body: [
-    switchRow('Continuous download', 'Auto-fetch missing episodes/movies on a schedule.', true),
-    switchRow('Quality upgrades', 'Replace a poor copy of a movie with a better one. The old file stays on disk. Needs Continuous download.', true),
-    S('Upgrade until', '1080p (Full HD)', 'Stop when the best file on disk reaches this quality. A movie can set its own. Default: the highest enabled quality.'),
-  ] }),
-  card({ title: 'Movie Settings', desc: 'The Great Train Robbery · opened from the movie page', body: [
-    S('Quality upgrades', 'Use global default', 'Use global default, turn on, or turn off for this movie.'),
-    S('Upgrade until', 'Use global default', 'Best file on disk: 480p. Leave as is to use the global quality.'),
-  ] }),
-]);
-
 /* ---------- Mirror health ---------- */
 const MIRRORS = [['archive.example.org', true, true, true, 0], ['mirror-1.archive.example.org', false, true, true, 4], ['mirror-2.archive.example.org', false, true, false, 1]];
 const mirrorRow = ([host, active, on, builtIn, fails], i) => {
@@ -205,7 +192,6 @@ export default {
   'collection-rules': () => app('Movies', 'movies', [['Movies']], moviesBody(), { over: saveCollection() }),
   'saved-views': () => app('Torrents', 'torrents', [['Torrents']], [toolbar('Search or filter torrents…', { filters: [btn('Title A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Status', { v: 'outline', icon: 'layers' })], actions: [btn('Views', { v: 'outline', icon: 'bookmark' })], primary: btn('Add Torrent', { icon: 'plus', href: 'add-torrent.html' }) }), ...activity.torrents().body.slice(1)], { over: savedViews() }),
   'calendar-link': () => app('Upcoming', 'watchlists', [['Watchlists', 'watchlists'], ['Upcoming']], [upcomingBar, ...upcoming()], { over: calendarLink() }),
-  upgrades,
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),

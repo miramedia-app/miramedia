@@ -2840,6 +2840,73 @@
         }
       }
     },
+    "/api/v1/shows/{show_id}/quality-upgrades": {
+      "post": {
+        "tags": [
+          "shows"
+        ],
+        "summary": "Set Show Quality Upgrades",
+        "description": "Set the quality upgrade rule of a show. ``None`` uses the global setting.",
+        "operationId": "set_show_quality_upgrades_api_v1_shows__show_id__quality_upgrades_post",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "show_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The ID of the show",
+              "title": "Show Id"
+            },
+            "description": "The ID of the show"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QualityUpgradesBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShow"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shows/{show_id}/preferred-codec": {
       "post": {
         "tags": [
@@ -20964,6 +21031,28 @@
             ],
             "title": "Quality Upgrades"
           },
+          "episode_quality_upgrades": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Quality Upgrades"
+          },
+          "quality_upgrades_codec_hdr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Upgrades Codec Hdr"
+          },
           "upgrade_until_quality": {
             "anyOf": [
               {
@@ -21252,6 +21341,18 @@
             ],
             "title": "Upgrade Until Quality"
           },
+          "quality_upgrade_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Upgrade Checked At"
+          },
           "skipped": {
             "type": "boolean",
             "title": "Skipped",
@@ -21446,6 +21547,7 @@
           "continuous_download",
           "quality_upgrades",
           "upgrade_until_quality",
+          "quality_upgrade_checked_at",
           "skipped",
           "prune_exempt",
           "library",
@@ -24047,6 +24149,18 @@
             ],
             "title": "Upgrade Until Quality"
           },
+          "quality_upgrade_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Upgrade Checked At"
+          },
           "skipped": {
             "type": "boolean",
             "title": "Skipped",
@@ -24252,6 +24366,7 @@
           "continuous_download",
           "quality_upgrades",
           "upgrade_until_quality",
+          "quality_upgrade_checked_at",
           "skipped",
           "prune_exempt",
           "library",
@@ -24518,6 +24633,40 @@
             ],
             "title": "Continuous Download"
           },
+          "quality_upgrades": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Upgrades"
+          },
+          "upgrade_until_quality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upgrade Until Quality"
+          },
+          "quality_upgrade_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Upgrade Checked At"
+          },
           "skipped": {
             "type": "boolean",
             "title": "Skipped",
@@ -24695,6 +24844,9 @@
           "metadata_provider",
           "ended",
           "continuous_download",
+          "quality_upgrades",
+          "upgrade_until_quality",
+          "quality_upgrade_checked_at",
           "skipped",
           "prune_exempt",
           "status",
@@ -26240,6 +26392,40 @@
             ],
             "title": "Continuous Download"
           },
+          "quality_upgrades": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Upgrades"
+          },
+          "upgrade_until_quality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upgrade Until Quality"
+          },
+          "quality_upgrade_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Upgrade Checked At"
+          },
           "skipped": {
             "type": "boolean",
             "title": "Skipped",
@@ -26471,6 +26657,9 @@
           "external_id",
           "metadata_provider",
           "continuous_download",
+          "quality_upgrades",
+          "upgrade_until_quality",
+          "quality_upgrade_checked_at",
           "skipped",
           "prune_exempt",
           "library",

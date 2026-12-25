@@ -65,6 +65,9 @@ class Movie(Base):
     upgrade_until_quality: Mapped[str | None] = mapped_column(
         default=None, nullable=True
     )
+    quality_upgrade_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None, nullable=True
+    )
     skipped: Mapped[bool] = mapped_column(default=False, index=True)
     prune_exempt: Mapped[bool] = mapped_column(
         default=False, nullable=False, server_default=text("false")
