@@ -16,6 +16,7 @@ export {
 export { DataListGroupHeader, useCollapsedGroups } from "./data-list-group";
 export { DataListBulkBar } from "./data-list-bulk-bar";
 export { DataListSectionSelectToggle, useSectionSelectMode } from "./data-list-section-select";
+export { DataListRefreshError } from "./data-list-refresh-error";
 export { DataListEmpty } from "./data-list-empty";
 export { DataListSearchFilter } from "./data-list-search-filter";
 export { DataListSkeleton } from "./data-list-skeleton";

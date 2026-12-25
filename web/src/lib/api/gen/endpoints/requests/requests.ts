@@ -60,7 +60,8 @@ export const getListRequestsUrl = (params?: ListRequestsParams,) => {
  *
  * The body stays a JSON array. ``limit`` defaults to 100 (min 1, max 500)
  * and ``offset`` defaults to 0. ``X-Total-Count`` is the filtered total
- * before that page, not the global pending count.
+ * before that page, not the global pending count. ``q`` matches a part of the
+ * title.
  * @summary List Requests
  */
 export const listRequests = async (params?: ListRequestsParams, options?: Parameters<typeof apiFetch>[1]): Promise<MediaRequest[]> => {

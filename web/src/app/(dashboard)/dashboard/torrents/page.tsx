@@ -38,7 +38,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { AddTorrentDialog } from "@/components/torrents/add-torrent-dialog";
 import { torrentProgressColumn, torrentStatusColumn } from "@/components/torrents/torrent-columns";
-import { DataList, DataListEmpty, readListPagination } from "@/components/data-list";
+import {
+  DataList,
+  DataListEmpty,
+  DataListRefreshError,
+  readListPagination,
+} from "@/components/data-list";
 import type { MobileAction } from "@/components/data-list";
 import type {
   BulkAction,
@@ -84,19 +89,15 @@ const STATUS_ORDER: Record<string, number> = {
   Finished: 4,
 };
 
+// DataList pages on the server when `onPaginationChange` is set; the URL owns the page.
+const URL_OWNS_PAGE = () => {};
+
 export default function TorrentsPage() {
   const { user } = useUser();
   const router = useRouter();
   const qc = useQueryClient();
   const searchParams = useSearchParams();
-  // Mirror DataList's URL-synced page/pageSize so the query key tracks the
-  // server page immediately (including deep links with ?p=).
-  const [listPage, setListPage] = React.useState(() => readListPagination(searchParams));
-  const onPaginationChange = React.useCallback((next: { page: number; pageSize: number }) => {
-    setListPage((prev) =>
-      prev.page === next.page && prev.pageSize === next.pageSize ? prev : next,
-    );
-  }, []);
+  const listPage = readListPagination(searchParams);
   const torrentsQuery = useTorrentsList(listPage.page, listPage.pageSize);
 
   // While a search is active, fetch the full list (all pages) so the DataList
@@ -111,7 +112,7 @@ export default function TorrentsPage() {
   const pageTorrents = React.useMemo(() => torrentsQuery.data?.items ?? [], [torrentsQuery.data]);
   const torrents = searching ? (searchAllQuery.data ?? []) : pageTorrents;
   const totalCount = torrentsQuery.data?.total ?? undefined;
-  const loadError = torrentsQuery.isError ? "Failed to load torrents" : null;
+  const loadError = torrentsQuery.isError && !torrentsQuery.data ? "Failed to load torrents" : null;
   // Facets/sort/grouping are client predicates over the loaded set. They are
   // safe when the whole dataset is loaded: either it fits one server page, or a
   // search is active (full list fetched). Otherwise they see one page only and
@@ -529,7 +530,12 @@ export default function TorrentsPage() {
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground"
+                  aria-label="More actions"
+                >
                   <MoreVertical className="h-4 w-4" />
                 </Button>
               }
@@ -564,6 +570,12 @@ export default function TorrentsPage() {
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Torrents" }]}
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
+        {torrentsQuery.isError && torrentsQuery.data && (
+          <DataListRefreshError
+            title="Failed to refresh torrents"
+            onRetry={() => void torrentsQuery.refetch()}
+          />
+        )}
         {loadError ? (
           <DataListEmpty
             icon={<TriangleAlert />}
@@ -582,7 +594,7 @@ export default function TorrentsPage() {
             columns={columns}
             pageSize={50}
             totalCount={searching ? undefined : totalCount}
-            onPaginationChange={searching ? undefined : onPaginationChange}
+            onPaginationChange={searching ? undefined : URL_OWNS_PAGE}
             searchPlaceholder="Search or filter torrents…"
             searchMatch={torrentSearchMatch}
             onSearchChange={setSearchQuery}

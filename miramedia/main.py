@@ -191,6 +191,15 @@ async def server_timing_middleware(
     return response
 
 
+def _path_without_prefix(request: Request) -> str:
+    """The request path as the routes see it, without the prefix from BASE_PATH."""
+    path = request.url.path
+    prefix = request.scope.get("root_path", "").rstrip("/")
+    if prefix and (path == prefix or path.startswith(f"{prefix}/")):
+        return path[len(prefix) :] or "/"
+    return path
+
+
 @app.middleware("http")
 async def api_trailing_slash_redirect_middleware(
     request: Request, call_next: RequestResponseEndpoint
@@ -215,7 +224,7 @@ async def api_trailing_slash_redirect_middleware(
     unknown API paths) fall through untouched, so existing 404 behaviour and the
     SPA fallback are unaffected.
     """
-    path = request.url.path
+    path = _path_without_prefix(request)
     if (
         path.startswith("/api/")
         and path.endswith("/")
@@ -235,7 +244,7 @@ async def api_trailing_slash_redirect_middleware(
             if match != Match.NONE and not (
                 isinstance(route, Mount) and route.path == ""
             ):
-                target = stripped
+                target = request.scope.get("root_path", "").rstrip("/") + stripped
                 if request.url.query:
                     target = f"{target}?{request.url.query}"
                 return RedirectResponse(url=target, status_code=307)
@@ -680,8 +689,12 @@ def _dynamic_shell_payload(path: str) -> Path | None:
     return resolved
 
 
-def _spa_page(page: str) -> FileResponse:
-    return FileResponse(page, headers=_SPA_DOCUMENT_HEADERS | page_headers(Path(page)))
+def _spa_page(page: str, *, status_code: int = 200) -> FileResponse:
+    return FileResponse(
+        page,
+        status_code=status_code,
+        headers=_SPA_DOCUMENT_HEADERS | page_headers(Path(page)),
+    )
 
 
 def _is_static_asset_request(path: str) -> bool:
@@ -693,7 +706,7 @@ def _is_static_asset_request(path: str) -> bool:
 
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc: Exception) -> Response:
-    path = request.url.path
+    path = _path_without_prefix(request)
     # An API client parses each body as JSON and shows the reason of the route.
     if path.startswith(("/api/", *SHIM_PATH_PREFIXES)):
         return JSONResponse(
@@ -720,11 +733,11 @@ async def not_found_handler(request: Request, exc: Exception) -> Response:
             shell = f"{FRONTEND_FILES_DIR}/dashboard/{media_type}/_shell/index.html"
         if Path(shell).is_file():  # noqa: ASYNC240 — cheap stat, intentional
             return _spa_page(shell)
-    # Generic SPA fallback for anything that isn't an API route.
+    # The page of an unknown address. An asset request must not get HTML.
     if not _is_static_asset_request(path):
-        fallback = f"{FRONTEND_FILES_DIR}/index.html"
-        if Path(fallback).is_file():  # noqa: ASYNC240 — cheap stat, intentional
-            return _spa_page(fallback)
+        page = f"{FRONTEND_FILES_DIR}/_not-found/index.html"
+        if Path(page).is_file():  # noqa: ASYNC240 — cheap stat, intentional
+            return _spa_page(page, status_code=404)
     return Response(content="Not Found", status_code=404)
 
 
@@ -766,6 +779,10 @@ class CachedStaticFiles(StaticFiles):
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await self._get_response(path, scope)
+        if response.status_code == 404:
+            # Starlette answers with the exported 404.html. The handler above also
+            # knows the detail pages, which have no file for each title.
+            raise HTTPException(status_code=404)
         if isinstance(response, FileResponse):
             page = Path(str(response.path))
             if page.suffix in (".br", ".gz"):
@@ -773,6 +790,16 @@ class CachedStaticFiles(StaticFiles):
             if page.suffix == ".html":
                 response.headers.update(page_headers(page))
         return response
+
+    @staticmethod
+    def _set_cache_control(resp: Response, path: str, media_type: str | None) -> None:
+        # Next.js hashed chunks under /_next/static/ are immutable forever.
+        if path.startswith("_next/static/") or "/_next/static/" in path:
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path.endswith((".woff2", ".woff", ".ico", ".svg")):
+            resp.headers["Cache-Control"] = "public, max-age=604800"
+        elif _is_spa_document(path, media_type):
+            resp.headers["Cache-Control"] = _SPA_DOCUMENT_CACHE_CONTROL
 
     async def _get_response(self, path: str, scope: Scope) -> Response:
         headers = Headers(scope=scope)
@@ -798,25 +825,14 @@ class CachedStaticFiles(StaticFiles):
                 )
                 resp.headers["Content-Encoding"] = encoding
                 resp.headers["Vary"] = "Accept-Encoding"
-                if path.startswith("_next/static/") or "/_next/static/" in path:
-                    resp.headers["Cache-Control"] = (
-                        "public, max-age=31536000, immutable"
-                    )
-                elif _is_spa_document(path, media_type):
-                    resp.headers["Cache-Control"] = _SPA_DOCUMENT_CACHE_CONTROL
+                self._set_cache_control(resp, path, media_type)
                 # Preserve StaticFiles' conditional-request behavior (304) that the
                 # custom precompressed branch would otherwise bypass.
                 if self.is_not_modified(resp.headers, headers):
                     return NotModifiedResponse(resp.headers)
                 return resp
         resp = await super().get_response(path, scope)
-        # Next.js hashed chunks under /_next/static/ are immutable forever.
-        if path.startswith("_next/static/") or "/_next/static/" in path:
-            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        elif path.endswith((".woff2", ".woff", ".ico", ".svg")):
-            resp.headers["Cache-Control"] = "public, max-age=604800"
-        elif _is_spa_document(path, resp.headers.get("content-type")):
-            resp.headers["Cache-Control"] = _SPA_DOCUMENT_CACHE_CONTROL
+        self._set_cache_control(resp, path, resp.headers.get("content-type"))
         return resp
 
 

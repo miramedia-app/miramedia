@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Clapperboard, Download, Home, ListChecks, Menu, Tv, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSidebar } from "@/components/ui/sidebar";
+import { useUser } from "@/components/providers/user-provider";
 import { useFeatures } from "@/components/providers/features-provider";
 import { isTabActive, selectMobileTabs } from "./mobile-tab-active";
 
@@ -24,7 +25,8 @@ export function MobileTabBar() {
   const pathname = usePathname();
   const { toggleSidebar } = useSidebar();
   const { watchlists: watchlistsEnabled } = useFeatures();
-  const tabs = selectMobileTabs(watchlistsEnabled);
+  const { user } = useUser();
+  const tabs = selectMobileTabs(watchlistsEnabled, !!user?.is_superuser);
 
   return (
     <nav

@@ -49,8 +49,8 @@ export function MediaPicture({
       <img
         alt={`${getFullyQualifiedMediaName(media)}'s Poster Image`}
         className="h-full w-full rounded-lg object-cover"
-        src={`${base}.jpeg`}
-        srcSet={srcSet("jpeg")}
+        src={`${base}.jpg`}
+        srcSet={srcSet("jpg")}
         sizes="(min-width: 1536px) 20vw, (min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
         // Intrinsic dims + aspect-ratio prevent CLS on grid placement.
         width={200}

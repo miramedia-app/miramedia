@@ -24,6 +24,15 @@ const ROUTES = [
   "/dashboard/system/status/",
   "/dashboard/encodes/",
   `/dashboard/shows/${SHOW_ID}/`,
+  "/dashboard/shows/add/",
+  "/dashboard/movies/add/",
+  "/dashboard/watchlists/",
+  "/dashboard/watchlists/upcoming/",
+  "/dashboard/watchlists/watch-next/",
+  "/dashboard/notifications/",
+  "/dashboard/account/settings/",
+  "/dashboard/system/users/",
+  "/dashboard/system/indexers/",
 ];
 
 const listRoutes = {

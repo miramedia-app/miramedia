@@ -1,5 +1,6 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { getDiagnosticsEncode } from "@/lib/api/gen/endpoints/diagnostics/diagnostics";
@@ -14,11 +15,19 @@ export function StatusEncodePanel({ enabled }: { enabled: boolean }) {
   });
   if (query.isError)
     return (
-      <p role="alert" className="text-sm text-destructive">
-        Failed to load encode status. Check the server and reload this page.
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        Failed to load encode status.
+        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  if (!query.data)
+    return (
+      <p role="status" aria-busy="true" className="text-sm text-muted-foreground">
+        Loading encode status…
       </p>
     );
-  if (!query.data) return <p className="text-sm text-muted-foreground">Loading encode status…</p>;
   const s = query.data;
   return (
     <Card>

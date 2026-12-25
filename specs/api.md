@@ -170,12 +170,12 @@ Other status codes that routes use:
 | REQ-API-030 | Each exception in the table must give the status in its row when it reaches the app. |
 | REQ-API-031 | An `IntegrityError` or `UniqueViolation` that reaches the app before the response starts must give HTTP 409 without the database text. An error in the last commit of the request session comes after the response, so the client does not see it. |
 | REQ-API-032 | A route of a disabled feature that uses a feature dependency must give HTTP 503. Another check can answer first. The watchlist, playback, and stream routes check the user first. The movie file route also looks up the movie first. The request routes check the feature first. |
-| REQ-API-033 | A 404 on an API path must never return the frontend page. This needs an export without `404.html`. The `Dockerfile` deletes that file. With the file, an unknown API path gets that page with HTTP 404. |
+| REQ-API-033 | A 404 on an API path must never return the frontend page. It must be JSON with a `detail` field. |
 | REQ-API-034 | An unexpected exception must give HTTP 500 without the exception text. |
 
-The app has its own handler for status 404, because the frontend needs a page for unknown routes. This handler also receives each `HTTPException` with status 404. On `/api/` paths it answers with the plain text "Not Found" and drops the detail. `NotFoundError` has its own handler and keeps its JSON detail. Use `NotFoundError` when the client needs the reason.
+The app has its own handler for status 404, because the frontend needs a page for unknown routes. This handler also receives each `HTTPException` with status 404. On `/api/` paths it answers with JSON and keeps the detail.
 
-An unexpected exception also gives plain text, "Internal Server Error". A client must not assume that every error body is JSON. The web client accepts both forms.
+An unexpected exception gives plain text, "Internal Server Error". A client must not assume that every error body is JSON. The web client accepts both forms.
 
 ## Pagination
 
@@ -470,7 +470,6 @@ The jobs are `types-drift` and `openapi-sync` in `.github/workflows/ci.yml`. `ma
 | Schema build and version | `tests/test_smoke.py`, `tests/test_version.py` |
 | Client fetch rules | `web/src/lib/api/fetch.test.ts`, `web/src/lib/api/error-detail.test.ts` |
 
-No test in these files covers the lost detail of an `HTTPException` with status 404.
 
 ## Known gaps
 
@@ -482,8 +481,6 @@ Conflicts between the docs and the code:
 
 Defects:
 
-- `miramedia/main.py` (`not_found_handler`) replaces the detail of each `HTTPException` with status 404 on API paths with plain text. Routes in several domains still raise it with a detail, and the client never sees the detail.
-- `web/src/components/media-picture.tsx` asks for a `.jpeg` file as the fallback image. `miramedia/metadata/utils.py` writes `.jpg`. A browser without AVIF and WebP support gets a 404.
 - `miramedia/main.py` exposes only `X-Total-Count` through CORS. Browser code from another origin cannot read `X-Next-Cursor`.
 - `miramedia/movies/router.py` and `miramedia/shows/router.py` search with a query without a session release first. `GET /api/v1/movies/lookup/{imdb_id}` also calls the metadata provider without a release.
 - `miramedia/media_service.py` (`_bridge_native_added_status`) calls the metadata provider after a database read without a release. The search routes and the recommended routes use it.
@@ -497,13 +494,9 @@ Limits:
 
 - `/api/v1/health` reports HTTP 200 also when the database is down. A probe must read the `ok` flags to see this state.
 - The response shapes of lists differ.
-- `POST /api/v1/movies` answers 201 when it queues work. `POST /api/v1/shows` answers 202 also when the show exists.
+- `POST /api/v1/movies` and `POST /api/v1/shows` answer 202 also when the title exists.
 - `HTTPException` in some services ties them to the web layer, for example in `miramedia/encode/preview_service.py`.
 - The OpenAPI file declares the image, file, and event stream answers as JSON.
-
-Not verified:
-
-- The target of the trailing slash redirect when `BASE_PATH` is set.
 
 ## Future direction
 
@@ -516,7 +509,6 @@ Not verified:
 | FUT-API-06 | Remove the full torrent list for requests without `limit`. All callers must page first. | Candidate | Code comment in `miramedia/torrents/router.py` |
 | FUT-API-07 | Move HTTP errors out of services and raise domain errors. | Candidate | Plans 415 and 552 (local plans) |
 | FUT-API-08 | Add a private calendar feed for upcoming titles. A separate secret opens only that route. The user can rotate and revoke it. The route has a rate limit, an `ETag`, and no secret in logs. Open decision: the place of the controls in the web app. | Candidate | Design 320 (local plan). See [watchlists](domains/watchlists.md). |
-| FUT-API-09 | Return a JSON `detail` for each 404 on an API path. | Proposal | Known gaps |
 
 Open questions:
 

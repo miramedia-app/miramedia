@@ -84,6 +84,7 @@ def test_list_requests_ordinary_user_without_mine_filters_to_self() -> None:
             status=None,
             media_type=None,
             requested_by_id=user_id,
+            search=None,
             limit=100,
             offset=0,
         )
@@ -91,6 +92,7 @@ def test_list_requests_ordinary_user_without_mine_filters_to_self() -> None:
             status=None,
             media_type=None,
             requested_by_id=user_id,
+            search=None,
         )
 
 
@@ -105,6 +107,7 @@ def test_list_requests_ordinary_user_with_mine_false_filters_to_self() -> None:
             status=None,
             media_type=None,
             requested_by_id=user_id,
+            search=None,
             limit=100,
             offset=0,
         )
@@ -112,6 +115,7 @@ def test_list_requests_ordinary_user_with_mine_false_filters_to_self() -> None:
             status=None,
             media_type=None,
             requested_by_id=user_id,
+            search=None,
         )
 
 
@@ -126,6 +130,7 @@ def test_list_requests_ordinary_user_with_mine_true_filters_to_self() -> None:
             status=None,
             media_type=None,
             requested_by_id=user_id,
+            search=None,
             limit=100,
             offset=0,
         )
@@ -133,6 +138,7 @@ def test_list_requests_ordinary_user_with_mine_true_filters_to_self() -> None:
             status=None,
             media_type=None,
             requested_by_id=user_id,
+            search=None,
         )
 
 
@@ -147,6 +153,7 @@ def test_list_requests_superuser_without_mine_lists_all() -> None:
             status=None,
             media_type=None,
             requested_by_id=None,
+            search=None,
             limit=100,
             offset=0,
         )
@@ -154,6 +161,7 @@ def test_list_requests_superuser_without_mine_lists_all() -> None:
             status=None,
             media_type=None,
             requested_by_id=None,
+            search=None,
         )
 
 
@@ -168,6 +176,7 @@ def test_list_requests_superuser_with_mine_false_lists_all() -> None:
             status=None,
             media_type=None,
             requested_by_id=None,
+            search=None,
             limit=100,
             offset=0,
         )
@@ -175,6 +184,7 @@ def test_list_requests_superuser_with_mine_false_lists_all() -> None:
             status=None,
             media_type=None,
             requested_by_id=None,
+            search=None,
         )
 
 
@@ -189,6 +199,7 @@ def test_list_requests_superuser_with_mine_true_filters_to_self() -> None:
             status=None,
             media_type=None,
             requested_by_id=user_id,
+            search=None,
             limit=100,
             offset=0,
         )
@@ -196,6 +207,7 @@ def test_list_requests_superuser_with_mine_true_filters_to_self() -> None:
             status=None,
             media_type=None,
             requested_by_id=user_id,
+            search=None,
         )
 
 
@@ -220,6 +232,7 @@ def test_list_requests_two_ordinary_users_each_filter_to_self() -> None:
                 status=None,
                 media_type=None,
                 requested_by_id=user_id,
+                search=None,
                 limit=100,
                 offset=0,
             )
@@ -227,6 +240,7 @@ def test_list_requests_two_ordinary_users_each_filter_to_self() -> None:
                 status=None,
                 media_type=None,
                 requested_by_id=user_id,
+                search=None,
             )
 
 

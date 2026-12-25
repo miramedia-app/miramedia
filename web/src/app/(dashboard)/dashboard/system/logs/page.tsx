@@ -293,7 +293,7 @@ function levelTextColor(level?: string): string {
     case "CRITICAL":
       return "text-destructive";
     case "WARNING":
-      return "text-yellow-800 dark:text-yellow-400";
+      return "text-warning";
     case "DEBUG":
       return "text-muted-foreground";
     default:
@@ -669,7 +669,9 @@ function LogsPageInner() {
                     title="Group by"
                     options={[{ id: "none", label: "None" }, ...GROUP_OPTIONS]}
                     value={group}
-                    onChange={(id) => updateParams({ group: id === "none" ? undefined : id })}
+                    onChange={(id) =>
+                      updateParams({ group: id === "none" ? undefined : id, offset: undefined })
+                    }
                   />
                 </div>
               </DrawerContent>
@@ -692,7 +694,10 @@ function LogsPageInner() {
                   <DropdownMenuRadioGroup
                     value={group}
                     onValueChange={(value) =>
-                      updateParams({ group: value === "none" ? undefined : value })
+                      updateParams({
+                        group: value === "none" ? undefined : value,
+                        offset: undefined,
+                      })
                     }
                   >
                     <DropdownMenuRadioItem value="none">None</DropdownMenuRadioItem>
@@ -777,7 +782,7 @@ function LogsPageInner() {
           <Alert variant="destructive">
             <AlertTitle>Failed to load logs</AlertTitle>
             <AlertDescription className="flex items-center gap-2">
-              Showing last loaded results.
+              {logsQuery.data ? "The list shows the last loaded results." : null}
               <Button variant="outline" size="sm" onClick={() => logsQuery.refetch()}>
                 Retry
               </Button>
@@ -789,7 +794,7 @@ function LogsPageInner() {
           <div className="overflow-hidden rounded-lg border bg-card">
             <DataListSkeleton rows={limit > 12 ? 12 : limit} density="compact" />
           </div>
-        ) : items.length === 0 ? (
+        ) : !logsQuery.data ? null : items.length === 0 ? (
           hasFilters ? (
             <DataListEmpty
               icon={<FileText className="h-8 w-8" />}

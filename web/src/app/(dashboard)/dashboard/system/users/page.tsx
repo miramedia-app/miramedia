@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "@/components/confirm-dialog";
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -50,7 +51,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { DataList } from "@/components/data-list";
+import { DataList, DataListRefreshError } from "@/components/data-list";
 import type { MobileAction } from "@/components/data-list";
 import type {
   BulkAction,
@@ -218,17 +219,22 @@ export default function UsersPage() {
   }
 
   const [userToDelete, setUserToDelete] = React.useState<UserRead | null>(null);
+  const deleteTargetRef = React.useRef(userToDelete);
+  deleteTargetRef.current = userToDelete;
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
 
   async function deleteUser() {
     if (!userToDelete) return;
+    const deleted = userToDelete;
     try {
       await usersDeleteUser(userToDelete.id);
       toast.success(`User ${userToDelete.email} deleted successfully.`);
-      setDeleteDialogOpen(false);
-      setUserToDelete(null);
+      // The dialog can show another user now.
+      if (deleteTargetRef.current?.id === deleted.id) {
+        setDeleteDialogOpen(false);
+        setUserToDelete(null);
+      }
     } catch (err) {
-      if (!(err instanceof ApiError)) throw err;
       toast.error(`Failed to delete user ${userToDelete.email}`, {
         description: conflictReason(err),
       });
@@ -255,8 +261,7 @@ export default function UsersPage() {
           is_superuser: inviteIsSuperuser,
         });
       } catch (err) {
-        if (!(err instanceof ApiError)) throw err;
-        toast.error(`Invite failed: ${apiErrorDetail(err, "Unknown error")}`);
+        toast.error(`Invite failed: ${apiErrorDetail(err, "The server did not answer")}`);
         return;
       }
       if (data.invite_email_sent) {
@@ -276,13 +281,17 @@ export default function UsersPage() {
   }
 
   async function sendPasswordReset(target: UserRead) {
-    if (!confirm(`Send password reset email to ${target.email}?`)) return;
+    const confirmed = await confirmAction({
+      title: "Send a password reset email?",
+      description: `${target.email} gets a link to set a new password.`,
+      confirmLabel: "Send email",
+    });
+    if (!confirmed) return;
     try {
       await adminTriggerPasswordReset(target.id);
       toast.success(`Reset email sent to ${target.email}`);
     } catch (err) {
-      if (!(err instanceof ApiError)) throw err;
-      toast.error("Failed to send reset email");
+      toast.error(apiErrorDetail(err, "Failed to send reset email"));
     }
   }
 
@@ -295,8 +304,7 @@ export default function UsersPage() {
         is_active: activate,
       });
     } catch (err) {
-      if (!(err instanceof ApiError)) throw err;
-      toast.error("Bulk update failed");
+      toast.error(apiErrorDetail(err, "Bulk update failed"));
       return;
     }
     toast.success(`${data?.updated ?? 0} user(s) ${activate ? "activated" : "deactivated"}`);
@@ -529,7 +537,12 @@ export default function UsersPage() {
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground"
+                  aria-label="More actions"
+                >
                   <EllipsisVertical className="h-4 w-4" />
                 </Button>
               }
@@ -563,7 +576,13 @@ export default function UsersPage() {
         ]}
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
-        {usersQuery.isError ? (
+        {usersQuery.isError && usersQuery.data && (
+          <DataListRefreshError
+            title="Failed to refresh users"
+            onRetry={() => void usersQuery.refetch()}
+          />
+        )}
+        {usersQuery.isError && !usersQuery.data ? (
           <>
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button

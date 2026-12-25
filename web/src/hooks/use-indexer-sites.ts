@@ -127,14 +127,19 @@ export function useIndexerSites() {
   const [editOpen, setEditOpen] = React.useState(false);
   const [editLoading, setEditLoading] = React.useState(false);
   const [editSite, setEditSite] = React.useState<Site | null>(null);
+  // A new number for each opened dialog, so a late save does not close the next one.
+  const editSession = React.useRef(0);
 
   const openEdit = React.useCallback((site: Site) => {
+    editSession.current += 1;
+    setEditLoading(false);
     setEditSite({ ...site });
     setEditOpen(true);
   }, []);
 
   const saveEdit = React.useCallback(async () => {
     if (!editSite) return;
+    const session = editSession.current;
     setEditLoading(true);
     try {
       await updateIndexerSite(editSite.id, {
@@ -148,13 +153,15 @@ export function useIndexerSites() {
         priority: Number.isFinite(editSite.priority) ? editSite.priority : 100,
       } as never);
       toast.success(`Updated "${editSite.name}"`);
-      setEditOpen(false);
-      setEditSite(null);
+      if (editSession.current === session) {
+        setEditOpen(false);
+        setEditSite(null);
+      }
       await qc.invalidateQueries({ queryKey: SITES_KEY });
     } catch (err) {
       toast.error(apiErrorDetail(err, "Failed to update site"));
     } finally {
-      setEditLoading(false);
+      if (editSession.current === session) setEditLoading(false);
     }
   }, [editSite, qc]);
 
@@ -169,6 +176,7 @@ export function useIndexerSites() {
   const [urlMirrors, setUrlMirrors] = React.useState<MirrorEntry[]>([]);
   const [urlActive, setUrlActive] = React.useState("");
   const [newUrl, setNewUrl] = React.useState("");
+  const urlSession = React.useRef(0);
 
   const healthQuery = useQuery({
     queryKey: ["indexers", "mirror-health", urlSite?.id],
@@ -178,6 +186,8 @@ export function useIndexerSites() {
   });
 
   const openUrls = React.useCallback((site: Site) => {
+    urlSession.current += 1;
+    setUrlLoading(false);
     setUrlSite(site);
     setUrlMirrors(siteMirrors(site).map((m) => ({ ...m })));
     setUrlActive(site.url);
@@ -231,16 +241,17 @@ export function useIndexerSites() {
 
   const saveUrls = React.useCallback(async () => {
     if (!urlSite) return;
+    const session = urlSession.current;
     setUrlLoading(true);
     try {
       await updateIndexerSite(urlSite.id, { url: urlActive, mirrors: urlMirrors } as never);
       toast.success("Mirrors updated");
-      setUrlOpen(false);
+      if (urlSession.current === session) setUrlOpen(false);
       await qc.invalidateQueries({ queryKey: SITES_KEY });
     } catch (err) {
       toast.error(apiErrorDetail(err, "Failed to update mirrors"));
     } finally {
-      setUrlLoading(false);
+      if (urlSession.current === session) setUrlLoading(false);
     }
   }, [urlSite, urlActive, urlMirrors, qc]);
 

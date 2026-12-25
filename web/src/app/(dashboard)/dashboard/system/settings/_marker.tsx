@@ -20,7 +20,7 @@ export function OverrideMarker({ path }: { path: string[] }) {
       </Badge>
       <button
         type="button"
-        className="text-muted-foreground hover:text-foreground"
+        className="relative text-muted-foreground hover:text-foreground coarse:after:absolute coarse:after:-inset-4"
         title={`Reset ${path.join(".")} to default`}
         aria-label={`Reset ${path.join(".")} to default`}
         onClick={() => void ctx.resetField(path)}

@@ -52,10 +52,8 @@ export default function ForgotPasswordPage() {
       <CardContent>
         {isSuccess ? (
           <div className="space-y-4">
-            <div className="rounded-lg bg-green-50 p-4 text-center dark:bg-green-950">
-              <p className="text-sm text-green-700 dark:text-green-300">
-                Password reset request received.
-              </p>
+            <div className="rounded-lg bg-muted p-4 text-center">
+              <p className="text-sm text-success">Password reset request received.</p>
             </div>
             <div className="text-center text-sm text-muted-foreground">
               <p>Didn&apos;t receive the email? Check your spam folder or</p>

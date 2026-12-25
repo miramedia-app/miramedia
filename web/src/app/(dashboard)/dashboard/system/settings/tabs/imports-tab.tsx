@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "@/components/confirm-dialog";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -182,12 +183,13 @@ export function ImportsTab({
             <Button
               variant="outline"
               onClick={async () => {
-                if (
-                  !confirm(
-                    "Clear the library scan cache? This drops the cached scan results, except folders whose import waits or runs. The next Scan now will rebuild the list.",
-                  )
-                )
-                  return;
+                const confirmed = await confirmAction({
+                  title: "Clear the library scan cache?",
+                  description:
+                    "This drops the cached scan results, except folders whose import waits or runs. The next Scan now will rebuild the list.",
+                  confirmLabel: "Clear scan cache",
+                });
+                if (!confirmed) return;
                 try {
                   await clearScanCache();
                   toast.success("Scan cache cleared");

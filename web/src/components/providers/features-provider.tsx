@@ -69,11 +69,17 @@ export function featuresReady(isPending: boolean, isError: boolean): boolean {
 }
 
 export function FeaturesProvider({ children }: { children: React.ReactNode }) {
-  const { data, isPending, isError } = useQuery({
+  const {
+    data,
+    isPending,
+    isError: loadFailed,
+  } = useQuery({
     queryKey: ["features"],
     queryFn: ({ signal }) => fetchFeatures(signal),
     staleTime: 10 * 60 * 1000,
   });
+  // After a failed refresh the flags of the last load stay in use.
+  const isError = loadFailed && !data;
   const value = React.useMemo(
     () => ({ features: resolveFeatures({ data, isError }), isPending, isError }),
     [data, isPending, isError],

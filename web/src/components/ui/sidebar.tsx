@@ -70,6 +70,10 @@ function SidebarProvider({
   // We use openProp and setOpenProp for control from outside the component.
   const [_open, _setOpen] = React.useState(defaultOpen);
   const open = openProp ?? _open;
+  // The page is a static export, so the cookie is readable only after the mount.
+  React.useEffect(() => {
+    if (document.cookie.split("; ").includes(`${SIDEBAR_COOKIE_NAME}=false`)) _setOpen(false);
+  }, []);
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value;

@@ -8,10 +8,10 @@ import { Button } from "@/components/ui/button";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { MediaPicture } from "@/components/media-picture";
 import { DownloadedBadge } from "@/components/downloaded-badge";
-import { DataListEmpty } from "@/components/data-list";
+import { DataListEmpty, DataListRefreshError, useListFilters } from "@/components/data-list";
 import { MediaGridSkeleton } from "@/components/media-grid-skeleton";
 import { MediaGridControls } from "@/components/media-grid-controls";
-import type { ActiveFilter, FacetDef } from "@/components/data-list";
+import type { FacetDef } from "@/components/data-list";
 import { MediaPagination } from "@/components/media-pagination";
 import { VirtualMediaGrid } from "@/components/virtual-media-grid";
 import { apiFetchResponse } from "@/lib/api/fetch";
@@ -25,7 +25,7 @@ type ShowsQuery = GetAllShowsParams;
 const PAGE_SIZE_OPTIONS = [20, 50, 100, 200];
 
 const STAR_ICON = (
-  <svg className="mr-1 h-3.5 w-3.5 text-yellow-400" fill="currentColor" viewBox="0 0 20 20">
+  <svg className="mr-1 h-3.5 w-3.5 text-rating" fill="currentColor" viewBox="0 0 20 20">
     <path d="M10 15l-5.878 3.09 1.122-6.545L.488 6.91l6.561-.955L10 0l2.951 5.955 6.561.955-4.756 4.635 1.122 6.545z" />
   </svg>
 );
@@ -68,31 +68,20 @@ function showDownloadProgress(show: Show): Progress {
 
 export default function ShowsPage() {
   const { prefetch: prefetchShow, cancel: cancelShowPrefetch } = useShowPrefetch();
-  const [searchQuery, setSearchQuery] = React.useState("");
+  // The URL holds the list state, so a reload and a shared link show the same rows.
+  const {
+    search: searchQuery,
+    setSearch,
+    filters,
+    setFilters,
+    sort: sortBy,
+    setSort,
+    page: currentPage,
+    setPage,
+    pageSize,
+    setPageSize,
+  } = useListFilters({ defaultSort: "name-asc" });
   const deferredSearchQuery = React.useDeferredValue(searchQuery);
-  const [sortBy, setSortBy] = React.useState("name-asc");
-  const [filters, setFiltersState] = React.useState<ActiveFilter[]>([]);
-  const [pageSize, setPageSizeState] = React.useState(50);
-  const [currentPage, setCurrentPage] = React.useState(1);
-
-  // Page-reset deps belong inside the setters that change them, not in a
-  // mirroring effect over JSON.stringify(filters).
-  const setFilters = React.useCallback((next: ActiveFilter[]) => {
-    setFiltersState(next);
-    setCurrentPage(1);
-  }, []);
-  const setPageSize = React.useCallback((next: number) => {
-    setPageSizeState(next);
-    setCurrentPage(1);
-  }, []);
-  const handleSearchChange = React.useCallback((next: string) => {
-    setSearchQuery(next);
-    setCurrentPage(1);
-  }, []);
-  const handleSortChange = React.useCallback((next: string) => {
-    setSortBy(next);
-    setCurrentPage(1);
-  }, []);
 
   const filterParams = React.useMemo(() => {
     const params: Record<string, string[] | number[]> = {};
@@ -142,7 +131,7 @@ export default function ShowsPage() {
 
   const shows = React.useMemo(() => showsQuery.data?.items ?? [], [showsQuery.data]);
   const totalShows = showsQuery.data?.total ?? 0;
-  const loadError = showsQuery.isError ? "Failed to load shows" : null;
+  const loadError = showsQuery.isError && !showsQuery.data ? "Failed to load shows" : null;
 
   const facets = React.useMemo<FacetDef<Show>[]>(() => {
     const libraries = facetsQuery.data?.libraries ?? [];
@@ -224,10 +213,11 @@ export default function ShowsPage() {
     ];
   }, [facetsQuery.data]);
 
+  const totalKnown = showsQuery.isSuccess && !showsQuery.isPlaceholderData;
   const totalPages = Math.max(1, Math.ceil(totalShows / pageSize));
   React.useEffect(() => {
-    if (currentPage > totalPages) setCurrentPage(totalPages);
-  }, [currentPage, totalPages]);
+    if (totalKnown && currentPage > totalPages) setPage(totalPages);
+  }, [totalKnown, currentPage, totalPages, setPage]);
 
   return (
     <>
@@ -235,9 +225,9 @@ export default function ShowsPage() {
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
         <MediaGridControls
           searchQuery={searchQuery}
-          onSearchChange={handleSearchChange}
+          onSearchChange={setSearch}
           sortBy={sortBy}
-          onSortChange={handleSortChange}
+          onSortChange={setSort}
           searchPlaceholder="Search or filter shows…"
           addHref="/dashboard/shows/add"
           addLabel="Add Show"
@@ -246,6 +236,12 @@ export default function ShowsPage() {
           onFiltersChange={setFilters}
         />
 
+        {showsQuery.isError && showsQuery.data && (
+          <DataListRefreshError
+            title="Failed to refresh shows"
+            onRetry={() => void showsQuery.refetch()}
+          />
+        )}
         {loadError ? (
           <DataListEmpty
             icon={<TriangleAlert />}
@@ -303,7 +299,7 @@ export default function ShowsPage() {
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                           {show.year != null && <span>{show.year}</span>}
                           {show.vote_average != null && (
-                            <span className="ml-auto flex items-center font-medium text-yellow-800 dark:text-yellow-400">
+                            <span className="ml-auto flex items-center font-medium text-warning">
                               {STAR_ICON}
                               {Math.round(show.vote_average)}/10
                             </span>
@@ -331,7 +327,7 @@ export default function ShowsPage() {
             <MediaPagination
               page={currentPage}
               totalPages={totalPages}
-              onPageChange={setCurrentPage}
+              onPageChange={setPage}
               total={totalShows}
               pageSize={pageSize}
               pageSizeOptions={PAGE_SIZE_OPTIONS}

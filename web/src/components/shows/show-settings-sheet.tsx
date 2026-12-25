@@ -140,7 +140,6 @@ function ShowSettingsBody({ show }: { show: Show }) {
               </div>
               <Switch
                 id="show-keep-forever"
-                className="coarse:after:-inset-y-3.5"
                 checked={!!show.prune_exempt}
                 disabled={prefs.savingPruneExempt || show.prune_exempt === undefined}
                 onCheckedChange={prefs.setPruneExempt}

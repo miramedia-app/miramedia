@@ -72,14 +72,20 @@ export function ManualMapDialog({
   const [movieId, setMovieId] = React.useState<string | null>(null);
   const [movieLabel, setMovieLabel] = React.useState("");
 
+  // Each opening (and each torrent) is a session: a late answer of an earlier one changes nothing.
+  const sessionRef = React.useRef(0);
+
   const loadFiles = React.useCallback(async () => {
+    const session = sessionRef.current;
     setRows([]);
     setEpisodeOptions([]);
     setMovieId(null);
     setMovieLabel("");
+    setIsSubmitting(false);
     setIsLoading(true);
     try {
       const data = await listTorrentFiles(torrentId);
+      if (sessionRef.current !== session) return;
       const nextRows: Row[] = (data.files ?? []).map((f) => ({
         relative_path: f.relative_path,
         size: f.size ?? 0,
@@ -101,6 +107,7 @@ export function ManualMapDialog({
         // A failed show lookup leaves the episode list empty rather than
         // failing the whole dialog (unchanged behavior).
         const show = await getAShow(data.media.media_id).catch(() => undefined);
+        if (sessionRef.current !== session) return;
         const opts: EpisodeOption[] = (show?.seasons ?? [])
           .flatMap((s) =>
             (s.episodes ?? []).map((e) => ({
@@ -124,14 +131,18 @@ export function ManualMapDialog({
         setMovieId(null);
       }
     } catch {
-      toast.error("Failed to load source files.");
+      if (sessionRef.current === session) toast.error("Failed to load source files.");
     } finally {
-      setIsLoading(false);
+      if (sessionRef.current === session) setIsLoading(false);
     }
   }, [torrentId]);
 
   React.useEffect(() => {
-    if (open) void loadFiles();
+    if (!open) return;
+    void loadFiles();
+    return () => {
+      sessionRef.current += 1;
+    };
   }, [open, loadFiles]);
 
   function updateRow(idx: number, partial: Partial<Row>) {
@@ -139,6 +150,7 @@ export function ManualMapDialog({
   }
 
   async function submit() {
+    const session = sessionRef.current;
     setIsSubmitting(true);
     try {
       const items: ManualMapItem[] = rows.map((r) => {
@@ -171,12 +183,12 @@ export function ManualMapDialog({
       } else {
         toast.success(`Mapped ${data.mapped} file${data.mapped === 1 ? "" : "s"}.`);
       }
-      onOpenChange(false);
+      if (sessionRef.current === session) onOpenChange(false);
       onApplied?.();
     } catch {
       toast.error("Mapping failed.");
     } finally {
-      setIsSubmitting(false);
+      if (sessionRef.current === session) setIsSubmitting(false);
     }
   }
 

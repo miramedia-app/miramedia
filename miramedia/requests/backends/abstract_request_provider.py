@@ -29,6 +29,7 @@ class AbstractRequestProvider(ABC):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
         *,
         limit: int = 100,
         offset: int = 0,
@@ -41,6 +42,7 @@ class AbstractRequestProvider(ABC):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
     ) -> int:
         """Count requests for the list filters, before pagination."""
 

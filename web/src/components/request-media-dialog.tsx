@@ -51,7 +51,9 @@ function QualityAndNote({
         <Label id={`${id}-quality`}>Preferred Quality</Label>
         <Select value={quality} onValueChange={setQuality}>
           <SelectTrigger aria-labelledby={`${id}-quality`}>
-            <SelectValue />
+            <SelectValue>
+              {REQUEST_QUALITIES.find((option) => option.value === quality)?.label}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {REQUEST_QUALITIES.map((option) => (

@@ -62,9 +62,7 @@ export function buildIndexerColumns({
       render: (s) => (
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-medium">{s.name}</span>
-          {s.cloudflare_protected && (
-            <Shield className="h-3.5 w-3.5 shrink-0 text-orange-700 dark:text-orange-400" />
-          )}
+          {s.cloudflare_protected && <Shield className="h-3.5 w-3.5 shrink-0 text-warning" />}
         </div>
       ),
     },
@@ -436,7 +434,12 @@ export function IndexerRowActions({
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground"
+              aria-label="More actions"
+            >
               <EllipsisVertical className="h-4 w-4" />
             </Button>
           }

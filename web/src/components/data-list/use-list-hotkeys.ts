@@ -15,11 +15,11 @@ function isTypingTarget(t: EventTarget | null): boolean {
  *   - Overlays that cover the list (`dialog`/`sheet`/`alert-dialog`).
  *   - Base UI select/combobox/menu popups: while one is open, focus sits on a
  *     non-typing element, so unguarded ArrowUp/Down would move the LIST cursor
- *     instead of the popup's active item and `x`/`f` would mutate the list
- *     behind the popup.
+ *     instead of the popup's active item and `x` would mutate the list behind
+ *     the popup.
  *
  * The `popover-content` slot is deliberately excluded: the list's own filter
- * popover must keep the hotkeys armed, or `f` would become one-shot.
+ * popover must keep the hotkeys armed.
  *
  * These are all Base UI (not Radix), so there is no `aria-modal`; the repo's
  * `data-slot` attributes are the reliable hook. Base UI Portals unmount the
@@ -59,8 +59,6 @@ export type HotkeyAction =
   | "onToggleSelect"
   | "onOpen"
   | "onFocusSearch"
-  | "onOpenFilter"
-  | "onCreate"
   | "onClear";
 
 export type HotkeyEvent = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey">;
@@ -103,10 +101,6 @@ export function resolveHotkey(
       return { action: "onOpen", preventDefault: false };
     case "/":
       return { action: "onFocusSearch", preventDefault: true };
-    case "f":
-      return { action: "onOpenFilter", preventDefault: true };
-    case "c":
-      return { action: "onCreate", preventDefault: false };
     case "Escape":
       return { action: "onClear", preventDefault: false };
     default:
@@ -122,8 +116,6 @@ export interface ListHotkeyHandlers {
   onClear?: () => void;
   onOpen?: () => void;
   onFocusSearch?: () => void;
-  onOpenFilter?: () => void;
-  onCreate?: () => void;
   onRangeExtendDown?: () => void;
   onRangeExtendUp?: () => void;
 }
@@ -138,7 +130,7 @@ export function useListHotkeys(handlers: ListHotkeyHandlers, enabled = true) {
     if (!enabled) return;
     function onKey(e: KeyboardEvent) {
       // A modal or an open select/combobox/menu popup owns the keyboard: the
-      // list is not the active surface, so `x`/`f`/`c` must not act on it,
+      // list is not the active surface, so `x` must not act on it,
       // arrows must reach the popup's items, Escape must only close the popup,
       // and Cmd/Ctrl+A must fall through to native text selection.
       const { action, preventDefault } = resolveHotkey(e, {

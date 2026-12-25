@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, EllipsisVertical, Inbox, Pencil, Trash2, TriangleAlert, X } from "lucide-react";
@@ -21,7 +22,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DataList, DataListEmpty } from "@/components/data-list";
+import {
+  DataList,
+  DataListEmpty,
+  DataListRefreshError,
+  readListPagination,
+} from "@/components/data-list";
 import type { MobileAction } from "@/components/data-list";
 import type {
   BulkAction,
@@ -82,8 +88,15 @@ const TYPE_FILTERS = [
   { value: "show", label: "Show" },
 ] as const;
 
-type StatusFilter = (typeof STATUS_FILTERS)[number]["value"];
-type TypeFilter = (typeof TYPE_FILTERS)[number]["value"];
+// DataList pages on the server when `onPaginationChange` is set; the URL owns the page.
+const URL_OWNS_PAGE = () => {};
+
+function knownFilter<const T extends readonly { value: string }[]>(
+  options: T,
+  value: string | null,
+): T[number]["value"] {
+  return options.some((option) => option.value === value) ? value! : "all";
+}
 
 function parseTotalCount(raw: string | null): number | null {
   if (raw == null || raw.trim() === "") return null;
@@ -106,7 +119,7 @@ function DatasetFilter({
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger aria-label={label}>
-        <SelectValue />
+        <SelectValue>{options.find((option) => option.value === value)?.label}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
@@ -122,25 +135,33 @@ function DatasetFilter({
 export default function RequestsPage() {
   const { user } = useUser();
   const qc = useQueryClient();
-  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
-  const [typeFilter, setTypeFilter] = React.useState<TypeFilter>("all");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const statusFilter = knownFilter(STATUS_FILTERS, searchParams.get("status"));
+  const typeFilter = knownFilter(TYPE_FILTERS, searchParams.get("type"));
+  const search = (searchParams.get("q") ?? "").trim();
+  const listPage = readListPagination(searchParams, { defaultPageSize: REQUEST_PAGE_SIZE });
   const [editing, setEditing] = React.useState<MediaRequest | null>(null);
-  const [listPage, setListPage] = React.useState({ page: 1, pageSize: REQUEST_PAGE_SIZE });
 
-  const onPaginationChange = React.useCallback((next: { page: number; pageSize: number }) => {
-    setListPage((prev) =>
-      prev.page === next.page && prev.pageSize === next.pageSize ? prev : next,
-    );
-  }, []);
-
-  const setDatasetFilter = React.useCallback((kind: "status" | "type", value: string) => {
-    if (kind === "status") setStatusFilter(value as StatusFilter);
-    else setTypeFilter(value as TypeFilter);
-    setListPage((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-  }, []);
+  const setDatasetFilter = (kind: "status" | "type", value: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (value === "all") params.delete(kind);
+    else params.set(kind, value);
+    params.delete("p");
+    router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false });
+  };
 
   const requestsQuery = useQuery({
-    queryKey: ["requests", "list", listPage.page, listPage.pageSize, statusFilter, typeFilter],
+    queryKey: [
+      "requests",
+      "list",
+      listPage.page,
+      listPage.pageSize,
+      statusFilter,
+      typeFilter,
+      search,
+    ],
     queryFn: async ({ signal }) => {
       // The page total is in a header, so read the full response.
       const url = requestsApi.getListRequestsUrl({
@@ -148,6 +169,7 @@ export default function RequestsPage() {
         offset: (listPage.page - 1) * listPage.pageSize,
         ...(statusFilter === "all" ? {} : { status: statusFilter }),
         ...(typeFilter === "all" ? {} : { media_type: typeFilter }),
+        ...(search ? { q: search } : {}),
       });
       const { data, headers } = await apiFetchResponse<MediaRequest[]>(url, {
         method: "GET",
@@ -159,8 +181,8 @@ export default function RequestsPage() {
 
   const requests = requestsQuery.data?.items ?? [];
   const totalCount = requestsQuery.data?.total ?? undefined;
-  const loadError = requestsQuery.isError ? "Failed to load requests" : null;
-  const datasetFiltered = statusFilter !== "all" || typeFilter !== "all";
+  const loadError = requestsQuery.isError && !requestsQuery.data ? "Failed to load requests" : null;
+  const datasetFiltered = statusFilter !== "all" || typeFilter !== "all" || search !== "";
 
   async function runRequestAction(id: string, action: RequestAction) {
     try {
@@ -450,7 +472,7 @@ export default function RequestsPage() {
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-muted-foreground hover:text-green-800 dark:hover:text-green-400"
+              className="h-7 w-7 text-muted-foreground hover:text-success"
               title="Approve"
               onClick={() => void runRequestAction(r.id, "approve")}
             >
@@ -508,6 +530,12 @@ export default function RequestsPage() {
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Requests" }]}
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
+        {requestsQuery.isError && requestsQuery.data && (
+          <DataListRefreshError
+            title="Failed to refresh requests"
+            onRetry={() => void requestsQuery.refetch()}
+          />
+        )}
         {loadError ? (
           <DataListEmpty
             icon={<TriangleAlert />}
@@ -525,8 +553,9 @@ export default function RequestsPage() {
             data={requests}
             getId={(r) => r.id}
             columns={columns}
-            searchPlaceholder="Search titles on this page"
-            searchMatch={(r, q) => r.title.toLowerCase().includes(q)}
+            searchPlaceholder="Search titles…"
+            searchMaxLength={200}
+            selectionResetKey={search}
             facets={facets}
             sortOptions={sortOptions}
             defaultSort="newest"
@@ -537,8 +566,7 @@ export default function RequestsPage() {
             pageSize={listPage.pageSize}
             pageSizeOptions={[20, 50, 100, 200]}
             totalCount={totalCount}
-            onPaginationChange={onPaginationChange}
-            urlSync={false}
+            onPaginationChange={URL_OWNS_PAGE}
             toolbarLeading={
               <div className="flex items-center gap-2">
                 <DatasetFilter
@@ -560,7 +588,7 @@ export default function RequestsPage() {
             emptyTitle={datasetFiltered ? "No matching requests" : "No requests yet"}
             emptyDescription={
               datasetFiltered
-                ? "No requests match this status and type."
+                ? "No requests match this search, status, and type."
                 : "Requests will appear here when users submit them."
             }
             rowActions={renderRowActions}

@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
@@ -105,11 +106,10 @@ export function EditIndexerDialog({
             {editSite.site_type === "torznab" && (
               <div className="space-y-2">
                 <Label htmlFor="edit-indexer-key">API Key</Label>
-                <Input
+                <SecretInput
                   id="edit-indexer-key"
-                  value={editSite.api_key ?? ""}
-                  onChange={(e) => setEditSite((s) => (s ? { ...s, api_key: e.target.value } : s))}
-                  type="password"
+                  value={editSite.api_key}
+                  onValueChange={(v) => setEditSite((s) => (s ? { ...s, api_key: v } : s))}
                 />
               </div>
             )}

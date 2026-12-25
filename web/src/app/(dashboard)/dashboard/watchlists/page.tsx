@@ -4,7 +4,7 @@ import Link from "next/link";
 import { CalendarDays, ListChecks, ListTodo, Plus } from "lucide-react";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import {
@@ -81,7 +81,8 @@ export default function WatchlistsHubPage() {
   const [search, setSearch] = React.useState("");
   const [filters, setFilters] = React.useState<ActiveFilter[]>([]);
   const [sort, setSort] = React.useState(HUB_DEFAULT_SORT);
-  const { isPending: featuresPending } = useFeaturesStatus();
+  const qc = useQueryClient();
+  const { isPending: featuresPending, isError: featuresError } = useFeaturesStatus();
   const upcomingWindow = resolveUpcomingWindow({
     override: null,
     featuresReady: !featuresPending,
@@ -221,10 +222,13 @@ export default function WatchlistsHubPage() {
         trailing={customListsEnabled ? createDialog : null}
       />
 
-      {listsViewState === "error" ? (
-        <p className="text-sm text-pretty text-muted-foreground" role="alert">
-          Lists could not be loaded.
-        </p>
+      {featuresError ? (
+        <LoadFailure
+          text="The watchlist features could not be loaded."
+          onRetry={() => void qc.refetchQueries({ queryKey: ["features"] })}
+        />
+      ) : listsViewState === "error" ? (
+        <LoadFailure text="Lists could not be loaded." onRetry={() => void listsQuery.refetch()} />
       ) : listsViewState === "pending" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-busy="true">
           {Array.from({ length: 4 }).map((_, index) => (
@@ -252,6 +256,10 @@ export default function WatchlistsHubPage() {
                   (card.kind === "watch-next" && watchNextQuery.isPending) ||
                   (card.kind === "upcoming" && upcomingQuery.isPending)
                 }
+                itemCountFailed={
+                  (card.kind === "watch-next" && watchNextQuery.isError && !watchNextQuery.data) ||
+                  (card.kind === "upcoming" && upcomingQuery.isError && !upcomingQuery.data)
+                }
               />
             </li>
           ))}
@@ -267,7 +275,29 @@ function hubCardHref(card: HubCard): string {
   return watchlistDetailPath(card.id);
 }
 
-function HubListCard({ card, itemCountPending }: { card: HubCard; itemCountPending: boolean }) {
+function LoadFailure({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 text-sm text-pretty text-muted-foreground"
+    >
+      {text}
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
+function HubListCard({
+  card,
+  itemCountPending,
+  itemCountFailed,
+}: {
+  card: HubCard;
+  itemCountPending: boolean;
+  itemCountFailed: boolean;
+}) {
   const fallbackIcon =
     card.kind === "watch-next" ? (
       <ListTodo className="size-5 text-muted-foreground" />
@@ -277,9 +307,11 @@ function HubListCard({ card, itemCountPending }: { card: HubCard; itemCountPendi
       <ListChecks className="size-5 text-muted-foreground" />
     );
 
-  const itemCountLabel = itemCountPending
-    ? "…"
-    : formatCappedItemCount(card.itemCount, card.truncated ?? false);
+  const itemCountLabel = itemCountFailed
+    ? "Could not be loaded"
+    : itemCountPending
+      ? "…"
+      : formatCappedItemCount(card.itemCount, card.truncated ?? false);
 
   return (
     <Link

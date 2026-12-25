@@ -34,6 +34,8 @@ const STATUS_VARIANT: Record<string, StatusTone> = {
   cancelled: "secondary",
   ambiguous: "secondary",
   partial: "secondary",
+  queued: "secondary",
+  expired: "secondary",
   inactive: "secondary",
   disabled: "secondary",
   unverified: "secondary",

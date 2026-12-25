@@ -18,6 +18,7 @@ import { useUser } from "@/components/providers/user-provider";
 import {
   DataList,
   DataListEmpty,
+  DataListRefreshError,
   readListPagination,
   type BulkAction,
   type ColumnDef,
@@ -258,6 +259,12 @@ function EncodeQueue() {
 
   return (
     <main className="flex w-full flex-col gap-4 p-4 pt-0">
+      {jobs.isError && jobs.data && (
+        <DataListRefreshError
+          title="Failed to refresh encode jobs"
+          onRetry={() => void jobs.refetch()}
+        />
+      )}
       <DataList<EncodeJob>
         data={jobs.data?.items ?? []}
         getId={(j) => j.id}
@@ -276,7 +283,7 @@ function EncodeQueue() {
         selectAllLabel="Select page"
         bulkActions={bulkActions}
         errorContent={
-          jobs.isError ? (
+          jobs.isError && !jobs.data ? (
             <DataListEmpty
               icon={<TriangleAlert />}
               title="Encode jobs could not be loaded"

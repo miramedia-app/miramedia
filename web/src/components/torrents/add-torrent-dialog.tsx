@@ -66,6 +66,8 @@ export function AddTorrentDialog() {
   const [quality, setQuality] = React.useState<Quality>("unknown");
   const [downloadError, setDownloadError] = React.useState<string | null>(null);
   const downloadPendingRef = React.useRef(false);
+  // `reset` starts a new session: a request of an earlier one changes nothing here.
+  const sessionRef = React.useRef(0);
 
   const [newMediaType, setNewMediaType] = React.useState<"show" | "movie">("show");
   const [newMediaQuery, setNewMediaQuery] = React.useState("");
@@ -77,6 +79,9 @@ export function AddTorrentDialog() {
   const [addingExternalId, setAddingExternalId] = React.useState<string | null>(null);
 
   function reset() {
+    sessionRef.current += 1;
+    downloadPendingRef.current = false;
+    setNewMediaSearching(false);
     setStep("input");
     setIsLoading(false);
     setMagnetLink("");
@@ -94,24 +99,27 @@ export function AddTorrentDialog() {
   async function searchNewMedia(query?: string) {
     const q = (query ?? newMediaQuery).trim();
     if (!q) return;
+    const session = sessionRef.current;
     setNewMediaSearching(true);
     try {
       // The search endpoints take only `query`; they search every enabled
       // provider in precedence order, so the provider picker does not apply.
-      setNewMediaResults(
+      const results =
         newMediaType === "show"
           ? await searchMetadataProvidersForAShow({ query: q })
-          : await searchForMovie({ query: q }),
-      );
+          : await searchForMovie({ query: q });
+      if (sessionRef.current === session) setNewMediaResults(results);
     } catch (e) {
+      if (sessionRef.current !== session) return;
       const msg = e instanceof Error ? e.message : "unknown error";
       toast.error(`Metadata search failed: ${msg}`);
     } finally {
-      setNewMediaSearching(false);
+      if (sessionRef.current === session) setNewMediaSearching(false);
     }
   }
 
   async function addNewMedia(result: SearchResult) {
+    const session = sessionRef.current;
     setAddingExternalId(result.external_id);
     try {
       // A title that is not tracked yet comes back as a queued ack (no `id`).
@@ -135,6 +143,8 @@ export function AddTorrentDialog() {
       };
       // Batch the three setState calls so the dialog doesn't re-render
       // twice between candidate selection, parse update, and step change.
+      toast.success(`${newMediaType === "show" ? "Show" : "Movie"} "${data.name}" added.`);
+      if (sessionRef.current !== session) return;
       React.startTransition(() => {
         setSelectedCandidate(candidate);
         setParseResult((prev) =>
@@ -142,12 +152,11 @@ export function AddTorrentDialog() {
         );
         setStep("review");
       });
-      toast.success(`${newMediaType === "show" ? "Show" : "Movie"} "${data.name}" added.`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "unknown";
       toast.error(`Failed to add ${newMediaType}: ${msg}`);
     } finally {
-      setAddingExternalId(null);
+      if (sessionRef.current === session) setAddingExternalId(null);
     }
   }
 
@@ -160,6 +169,7 @@ export function AddTorrentDialog() {
       toast.error("Please provide a magnet link or upload a .torrent file.");
       return;
     }
+    const session = sessionRef.current;
     setIsLoading(true);
     setDownloadError(null);
     try {
@@ -167,15 +177,17 @@ export function AddTorrentDialog() {
         ...(magnetLink ? { magnet_link: magnetLink } : {}),
         ...(torrentFile ? { torrent_file: torrentFile } : {}),
       });
+      if (sessionRef.current !== session) return;
       setParseResult(parsed);
       setSelectedCandidate(parsed.candidates[0] ?? null);
       setStep("review");
       toast.success("Torrent parsed successfully!");
     } catch (e) {
+      if (sessionRef.current !== session) return;
       const msg = e instanceof Error ? e.message : "unknown error";
       toast.error(`Failed to parse: ${msg}`);
     } finally {
-      setIsLoading(false);
+      if (sessionRef.current === session) setIsLoading(false);
     }
   }
 
@@ -185,6 +197,7 @@ export function AddTorrentDialog() {
       toast.error("Please select a media item to link this torrent to.");
       return;
     }
+    const session = sessionRef.current;
     downloadPendingRef.current = true;
     setIsLoading(true);
     setDownloadError(null);
@@ -197,17 +210,21 @@ export function AddTorrentDialog() {
         quality_override: quality !== "unknown" ? qualityToNumber(quality) : null,
       });
       toast.success("Torrent download started!");
-      setOpen(false);
-      reset();
+      if (sessionRef.current === session) {
+        setOpen(false);
+        reset();
+      }
       await queryClient.invalidateQueries({ queryKey: ["torrents"] });
     } catch (e) {
       const detail = e instanceof Error && e.message.trim() ? e.message : "request failed";
       const message = `Download failed: ${detail}`;
-      setDownloadError(message);
+      if (sessionRef.current === session) setDownloadError(message);
       toast.error(message);
     } finally {
-      downloadPendingRef.current = false;
-      setIsLoading(false);
+      if (sessionRef.current === session) {
+        downloadPendingRef.current = false;
+        setIsLoading(false);
+      }
     }
   }
 
@@ -516,7 +533,7 @@ export function AddTorrentDialog() {
                   onValueChange={(v) => setNewMediaType(v as "show" | "movie")}
                 >
                   <SelectTrigger className="w-[120px]">
-                    <SelectValue />
+                    <SelectValue>{newMediaType === "show" ? "Show" : "Movie"}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="show">Show</SelectItem>

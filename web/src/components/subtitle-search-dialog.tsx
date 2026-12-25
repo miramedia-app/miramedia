@@ -303,7 +303,19 @@ export function SubtitleSearchDialog(props: Props) {
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : loadError ? (
-          <p className="text-sm text-muted-foreground">{loadError}</p>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+          >
+            {loadError}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void (props.mode === "show" ? showQuery : itemQuery).refetch()}
+            >
+              Retry
+            </Button>
+          </div>
         ) : props.mode !== "show" ? (
           status ? (
             <>
@@ -379,7 +391,7 @@ export function SubtitleSearchDialog(props: Props) {
                     </span>
                     <span className="flex-1 truncate text-sm">{ep.title}</span>
                     {ok ? (
-                      <Captions className="h-4 w-4 text-green-800 dark:text-green-400" />
+                      <Captions className="h-4 w-4 text-success" />
                     ) : (
                       <CaptionsOff className="h-4 w-4 text-muted-foreground" />
                     )}

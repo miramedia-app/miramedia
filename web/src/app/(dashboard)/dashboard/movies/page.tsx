@@ -8,10 +8,10 @@ import { Button } from "@/components/ui/button";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { MediaPicture } from "@/components/media-picture";
 import { DownloadedBadge } from "@/components/downloaded-badge";
-import { DataListEmpty } from "@/components/data-list";
+import { DataListEmpty, DataListRefreshError, useListFilters } from "@/components/data-list";
 import { MediaGridSkeleton } from "@/components/media-grid-skeleton";
 import { MediaGridControls } from "@/components/media-grid-controls";
-import type { ActiveFilter, FacetDef } from "@/components/data-list";
+import type { FacetDef } from "@/components/data-list";
 import { MediaPagination } from "@/components/media-pagination";
 import { VirtualMediaGrid } from "@/components/virtual-media-grid";
 import { apiFetchResponse } from "@/lib/api/fetch";
@@ -25,38 +25,27 @@ type MoviesQuery = GetAllMoviesParams;
 const PAGE_SIZE_OPTIONS = [20, 50, 100, 200];
 
 const STAR_ICON = (
-  <svg className="mr-1 h-3.5 w-3.5 text-yellow-400" fill="currentColor" viewBox="0 0 20 20">
+  <svg className="mr-1 h-3.5 w-3.5 text-rating" fill="currentColor" viewBox="0 0 20 20">
     <path d="M10 15l-5.878 3.09 1.122-6.545L.488 6.91l6.561-.955L10 0l2.951 5.955 6.561.955-4.756 4.635 1.122 6.545z" />
   </svg>
 );
 
 export default function MoviesPage() {
   const { prefetch: prefetchMovie, cancel: cancelMoviePrefetch } = useMoviePrefetch();
-  const [searchQuery, setSearchQuery] = React.useState("");
+  // The URL holds the list state, so a reload and a shared link show the same rows.
+  const {
+    search: searchQuery,
+    setSearch,
+    filters,
+    setFilters,
+    sort: sortBy,
+    setSort,
+    page: currentPage,
+    setPage,
+    pageSize,
+    setPageSize,
+  } = useListFilters({ defaultSort: "name-asc" });
   const deferredSearchQuery = React.useDeferredValue(searchQuery);
-  const [sortBy, setSortBy] = React.useState("name-asc");
-  const [filters, setFiltersState] = React.useState<ActiveFilter[]>([]);
-  const [pageSize, setPageSizeState] = React.useState(50);
-  const [currentPage, setCurrentPage] = React.useState(1);
-
-  // Page-reset deps belong inside the setters that change them, not in a
-  // mirroring effect over JSON.stringify(filters).
-  const setFilters = React.useCallback((next: ActiveFilter[]) => {
-    setFiltersState(next);
-    setCurrentPage(1);
-  }, []);
-  const setPageSize = React.useCallback((next: number) => {
-    setPageSizeState(next);
-    setCurrentPage(1);
-  }, []);
-  const handleSearchChange = React.useCallback((next: string) => {
-    setSearchQuery(next);
-    setCurrentPage(1);
-  }, []);
-  const handleSortChange = React.useCallback((next: string) => {
-    setSortBy(next);
-    setCurrentPage(1);
-  }, []);
 
   const filterParams = React.useMemo(() => {
     const params: Record<string, string[] | number[]> = {};
@@ -107,7 +96,7 @@ export default function MoviesPage() {
 
   const movies = React.useMemo(() => moviesQuery.data?.items ?? [], [moviesQuery.data]);
   const totalMovies = moviesQuery.data?.total ?? 0;
-  const loadError = moviesQuery.isError ? "Failed to load movies" : null;
+  const loadError = moviesQuery.isError && !moviesQuery.data ? "Failed to load movies" : null;
 
   const facets = React.useMemo<FacetDef<Movie>[]>(() => {
     const libraries = facetsQuery.data?.libraries ?? [];
@@ -169,10 +158,11 @@ export default function MoviesPage() {
     ];
   }, [facetsQuery.data]);
 
+  const totalKnown = moviesQuery.isSuccess && !moviesQuery.isPlaceholderData;
   const totalPages = Math.max(1, Math.ceil(totalMovies / pageSize));
   React.useEffect(() => {
-    if (currentPage > totalPages) setCurrentPage(totalPages);
-  }, [currentPage, totalPages]);
+    if (totalKnown && currentPage > totalPages) setPage(totalPages);
+  }, [totalKnown, currentPage, totalPages, setPage]);
 
   return (
     <>
@@ -180,9 +170,9 @@ export default function MoviesPage() {
       <main className="flex w-full flex-1 flex-col gap-4 p-4 pt-0">
         <MediaGridControls
           searchQuery={searchQuery}
-          onSearchChange={handleSearchChange}
+          onSearchChange={setSearch}
           sortBy={sortBy}
-          onSortChange={handleSortChange}
+          onSortChange={setSort}
           searchPlaceholder="Search or filter movies…"
           addHref="/dashboard/movies/add"
           addLabel="Add Movie"
@@ -191,6 +181,12 @@ export default function MoviesPage() {
           onFiltersChange={setFilters}
         />
 
+        {moviesQuery.isError && moviesQuery.data && (
+          <DataListRefreshError
+            title="Failed to refresh movies"
+            onRetry={() => void moviesQuery.refetch()}
+          />
+        )}
         {loadError ? (
           <DataListEmpty
             icon={<TriangleAlert />}
@@ -242,7 +238,7 @@ export default function MoviesPage() {
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         {movie.year != null && <span>{movie.year}</span>}
                         {movie.vote_average != null && (
-                          <span className="ml-auto flex items-center font-medium text-yellow-800 dark:text-yellow-400">
+                          <span className="ml-auto flex items-center font-medium text-warning">
                             {STAR_ICON}
                             {Math.round(movie.vote_average)}/10
                           </span>
@@ -269,7 +265,7 @@ export default function MoviesPage() {
             <MediaPagination
               page={currentPage}
               totalPages={totalPages}
-              onPageChange={setCurrentPage}
+              onPageChange={setPage}
               total={totalMovies}
               pageSize={pageSize}
               pageSizeOptions={PAGE_SIZE_OPTIONS}

@@ -6,7 +6,7 @@ import { Network, Plus, TriangleAlert } from "lucide-react";
 
 import { DashboardHeader } from "@/components/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { DataList, DataListEmpty } from "@/components/data-list";
+import { DataList, DataListEmpty, DataListRefreshError } from "@/components/data-list";
 import { getSystemSettings } from "@/lib/api/gen/endpoints/system/system";
 import { useIndexerSites } from "@/hooks/use-indexer-sites";
 import { useIndexerSiteTest } from "@/hooks/use-indexer-site-test";
@@ -77,7 +77,7 @@ export default function IndexersPage() {
     staleTime: 5 * 60 * 1000,
   });
   const cfEnabled = settingsQuery.data?.cloudflare?.enabled ?? true;
-  const loadError = sitesQuery.isError ? "Failed to load indexers" : null;
+  const loadError = sitesQuery.isError && !sitesQuery.data ? "Failed to load indexers" : null;
 
   const columns = React.useMemo(
     () => buildIndexerColumns({ updateSite, openUrls }),
@@ -125,6 +125,12 @@ export default function IndexersPage() {
         ]}
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
+        {sitesQuery.isError && sitesQuery.data && (
+          <DataListRefreshError
+            title="Failed to refresh indexers"
+            onRetry={() => void sitesQuery.refetch()}
+          />
+        )}
         {loadError ? (
           <DataListEmpty
             icon={<TriangleAlert />}

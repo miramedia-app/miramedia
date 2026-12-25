@@ -6,9 +6,10 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { registerLogoutHandler } from "@/lib/api/fetch";
 import { authCoordinator, authTransition } from "@/lib/auth-generation";
-import { hardNavigate, resetAuthCache } from "@/lib/auth";
+import { hardNavigate, loginPathWithReturn, resetAuthCache } from "@/lib/auth";
 import { UserProvider, useUser } from "@/components/providers/user-provider";
 import { FeaturesProvider } from "@/components/providers/features-provider";
+import { ConfirmHost } from "@/components/confirm-dialog";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { PageLoader } from "@/components/ui/page-loader";
 import { AppSidebar } from "@/components/nav/app-sidebar";
@@ -40,7 +41,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
         // /login. The coordinator guarantees exactly one exit at a time.
         if (authCoordinator.isCurrent(token)) {
           // Full document load so no observer from the dead session survives.
-          hardNavigate("/login");
+          hardNavigate(loginPathWithReturn());
         }
       }
     });
@@ -49,7 +50,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (isLoading) return;
     if (!user) {
-      router.push("/login");
+      router.push(loginPathWithReturn());
       return;
     }
     if (!user.is_verified && !verifyToastShown.current) {
@@ -71,6 +72,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
           {children}
         </SidebarInset>
         <MobileTabBar />
+        <ConfirmHost />
       </SidebarProvider>
     </FeaturesProvider>
   );

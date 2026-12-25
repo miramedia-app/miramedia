@@ -112,7 +112,11 @@ function DataListRowImpl<T>({
         style={{ gridTemplateColumns: gridTemplate }}
       >
         {hasSelectColumn && (
-          <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+          <div
+            role="cell"
+            className="flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
             {selectable ? (
               <Checkbox
                 checked={selected}
@@ -129,7 +133,7 @@ function DataListRowImpl<T>({
           </div>
         )}
         {hasExpandColumn && (
-          <div className="flex items-center justify-center">
+          <div role="cell" className="flex items-center justify-center">
             {expandable ? (
               <button
                 type="button"
@@ -169,6 +173,7 @@ function DataListRowImpl<T>({
         ))}
         {hasActionsColumn && (
           <div
+            role="cell"
             className="flex items-center justify-end gap-0.5"
             onClick={(e) => e.stopPropagation()}
           >
@@ -219,7 +224,7 @@ export function DataListHeaderRow<T>({
       style={{ gridTemplateColumns: gridTemplate }}
     >
       {selectable && (
-        <div className="flex items-center justify-center">
+        <div role="columnheader" className="flex items-center justify-center">
           <Checkbox
             checked={allSelected}
             indeterminate={someSelected && !allSelected}
@@ -228,10 +233,11 @@ export function DataListHeaderRow<T>({
           />
         </div>
       )}
-      {hasExpandColumn && <div />}
+      {hasExpandColumn && <div role="columnheader" aria-label="Details" />}
       {columns.map((col) => (
         <div
           key={col.id}
+          role="columnheader"
           className={cn(
             "truncate",
             col.align === "end" && "text-end",
@@ -242,7 +248,7 @@ export function DataListHeaderRow<T>({
           {col.header ?? null}
         </div>
       ))}
-      {hasRowActions && <div />}
+      {hasRowActions && <div role="columnheader" aria-label="Actions" />}
     </div>
   );
 }

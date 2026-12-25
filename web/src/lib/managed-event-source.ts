@@ -16,12 +16,8 @@
  * `events` map; plain `message` events via `onMessage`. A normal end-of-stream
  * marker event is named via `doneEvent` and reported as `"completed"`.
  *
- * NOTE ON TIMER + MESSAGES (intentional): once the error timer is armed by a
- * transient error, an incoming message does NOT clear it. This mirrors the
- * exact pre-extraction behavior of every call site (none reset the cap on
- * resumed messages) so this consolidation changes no observable behavior. If a
- * future change wants "clear the cap when messages resume", do it deliberately
- * here — it is a behavior change, not a refactor.
+ * The browser fires `open` when a reconnect succeeds. That stops the timer, so a
+ * healthy stream continues after a short interruption.
  */
 
 export type ManagedEventSourceOutcome = "completed" | "error" | "timeout" | "closed";
@@ -78,6 +74,7 @@ export function createManagedEventSource(
     clearErrorTimer();
     for (const [name, handler] of registered) es.removeEventListener(name, handler);
     registered.length = 0;
+    es.onopen = null;
     es.onmessage = null;
     es.onerror = null;
     es.close();
@@ -108,12 +105,13 @@ export function createManagedEventSource(
     listen(doneEvent, () => complete("completed"));
   }
 
+  es.onopen = clearErrorTimer;
   es.onerror = () => {
     if (done) return;
     if (es.readyState === EventSource.CLOSED) {
       complete("closed");
     } else if (timeoutMs != null && !errorTimer) {
-      // Transient (CONNECTING) reconnect — arm the cap once, keep it running.
+      // Transient (CONNECTING) reconnect: arm the cap once, until it opens again.
       errorTimer = setTimeout(() => complete("timeout"), timeoutMs);
     }
   };

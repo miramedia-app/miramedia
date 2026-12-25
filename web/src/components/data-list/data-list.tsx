@@ -396,6 +396,7 @@ function DataListView<T>({
     ids: visibleIds,
     allIds: allSelectableIds,
     disabledIds: unselectableIds,
+    loading,
   });
 
   const clearSelection = selection.clear;

@@ -92,7 +92,7 @@ The IDs of shows, seasons, movies, and watchlists do not exist at build time. Th
 
 | ID | Requirement |
 |---|---|
-| REQ-FE-030 | The backend must serve the matching `_shell` page for a UUID detail path. The rule matches the path without a URL prefix, and it needs an export without `404.html`. The `Dockerfile` deletes that file. |
+| REQ-FE-030 | The backend must serve the matching `_shell` page for a UUID detail path, with and without a URL prefix. |
 | REQ-FE-031 | The backend must map a React Server Component payload request under a detail path to the exported `_shell` payload. The mapped file must stay inside the export folder. The rule matches only a path without a URL prefix. |
 | REQ-FE-032 | An unknown page path must return the root `index.html`, unless it is an asset, a path under `/api/`, or a path of the arr compatibility routes. |
 | REQ-FE-033 | A missing file under `/_next/`, or with a known asset suffix, must return a real 404. This rule prevents a reload loop after an upgrade. |
@@ -108,7 +108,7 @@ The IDs of shows, seasons, movies, and watchlists do not exist at build time. Th
 | REQ-FE-040 | To serve the app under a prefix, the operator must build the image with `BASE_PATH` and run it with the same `BASE_PATH`. |
 | REQ-FE-041 | The reverse proxy must pass the full path, with the prefix, to the backend. |
 | REQ-FE-042 | `misc.frontend_url` must contain the prefix. |
-| REQ-FE-043 | Code that sets a raw browser location or a raw image source must add the prefix itself. `withBasePath` in `web/src/lib/auth.ts` does this for locations. Images from the API use `NEXT_PUBLIC_API_URL`, which contains the prefix in the Docker build. `next/link` and the router add the prefix automatically. The login background image breaks this rule. |
+| REQ-FE-043 | Code that sets a raw browser location or a raw image source must add the prefix itself. `withBasePath` in `web/src/lib/auth.ts` does this. Images from the API use `NEXT_PUBLIC_API_URL`, which contains the prefix in the Docker build. `next/link` and the router add the prefix automatically. |
 
 ## Route map
 
@@ -119,7 +119,6 @@ Access levels:
 - **Public**: no login.
 - **User**: an active and verified user.
 - **Superuser, page**: the page checks the role and shows a message to other users.
-- **Superuser, API**: the page has no role check. The sidebar hides the link, and the API refuses other users.
 
 ### Root and dashboard routes
 
@@ -129,7 +128,7 @@ Access levels:
 | `/dashboard` | `web/src/app/(dashboard)/dashboard/page.tsx` | Shows counts, Continue Watching, and trending shows and movies. Counts and the import warning are for superusers. | User | StatCards, ContinueWatchingRow, RecommendedMediaCarousel | [Library](domains/library.md), [streaming](domains/streaming-and-playback.md), [metadata](domains/metadata.md) |
 | `/dashboard/account/settings` | `web/src/app/(dashboard)/dashboard/account/settings/page.tsx` | Changes email and password, clears watch history, and manages API tokens. | User | UserSettings, ApiTokens | [Auth](domains/auth.md) |
 | `/dashboard/encodes` | `web/src/app/(dashboard)/dashboard/encodes/page.tsx` | Shows the encode queue. Scans, pauses, resumes, cancels, and retries. | Superuser, page | DataList | [Encode](domains/encode.md) |
-| `/dashboard/imports` | `web/src/app/(dashboard)/dashboard/imports/page.tsx` | Shows the import queue. Resolves matches, retries, ignores, and scans. | Sidebar link for superusers. Users can read the list, and changes need a superuser. | DataList, ManualMapDialog, ChooseDestinationDialog | [Imports](domains/imports.md) |
+| `/dashboard/imports` | `web/src/app/(dashboard)/dashboard/imports/page.tsx` | Shows the import queue. Resolves matches, retries, ignores, and scans. | Superuser, page | DataList, ManualMapDialog, ChooseDestinationDialog | [Imports](domains/imports.md) |
 | `/dashboard/movies` | `web/src/app/(dashboard)/dashboard/movies/page.tsx` | Lists the movie library. | User | MediaGridControls, VirtualMediaGrid, MediaPagination | [Library](domains/library.md) |
 | `/dashboard/movies/[movieId]` | `web/src/app/(dashboard)/dashboard/movies/[movieId]/page.tsx` | Shows one movie with files, subtitles, and torrents. Admin controls are for superusers. | User | MediaDetailHero, MovieSettingsSheet, DataListSection, VideoPlayerDialog | [Library](domains/library.md) |
 | `/dashboard/movies/add` | `web/src/app/(dashboard)/dashboard/movies/add/page.tsx` | Browses and searches providers for movies. Superusers add. Other users request when requests are on. | User | AddMediaSearch, AddMediaCard | [Metadata](domains/metadata.md) |
@@ -139,7 +138,7 @@ Access levels:
 | `/dashboard/shows/[showId]` | `web/src/app/(dashboard)/dashboard/shows/[showId]/page.tsx` | Shows one show with seasons, episodes, files, and torrents. Admin controls are for superusers. | User | ShowDetailHero, ShowTreeSection, DeleteConfirmDialog | [Library](domains/library.md) |
 | `/dashboard/shows/[showId]/[seasonId]` | `web/src/app/(dashboard)/dashboard/shows/[showId]/[seasonId]/page.tsx` | Redirects to the show page. | User | None | [Library](domains/library.md) |
 | `/dashboard/shows/add` | `web/src/app/(dashboard)/dashboard/shows/add/page.tsx` | Browses and searches providers for shows. The add and request rules match the movie page. | User | AddMediaSearch, AddMediaCard | [Metadata](domains/metadata.md) |
-| `/dashboard/torrents` | `web/src/app/(dashboard)/dashboard/torrents/page.tsx` | Lists downloads. Superusers add, pause, resume, and delete. | User can read. Changes need a superuser. | DataList, AddTorrentDialog | [Downloads](domains/downloads.md) |
+| `/dashboard/torrents` | `web/src/app/(dashboard)/dashboard/torrents/page.tsx` | Lists downloads. Superusers add, pause, resume, and delete. | Superuser, page | DataList, AddTorrentDialog | [Downloads](domains/downloads.md) |
 | `/dashboard/watchlists` | `web/src/app/(dashboard)/dashboard/watchlists/page.tsx` | Shows a hub of custom lists, Watch Next, and Upcoming. | User, feature flag | WatchlistsPageShell | [Watchlists](domains/watchlists.md) |
 | `/dashboard/watchlists/[watchlistId]` | `web/src/app/(dashboard)/dashboard/watchlists/[watchlistId]/page.tsx` | Shows one custom list. | User, feature flag | WatchlistDetail | [Watchlists](domains/watchlists.md) |
 | `/dashboard/watchlists/upcoming` | `web/src/app/(dashboard)/dashboard/watchlists/upcoming/page.tsx` | Shows upcoming library releases, grouped by date. | User, feature flag | UpcomingControls | [Watchlists](domains/watchlists.md) |
@@ -150,9 +149,9 @@ Access levels:
 | Route | Page file | Purpose | Access | Main components | Owner |
 |---|---|---|---|---|---|
 | `/dashboard/system` | `web/src/app/(dashboard)/dashboard/system/page.tsx` | Redirects to `/dashboard/system/users`. | User | None | [System](domains/system.md) |
-| `/dashboard/system/indexers` | `web/src/app/(dashboard)/dashboard/system/indexers/page.tsx` | Adds, edits, tests, enables, and deletes indexers. Manages mirror URLs. | Superuser, API | DataList, AddIndexerDialog, EditIndexerDialog, ManageUrlsDialog | [Indexers](domains/indexers.md) |
-| `/dashboard/system/logs` | `web/src/app/(dashboard)/dashboard/system/logs/page.tsx` | Filters, tails, exports, and clears logs. | Superuser, API | Own table and phone cards | [System](domains/system.md) |
-| `/dashboard/system/settings` | `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` | Edits the app settings in 16 tabs. | Superuser, API | SectionTabs, settings tabs | [Configuration](configuration.md) |
+| `/dashboard/system/indexers` | `web/src/app/(dashboard)/dashboard/system/indexers/page.tsx` | Adds, edits, tests, enables, and deletes indexers. Manages mirror URLs. | Superuser, page | DataList, AddIndexerDialog, EditIndexerDialog, ManageUrlsDialog | [Indexers](domains/indexers.md) |
+| `/dashboard/system/logs` | `web/src/app/(dashboard)/dashboard/system/logs/page.tsx` | Filters, tails, exports, and clears logs. | Superuser, page | Own table and phone cards | [System](domains/system.md) |
+| `/dashboard/system/settings` | `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` | Edits the app settings in 16 tabs. | Superuser, page | SectionTabs, settings tabs | [Configuration](configuration.md) |
 | `/dashboard/system/status` | `web/src/app/(dashboard)/dashboard/system/status/page.tsx` | Shows health in 7 tabs. | Superuser, page | SectionTabs, status panels | [System](domains/system.md) |
 | `/dashboard/system/users` | `web/src/app/(dashboard)/dashboard/system/users/page.tsx` | Creates, edits, invites, resets, and deletes users. | Superuser, page | DataList | [Auth](domains/auth.md) |
 
@@ -187,7 +186,7 @@ The 16 settings tabs are `general`, `updates`, `metadata`, `torrents`, `indexers
 
 | ID | Requirement |
 |---|---|
-| REQ-FE-050 | An unknown route must show the empty state in `web/src/app/not-found.tsx` with a link to the dashboard. This works in development and on a host that serves `404.html`. The backend sends the root page instead, which opens the dashboard. |
+| REQ-FE-050 | An unknown address must show the empty state in `web/src/app/not-found.tsx` with a link to the dashboard. The backend sends this page with status 404. |
 | REQ-FE-051 | A render error in a dashboard page must show the error text, a "Try again" button, and a "Go to dashboard" link. |
 | REQ-FE-052 | The dashboard and docs style sheets must stay separate, so that docs styles do not load in the dashboard. |
 
@@ -212,10 +211,10 @@ The sidebar is in `web/src/components/nav/app-sidebar.tsx`. The mobile tab bar i
 | REQ-FE-062 | The app must read feature flags from `/api/v1/features` and keep them fresh for 10 minutes. |
 | REQ-FE-063 | When the first feature request fails, all optional features must be off, and the page must show a load failure instead of "disabled". When a later refresh fails, the last loaded flags stay in use. |
 | REQ-FE-064 | Below 1024 px, the tab bar must show Home, Shows, Movies, Watchlists, and More. From 1024 px, the tab bar is hidden, also on a touch device. |
-| REQ-FE-065 | When watchlists are off, the tab bar must show Torrents in place of Watchlists. |
+| REQ-FE-065 | When watchlists are off, the tab bar must show Torrents in place of Watchlists, but only to superusers. |
 | REQ-FE-066 | The More item must open the sidebar as a sheet. |
 | REQ-FE-067 | The active tab must have the `aria-current` attribute. |
-| REQ-FE-068 | Ctrl+B or Cmd+B must toggle the sidebar. On desktop, the app must write the open state to the `sidebar_state` cookie for 7 days. No code reads the cookie, so the sidebar is open again after a reload. |
+| REQ-FE-068 | Ctrl+B or Cmd+B must toggle the sidebar. On desktop, the app must keep the open state in the `sidebar_state` cookie for 7 days and read it after a reload. |
 | REQ-FE-069 | The sidebar must show the version from `/api/v1/system/version` and use the build version when the request fails. |
 | REQ-FE-070 | A dismissed update card must stay dismissed in the same browser until a newer version exists. The dismissed version is in the `mm.update.dismissed` local storage key. |
 | REQ-FE-071 | The user menu must contain My Account, Documentation, Support, the theme toggle, and Log Out. |
@@ -251,8 +250,8 @@ Orval reads `web/public/openapi.json` and writes the client to `web/src/lib/api/
 | REQ-FE-095 | One failed item in a bulk write must not stop or hide the other items. The result must count successes and failures separately. |
 | REQ-FE-096 | Changes of the quality, codec, and subtitle language of a title must run one at a time per field. The latest waiting value wins, and a failure restores the last confirmed value. Continuous download, skip, and "Keep forever" do not use this queue. |
 | REQ-FE-097 | A dashboard summary that fails before any counts load must show a failure. The page must not show zero as the count. A failed refresh keeps the last loaded counts and shows no error. |
-| REQ-FE-098 | A failed read must not look like an empty list. With cached rows, the error appears above the rows. Without rows, the error replaces the list. Notifications and the Storage tab follow this rule in full, and "Known gaps" names the pages that do not. |
-| REQ-FE-099 | The error state of a list must have a Retry button. The watchlist hub, the Encodes tab of the Status page, and the subtitle dialog have none. |
+| REQ-FE-098 | A failed read must not look like an empty list. With cached rows, `web/src/components/data-list/data-list-refresh-error.tsx` shows the error above the rows. Without rows, the error replaces the list. |
+| REQ-FE-099 | The error state of a list, a panel, or a dialog must have a Retry button. |
 | REQ-FE-335 | A delete that the server refuses with 409 must show the message of the server. `conflictReason` in `web/src/lib/api/error-detail.ts` reads it. |
 | REQ-FE-336 | "Reset All" on the Settings page must ask for a confirmation in an app dialog. The focus must return to the button after the reset. |
 | REQ-FE-337 | The note field of a request must stop at 5,000 characters. `web/src/lib/request-limits.ts` holds the limit, and it must equal the limit of the API. |
@@ -311,7 +310,7 @@ Session rules are in [auth](domains/auth.md). `web/src/lib/auth.ts` and `web/src
 | REQ-FE-124 | A login or logout must end with a full document load, not a client navigation. |
 | REQ-FE-125 | The app must ignore a 401 response from an older auth generation. |
 | REQ-FE-126 | Several 401 responses at the same time must cause only one exit to the login page. |
-| REQ-FE-127 | A successful login must open `/dashboard`. |
+| REQ-FE-127 | After a password login, the app must open the page that the visitor asked for. `returnPath` in `web/src/lib/auth.ts` accepts only a dashboard address of the same origin, and all other values open `/dashboard`. |
 | REQ-FE-128 | The login page must read `/api/v1/auth/metadata` and show only the enabled methods: password login, OAuth providers, and registration. The registration link also needs password login. Until the metadata loads, or when it fails, the page shows only the password form. |
 | REQ-FE-129 | The forgot-password page must show the same message whether or not the email exists. |
 | REQ-FE-130 | The reset page must send a visitor without a token to `/login`. It must not show or log the token. |
@@ -319,6 +318,9 @@ Session rules are in [auth](domains/auth.md). `web/src/lib/auth.ts` and `web/src
 | REQ-FE-132 | While no account exists, `/login` and `/login/signup` must send the visitor to `/login/setup`. When an account exists, `/login/setup` must send the visitor to `/login`. |
 | REQ-FE-133 | When the setup status request fails, the login pages must act as if an account exists, so that an install with accounts stays usable. |
 | REQ-FE-339 | When the sign-in options do not load, the login page and the setup page must show "Couldn't load sign-in options" with a Retry button (`web/src/components/auth/sign-in-options-alert.tsx`). |
+| REQ-FE-341 | A page that only superusers can use must show "Administrators only" to other users and must not read its data. `web/src/components/admin-only.tsx` does this for the System, Torrents, and Imports pages. The API still checks each request. |
+| REQ-FE-342 | The filters, the search, the sort, and the page of the Shows, Movies, Requests, and Torrents lists must be in the URL, so that a reload or a shared link keeps them. |
+| REQ-FE-343 | A question before an action must use `confirmAction` from `web/src/components/confirm-dialog.tsx`. Code must not use the `confirm` function of the browser. Cancel, Escape, and a click outside the dialog must stop the action. |
 
 ```mermaid
 flowchart TD
@@ -362,7 +364,7 @@ flowchart TD
 | ID | Requirement |
 |---|---|
 | REQ-FE-150 | A failed save must keep the values that the user typed and must show an error. The invitation dialog of the Users page shows no error after a network failure. |
-| REQ-FE-151 | A late result must not change a dialog that the user opened again for another item. The user edit dialog enforces this with a session number. Other dialogs do not, and "Known gaps" names them. |
+| REQ-FE-151 | A late result must not change a dialog that the user closed or opened again for another item. A dialog holds a session number, and each request compares it before it changes the dialog. |
 | REQ-FE-152 | The settings page must keep one draft per API section and mark each tab that differs from the server value. One tab can hold more than one section, and the `misc` and `indexers` sections are split between tabs. |
 | REQ-FE-153 | A settings save must send only the sections of the changed tabs. It sends every section of such a tab, except that `misc` contains only the values of the changed tabs. A change in Indexers or Scores sends the full `indexers` section. |
 | REQ-FE-154 | Only one settings write must run at a time. The controls must be inert during the write. |
@@ -408,8 +410,8 @@ There are three column ladders. The library ladder is for the library pages. The
 | REQ-FE-191 | Library page sizes must be 20, 50, 100, or 200, with a default of 50. Each size is a multiple of 5, so that the last row of a full page is full at 5 columns, from 1536 px. With 3 or 4 columns, the last row can be incomplete. |
 | REQ-FE-192 | A dashboard row must never have more columns than items it can hold. |
 | REQ-FE-193 | The library grid must render only the rows near the viewport, with 2 extra rows on each side. |
-| REQ-FE-194 | A loading skeleton must use the same column ladder as the grid that it replaces. The add pages break this rule from 1024 px to 1535 px. |
-| REQ-FE-195 | A library poster must offer AVIF, then WebP, then JPEG from `/api/v1/static/image/{filename}`, with widths of 200, 300, 400, and 600 px. The JPEG address ends in `.jpeg`, but the stored file ends in `.jpg`, so the JPEG request returns 404. Posters in search results come from the metadata provider in one size. |
+| REQ-FE-194 | A loading skeleton must use the same column ladder as the grid that it replaces. |
+| REQ-FE-195 | A library poster must offer AVIF, then WebP, then JPEG from `/api/v1/static/image/{filename}`, with widths of 200, 300, 400, and 600 px. Posters in search results come from the metadata provider in one size. |
 | REQ-FE-196 | A poster must have a width, a height, and an aspect ratio, so that the layout does not move. |
 | REQ-FE-197 | A poster must load lazily unless the page marks it as a priority image. |
 
@@ -437,7 +439,7 @@ These requirements restate every mobile rule in `web/AGENTS.md`. Where the code 
 | REQ-FE-221 | Classes must use `max-lg:` and `lg:` for the same split. |
 | REQ-FE-222 | Code must not use `md:` for a layout that must agree with the tab bar or `useIsMobile()`. |
 | REQ-FE-223 | Touch density must use the `coarse:` variant from `web/src/app/globals.css`, at every viewport width. |
-| REQ-FE-224 | Every control that a user can tap must be at least 44 px on a touch device. "Known gaps" names the smaller controls. |
+| REQ-FE-224 | Every control that a user can tap must be at least 44 px on a touch device. A small control can keep its size and get a larger tap area. |
 | REQ-FE-225 | The touch sizes must stay in the shared button, input, checkbox, select, and dropdown menu components. Several other components set their own `coarse:` sizes. |
 | REQ-FE-226 | A page must not make a shared control smaller on mobile with its own height class, such as `h-8`. |
 | REQ-FE-227 | The dashboard page area must have bottom padding of 3.5 rem plus the safe area below 1024 px, and no such padding from 1024 px. |
@@ -467,7 +469,7 @@ The folder `design/` holds mockups of every screen in code, with emails, social 
 
 | ID | Requirement |
 |---|---|
-| REQ-FE-250 | Colors must come from the theme tokens. The palette is neutral grayscale in the oklch color space, except the destructive and chart colors and the dark sidebar accent. Some pages use fixed Tailwind colors, which "Known gaps" records. |
+| REQ-FE-250 | Colors must come from the theme tokens, which include `warning`, `success`, `rating`, and `destructive`. The palette is neutral grayscale in the oklch color space, except the state and chart colors and the dark sidebar accent. |
 | REQ-FE-251 | The app must support light and dark themes through the `.dark` class. The system theme is the default. |
 | REQ-FE-252 | Text must use Geist Sans, and code must use Geist Mono. |
 | REQ-FE-253 | The base corner radius must be 0.625 rem. |
@@ -485,8 +487,8 @@ The folder `design/` holds mockups of every screen in code, with emails, social 
 | REQ-FE-270 | A button that shows only an icon must have an accessible name. A label, hidden text, or a title can give the name. Several row menus have none. |
 | REQ-FE-271 | A `DataList` table must have grid, row, and cell roles, and each row must have its row index. The tables on detail pages have row and cell roles, but no grid role and no row index. |
 | REQ-FE-272 | The page loader must have the `status` role. |
-| REQ-FE-273 | A control that opens a row must report its state with `aria-expanded`. The mobile card of a list does not. |
-| REQ-FE-274 | A loading region must set `aria-busy`. Several regions do not, and "Known gaps" names them. |
+| REQ-FE-273 | A control that opens a row must report its state with `aria-expanded`. The mobile card of a list follows this rule. |
+| REQ-FE-274 | A loading region must set `aria-busy`. |
 | REQ-FE-275 | A list search field must use at least 16 px text on phones, so that iOS does not zoom the page. The code does this only below 640 px. |
 
 oxlint reports jsx-a11y problems as warnings, not errors.
@@ -583,75 +585,23 @@ No code enforces a bundle size limit or a target value for a web vital.
 
 ## Known gaps
 
-### Defects
+### Limits
 
-| Path | Gap |
-|---|---|
-| `web/src/components/web-vitals.tsx` | The endpoint ignores `NEXT_PUBLIC_API_URL` and the URL prefix, so metrics do not reach an app under a prefix. |
-| `web/src/app/(login)/layout.tsx` | The background image source has no URL prefix. The Next.js guide says that the app must add it. The visible result is Not verified. |
-| `web/src/app/(dashboard)/dashboard/system/settings/use-settings-editor.ts` | On settings import, Cancel in the browser prompt means "merge", so the user cannot stop the import there. |
-| `web/src/components/data-list/use-list-hotkeys.ts` | The `f` and `c` keys map to actions that the list does not handle. The `f` key also blocks the browser default. |
-| `web/src/components/ui/button.tsx` | Small buttons are 40 px and extra-small buttons are 36 px on touch devices. The small select in `web/src/components/ui/select.tsx` is 40 px. The rule is 44 px. |
-| `miramedia/main.py` | With `BASE_PATH` set, the 404 handler compares the path with the prefix to rules without it. A reload of a detail page then opens the dashboard, and a payload request for a detail page fails. |
-| `miramedia/main.py` | An SVG file that goes out as a Brotli or gzip copy has no cache header. |
-| `miramedia/main.py` | The backend never shows the not-found page. An unknown address opens the dashboard. |
-| `web/src/components/ui/sidebar.tsx` | No code reads the `sidebar_state` cookie, so a collapsed sidebar opens again after a reload. |
-| `web/src/app/(dashboard)/dashboard/watchlists/page.tsx` | A failed feature request shows an empty watchlist hub instead of a failure. A failed Watch Next or Upcoming read shows 0 items. The list error has no Retry button. |
-| `web/src/hooks/use-media-preferences.ts` | A metadata refresh does not invalidate the library lists, so a card can show the old name, year, or rating. |
-| `web/src/lib/managed-event-source.ts` | A connection that recovers does not cancel the timer, so a healthy download search can stop 10 seconds after a short interruption. |
-| `web/src/app/(dashboard)/dashboard/shows/page.tsx` | A failed refresh replaces the cached rows with the error. The Movies, Torrents, Requests, Indexers, Encodes, and Users pages do the same. |
-| `web/src/app/(dashboard)/dashboard/system/logs/page.tsx` | A failed first read shows "No logs yet" below the error. |
-| `web/src/hooks/use-imports-queue.ts` | A failed refresh with cached rows shows no error on the Imports page. |
-| `web/src/app/(dashboard)/dashboard/torrents/page.tsx` | The page keeps a second copy of the page and page size in component state. |
-| `web/src/hooks/use-indexer-sites.ts` | A late save of an indexer or its mirrors closes a dialog that the user opened for another indexer. The mapping dialog of the Imports page and the user delete dialog have the same defect. |
-| `web/src/components/torrents/add-torrent-dialog.tsx` | A late parse result changes the dialog after the user closes it or opens it again. |
-| `web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx` | The Cloudflare API token and the Firecrawl key use a plain password input that contains the mask. Text that a user adds to the mask is saved as the new secret. The API key in `web/src/components/providers/edit-indexer-dialog.tsx` has the same defect. |
-| `web/src/components/data-list/use-list-selection.ts` | A filter without a match keeps the hidden rows selected. |
-| `web/src/components/media-picture.tsx` | The JPEG fallback asks for `.jpeg`, but the backend stores `.jpg`. A browser without AVIF and WebP shows the placeholder instead of the poster. |
-| `web/src/app/(dashboard)/dashboard/system/status/encode-panel.tsx` | The error state has no Retry button. The subtitle dialog in `web/src/components/subtitle-search-dialog.tsx` has the same defect. |
-| `web/src/app/(dashboard)/dashboard/system/logs/page.tsx` | A change of the group keeps the current page. |
-| `web/src/app/(dashboard)/dashboard/system/users/page.tsx` | After a network failure, the invitation, delete, password reset, and bulk activation actions show no error. |
-| `web/src/components/section-tabs.tsx` | The component sets its own `coarse:` size. The search filter, selection bar, media grid controls, dashboard header, and several dialogs do the same. The rule keeps these sizes in the shared components. |
-| `web/src/app/(dashboard)/dashboard/shows/add/page.tsx` | From 1024 px to 1535 px, the skeleton has one column less than the result grid. The movie add page is the same. |
-| `web/src/components/ui/switch.tsx` | The switch, the clear and filter buttons in search fields, the reveal button of a secret, and the reset button of a setting are smaller than 44 px on touch devices. |
-| `web/src/app/(dashboard)/dashboard/system/logs/page.tsx` | Fixed Tailwind colors such as red, yellow, and green appear here and on the login, library, import, and download screens. |
-| `web/src/components/encode/encode-preview-panel.tsx` | The run status uses the secondary badge for every result, also for a failure. |
-| `web/src/app/(dashboard)/dashboard/system/users/page.tsx` | The row menu button has no accessible name. The row menus for requests, movie files, movie torrents, show torrents, episodes, imports, and indexers have the same defect. |
-| `web/src/components/data-list/data-list-section.tsx` | The tables on detail pages have no grid role and no row index. Header cells of all lists have no role. |
-| `web/src/components/data-list/data-list-card-row.tsx` | A card that opens on tap does not report its state with `aria-expanded`. |
-| `web/src/components/data-list/data-list-search-filter.tsx` | The search text is 14 px from 640 px, so iOS can zoom the page on a phone in landscape. |
-
-### Missing or partial behavior
-
-- The Settings, Indexers, Logs, Imports, and Torrents pages have no role check. A user who opens the URL sees errors or a read-only list.
-- The mobile tab bar shows Torrents to every user when watchlists are off, although the sidebar shows it only to superusers.
-- The Shows, Movies, and Requests pages, and the watchlist hub, keep filters in component state. A reload or a shared link loses them.
+- After a login with a provider (OAuth or OpenID Connect), the app opens the dashboard and not the page that the visitor asked for.
 - The Logs page uses its own URL parameters and adds history entries. It does not use the shared list state.
-- Request search covers only the current page. Torrent search loads the full list in the browser.
-- Login always opens the dashboard. It does not return to the page that the visitor asked for.
+- The watchlist hub keeps its filters in component state.
+- Torrent search loads the full list in the browser.
 - Many older queries use literal key arrays instead of the key factories.
-- Settings import, the scan cache reset in the Imports settings tab, the password reset on the Users page, API token revocation, and several actions on the Imports page use the browser `confirm` prompt instead of an app dialog.
 - A touch device with a viewport of 1024 px or more gets the mobile layout without the tab bar. The header button opens the sidebar there.
-- The loading skeletons of `web/src/components/data-list/data-list-skeleton.tsx` and `web/src/components/media-grid-skeleton.tsx` do not set `aria-busy`. The first load of the Settings page, the Scheduled Tasks and Encodes tabs of the Status page, and the API token list also do not set it.
-- `web/e2e/mobile-layout.spec.ts` opens 14 URLs. It does not open the watchlist, notification, account, user, indexer, add, or movie detail pages.
+- 14 production files import the desktop dialog directly. New dialogs use the responsive dialog.
+- The labels of many settings are not connected to their fields with `htmlFor`. The fields have an accessible name from `aria-label` or `aria-labelledby` only in part.
+- Some components, such as the section tabs and the search filter, set their own `coarse:` sizes.
 
 ### Unused code
 
 - No production code imports `web/src/lib/debounced-invalidate.ts`. The torrent and import hooks have their own 250 ms timers.
 - No code imports `web/src/lib/api/server.ts`. It needs request cookies, which a static export does not have.
 - No code imports these files in `web/src/components/ui/`: accordion, context-menu, hover-card, input-otp, menubar, pagination, radio-group, resizable, scroll-area, slider, and toggle-group.
-
-### Differences between docs and code
-
-| Document | Difference |
-|---|---|
-| `web/AGENTS.md` | It says that more than 2 card actions collapse. The code collapses more than 1. |
-| `web/AGENTS.md` | It lists 4 mobile roles. The code also has `status` and `progress`. |
-| `web/AGENTS.md` | It names Logs as the scroll-mode list. Logs has its own phone cards, and no list uses the scroll mode. |
-| `web/AGENTS.md` | It says to use the responsive dialog. 14 production files import the desktop dialog directly. |
-| `web/AGENTS.md` | It says that filters collapse into a drawer. Only sort and group collapse, and filters stay in the search field. |
-| `web/AGENTS.md` | It says that the mobile spec covers every dashboard route. The spec covers part of them. |
-| `web/vitest.config.mts` | Its comment says that there are no DOM tests. 44 test files use jsdom. |
 
 ### Tests that differ from the rules
 
@@ -696,5 +646,3 @@ Status values: **Planned** means that a design exists and work started. **Candid
 - Can a user choose the row density of a list?
 - Are server pages and `content-visibility` sufficient for long lists?
 - Does the Discover page replace the two add pages, or do the add pages stay as links?
-- Must superuser pages check the role themselves, or is a clear message for a 403 response sufficient?
-- Must login return the visitor to the requested page?

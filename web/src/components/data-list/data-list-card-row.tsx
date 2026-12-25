@@ -254,6 +254,7 @@ function DataListCardRowImpl<T>({
         role="row"
         tabIndex={-1}
         aria-rowindex={rowIndex}
+        aria-expanded={expandable ? !!expanded : undefined}
         data-selected={selected ? "" : undefined}
         data-focused={focused ? "" : undefined}
         data-slot="card-row"

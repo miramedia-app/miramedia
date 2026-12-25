@@ -1,9 +1,9 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 
-// Unit tests only: pure helpers in `src/lib`, run in Node. No DOM environment,
-// no network, no generated artifacts — so `pnpm test` works on a clean install
-// and stays independent of the Next/Fumadocs generation step.
+// Unit tests only: no network and no generated artifacts, so `pnpm test` works on
+// a clean install. Tests run in Node. A component test selects jsdom with
+// `// @vitest-environment jsdom` in its first line.
 export default defineConfig({
   resolve: {
     alias: {

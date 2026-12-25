@@ -2,9 +2,10 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import Select, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, lazyload
 
@@ -65,6 +66,24 @@ class ClaimedSeerrAction:
     attempt_count: int = 1
 
 
+def _filter_list[S: Select[Any]](
+    stmt: S,
+    status: RequestStatus | None,
+    media_type: MediaType | None,
+    requested_by_id: UUID | None,
+    search: str | None,
+) -> S:
+    if status is not None:
+        stmt = stmt.where(MediaRequest.status == status)
+    if media_type is not None:
+        stmt = stmt.where(MediaRequest.media_type == media_type)
+    if requested_by_id is not None:
+        stmt = stmt.where(MediaRequest.requested_by_id == requested_by_id)
+    if search and (wanted := search.strip()):
+        stmt = stmt.where(MediaRequest.title.icontains(wanted, autoescape=True))
+    return stmt
+
+
 class RequestRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -92,6 +111,7 @@ class RequestRepository:
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
         *,
         limit: int = 100,
         offset: int = 0,
@@ -103,12 +123,7 @@ class RequestRepository:
             .offset(offset)
             .limit(limit)
         )
-        if status is not None:
-            stmt = stmt.where(MediaRequest.status == status)
-        if media_type is not None:
-            stmt = stmt.where(MediaRequest.media_type == media_type)
-        if requested_by_id is not None:
-            stmt = stmt.where(MediaRequest.requested_by_id == requested_by_id)
+        stmt = _filter_list(stmt, status, media_type, requested_by_id, search)
         results = (await self.db.execute(stmt)).scalars().unique().all()
         return [self._to_schema(r) for r in results]
 
@@ -117,15 +132,11 @@ class RequestRepository:
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
     ) -> int:
         """Count rows for the list filters."""
         stmt = select(func.count(MediaRequest.id))
-        if status is not None:
-            stmt = stmt.where(MediaRequest.status == status)
-        if media_type is not None:
-            stmt = stmt.where(MediaRequest.media_type == media_type)
-        if requested_by_id is not None:
-            stmt = stmt.where(MediaRequest.requested_by_id == requested_by_id)
+        stmt = _filter_list(stmt, status, media_type, requested_by_id, search)
         return (await self.db.execute(stmt)).scalar() or 0
 
     async def get_approved_not_downloaded(self) -> list[MediaRequestSchema]:

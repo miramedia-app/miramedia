@@ -143,7 +143,6 @@ function MovieSettingsBody({ movie }: { movie: Movie }) {
               </div>
               <Switch
                 id="movie-keep-forever"
-                className="coarse:after:-inset-y-3.5"
                 checked={!!movie.prune_exempt}
                 disabled={prefs.savingPruneExempt}
                 onCheckedChange={prefs.setPruneExempt}
