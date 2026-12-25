@@ -90,7 +90,7 @@ The check `media_request_type_matches_fk` forbids `show_id` on a movie request a
 | `pending` | The request waits for a decision. | `approved`, `rejected` | The create sets it for a regular user. A Seerr pull can also set it. |
 | `approved` | The request waits for a release. Each fulfillment run searches again. | `downloading`, `rejected` | A superuser, the automatic approval, or a Seerr pull. |
 | `downloading` | The title is in the library and has a linked download that is not imported. | `downloaded`, `approved` | The fulfillment task. |
-| `downloaded` | At least one file was on disk. | None in MiraMedia. For a linked request, also `approved` after a pull. | The fulfillment task or a Seerr pull. |
+| `downloaded` | At least one file was on disk. | None | The fulfillment task or a Seerr pull. |
 | `rejected` | A superuser declined the request. | `approved` | A superuser or a Seerr pull. |
 
 ```mermaid
@@ -185,7 +185,7 @@ Requests are on when the native backend or Seerr is on. There is no master switc
 | REQ-RQ-020 | A request by a superuser must start as `approved`. |
 | REQ-RQ-021 | A request by a regular user must start as `approved` when `auto_approve_users` is true, and as `pending` otherwise. |
 | REQ-RQ-022 | The server must try to fill a missing `imdb_id`. A failed lookup must not fail the create. |
-| REQ-RQ-023 | The server must not hold a database transaction open during the lookup or a call to Seerr. The code breaks this rule when it sends an action, for example the `approve` action after a new link. See "Known gaps". |
+| REQ-RQ-023 | The server must not hold a database transaction open during the lookup or a call to Seerr. |
 | REQ-RQ-024 | A create must not start the fulfillment task. An automatically approved request waits for the next run, from the schedule or from the approve of another request. |
 | REQ-RQ-025 | The server must reject a movie request with a `show_id` and a show request with a `movie_id`. The database check gives 409. |
 | REQ-RQ-105 | `title` must have at most 1,000 characters, `note` at most 5,000, and `external_id`, `imdb_id`, and `metadata_provider` at most 255 each. A longer value must give 422. The update route must apply the same limit to `note`, and the note field of the browser must stop at 5,000. |
@@ -227,7 +227,7 @@ The server does not look for an existing request or an existing title. Two reque
 | REQ-RQ-051 | An approve must queue `fulfill_approved_requests_task`. A queue failure must be logged and must not fail the approve. |
 | REQ-RQ-052 | A reject must set `rejected` and the decider. It must not remove a title or stop a download. |
 | REQ-RQ-053 | A delete must remove the request row and return 204. It must not remove a title or stop a download. |
-| REQ-RQ-054 | An approve, a reject, or a delete of a linked request must save the local change and the Seerr action in one transaction, when Seerr is on. |
+| REQ-RQ-054 | An approve, a reject, or a delete of a linked request must save the local change and the Seerr action in one transaction, also while Seerr is off. |
 | REQ-RQ-055 | A failed HTTP call to Seerr must not undo the local change. The action stays open for a later replay. |
 
 ### Fulfill approved requests
@@ -263,7 +263,7 @@ The domain adds the whole show, also for a season request. The season limit appl
 
 ### Seerr: write-through
 
-The composite is the provider in the API and in the task. Without a Seerr client, it acts like the native backend.
+The composite is the provider in the API and in the task. Without a Seerr client, it queues the actions of linked requests and sends nothing.
 
 | Local operation | Sent to Seerr | When |
 |---|---|---|
@@ -282,7 +282,7 @@ Seerr needs a TMDB ID. The server uses the cached `tmdb_id`, then a numeric exte
 | REQ-RQ-071 | A show request with a season must send that season. A whole-show request must send `all`. |
 | REQ-RQ-072 | When the answer to a create has a request ID and a media ID, the server must store both directly, before it sends a decision. Without one of them, the request stays without a link and the next push can send it again. |
 | REQ-RQ-073 | The link must queue `approve` when the current local state is `approved`, `downloading`, or `downloaded`, and `decline` when it is `rejected`. |
-| REQ-RQ-074 | A repeated link with the same IDs must not queue a second open or closed action of the same kind. A link with other IDs must raise a conflict error. The create route returns it as 409. In a push, it ends the reconcile. |
+| REQ-RQ-074 | A repeated link with the same IDs must not queue a second open or closed action of the same kind. A link with other IDs must fail for that request only. The local request stays, and the push continues with the next request. |
 | REQ-RQ-075 | After a local change that queues an action, the server must at once try to send the first open action of that Seerr request. It must send nothing when that action waits for its next attempt or another worker holds it. |
 
 ### Seerr: replay of actions
@@ -295,7 +295,7 @@ Seerr needs a TMDB ID. The server uses the cached `tmdb_id`, then a numeric exte
 | REQ-RQ-083 | The worker must check the claim again before it sends the call. Only the worker with the matching claim token must be able to close or postpone an action. The one exception is a pull, which closes a sent `delete` action without a token. |
 | REQ-RQ-084 | A successful `approve`, `decline`, or `mark_available` must close the action. |
 | REQ-RQ-085 | A 404 for `mark_available` must close the action. A 404 for `delete` must count as success. |
-| REQ-RQ-086 | Any other HTTP error must postpone the action by 30 seconds times its `sequence`, with a maximum of 3,600 seconds. |
+| REQ-RQ-086 | Any other HTTP error must postpone the action by 30 seconds times the number of attempts, with a maximum of 3,600 seconds. |
 | REQ-RQ-087 | A `delete` action must stay open as a tombstone after the successful call, until a pull shows that Seerr no longer has the request. |
 | REQ-RQ-088 | The replay step of a reconcile must claim at most 10 actions. The push step must then try at most one action for each new link. |
 
@@ -325,13 +325,14 @@ For a partly available show, the request list can lack the state of a requested 
 | REQ-RQ-092 | A show request with several seasons must become `downloaded` from a pull only when every requested season is available, or when the whole media entry is available. |
 | REQ-RQ-093 | A pull must not change the local state while an `approve`, `decline`, or `mark_available` action for that request is open. |
 | REQ-RQ-094 | A pull must not create a request again while its `delete` tombstone is open. |
-| REQ-RQ-095 | An error in one Seerr request must be logged and must not stop the pull of the others. The code breaks this rule for a database error. See "Known gaps". |
+| REQ-RQ-095 | An error in one Seerr request must be logged and must not stop the pull of the others. |
 | REQ-RQ-096 | A pull must reuse the title and the IMDb ID of the linked local row, without a title lookup, when both are known and the media type and TMDB ID match. A generated title does not count as known. An IMDb ID in the Seerr request wins over the local one. |
 | REQ-RQ-097 | A failed title lookup must keep the known title of the linked local row when its media type and TMDB ID match. In other cases, the title must be `movie` or `tv` and the TMDB ID. |
 | REQ-RQ-098 | When a pull creates a local row, a Seerr request for exactly one season must set `season_number`, and a request for several seasons must set it to null. A pull must not change `season_number` of an existing row. |
 | REQ-RQ-106 | A pull must not change a `downloading` request to `approved`, and it must not replace the external ID of a `tmdb` or `tvdb` request. |
+| REQ-RQ-107 | A pull must not change the state of a `downloaded` request. |
 
-A pull keeps the state `downloading` when Seerr reports the request as approved. It keeps `external_id` unless the stored provider is empty or `native`. It also keeps the local `movie_id`, `show_id`, `wanted_quality`, `note`, `requested_by_id`, `metadata_provider`, and `season_number` of an existing row. It overwrites the title, the other IDs, the state, and `source`. A native request that was sent to Seerr therefore gets the source `seerr`.
+A pull keeps the state `downloading` when Seerr reports the request as approved, and it always keeps the state `downloaded`. It keeps `external_id` unless the stored provider is empty or `native`. It also keeps the local `movie_id`, `show_id`, `wanted_quality`, `note`, `requested_by_id`, `metadata_provider`, and `season_number` of an existing row. It overwrites the title, the other IDs, the state, and `source`. A native request that was sent to Seerr therefore gets the source `seerr`.
 
 ### Seerr: push and reconcile
 
@@ -344,6 +345,7 @@ A push sends local requests that have the source `native`, no link, and the stat
 | REQ-RQ-102 | An HTTP error for one request must not stop the push of the others. |
 | REQ-RQ-103 | Only one reconcile must run at a time in one process. A lock in the process enforces this. |
 | REQ-RQ-104 | A reconcile must replay open actions before the pull, and pull before the push. |
+| REQ-RQ-108 | A reconcile must delete the actions that closed more than 30 days ago. |
 
 ### Notifications
 
@@ -446,7 +448,7 @@ The detail page of a library title has its own Request dialog (`web/src/componen
 - A failed pull changes nothing and is logged. The task continues with the local requests.
 - The Seerr client has a timeout of 15 seconds per call.
 - The code closes the Seerr client after each API request and each task step.
-- The request code releases the database session before each call to a metadata provider or to Seerr. The send of an action is an exception. See "Known gaps".
+- The request code releases the database session before each call to a metadata provider or to Seerr.
 - A deleted user leaves requests without a requester. Regular users can no longer see them.
 - A deleted library title clears `movie_id` or `show_id`. The state of the request does not change.
 - A deleted file does not change a `downloaded` request.
@@ -477,31 +479,25 @@ See [security](../security.md) for the rules that apply to all routes.
 | Metadata reuse in a pull | `tests/test_seerr_metadata_reuse.py` |
 | Claims, order, retries, tombstones, and links | `tests/test_seerr_action_replay.py` |
 | Action table and migration | `tests/test_seerr_action_migration.py` |
+| Retry delay, purge, and state rules on PostgreSQL | `tests/integration/test_seerr_actions.py` |
 | Dialog and page after transport failures | `web/src/components/request-transport-recovery.test.tsx` |
 
 Gaps:
 
 - The route tests cover only the list. No route test covers the 404 for requests of other users, the superuser rule for approve and reject, the 503 gate, or the block of the direct add.
-- No PostgreSQL integration test covers the claims and the advisory locks of `seerr_request_action`. The tests use a fake repository or compile the SQL.
+- No PostgreSQL integration test covers two workers that claim at the same time, or the advisory locks of `seerr_request_action`.
 
 ## Known gaps
 
 Defects:
 
-- A pull can set a `downloaded` request back to `approved` when Seerr no longer reports the title as available (`miramedia/requests/repository.py`, `upsert_seerr_request`). The next fulfillment run checks the disk again.
 - A movie whose file has another extension than `.mkv`, `.mp4`, `.avi`, or `.mov` does not count as downloaded (`is_movie_downloaded` in `miramedia/movies/service.py`). Its request then does not become `downloaded`.
 - `wanted_quality` has no effect. The fulfillment task never reads it, and no other module uses it.
-- The retry delay of an action uses `sequence`, not `attempt_count` (`miramedia/requests/sync.py`). Repeated failures therefore do not increase the delay.
-- A link conflict raises an error that the push does not catch (`miramedia/requests/sync.py`, `SeerrSyncService.push`). It ends the reconcile for that run. The create path has the same gap (`miramedia/requests/backends/composite.py`, `_push_new`). The create route then returns 409, although the local request is saved.
-- The check of a claim opens a new database transaction, and the call to Seerr then runs inside it (`miramedia/requests/sync.py`, `replay_pending_seerr_actions`, and `miramedia/requests/repository.py`, `verify_seerr_action_claim`). A slow Seerr server therefore holds a connection idle in a transaction. This breaks REQ-RQ-023.
-- A pull does not roll back its session after an error in one request (`miramedia/requests/sync.py`, `SeerrSyncService.pull`). After a database error, the next requests in the same pull fail too. The push then also fails, and the reconcile ends. This breaks REQ-RQ-095.
 - Two runs of the fulfillment task can overlap (`miramedia/scheduler_tasks/media.py`, `fulfill_approved_requests`). The background lane runs two jobs at a time by default, and only the reconcile has a lock. Both runs can then process the same request.
 
 Conflicts between the docs and the code:
 
-- The docs say that rejected requests are sent to Seerr. A request that is rejected before it has a link is never sent.
 - The docs describe `[requests.native]` as the switch for the fulfillment. The task runs when any backend is on. With only Seerr on, MiraMedia still adds and downloads approved titles.
-- The settings tab says that the scheduler fulfills "pending requests". The task fulfills approved requests.
 - The scope text in `miramedia/auth/router.py` says that `library:write` covers requests. The request routes reject all API tokens. See [auth](auth.md).
 
 Limits:
@@ -515,10 +511,7 @@ Limits:
 - A Seerr request for several seasons becomes a whole-show request. The fulfillment then searches all seasons.
 - An automatically approved request waits up to one interval, because only the approve route queues the task.
 - A request that is deleted in Seerr stays in MiraMedia.
-- With Seerr turned off, changes to linked requests queue no action. After Seerr is on again, the next pull overwrites the local state, and deleted requests come back.
-- Closed actions stay in `seerr_request_action`. No task removes them.
 - The reconcile lock works per process. A create in the API and a push in the task can send the same new request to Seerr twice. This race was found by reading the code. Not verified by a test.
-- `CompositeRequestProvider._safe_seerr` in `miramedia/requests/backends/composite.py` has no caller.
 
 ## Future direction
 

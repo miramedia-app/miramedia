@@ -209,6 +209,7 @@ class ActionFakeRepository:
                     kind=candidate.kind,
                     sequence=candidate.sequence,
                     claim_token=token,
+                    attempt_count=candidate.attempt_count,
                 )
             )
             if len(claimed) >= limit:
@@ -325,6 +326,9 @@ class ActionFakeRepository:
 
     async def list_native_unsynced(self) -> list[MediaRequest]:
         return []
+
+    async def purge_closed_seerr_actions(self) -> int:
+        return 0
 
 
 def _async_db() -> MagicMock:

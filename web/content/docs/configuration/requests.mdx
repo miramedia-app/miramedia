@@ -44,15 +44,18 @@ fulfillment:
 
 - **Pull** — Seerr requests are mirrored into the local request list and
   fulfilled by the native indexer.
-- **Push** — requests created/approved/declined/deleted in MiraMedia are
-  forwarded to Seerr. IMDb-only requests are resolved to a TMDB id via
+- **Push** — requests created/approved/deleted in MiraMedia are forwarded
+  to Seerr. A decline is forwarded for a request that Seerr knows already. IMDb-only requests are resolved to a TMDB id via
   Seerr's own lookup (no separate TMDB key needed) and cached.
 - **Availability** — once the file exists, the request is marked available
-  in Seerr.
+  in Seerr. A request that is downloaded stays downloaded, also when Seerr later
+  reports that the title is not available.
 
 Reconciliation runs on the `fulfill_interval_hours` schedule. If Seerr is
 misconfigured or unreachable it never blocks local actions — the native path
-keeps working and drift heals on the next sync.
+keeps working and drift heals on the next sync. A decision about a linked
+request is stored also while Seerr is off. MiraMedia sends it when Seerr is on
+again, before it reads the requests from Seerr.
 
 <Callout type="info">
 

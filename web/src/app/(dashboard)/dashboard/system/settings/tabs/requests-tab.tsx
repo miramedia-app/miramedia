@@ -53,7 +53,7 @@ export function RequestsTab({
                 placeholder="2"
               />
               <p className="text-xs text-muted-foreground">
-                How often the scheduler tries to fulfill pending requests.
+                How often the scheduler tries to fulfill approved requests.
               </p>
             </div>
           </div>

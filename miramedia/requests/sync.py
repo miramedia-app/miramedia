@@ -18,6 +18,7 @@ from dataclasses import replace
 
 import httpx2
 
+from miramedia.exceptions import ConflictError
 from miramedia.requests.backends.seerr import (
     SEERR_MEDIA_AVAILABLE,
     SEERR_MEDIA_PARTIALLY_AVAILABLE,
@@ -220,6 +221,12 @@ async def replay_pending_seerr_actions(
     from miramedia.database import release_session_before_external_io
     from miramedia.requests.repository import SEERR_ACTION_RETRY_BASE_SECONDS
 
+    async def postpone(action: ClaimedSeerrAction) -> None:
+        delay = min(SEERR_ACTION_RETRY_BASE_SECONDS * action.attempt_count, 3600)
+        await repository.schedule_seerr_action_retry(
+            action.id, action.claim_token, retry_after_seconds=delay
+        )
+
     sent = 0
     for _ in range(limit):
         claimed = await repository.claim_next_seerr_actions(
@@ -233,6 +240,8 @@ async def replay_pending_seerr_actions(
             action.id, action.claim_token
         ):
             continue
+        # The check opened a new transaction.
+        await release_session_before_external_io(repository.db)
         try:
             await _dispatch_seerr_action(client, action)
         except httpx2.HTTPStatusError as exc:
@@ -241,15 +250,7 @@ async def replay_pending_seerr_actions(
                 SeerrActionKind.approve,
                 SeerrActionKind.decline,
             ):
-                backoff = min(
-                    SEERR_ACTION_RETRY_BASE_SECONDS * action.sequence,
-                    3600,
-                )
-                await repository.schedule_seerr_action_retry(
-                    action.id,
-                    action.claim_token,
-                    retry_after_seconds=backoff,
-                )
+                await postpone(action)
                 continue
             if status == 404 and action.kind == SeerrActionKind.mark_available:
                 if await repository.acknowledge_seerr_action(
@@ -257,26 +258,10 @@ async def replay_pending_seerr_actions(
                 ):
                     sent += 1
                 continue
-            backoff = min(
-                SEERR_ACTION_RETRY_BASE_SECONDS * max(action.sequence, 1),
-                3600,
-            )
-            await repository.schedule_seerr_action_retry(
-                action.id,
-                action.claim_token,
-                retry_after_seconds=backoff,
-            )
+            await postpone(action)
             continue
         except httpx2.HTTPError:
-            backoff = min(
-                SEERR_ACTION_RETRY_BASE_SECONDS * max(action.sequence, 1),
-                3600,
-            )
-            await repository.schedule_seerr_action_retry(
-                action.id,
-                action.claim_token,
-                retry_after_seconds=backoff,
-            )
+            await postpone(action)
             continue
         if await repository.acknowledge_seerr_action(
             action.id, action.claim_token, http_succeeded=True
@@ -317,6 +302,8 @@ class SeerrSyncService:
                 synced += 1
             except Exception:
                 log.exception("Failed to mirror Seerr request %s", sr.request_id)
+                # A failed statement blocks the session for the next requests.
+                await self.repository.db.rollback()
         if synced:
             log.info("Mirrored %s Seerr request(s)", synced)
         return synced
@@ -473,6 +460,11 @@ class SeerrSyncService:
                     row.title,
                     exc_info=True,
                 )
+            except ConflictError:
+                log.warning(
+                    "Seerr answered with another request for %s, which is linked",
+                    row.title,
+                )
         if pushed:
             log.info("Pushed %s native request(s) to Seerr", pushed)
         return pushed
@@ -486,3 +478,4 @@ class SeerrSyncService:
             await replay_pending_seerr_actions(self.repository, self.client)
             await self.pull()
             await self.push()
+            await self.repository.purge_closed_seerr_actions()
