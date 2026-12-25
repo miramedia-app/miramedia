@@ -14,7 +14,7 @@ from miramedia.requests.dependencies import build_seerr_client
 from miramedia.requests.schemas import RequestStatus
 from miramedia.requests.sync import SeerrSyncService
 from miramedia.scheduler_tasks import dispatch as dispatch_tasks
-from miramedia.scheduler_tasks.locks import import_sweep_lock
+from miramedia.scheduler_tasks.locks import import_sweep_lock, run_unless_locked
 
 if TYPE_CHECKING:
     from miramedia.movies.schemas import Movie, MovieFile
@@ -93,8 +93,6 @@ async def detect_finished_downloads() -> None:
                 return
             await enqueue()
 
-    from miramedia.scheduler_tasks.locks import run_unless_locked
-
     await run_unless_locked(
         "detect_finished",
         _run,
@@ -103,23 +101,25 @@ async def detect_finished_downloads() -> None:
 
 
 async def update_all_movies_metadata() -> None:
-    from miramedia.movies.service import (
-        _auto_download_missing_movies_impl,
-        _update_all_movies_metadata_impl,
-    )
+    from miramedia.movies.service import _update_all_movies_metadata_impl
 
-    await _update_all_movies_metadata_impl()
-    await _auto_download_missing_movies_impl()
+    await run_unless_locked(
+        "metadata_movies",
+        _update_all_movies_metadata_impl,
+        skip_message="Movie metadata refresh already running; skipping",
+    )
+    await auto_download_missing_movies()
 
 
 async def update_all_shows_metadata() -> None:
-    from miramedia.shows.service import (
-        _auto_download_missing_episodes_impl,
-        _update_all_shows_metadata_impl,
-    )
+    from miramedia.shows.service import _update_all_shows_metadata_impl
 
-    await _update_all_shows_metadata_impl()
-    await _auto_download_missing_episodes_impl()
+    await run_unless_locked(
+        "metadata_shows",
+        _update_all_shows_metadata_impl,
+        skip_message="Show metadata refresh already running; skipping",
+    )
+    await auto_download_missing_episodes()
 
 
 async def auto_download_missing_episodes() -> None:
@@ -128,8 +128,6 @@ async def auto_download_missing_episodes() -> None:
 
         log.info("Running auto-download for shows with continuous download enabled")
         await _auto_download_missing_episodes_impl()
-
-    from miramedia.scheduler_tasks.locks import run_unless_locked
 
     await run_unless_locked(
         "auto_download_episodes",
@@ -144,8 +142,6 @@ async def auto_download_missing_movies() -> None:
 
         log.info("Running auto-download for movies with continuous download enabled")
         await _auto_download_missing_movies_impl()
-
-    from miramedia.scheduler_tasks.locks import run_unless_locked
 
     await run_unless_locked(
         "auto_download_movies",
@@ -307,8 +303,6 @@ async def scan_missing_subtitles() -> None:
         log.info("Running scheduled subtitle scan")
         async with bg_subtitle_service() as subtitle_service:
             await subtitle_service.scan_all_missing_subtitles()
-
-    from miramedia.scheduler_tasks.locks import run_unless_locked
 
     await run_unless_locked(
         "scan_subtitles",

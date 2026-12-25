@@ -106,19 +106,18 @@ log.info("Hello World!")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator:
-    from miramedia.scheduler_leadership import acquire_scheduler_leadership
     from miramedia.startup import (
         SchedulerContext,
         configure_threadpool,
         is_scheduler_disabled,
+        keep_leading,
+        lead_embedded_scheduler,
         schedule_import_queue_warmup,
         shutdown_startup,
         start_library_watcher,
         start_native_torrent_client,
         start_notification_delivery_health,
         start_persistence,
-        start_scheduler_leadership_monitor,
-        start_scheduler_workers,
         warm_cloudflare_bypass,
     )
 
@@ -139,21 +138,13 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator:
             )
             yield
         else:
-            leadership = await acquire_scheduler_leadership()
-            scheduler_ctx.scheduler_leadership = leadership
-            scheduler_ctx.scheduler_leader_conn = leadership.connection
-            if not leadership.is_leader:
+            lost = await lead_embedded_scheduler(scheduler_ctx)
+            if lost is None:
                 log.info(
-                    "Another worker owns the scheduler advisory lock; "
-                    "serving API only in this worker"
+                    "Another process owns the scheduler lock; this worker serves "
+                    "the API and takes over the scheduler when the lock is free"
                 )
-                yield
-                return
-            from miramedia.scheduler_worker_health import publish_starting_on_leadership
-
-            await publish_starting_on_leadership(leadership, scheduler_ctx)
-            await start_scheduler_workers(scheduler_ctx)
-            start_scheduler_leadership_monitor(scheduler_ctx)
+            keep_leading(scheduler_ctx, lost)
             yield
     finally:
         await shutdown_startup(scheduler_ctx)

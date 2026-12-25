@@ -593,6 +593,7 @@ def _sigterm_probe_main() -> int:
 
     patches = [
         patch("miramedia.database.init_engine", lambda *_a, **_k: None),
+        patch("miramedia.logging.attach_db_handler", lambda: None),
         patch(
             "miramedia.scheduler_leadership.acquire_scheduler_leadership",
             AsyncMock(
@@ -670,6 +671,7 @@ def _patch_common_entrypoint_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
     main_stub.app = object()
     monkeypatch.setitem(sys.modules, "miramedia.main", main_stub)
     monkeypatch.setattr("miramedia.database.init_engine", lambda *_a, **_k: None)
+    monkeypatch.setattr("miramedia.logging.attach_db_handler", lambda: None)
 
     monkeypatch.setenv("MIRAMEDIA_LOG_FILE", "/dev/null")
     monkeypatch.setenv(

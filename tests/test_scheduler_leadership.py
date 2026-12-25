@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import sys
 import types
@@ -436,6 +437,7 @@ def test_run_joins_monitor_when_workers_finish_before_lost_is_set(
         monitor_tasks.append(task)
 
     monkeypatch.setattr("miramedia.database.init_engine", lambda *_a, **_k: None)
+    monkeypatch.setattr("miramedia.logging.attach_db_handler", lambda: None)
     monkeypatch.setattr(
         "miramedia.scheduler_leadership.acquire_scheduler_leadership",
         AsyncMock(
@@ -975,6 +977,7 @@ def _patch_dedicated_entrypoint(
         ctx.leadership_monitor_task = asyncio.create_task(runner())
 
     monkeypatch.setattr("miramedia.database.init_engine", lambda *_a, **_k: None)
+    monkeypatch.setattr("miramedia.logging.attach_db_handler", lambda: None)
     monkeypatch.setattr(
         "miramedia.scheduler_leadership.acquire_scheduler_leadership",
         AsyncMock(
@@ -1203,3 +1206,58 @@ def test_operator_stop_does_not_mask_worker_failure(
     assert leak not in caplog.text
     assert "encode worker" in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+def test_a_standby_takes_over_and_gets_the_lock_back_after_a_loss(monkeypatch) -> None:
+    free = SchedulerLeadership(connection=None, is_leader=True, backend_pid=1)
+    held = SchedulerLeadership(connection=None, is_leader=False)
+    answers = [held, OSError("database restart"), held, free, free]
+    runs: list[startup.SchedulerContext] = []
+    lose = asyncio.Event()
+    leading = asyncio.Event()
+
+    async def acquire() -> SchedulerLeadership:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return dataclasses.replace(answer)
+
+    async def start_workers(ctx: startup.SchedulerContext) -> None:
+        assert not ctx._scheduler_stopped
+        assert not ctx._scheduler_workers_shutdown
+        runs.append(ctx)
+        leading.set()
+
+    async def monitor(_leadership: SchedulerLeadership, on_lost) -> None:
+        await lose.wait()
+        lose.clear()
+        await on_lost()
+
+    monkeypatch.setattr(
+        "miramedia.scheduler_leadership.acquire_scheduler_leadership", acquire
+    )
+    monkeypatch.setattr(
+        "miramedia.scheduler_leadership.run_leadership_monitor", monitor
+    )
+    monkeypatch.setattr(
+        "miramedia.scheduler_worker_health.publish_starting_on_leadership", AsyncMock()
+    )
+    monkeypatch.setattr(startup, "start_scheduler_workers", start_workers)
+    monkeypatch.setattr(startup, "LEADERSHIP_RETRY_SECONDS", 0)
+
+    async def run() -> None:
+        ctx = startup.SchedulerContext()
+        lost = await startup.lead_embedded_scheduler(ctx)
+        assert lost is None
+        startup.keep_leading(ctx, lost)
+        await asyncio.wait_for(leading.wait(), 5)
+        assert not answers[1:]
+        leading.clear()
+        lose.set()
+        await asyncio.wait_for(leading.wait(), 5)
+        assert len(runs) == 2
+        assert ctx.standby_task is not None
+        ctx.standby_task.cancel()
+        await startup.shutdown_scheduler_workers(ctx)
+
+    asyncio.run(run())

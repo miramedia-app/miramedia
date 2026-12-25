@@ -121,6 +121,7 @@ async def _scheduler_entrypoint_env(
     with (
         patch.dict("os.environ", env, clear=False),
         patch("miramedia.database.init_engine"),
+        patch("miramedia.logging.attach_db_handler"),
         patch("miramedia.events.bus.get_event_bus", return_value=bus),
         patch.object(bus, "start_postgres_bridge", _start_bridge),
         patch("miramedia.database.render_db_url", return_value="postgresql://fake"),

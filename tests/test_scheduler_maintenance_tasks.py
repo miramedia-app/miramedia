@@ -250,7 +250,9 @@ def test_purge_finished_task_runs_deletes_in_batches(
 
     batches = [
         [SimpleNamespace(workflow_id=f"a{i}") for i in range(3)],
+        [],
         [SimpleNamespace(workflow_id="b0")],
+        [],
         [],
     ]
     listed: list[dict[str, object]] = []
@@ -274,6 +276,8 @@ def test_purge_finished_task_runs_deletes_in_batches(
     assert deleted == [(["a0", "a1", "a2"], True), (["b0"], True)]
     assert listed[0]["status"] == ["SUCCESS", "ERROR", "CANCELLED"]
     assert "completed_before" in listed[0]
+    assert listed[2]["status"] == ["MAX_RECOVERY_ATTEMPTS_EXCEEDED"]
+    assert "end_time" in listed[2]
 
 
 def test_purge_old_task_runs_uses_retention(monkeypatch: pytest.MonkeyPatch) -> None:

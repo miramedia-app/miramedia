@@ -68,7 +68,7 @@ imports fall back to copying and may fail on disk space.
   see [Delete a SABnzbd job](/docs/configuration/download-clients#delete-a-sabnzbd-job).
 - Empty leftover directories under the torrent roots (from a completed
   incomplete → completed move, or a deleted download) are reaped as they
-  happen, plus a daily 03:45 sweep for fileless directories older than 24
+  happen, plus a daily 03:45 UTC sweep for fileless directories older than 24
   hours. Nothing is configurable; see [download directory
   housekeeping](/docs/features/downloads-and-imports).
 - `continuous_download` — global default for automatically downloading missing
