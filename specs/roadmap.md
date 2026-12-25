@@ -12,7 +12,7 @@ Each spec owns the full text of its own future items. This file only groups them
 
 | ID | Theme | Items |
 |---|---|---|
-| FUT-ROAD-01 | Accounts and access | [FUT-SEC-10](security.md#future-direction), [FUT-SEC-13](security.md#future-direction), [FUT-AUTH-07](domains/auth.md#future-direction) |
+| FUT-ROAD-01 | Accounts and access | [FUT-AUTH-07](domains/auth.md#future-direction) |
 | FUT-ROAD-02 | Outside clients | [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction) |
 | FUT-ROAD-03 | Clear and recoverable downloads | [FUT-DL-12](domains/downloads.md#future-direction), [FUT-IMP-07](domains/imports.md#future-direction), [FUT-IMP-08](domains/imports.md#future-direction), [FUT-PROD-10](product.md#future-direction), [FUT-PROD-11](product.md#future-direction) |
 | FUT-ROAD-05 | Discovery, collections, and personal views | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) |

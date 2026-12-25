@@ -46,6 +46,7 @@ from miramedia.auth.account_routes import (
     get_users_router,
     get_verify_router,
 )
+from miramedia.auth.login_security import router as login_security_router
 from miramedia.auth.router import (
     auth_metadata_router,
     get_openid_router,
@@ -479,6 +480,7 @@ api_app.include_router(
     dependencies=[Depends(_limit_verify)],
 )
 api_app.include_router(custom_users_router)
+api_app.include_router(login_security_router)
 api_app.include_router(
     get_users_router(),
     prefix="/users",

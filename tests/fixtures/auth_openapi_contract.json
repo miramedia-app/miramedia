@@ -35,6 +35,18 @@
                       "detail": "LOGIN_BAD_CREDENTIALS"
                     }
                   },
+                  "LOGIN_SECOND_FACTOR_INVALID": {
+                    "summary": "The code of the second factor is wrong or used.",
+                    "value": {
+                      "detail": "LOGIN_SECOND_FACTOR_INVALID"
+                    }
+                  },
+                  "LOGIN_SECOND_FACTOR_REQUIRED": {
+                    "summary": "The password is correct, but `code` is missing.",
+                    "value": {
+                      "detail": "LOGIN_SECOND_FACTOR_REQUIRED"
+                    }
+                  },
                   "LOGIN_USER_NOT_VERIFIED": {
                     "summary": "The user is not verified.",
                     "value": {
@@ -177,6 +189,18 @@
                     "summary": "Bad credentials or the user is inactive.",
                     "value": {
                       "detail": "LOGIN_BAD_CREDENTIALS"
+                    }
+                  },
+                  "LOGIN_SECOND_FACTOR_INVALID": {
+                    "summary": "The code of the second factor is wrong or used.",
+                    "value": {
+                      "detail": "LOGIN_SECOND_FACTOR_INVALID"
+                    }
+                  },
+                  "LOGIN_SECOND_FACTOR_REQUIRED": {
+                    "summary": "The password is correct, but `code` is missing.",
+                    "value": {
+                      "detail": "LOGIN_SECOND_FACTOR_REQUIRED"
                     }
                   },
                   "LOGIN_USER_NOT_VERIFIED": {
@@ -1246,6 +1270,332 @@
         ]
       }
     },
+    "/api/v1/users/me/second-factor": {
+      "get": {
+        "operationId": "get_my_second_factor_api_v1_users_me_second_factor_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get My Second Factor",
+        "tags": [
+          "users"
+        ]
+      },
+      "post": {
+        "description": "Make a new secret. The login asks for a code only after the confirmation.",
+        "operationId": "start_my_second_factor_api_v1_users_me_second_factor_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorSetup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Start My Second Factor",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/second-factor/confirm": {
+      "post": {
+        "description": "Turn the second factor on. The answer shows the recovery codes one time.",
+        "operationId": "confirm_my_second_factor_api_v1_users_me_second_factor_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Confirm My Second Factor",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/second-factor/disable": {
+      "post": {
+        "operationId": "disable_my_second_factor_api_v1_users_me_second_factor_disable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Disable My Second Factor",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/second-factor/recovery-codes": {
+      "post": {
+        "description": "Make new recovery codes. The old codes stop.",
+        "operationId": "replace_my_recovery_codes_api_v1_users_me_second_factor_recovery_codes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Replace My Recovery Codes",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/sessions": {
+      "get": {
+        "operationId": "list_my_sessions_api_v1_users_me_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionRead"
+                  },
+                  "title": "Response List My Sessions Api V1 Users Me Sessions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List My Sessions",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/sessions/end-others": {
+      "post": {
+        "description": "End each session of the user, except the session of this request.",
+        "operationId": "end_my_other_sessions_api_v1_users_me_sessions_end_others_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndedSessions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "End My Other Sessions",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/sessions/{session_id}": {
+      "delete": {
+        "operationId": "end_my_session_api_v1_users_me_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "End My Session",
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/api/v1/users/me/tokens": {
       "get": {
         "operationId": "list_my_tokens_api_v1_users_me_tokens_get",
@@ -1785,6 +2135,106 @@
           "users"
         ]
       }
+    },
+    "/api/v1/users/{user_id}/second-factor": {
+      "delete": {
+        "description": "For a user who lost the authenticator app and the recovery codes.",
+        "operationId": "remove_user_second_factor_api_v1_users__user_id__second_factor_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "summary": "Remove User Second Factor",
+        "tags": [
+          "users"
+        ]
+      },
+      "get": {
+        "operationId": "get_user_second_factor_api_v1_users__user_id__second_factor_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "summary": "Get User Second Factor",
+        "tags": [
+          "users"
+        ]
+      }
     }
   },
   "schemas": {
@@ -2033,6 +2483,12 @@
           "format": "password",
           "title": "Client Secret"
         },
+        "code": {
+          "default": "",
+          "maxLength": 32,
+          "title": "Code",
+          "type": "string"
+        },
         "grant_type": {
           "anyOf": [
             {
@@ -2091,6 +2547,12 @@
           ],
           "format": "password",
           "title": "Client Secret"
+        },
+        "code": {
+          "default": "",
+          "maxLength": 32,
+          "title": "Code",
+          "type": "string"
         },
         "grant_type": {
           "anyOf": [
@@ -2405,6 +2867,19 @@
       "title": "CreateUserRequest",
       "type": "object"
     },
+    "EndedSessions": {
+      "properties": {
+        "ended": {
+          "title": "Ended",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ended"
+      ],
+      "title": "EndedSessions",
+      "type": "object"
+    },
     "ErrorModel": {
       "properties": {
         "detail": {
@@ -2602,6 +3077,173 @@
         }
       },
       "title": "OwnUserUpdate",
+      "type": "object"
+    },
+    "RecoveryCodes": {
+      "properties": {
+        "recovery_codes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Recovery Codes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "recovery_codes"
+      ],
+      "title": "RecoveryCodes",
+      "type": "object"
+    },
+    "SecondFactorChange": {
+      "description": "The password and a code of the app, or a recovery code.",
+      "properties": {
+        "code": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "current_password": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Current Password",
+          "type": "string"
+        }
+      },
+      "required": [
+        "current_password",
+        "code"
+      ],
+      "title": "SecondFactorChange",
+      "type": "object"
+    },
+    "SecondFactorCode": {
+      "properties": {
+        "code": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "SecondFactorCode",
+      "type": "object"
+    },
+    "SecondFactorSetup": {
+      "properties": {
+        "secret": {
+          "title": "Secret",
+          "type": "string"
+        },
+        "uri": {
+          "title": "Uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "secret",
+        "uri"
+      ],
+      "title": "SecondFactorSetup",
+      "type": "object"
+    },
+    "SecondFactorSetupRequest": {
+      "properties": {
+        "current_password": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Current Password",
+          "type": "string"
+        }
+      },
+      "required": [
+        "current_password"
+      ],
+      "title": "SecondFactorSetupRequest",
+      "type": "object"
+    },
+    "SecondFactorStatus": {
+      "properties": {
+        "confirmed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmed At"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "recovery_codes_left": {
+          "title": "Recovery Codes Left",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "confirmed_at",
+        "recovery_codes_left"
+      ],
+      "title": "SecondFactorStatus",
+      "type": "object"
+    },
+    "SessionRead": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "current": {
+          "title": "Current",
+          "type": "boolean"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "last_used_at": {
+          "format": "date-time",
+          "title": "Last Used At",
+          "type": "string"
+        },
+        "user_agent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "User Agent"
+        }
+      },
+      "required": [
+        "id",
+        "user_agent",
+        "created_at",
+        "last_used_at",
+        "expires_at",
+        "current"
+      ],
+      "title": "SessionRead",
       "type": "object"
     },
     "SetupRequest": {

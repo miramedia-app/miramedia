@@ -87,6 +87,13 @@ A password change or reset ends every session of that user and deletes the
 user's API tokens. Log in again with the new password. To change the own email
 or password, a user must enter the current password.
 
+A user can turn on
+[two-factor authentication](/docs/user-guide/account-and-notifications#two-factor-authentication).
+The database then has the shared secret of the authenticator app, so protect
+your database backups. A script that logs in with a password at
+`/api/v1/auth/jwt/login` must also send the form field `code`. Use an
+[API token](#api-tokens) for a script instead.
+
 MiraMedia does not store the access token or the refresh token of your OpenID
 Connect provider. An update deletes the tokens that an earlier version stored.
 

@@ -21,7 +21,16 @@ from sqlalchemy.orm import make_transient
 from starlette import status
 
 import miramedia.notifications.utils
-from miramedia.auth.db import OAuthAccount, User, UserDatabase, get_user_db
+from miramedia.auth import second_factor
+from miramedia.auth.db import (
+    SESSION_TOUCH_INTERVAL,
+    USER_AGENT_MAX_LENGTH,
+    OAuthAccount,
+    User,
+    UserDatabase,
+    get_user_db,
+)
+from miramedia.auth.errors import ErrorCode
 from miramedia.auth.exceptions import (
     InvalidCurrentPasswordError,
     InvalidPasswordError,
@@ -62,6 +71,7 @@ from miramedia.auth.transports import (
 )
 from miramedia.config import MiraMediaConfig
 from miramedia.database import get_session, release_session_before_external_io
+from miramedia.events.bus import Event, get_event_bus
 from miramedia.library_access import library_access, limit_session
 
 log = logging.getLogger(__name__)
@@ -353,6 +363,25 @@ class UserManager:
             await self.user_db.update(user, {"hashed_password": updated_hash})
         return user
 
+    async def second_factor_error(self, user: User, code: str) -> ErrorCode | None:
+        """Why the login must stop at the second factor, or ``None``.
+
+        Only for a user who typed the correct password: the answer shows that the
+        second factor is on.
+        """
+        db = self.user_db.session
+        if not await self.user_db.has_second_factor(user.id):
+            return None
+        if not code.strip():
+            return ErrorCode.LOGIN_SECOND_FACTOR_REQUIRED
+        second_factor.attempt_limiter.check(str(user.id))
+        accepted = await second_factor.use_code(db, user.id, code)
+        await db.commit()
+        if accepted:
+            return None
+        log.warning("Wrong second factor code for user %s", user.id)
+        return ErrorCode.LOGIN_SECOND_FACTOR_INVALID
+
     async def forgot_password(self, user: User) -> None:
         if not user.is_active:
             raise UserInactiveError
@@ -482,15 +511,30 @@ class UserManager:
         """Delete the API tokens and calendar links after a password change or reset.
 
         ``credentials_changed_at``, written with the password, already ends every
-        session, including the user's own: the user must log in again.
+        session, including the user's own: the user must log in again. The list of
+        sessions thus becomes empty.
         """
         from sqlalchemy import delete as sa_delete
+        from sqlalchemy import insert as sa_insert
+        from sqlalchemy import select as sa_select
 
         from miramedia.auth.api_tokens import UserApiToken
         from miramedia.auth.calendar_tokens import CalendarFeedToken
+        from miramedia.auth.db import RevokedSession, UserSession
 
         session = self.user_db.session
-        for model in (UserApiToken, CalendarFeedToken):
+        # The time in a token has whole seconds, so the comparison with the time
+        # of the change does not refuse a token of the same second.
+        await session.execute(
+            sa_insert(RevokedSession).from_select(
+                ["token_hash", "expires_at"],
+                sa_select(UserSession.token_hash, UserSession.expires_at).where(
+                    UserSession.user_id == user.id,
+                    UserSession.token_hash.not_in(sa_select(RevokedSession.token_hash)),
+                ),
+            )
+        )
+        for model in (UserApiToken, CalendarFeedToken, UserSession):
             await session.execute(sa_delete(model).where(model.user_id == user.id))
         await session.commit()
         invalidate_auth_cache(user.id)
@@ -638,6 +682,24 @@ class UserManager:
         except Exception:
             log.exception("Failed to update last_login_at for user %s", user_id)
 
+    async def record_login_session(
+        self, user_id: uuid.UUID, token: str, user_agent: str | None
+    ) -> None:
+        """Add the new session to the list of the user.
+
+        A failure must not stop the login: the first request adds the session.
+        """
+        try:
+            await self.user_db.record_session(
+                user_id,
+                session_token_hash(token),
+                created_at=datetime.now(UTC),
+                expires_at=_token_expiry(token),
+                user_agent=user_agent[:USER_AGENT_MAX_LENGTH] if user_agent else None,
+            )
+        except Exception:
+            log.exception("Failed to record the session of user %s", user_id)
+
 
 async def get_user_manager(
     user_db: Annotated[UserDatabase, Depends(get_user_db)],
@@ -719,6 +781,7 @@ async def migrate_admin_emails_to_superuser_flag() -> None:
 # ---------------------------------------------------------------------------
 _AUTH_CACHE_TTL_S = int(os.getenv("MIRAMEDIA_AUTH_CACHE_TTL_SECONDS", "30"))
 _AUTH_CACHE_MAX = int(os.getenv("MIRAMEDIA_AUTH_CACHE_MAXSIZE", "2048"))
+_AUTH_CACHE_EVENT = "auth.cache"
 _AuthCacheEntry = tuple[User, float | None, float | None]
 _user_cache: TTLCache[bytes, _AuthCacheEntry] = TTLCache(
     maxsize=_AUTH_CACHE_MAX, ttl=_AUTH_CACHE_TTL_S
@@ -748,6 +811,17 @@ def _token_exp_epoch(token: str) -> float | None:
         return None
     exp = payload.get("exp")
     return float(exp) if exp is not None else None
+
+
+def session_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8", "ignore")).hexdigest()
+
+
+def _token_expiry(token: str) -> datetime:
+    exp = _token_exp_epoch(token)
+    if exp is None:
+        return datetime.max.replace(tzinfo=UTC)
+    return datetime.fromtimestamp(exp, UTC)
 
 
 def _token_iat_epoch(token: str) -> float | None:
@@ -806,8 +880,24 @@ def invalidate_auth_cache(user_id: uuid.UUID | None = None) -> None:
 
     Call after any change that should propagate immediately: role flips,
     deactivation, deletion, password reset. The TTL itself bounds staleness to
-    ~30s; this helper exists for changes that must be visible right away.
+    ~30s; this helper exists for changes that must be visible right away. It also
+    tells the other web processes, so call it after the commit.
     """
+    _drop_cached_users(user_id)
+    data = {"user_id": str(user_id)} if user_id is not None else {}
+    get_event_bus().publish_internal(Event(_AUTH_CACHE_EVENT, data))
+
+
+def _on_remote_auth_change(data: dict[str, Any]) -> None:
+    """Another process changed a user, or messages can have been lost (no data)."""
+    user_id = data.get("user_id")
+    _drop_cached_users(uuid.UUID(user_id) if user_id else None)
+
+
+get_event_bus().on_internal(_AUTH_CACHE_EVENT, _on_remote_auth_change)
+
+
+def _drop_cached_users(user_id: uuid.UUID | None) -> None:
     if user_id is None:
         _user_cache.clear()
         return
@@ -844,14 +934,9 @@ class CachedJWTStrategy:
     async def destroy_token(self, token: str, user_manager: "UserManager") -> None:
         """End the session of ``token``, also for a copy of the token."""
         key = hashlib.sha256(token.encode("utf-8", "ignore")).digest()
-        exp = _token_exp_epoch(token)
-        expires_at = (
-            datetime.fromtimestamp(exp, UTC)
-            if exp is not None
-            else datetime.max.replace(tzinfo=UTC)
-        )
-        await user_manager.user_db.revoke_session(key.hex(), expires_at)
-        _user_cache.pop(key, None)
+        cached = _user_cache.get(key)
+        await user_manager.user_db.revoke_session(key.hex(), _token_expiry(token))
+        invalidate_auth_cache(cached[0].id if cached is not None else None)
 
     async def read_token(
         self,
@@ -876,12 +961,33 @@ class CachedJWTStrategy:
                 return None
             if await user_manager.user_db.is_session_revoked(key.hex()):
                 return None
+            await self._touch(user_manager, user.id, key.hex(), token, iat)
             _user_cache[key] = (
                 _detached_user_copy(user),
                 _token_exp_epoch(token),
                 iat,
             )
         return user
+
+    @staticmethod
+    async def _touch(
+        user_manager: "UserManager",
+        user_id: uuid.UUID,
+        token_hash: str,
+        token: str,
+        iat: float | None,
+    ) -> None:
+        """Write that the session is in use. Add a session that has no row yet."""
+        now = datetime.now(UTC)
+        last_used_at = await user_manager.user_db.session_last_used_at(token_hash)
+        if last_used_at is not None and now - last_used_at < SESSION_TOUCH_INTERVAL:
+            return
+        await user_manager.user_db.record_session(
+            user_id,
+            token_hash,
+            created_at=datetime.fromtimestamp(iat, UTC) if iat is not None else now,
+            expires_at=_token_expiry(token),
+        )
 
     async def _read_uncached(
         self,

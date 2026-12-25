@@ -69,6 +69,31 @@ test("authentication: rejected credentials show a recoverable error", async ({ p
   expect(mock.unhandled).toEqual([]);
 });
 
+test("authentication: an account with a second factor asks for the code", async ({ page }) => {
+  await installApiMock(page, {
+    ...authEntryRoutes({ me: unauthorizedMe }),
+    "POST /api/v1/auth/cookie/login": (req) =>
+      new URLSearchParams(req.postData() ?? "").get("code") === "123456"
+        ? { status: 204 }
+        : { status: 400, body: { detail: "LOGIN_SECOND_FACTOR_REQUIRED" } },
+  });
+
+  await page.goto("/login/");
+  await page.getByLabel("Email").fill(FIXTURE_EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+  await page.getByRole("button", { name: "Login", exact: true }).click();
+
+  // The start of each login clears the query cache. The form must keep its state.
+  const code = page.getByLabel("Code from your authenticator app");
+  await expect(code).toBeFocused();
+  await expect(page.getByLabel("Email")).toHaveValue(FIXTURE_EMAIL);
+  await code.fill("123456");
+  await Promise.all([
+    page.waitForURL(/\/dashboard\/?/),
+    page.getByRole("button", { name: "Login", exact: true }).click(),
+  ]);
+});
+
 test("authentication: signup link is hidden when registration is disabled", async ({ page }) => {
   const mock = await installApiMock(page, {
     ...authEntryRoutes({ allowRegistration: false, me: unauthorizedMe }),

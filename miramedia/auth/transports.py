@@ -4,6 +4,7 @@ Cookie and response shapes match what fastapi-users sent, so existing
 browsers and API clients keep working.
 """
 
+import uuid
 from collections.abc import Callable
 from typing import Any, Literal, Protocol
 
@@ -26,6 +27,12 @@ class BearerResponse(ResponseModel):
 
 class _Strategy(Protocol):
     async def write_token(self, user: User) -> str: ...
+
+
+class _SessionRecorder(Protocol):
+    async def record_login_session(
+        self, user_id: uuid.UUID, token: str, user_agent: str | None
+    ) -> None: ...
 
 
 class CookieTransport:
@@ -140,8 +147,15 @@ class AuthenticationBackend:
         self.transport = transport
         self.get_strategy = get_strategy
 
-    async def login(self, strategy: _Strategy, user: User) -> Response:
+    async def login(
+        self,
+        strategy: _Strategy,
+        user: User,
+        user_manager: _SessionRecorder,
+        user_agent: str | None,
+    ) -> Response:
         token = await strategy.write_token(user)
+        await user_manager.record_login_session(user.id, token, user_agent)
         return await self.transport.get_login_response(token)
 
     async def logout(self) -> Response:

@@ -6,7 +6,7 @@ login.
 
 import uuid
 from collections.abc import AsyncGenerator, Collection
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, cast
 
 from fastapi import Depends
@@ -21,6 +21,7 @@ from sqlalchemy import (
     String,
     delete,
     func,
+    or_,
     select,
     text,
     update,
@@ -32,6 +33,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from miramedia.advisory_locks import FIRST_USER_LOCK_KEY
 from miramedia.auth.exceptions import UserAlreadyExistsError
+from miramedia.auth.second_factor import get_factor
 from miramedia.database import Base, get_session
 
 
@@ -69,6 +71,28 @@ class RevokedSession(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), index=True, nullable=False
     )
+
+
+# A used session writes ``last_used_at`` at most once in this time.
+SESSION_TOUCH_INTERVAL = timedelta(minutes=5)
+USER_AGENT_MAX_LENGTH = 300
+
+
+class UserSession(Base):
+    """A login that the user can see and end. The token itself is not stored."""
+
+    __tablename__ = "user_session"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("user.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(length=64), unique=True)
+    # NULL for a session that started before this table existed.
+    user_agent: Mapped[str | None] = mapped_column(String(USER_AGENT_MAX_LENGTH))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class User(Base):
@@ -216,7 +240,63 @@ class UserDatabase:
             .values(token_hash=token_hash, expires_at=expires_at)
             .on_conflict_do_nothing()
         )
+        await self.session.execute(
+            delete(UserSession).where(
+                or_(
+                    UserSession.token_hash == token_hash,
+                    UserSession.expires_at < func.now(),
+                )
+            )
+        )
         await self.session.commit()
+
+    async def record_session(
+        self,
+        user_id: uuid.UUID,
+        token_hash: str,
+        *,
+        created_at: datetime,
+        expires_at: datetime,
+        user_agent: str | None = None,
+    ) -> None:
+        """Add the session, or write that it was used now."""
+        now = datetime.now(UTC)
+        await self.session.execute(
+            pg_insert(UserSession)
+            .values(
+                user_id=user_id,
+                token_hash=token_hash,
+                user_agent=user_agent,
+                created_at=created_at,
+                last_used_at=now,
+                expires_at=expires_at,
+            )
+            .on_conflict_do_update(
+                index_elements=[UserSession.token_hash], set_={"last_used_at": now}
+            )
+        )
+        await self.session.commit()
+
+    async def session_last_used_at(self, token_hash: str) -> datetime | None:
+        return await self.session.scalar(
+            select(UserSession.last_used_at).where(UserSession.token_hash == token_hash)
+        )
+
+    async def has_second_factor(self, user_id: uuid.UUID) -> bool:
+        return await get_factor(self.session, user_id) is not None
+
+    async def list_sessions(self, user_id: uuid.UUID) -> list[UserSession]:
+        """The sessions of the user that can still be used, the last used first."""
+        rows = await self.session.scalars(
+            select(UserSession)
+            .where(
+                UserSession.user_id == user_id,
+                UserSession.expires_at > func.now(),
+                UserSession.token_hash.not_in(select(RevokedSession.token_hash)),
+            )
+            .order_by(UserSession.last_used_at.desc(), UserSession.id)
+        )
+        return list(rows)
 
     async def _commit(self) -> None:
         """Commit; a unique email or provider account that is taken is a user error."""

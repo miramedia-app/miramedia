@@ -97,22 +97,9 @@ const recovery = () => status('Recovery', [
   card({ title: 'Restore', desc: 'Use a new, empty database volume.', body: [`<ol class="pl-steps" style="--from:4">${RESTORE.map(step).join('')}</ol>`, note('A restore stops when the dump has a newer revision than the image. MiraMedia does not downgrade. Test a restore on a disposable database before you need it.', { v: 'warn' })] }),
 ]);
 
-/* ---------- Sessions, library access ---------- */
-const SESSIONS = [['Firefox on macOS', 'This device', '10/1/2026, 5:58:00 PM', '10/1/2026, 5:58:00 PM'], ['Safari on iPhone', '', '9/29/2026, 8:10:00 PM', '10/1/2026, 3:12:00 PM'], ['Chrome on Windows', '', '9/21/2026, 7:45:00 PM', '9/28/2026, 9:02:00 PM']];
-const sessions = () => app('My account', '', [['Account'], ['Settings']], [
-  card({ title: 'Two-factor authentication', desc: 'Ask for a code from an authenticator app when you sign in.', action: badge('Off'), body: [
-    `<div class="pl-enrol"><div class="pl-qr">${icon('qr-code')}<span class="sr-only">Setup code</span></div><div><p>Scan the code with an authenticator app. If you cannot scan it, type this setup key.</p><p>${code('JBSW Y3DP EHPK 3PXQ')}</p>${field('Code from the app', input({ placeholder: '123456', label: 'Code from the app' }), 'Enter the 6 digits that the app shows.')}</div></div>`,
-  ], foot: [btn('Cancel', { v: 'outline' }), btn('Verify and turn on')] }),
-  card({ title: 'Active sessions', desc: 'Devices that are signed in to your account.', action: btn('Sign out all other sessions', { v: 'outline', size: 'sm', icon: 'log-out' }), body: [
-    list({ label: 'Active sessions', select: false, actionsW: '56px', cols: [{ label: 'Device', w: 'minmax(0,1.6fr)', m: 'title' }, { label: 'Last active', w: '170px', m: 'subtitle' }, { label: 'Signed in', w: '170px', m: 'meta' }, { label: 'Status', w: '120px', m: 'status' }],
-      rows: SESSIONS.map(([device, here, since, last], i) => ({ cells: [device, `${lab('Active ')}${last}`, `${lab('Signed in ')}${since}`, here ? badge(here, 'solid') : ''], actions: i ? [small('Sign out', 'log-out')] : [] })) }),
-  ] }),
-]);
-
 export default {
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),
   recovery,
-  sessions,
 };

@@ -59,6 +59,9 @@ export const getAuthJwtLoginUrl = () => {
  */
 export const authJwtLogin = async (bodyAuthJwtLoginApiV1AuthJwtLoginPost: BodyAuthJwtLoginApiV1AuthJwtLoginPost, options?: Parameters<typeof apiFetch>[1]): Promise<BearerResponse> => {
     const formUrlEncoded = new URLSearchParams();
+if(bodyAuthJwtLoginApiV1AuthJwtLoginPost.code !== undefined) {
+ formUrlEncoded.append(`code`, bodyAuthJwtLoginApiV1AuthJwtLoginPost.code);
+ }
 if(bodyAuthJwtLoginApiV1AuthJwtLoginPost.grant_type !== undefined && bodyAuthJwtLoginApiV1AuthJwtLoginPost.grant_type !== null) {
  formUrlEncoded.append(`grant_type`, bodyAuthJwtLoginApiV1AuthJwtLoginPost.grant_type);
  }
@@ -120,6 +123,9 @@ export const getAuthCookieLoginUrl = () => {
  */
 export const authCookieLogin = async (bodyAuthCookieLoginApiV1AuthCookieLoginPost: BodyAuthCookieLoginApiV1AuthCookieLoginPost, options?: Parameters<typeof apiFetch>[1]): Promise<unknown | void> => {
     const formUrlEncoded = new URLSearchParams();
+if(bodyAuthCookieLoginApiV1AuthCookieLoginPost.code !== undefined) {
+ formUrlEncoded.append(`code`, bodyAuthCookieLoginApiV1AuthCookieLoginPost.code);
+ }
 if(bodyAuthCookieLoginApiV1AuthCookieLoginPost.grant_type !== undefined && bodyAuthCookieLoginApiV1AuthCookieLoginPost.grant_type !== null) {
  formUrlEncoded.append(`grant_type`, bodyAuthCookieLoginApiV1AuthCookieLoginPost.grant_type);
  }

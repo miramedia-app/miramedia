@@ -208,7 +208,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | [Library](domains/library.md#saved-views) | `saved_view` |
 | [Viewing sync](domains/viewing-sync.md) | `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine`, `trakt_account` |
 | [Subtitles](domains/subtitles.md) | `arr_id_map` |
-| [Auth](domains/auth.md) | `user`, `oauth_account`, `revoked_session`, `user_api_tokens`, `calendar_feed_tokens`, `auth_startup_migration` |
+| [Auth](domains/auth.md) | `user`, `oauth_account`, `revoked_session`, `user_session`, `user_second_factor`, `user_api_tokens`, `calendar_feed_tokens`, `auth_startup_migration` |
 | [Requests](domains/requests.md) | `media_request`, `seerr_request_action` |
 | [Encode](domains/encode.md) | `encode_job`, `encode_queue_state`, `encode_preview_run`, `encode_preview_item` |
 | [Prune](domains/prune.md) | `prune_run` |
@@ -963,6 +963,8 @@ erDiagram
     user ||--o{ oauth_account : "CASCADE"
     user ||--o{ user_api_tokens : "CASCADE"
     user ||--o{ calendar_feed_tokens : "CASCADE"
+    user ||--o{ user_session : "CASCADE"
+    user ||--o| user_second_factor : "CASCADE"
     user ||--o{ saved_view : "CASCADE"
     user ||--o| trakt_account : "CASCADE"
     user |o--o{ media_request : "requested_by SET NULL"
@@ -1029,6 +1031,38 @@ A session that a logout ended before its expiry time.
 |---|---|---|
 | `token_hash` | varchar(64) | SHA-256 of the session token. The database never holds the token itself. |
 | `expires_at` | timestamptz | The end of the session. A later logout deletes expired rows. |
+
+### `user_session`
+
+A login that the user can see and end.
+
+- Model: `UserSession` in `miramedia/auth/db.py`.
+- Primary key: `id`.
+- Foreign keys: `user_id` to `user.id` (CASCADE).
+- Unique: `token_hash`.
+- Indexes: `user_id`, `expires_at`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `token_hash` | varchar(64) | SHA-256 of the session token |
+| `user_agent` | varchar(300) | Browser or app. Null for a session from before this table |
+| `created_at`, `last_used_at`, `expires_at` | timestamptz | Login, last use, and end of the session |
+
+### `user_second_factor`
+
+The second login factor of a user.
+
+- Model: `UserSecondFactor` in `miramedia/auth/second_factor.py`.
+- Primary key: `user_id`.
+- Foreign keys: `user_id` to `user.id` (CASCADE).
+- Indexes: None.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `secret` | varchar(64) | Shared secret in Base32 |
+| `created_at`, `confirmed_at` | timestamptz | Start of the setup, and the first correct code |
+| `last_step` | bigint | Time step of the last accepted code |
+| `recovery_codes` | JSON | SHA-256 hashes of the unused codes |
 
 ### `user_api_tokens`
 
@@ -1445,6 +1479,8 @@ The application keeps these derived values correct. The database does not check 
 | `oauth_account` | `user_id` | Deleted |
 | `user_api_tokens` | `user_id` | Deleted |
 | `calendar_feed_tokens` | `user_id` | Deleted |
+| `user_session` | `user_id` | Deleted |
+| `user_second_factor` | `user_id` | Deleted |
 | `saved_view` | `user_id` | Deleted |
 | `trakt_account` | `user_id` | Deleted |
 | `playback_progress` | `user_id` | Deleted |
@@ -1596,7 +1632,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 52 | `e8a01fdc39ba` | Private calendar links | Schema | Creates `calendar_feed_tokens`. |
 | 53 | `cbb9212b973b` | Saved views | Schema | Creates `saved_view`. |
 | 54 | `b90013ac6571` | Trakt accounts | Schema | Creates `trakt_account`. |
-| 55 | `8d3dec4e2649` | Library limits of users | Schema | Adds `movie_libraries` and `show_libraries` to `user`. Head. |
+| 55 | `8d3dec4e2649` | Library limits of users | Schema | Adds `movie_libraries` and `show_libraries` to `user`. |
+| 56 | `c4e7a19d5b62` | Second factor and sessions | Schema | Creates `user_second_factor` and `user_session`. Head. |
 
 ### Downgrade
 

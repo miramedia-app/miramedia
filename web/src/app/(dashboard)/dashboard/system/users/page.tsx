@@ -73,6 +73,7 @@ import {
 } from "@/lib/api/gen/endpoints/users/users";
 import type { UserRead } from "@/lib/api/gen/models";
 import { LibraryLimit } from "./library-limit";
+import { SecondFactorReset } from "./second-factor-reset";
 import { apiErrorDetail, conflictReason } from "@/lib/api/error-detail";
 
 function formatDate(value: string | null | undefined): string {
@@ -842,6 +843,7 @@ export default function UsersPage() {
                 </div>
               </div>
             </div>
+            {selectedUser && <SecondFactorReset userId={selectedUser.id} />}
             {selectedUser && !selectedUser.is_superuser && (
               <div className="space-y-4 rounded-lg border bg-muted/30 p-4">
                 <p className="text-xs text-muted-foreground">

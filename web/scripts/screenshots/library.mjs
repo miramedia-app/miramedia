@@ -599,6 +599,24 @@ const data = {
   "notifications/unread-count": { unread: 2 },
   "notifications/preferences": { muted: [] },
   "users/me/tokens": [],
+  "users/me/second-factor": { enabled: false, confirmed_at: null, recovery_codes_left: 0 },
+  [`users/${users[1].id}/second-factor`]: {
+    enabled: false,
+    confirmed_at: null,
+    recovery_codes_left: 0,
+  },
+  "users/me/sessions": [
+    ["Macintosh Firefox/140.0", 0, 180],
+    ["iPhone Safari/604.1", 166, 2700],
+    ["Windows Chrome/140.0", 1335, 4100],
+  ].map(([user_agent, used, created], i) => ({
+    id: id(2701 + i),
+    user_agent,
+    last_used_at: ago(used),
+    created_at: ago(created),
+    expires_at: ago(-10_000),
+    current: i === 0,
+  })),
   "playback/progress": null,
   "playback/progress/all": [],
   "prune/preview": {
@@ -965,6 +983,16 @@ export function apiRoutes(image) {
     "GET /api/v1/torrents/search": () => ({ body: hits }),
     "POST /api/v1/torrents/acquisition-explanations": () => ({ body: explanation }),
     "PUT /api/v1/playback/progress": (r) => ({ body: r.postData() }),
+    "POST /api/v1/auth/cookie/login": () => ({
+      status: 400,
+      body: { detail: "LOGIN_SECOND_FACTOR_REQUIRED" },
+    }),
+    "POST /api/v1/users/me/second-factor": () => ({
+      body: {
+        secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+        uri: "otpauth://totp/MiraMedia%3Ademo%40film.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=MiraMedia&algorithm=SHA1&digits=6&period=30",
+      },
+    }),
     "POST /api/v1/users/me/calendar-feed-tokens": () => ({
       status: 201,
       body: {

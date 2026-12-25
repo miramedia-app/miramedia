@@ -6,6 +6,8 @@
  */
 
 export interface BodyAuthJwtLoginApiV1AuthJwtLoginPost {
+  /** @maxLength 32 */
+  code?: string;
   grant_type?: string | null;
   username: string;
   password: string;

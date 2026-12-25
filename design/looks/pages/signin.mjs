@@ -24,9 +24,10 @@ const filled = field('Email', input({ value: 'demo@film.test', label: 'Email', t
 const secret = (label, placeholder = '', value = '') => field(label, input({ type: 'password', label, placeholder, value }));
 const forgotLink = '<a class="auth-link" href="forgot.html">Forgot your password?</a>';
 const oidc = `<div class="auth-or"><span>Or continue with</span></div>${btn('Login with OpenID', { v: 'outline', cls: 'btn-wide' })}`;
-const login = (error = '') => authCard('Login', 'Enter your email below to log in to your account', form(
-  error ? filled : email,
-  field('Password', input({ type: 'password', label: 'Password', value: error ? 'not-my-password' : '' }), '', { aside: forgotLink }),
+const login = (error = '', code = false) => authCard('Login', 'Enter your email below to log in to your account', form(
+  error || code ? filled : email,
+  field('Password', input({ type: 'password', label: 'Password', value: error || code ? 'not-my-password' : '' }), '', { aside: forgotLink }),
+  code && field('Code from your authenticator app', input({ label: 'Code from your authenticator app' }), 'You can also use a recovery code.'),
   error && note(error, { v: 'danger', title: 'Error', icon: 'circle-alert' }),
   btn('Login', { cls: 'btn-wide', href: 'dashboard.html' }),
 ), oidc);
@@ -39,6 +40,7 @@ export default {
   }),
   login: () => signinFrame({ title: 'Login', body: login() }),
   'login-error': () => signinFrame({ title: 'Login, wrong password', body: login('Login failed! Please check your credentials and try again.') }),
+  'login-code': () => signinFrame({ title: 'Login, second factor', body: login('', true) }),
   signup: () => signinFrame({
     title: 'Sign Up',
     body: authCard('Sign Up', 'Enter your information to create an account', form(email, secret('Password'), secret('Confirm Password'), btn('Create an account', { cls: 'btn-wide', off: true })), oidc, `<p class="auth-links">${btn('Already have an account? Login', { v: 'link', href: 'login.html' })}</p>`),

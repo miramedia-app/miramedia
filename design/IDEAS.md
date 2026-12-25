@@ -31,7 +31,6 @@ The documents for planned features leave these points open. The mockups show one
 | 4 | Release feeds, Viewing sync, Recovery | New tabs in Status |
 | 5 | Storage repair | One action only: dismiss a mismatch after a new check |
 | 6 | My notifications | A card with the external destinations. No document asks for it |
-| 7 | Sessions | Two-factor sign-in without recovery codes |
 | 8 | Emails | Invite, request approved, weekly summary and test message do not exist in the product. The product emails have no HTML design now |
 | 9 | Website home | A public home page for the project. The product has only the documentation |
 

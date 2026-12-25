@@ -76,6 +76,27 @@ The three flags are independent. No state machine limits their changes.
 | Inactive | Login and API tokens do not work. | Active | A superuser, one by one or in bulk. |
 | Superuser flag on or off | The role of the user. | The opposite value | A superuser, an OpenID Connect group sync, or the one-time `admin_emails` promotion. |
 
+### `user_second_factor`
+
+| Column | Type | Meaning | Constraints |
+|---|---|---|---|
+| `user_id` | UUID | Owner. | Primary key. References `user.id` with `ON DELETE CASCADE`. |
+| `secret` | varchar(64) | Shared secret of the authenticator app, in Base32. | Not null. |
+| `created_at` | timestamptz | Time of the last start of the setup. | Not null. |
+| `confirmed_at` | timestamptz | Time of the first correct code. | Nullable. Null means that the factor is off. |
+| `last_step` | bigint | Time step of the last accepted code. | Nullable. |
+| `recovery_codes` | JSON | SHA-256 hashes of the unused recovery codes. | Not null. |
+
+### `user_session`
+
+| Column | Type | Meaning | Constraints |
+|---|---|---|---|
+| `id` | UUID | Session ID for the list. | Primary key. |
+| `user_id` | UUID | Owner. | Not null. References `user.id` with `ON DELETE CASCADE`. Indexed. |
+| `token_hash` | varchar(64) | SHA-256 hex digest of the session token. | Not null. Unique. |
+| `user_agent` | varchar(300) | `User-Agent` header of the login. | Nullable. |
+| `created_at`, `last_used_at`, `expires_at` | timestamptz | Login time, last use with a precision of five minutes, and end of validity. | Not null. `expires_at` is indexed. |
+
 ### `oauth_account`
 
 | Column | Type | Meaning | Constraints |
@@ -141,15 +162,17 @@ The only name in use is `admin_emails_superuser_promotion`.
 
 ### Password login and session tokens
 
-The browser uses `/api/v1/auth/cookie/login`. API clients can use `/api/v1/auth/jwt/login`. Both routes take the form fields `username` and `password`. The email goes in `username`.
+The browser uses `/api/v1/auth/cookie/login`. API clients can use `/api/v1/auth/jwt/login`. Both routes take the form fields `username`, `password`, and `code`. The email goes in `username`. `code` is necessary only for a user with a second factor.
 
 1. The rate limit runs first.
 2. The route answers 403 when password login is disabled.
 3. The service finds the user by email and checks the password.
 4. A missing user, a wrong password, and an inactive user all give 400 with `LOGIN_BAD_CREDENTIALS`.
-5. The service signs a JWT with HS256 and `[auth] token_secret`.
-6. The cookie route sets the session cookie and returns 204. The JWT route returns 200 with `access_token` and `token_type`.
-7. The service writes `last_login_at`. It logs a failure of this write and continues.
+5. When the user has a second factor, the service checks the form field `code`. See [Second factor](#second-factor).
+6. The service signs a JWT with HS256 and `[auth] token_secret`.
+7. It adds the session to `user_session`. See [Active sessions](#active-sessions).
+8. The cookie route sets the session cookie and returns 204. The JWT route returns 200 with `access_token` and `token_type`.
+9. The service writes `last_login_at`. It logs a failure of this write, or of the write in step 7, and continues.
 
 An unverified user can log in. The verified check happens on the other routes.
 
@@ -170,6 +193,40 @@ The session token has the claims `sub` (user ID), `aud` (`fastapi-users:auth`), 
 | REQ-AUTH-014 | A login must record `last_login_at`, and a failure of that write must not fail the login. |
 | REQ-AUTH-015 | Email lookup must ignore case. |
 
+### Second factor
+
+A user can turn on time-based codes (RFC 6238) for the own password login. `miramedia/auth/second_factor.py` has the rules, and `miramedia/auth/login_security.py` has the routes. A code has six digits, uses HMAC-SHA1, and changes each 30 seconds.
+
+1. The user enters the current password. The service makes a secret of 160 bits and returns it with an `otpauth` address. The page shows the address as a QR code, which the browser draws.
+2. The user enters the first code. The service turns the factor on and returns eight recovery codes one time. Before this step, the login does not ask for a code.
+3. At each later login, the service accepts the code of the current step, of the step before, or of the step after. It also accepts a recovery code. It ignores case, spaces, and hyphens.
+4. New recovery codes, and the end of the factor, need the current password and a code. An administrator can remove the factor of a user.
+
+An OpenID Connect login does not ask for a code, because the provider has its own second factor. API tokens and calendar links do not need a code. A password change or reset keeps the factor. The database holds the secret as it is, because the server must calculate the codes.
+
+| ID | Requirement |
+|---|---|
+| REQ-AUTH-223 | Both password login routes must refuse a user with a second factor and no valid code. The answer must be 400 with `LOGIN_SECOND_FACTOR_REQUIRED` when `code` is empty, and 400 with `LOGIN_SECOND_FACTOR_INVALID` when it is wrong. The service must give these answers only after a correct password. |
+| REQ-AUTH-224 | A code of the app and a recovery code must each work one time, also when two logins run in parallel. |
+| REQ-AUTH-225 | The service must permit at most 10 checks of a code, or of the password for a change of the factor, in 600 seconds for each user. A check over the limit must return 429. |
+| REQ-AUTH-226 | The start of the setup must need the current password. The end of the factor and new recovery codes must need the current password and a code. |
+| REQ-AUTH-227 | The service must store recovery codes only as SHA-256 hashes, and must return the secret and the recovery codes only in the answer that creates them. |
+| REQ-AUTH-228 | Only a superuser must be able to read or remove the factor of another user. |
+| REQ-AUTH-229 | API tokens must not reach the routes of the second factor and of the sessions. |
+
+### Active sessions
+
+`user_session` has one row for each session. The login adds the row with the `User-Agent` header, up to 300 characters. The service does not store an address. A session check that does not use the cache writes `last_used_at` when the old value is more than five minutes old. It also adds a missing row, so a session from an earlier version shows after its next use, without a device name.
+
+The list shows only sessions that can still be used. To end a session, the service writes its token hash to `revoked_session`, deletes the row, and clears the cache of the user. A logout does the same. A password change or reset deletes all rows of the user. The end of a session also deletes the rows of sessions that expired.
+
+| ID | Requirement |
+|---|---|
+| REQ-AUTH-230 | A user must see and end only the own sessions. The ID of another session must return 404. |
+| REQ-AUTH-231 | A session that the user ended must fail at its next request in each process that the event bridge connects. |
+| REQ-AUTH-232 | `POST /api/v1/users/me/sessions/end-others` must end each listed session of the user, except the session of the request. |
+| REQ-AUTH-233 | The list must mark the session of the request, and must not contain a token or its hash. |
+
 ### Session validation and the user cache
 
 `CachedJWTStrategy` in `miramedia/auth/users.py` validates session tokens. It keeps a cache of users in memory.
@@ -178,7 +235,8 @@ The session token has the claims `sub` (user ID), `aud` (`fastapi-users:auth`), 
 2. A cache hit skips the token check and the database read. The strategy still checks the stored expiry and the credential change time.
 3. A cache miss verifies the signature, the audience, and the expiry. Then it reads the user from the database.
 4. The cache stores a detached copy of the user. It does not store a failed lookup.
-5. An update, a password reset, or a delete calls `invalidate_auth_cache` for that user. The verify route does this too.
+5. An update, a password reset, or a delete calls `invalidate_auth_cache` for that user. The verify route and the end of a session do this too.
+6. `invalidate_auth_cache` also sends the internal event `auth.cache` through the event bridge, and each other process then clears its entries of the user. A process clears its complete cache when its bridge connects, because it can have missed events.
 
 The default cache time is 30 seconds and the default size is 2048 entries. A value of 0 for the time disables the cache.
 
@@ -190,8 +248,9 @@ The delete flow clears the cache only after the database commit. When the delete
 | REQ-AUTH-021 | A role, active, verified, email, or password change through `UserManager.update`, `UserManager.verify`, or `UserManager.reset_password` must call `invalidate_auth_cache` for the user. |
 | REQ-AUTH-022 | A user delete must call `invalidate_auth_cache` for the user after the commit. |
 | REQ-AUTH-023 | A bulk active change must call `invalidate_auth_cache` for every changed user. |
-| REQ-AUTH-024 | A cached entry must expire after at most `MIRAMEDIA_AUTH_CACHE_TTL_SECONDS`. |
+| REQ-AUTH-024 | A cached entry must expire after at most `MIRAMEDIA_AUTH_CACHE_TTL_SECONDS`, also when the event bridge is off. |
 | REQ-AUTH-025 | A session token must fail when the user lookup finds no user or an inactive user. |
+| REQ-AUTH-222 | `invalidate_auth_cache` must also clear the entries of the user in the other processes that the event bridge connects. The event must not reach a browser. |
 
 ### Logout
 
@@ -208,7 +267,7 @@ The logout routes require a valid session and accept unverified users. The cooki
 A password change by the user, a password change by an administrator, and a password reset follow the same steps in `UserManager`.
 
 1. The service writes the new password hash and the current time in `credentials_changed_at` with one statement.
-2. It deletes every API token of the user.
+2. It copies the token hashes of `user_session` to `revoked_session`, because the comparison of the times below does not refuse a session from the same second. Then it deletes every API token, calendar link, and row of `user_session` of the user.
 3. It calls `invalidate_auth_cache` for the user.
 
 The session check then compares the `iat` claim of a session token with `credentials_changed_at` in the user record. It refuses a token that was issued before the second of the change. It also refuses a token without `iat`.
@@ -582,7 +641,7 @@ The dependencies are in `miramedia/auth/users.py`. They try a JWT bearer token, 
 
 ### Rate limits
 
-`miramedia/main.py` attaches the limits to the auth routers. The mechanism is in `miramedia/rate_limit.py`. See [security](../security.md).
+`miramedia/main.py` attaches the limits to the auth routers. The limit of the second factor is in `miramedia/auth/second_factor.py`. The mechanism is in `miramedia/rate_limit.py`. See [security](../security.md).
 
 | Routes | Limit | Keys |
 |---|---|---|
@@ -594,6 +653,7 @@ The dependencies are in `miramedia/auth/users.py`. They try a JWT bearer token, 
 | `/api/v1/auth/request-verify-token` | 5 in 900 seconds | Client address and path, and the email and path |
 | `/api/v1/auth/verify` | 5 in 900 seconds | Client address and path |
 | `PATCH /api/v1/users/me` | 10 in 60 seconds | Client address |
+| Codes and password checks of the second factor, also at login | 10 in 600 seconds | User ID |
 
 The service divides each limit by `MIRAMEDIA_WEB_WORKERS`, with a minimum of 1. The limits count successful attempts too.
 
@@ -631,6 +691,16 @@ The service divides each limit by `MIRAMEDIA_WEB_WORKERS`, with a minimum of 1. 
 | GET | `/api/v1/users/me/tokens` | User, session only | List the own API tokens, newest first. |
 | POST | `/api/v1/users/me/tokens` | `current_interactive_user` | Create an API token. Returns 201. |
 | DELETE | `/api/v1/users/me/tokens/{token_id}` | `current_interactive_user` | Revoke an own API token. Returns 204. |
+| GET | `/api/v1/users/me/second-factor` | `current_interactive_user` | Return if the factor is on, since when, and the number of recovery codes. |
+| POST | `/api/v1/users/me/second-factor` | `current_interactive_user` | Start the setup. Returns the secret and the `otpauth` address, or 409 when the factor is on. |
+| POST | `/api/v1/users/me/second-factor/confirm` | `current_interactive_user` | Turn the factor on. Returns the recovery codes. |
+| POST | `/api/v1/users/me/second-factor/recovery-codes` | `current_interactive_user` | Replace the recovery codes. |
+| POST | `/api/v1/users/me/second-factor/disable` | `current_interactive_user` | Turn the factor off. Returns 204. |
+| GET | `/api/v1/users/me/sessions` | `current_interactive_user` | List the own sessions, the last used first. |
+| DELETE | `/api/v1/users/me/sessions/{session_id}` | `current_interactive_user` | End an own session. Returns 204. |
+| POST | `/api/v1/users/me/sessions/end-others` | `current_interactive_user` | End all other own sessions. Returns `ended`. |
+| GET | `/api/v1/users/{user_id}/second-factor` | Superuser | Return if the factor of a user is on. |
+| DELETE | `/api/v1/users/{user_id}/second-factor` | Superuser | Remove the factor of a user. Returns 204. |
 | GET | `/api/v1/users/{id}` | Superuser, unverified allowed | Return one user. |
 | PATCH | `/api/v1/users/{id}` | Superuser, unverified allowed | Change one user. |
 | DELETE | `/api/v1/users/{id}` | Superuser, unverified allowed | Delete one user. Returns 204. |
@@ -691,13 +761,13 @@ The nested form also sets config keys, for example `MIRAMEDIA_AUTH__SESSION_LIFE
 
 | Route | Main files | What the user can do |
 |---|---|---|
-| `/login` | `web/src/app/(login)/login/page.tsx`, `web/src/components/auth/login-card.tsx` | Log in with a password or a provider. The page hides the password form and the sign-up link when the metadata says so. |
+| `/login` | `web/src/app/(login)/login/page.tsx`, `web/src/components/auth/login-card.tsx` | Log in with a password or a provider. The page asks for the code of the second factor only when the account needs it. The page hides the password form and the sign-up link when the metadata says so. |
 | `/login/setup` | `web/src/app/(login)/login/setup/page.tsx`, `web/src/components/auth/setup-card.tsx`, `web/src/hooks/use-setup-gate.ts` | Create the first administrator while no account exists. When password login is off, the page shows only the provider buttons. |
 | `/login/signup` | `web/src/app/(login)/login/signup/page.tsx`, `web/src/components/auth/signup-card.tsx` | Create an account. When registration is off, the page says to ask for an invitation. |
 | `/login/verify` | `web/src/app/(login)/login/verify/page.tsx` | Read "Account Pending Activation" and log out. |
 | `/login/forgot-password` | `web/src/app/(login)/login/forgot-password/page.tsx` | Request a reset email. The message does not say if the account exists. |
 | `/login/reset-password` | `web/src/app/(login)/login/reset-password/page.tsx` | Set a new password with the `token` query value. Without a token, the page returns to `/login`. |
-| `/dashboard/account/settings` | `web/src/components/account/user-settings.tsx`, `web/src/components/account/api-tokens.tsx` | Change the email or password, clear viewing activity, and create or revoke API tokens. |
+| `/dashboard/account/settings` | `web/src/components/account/user-settings.tsx`, `web/src/components/account/two-factor.tsx`, `web/src/components/account/sessions.tsx`, `web/src/components/account/api-tokens.tsx` | Change the email or password, clear viewing activity, set up the second factor, see and end sessions, and create or revoke API tokens. |
 | `/dashboard/system/users` | `web/src/app/(dashboard)/dashboard/system/users/page.tsx` | List, search, filter, group, create, invite, edit, reset, activate, deactivate, and delete users. |
 
 Notes on the screens:
@@ -707,6 +777,8 @@ Notes on the screens:
 - The token dialog shows six scopes and an optional expiry. It shows the plain token in a second dialog once.
 - A failed token list keeps the last loaded tokens and shows **Retry**. A create or revoke request that does not finish tells the user to check the list first.
 - The user list groups by role by default. The own row has no actions and cannot be selected.
+- The card of the second factor is hidden when password login is off and the factor is off.
+- The user editor shows the button to remove a second factor only when the factor is on.
 - The user editor always sends the three flags. It locks the draft while a save runs.
 - A non-superuser sees "Admin access required" and a button to the dashboard on every System page (`web/src/app/(dashboard)/dashboard/system/layout.tsx`).
 - **System**, **Settings** has the provider fields, the session lifetime, and the email reset switch. It has no switch for `allow_registration` or `cookie_secure`.
@@ -758,6 +830,7 @@ Session handling in the browser:
 |---|---|
 | HTTP and token contract | `tests/test_auth_contract.py`, `tests/fixtures/auth_openapi_contract.json`, `tests/test_auth_router.py` |
 | Password hashing and policy | `tests/test_auth_passwords.py`, `tests/test_auth_password_work.py`, `tests/test_auth_password_policy.py` |
+| Second factor and sessions | `tests/test_second_factor.py`, `tests/integration/test_login_security.py`, `web/src/components/account/login-security.test.tsx`, `web/src/components/auth/login-card.test.tsx`, `web/src/lib/device-name.test.ts`, `web/e2e/authentication.spec.ts` |
 | Cache, delete, and revocation | `tests/test_auth_cache_expiry.py`, `tests/test_auth_reset_revocation.py` |
 | Cookie and secret policy | `tests/test_auth_cookie_secure.py`, `tests/test_auth_token_secret.py`, `tests/test_settings_token_secret_api.py` |
 | First administrator, invitation, approval | `tests/test_auth_bootstrap.py`, `tests/integration/test_admin_setup.py`, `tests/test_admin_email_migration.py`, `tests/test_admin_invite.py`, `tests/test_auth_approval_request.py` |
@@ -781,9 +854,8 @@ Gaps in the tests:
 
 ### Limits
 
-- The cache clear works only in the current process. That is sufficient, because one API process is the only supported number (see [architecture](../architecture.md)).
+- When the event bridge is off, `invalidate_auth_cache` works only in the current process. That is sufficient, because one API process is the only supported number (see [architecture](../architecture.md)).
 - An `http` discovery address permits `http` endpoints. The operator selects that address, for example for a provider in the same private network.
-- There is no two-factor login and no list of active sessions.
 - An invited email cannot use a new provider login, because the email already belongs to a user.
 
 ## Future direction
@@ -796,5 +868,4 @@ Open questions:
 
 - Does the project need a scope for media streams? It needs a security review first.
 - Must indexer search have its own scope, separate from `downloads:write`?
-- Does the project want two-factor login? It is a recorded idea without a design. An earlier plan dropped the list of active sessions.
 - Must an account page let a user link a provider identity to an existing account?

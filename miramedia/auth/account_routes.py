@@ -13,7 +13,9 @@ from fastapi import (
     BackgroundTasks,
     Body,
     Depends,
+    Form,
     HTTPException,
+    Request,
     Response,
     status,
 )
@@ -45,6 +47,7 @@ from miramedia.auth.schemas import (
     UserRead,
     UserUpdate,
 )
+from miramedia.auth.second_factor import CODE_MAX_LENGTH
 from miramedia.auth.transports import AuthenticationBackend, OpenAPIResponses
 from miramedia.auth.users import (
     CachedJWTStrategy,
@@ -128,6 +131,14 @@ def get_auth_router(backend: AuthenticationBackend) -> APIRouter:
                     "summary": "The user is not verified.",
                     "value": {"detail": ErrorCode.LOGIN_USER_NOT_VERIFIED},
                 },
+                ErrorCode.LOGIN_SECOND_FACTOR_REQUIRED: {
+                    "summary": "The password is correct, but `code` is missing.",
+                    "value": {"detail": ErrorCode.LOGIN_SECOND_FACTOR_REQUIRED},
+                },
+                ErrorCode.LOGIN_SECOND_FACTOR_INVALID: {
+                    "summary": "The code of the second factor is wrong or used.",
+                    "value": {"detail": ErrorCode.LOGIN_SECOND_FACTOR_INVALID},
+                },
             }
         ),
         **backend.transport.openapi_login_responses(),
@@ -135,9 +146,11 @@ def get_auth_router(backend: AuthenticationBackend) -> APIRouter:
 
     @router.post("/login", name=f"auth:{backend.name}.login", responses=login_responses)
     async def login(
+        request: Request,
         credentials: Annotated[OAuth2PasswordRequestForm, Depends()],
         user_manager: UserManagerDep,
         strategy: Annotated[CachedJWTStrategy, Depends(backend.get_strategy)],
+        code: Annotated[str, Form(max_length=CODE_MAX_LENGTH)] = "",
     ) -> Response:
         user = await user_manager.authenticate(credentials)
         if user is None or not user.is_active:
@@ -145,7 +158,11 @@ def get_auth_router(backend: AuthenticationBackend) -> APIRouter:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=ErrorCode.LOGIN_BAD_CREDENTIALS,
             )
-        response = await backend.login(strategy, user)
+        if error := await user_manager.second_factor_error(user, code):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=error)
+        response = await backend.login(
+            strategy, user, user_manager, request.headers.get("user-agent")
+        )
         await user_manager.on_after_login(user)
         return response
 

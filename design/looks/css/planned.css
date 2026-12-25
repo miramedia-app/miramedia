@@ -30,8 +30,6 @@
 .pl-step-h::before { content: counter(step); display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 99px; background: var(--secondary); color: var(--secondary-foreground); font-size: 12px; font-weight: 500; }
 .pl-steps pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.pl-enrol { display: flex; flex-wrap: wrap; gap: 16px; } .pl-enrol > div:last-child { display: grid; flex: 1; gap: 12px; min-width: min(100%, 240px); align-content: start; }
-.pl-qr { display: grid; place-items: center; width: 132px; aspect-ratio: 1; border-radius: var(--r-card); background: var(--muted); color: var(--muted-foreground); } .pl-qr .i { width: 88px; height: 88px; stroke-width: 1.25; }
 .pl-group { overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-ctl); } .pl-group .switch-row { border: 0; border-radius: 0; } .pl-group .switch-row + .switch-row { border-top: 1px solid var(--border); }
 .pl-lab { display: none; }
 .pl-checks { display: grid; gap: 8px; }

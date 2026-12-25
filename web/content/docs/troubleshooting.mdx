@@ -36,6 +36,15 @@ Imports** can unblock a hash or stop ignoring a folder. See
     member of a listed group. The provider must report the email as verified.
     If the email already belongs to an account that is not linked to the
     provider, the login is refused.
+- If you lost the authenticator app, use one of your recovery codes, or ask an
+  administrator to turn off two-factor authentication for your account. If the
+  only administrator lost the app and the codes, delete the second factor in the
+  database. Use the email of the administrator:
+
+  ```bash
+  docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+    "DELETE FROM user_second_factor WHERE user_id = (SELECT id FROM \"user\" WHERE email = '"'"'you@example.com'"'"')"'
+  ```
 
 ## Everyone is logged out after every restart
 

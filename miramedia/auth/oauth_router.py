@@ -382,7 +382,9 @@ def get_dynamic_oauth_router(
                 )
 
                 strategy = await _resolve_backend_strategy(backend)
-                login_response = await backend.login(strategy, user)
+                login_response = await backend.login(
+                    strategy, user, user_manager, request.headers.get("user-agent")
+                )
                 await user_manager.on_after_login(user)
                 return login_response
 
