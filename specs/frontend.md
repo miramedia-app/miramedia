@@ -454,6 +454,8 @@ These requirements restate every mobile rule in `web/AGENTS.md`. Where the code 
 
 Tokens and themes are in `web/src/app/globals.css`. Base components are in `web/src/components/ui/`.
 
+The folder `design/` holds mockups of every screen in code, with emails, social images, and brand pages. The look "Current" reads the tokens from `web/src/app/globals.css`. The other looks are proposals, and no owner decision selects one. `design/README.md` describes the design lab.
+
 | ID | Requirement |
 |---|---|
 | REQ-FE-250 | Colors must come from the theme tokens. The palette is neutral grayscale in the oklch color space, except the destructive and chart colors and the dark sidebar accent. Some pages use fixed Tailwind colors, which "Known gaps" records. |

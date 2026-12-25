@@ -10,6 +10,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 - `miramedia/`: Backend FastAPI application
 - `web/`: Frontend Next.js application (React 19, Tailwind v4, shadcn/ui, static export SPA)
 - `web/content/docs/`: This documentation (Fumadocs MDX)
+- `design/`: Mockups of the current and future product, and the design lab that shows them
 - `alembic/`: Database migrations
 - `tests/`: Backend test suite (`tests/integration/` holds the Postgres-only suites)
 
@@ -294,6 +295,9 @@ Related targets:
 - `make screenshots` builds the app and refreshes the README and docs.
   See [Screenshots](/docs/contributing-to-miramedia/documentation#screenshots)
   to install Chromium and add a capture for each new feature.
+- `make design-lab` opens the [design lab](#design-lab).
+- `make design-check` checks every design page for failed requests, script errors,
+  sideways scroll, and low contrast. It needs Playwright Chromium.
 - `make bump VERSION=X.Y.Z` sets the version and refreshes the screenshots. See
   [Versions and releases](#versions-and-releases).
 - `make audit` — `pip-audit` over locked prod deps plus `pnpm audit`.
@@ -366,6 +370,24 @@ If running the frontend locally, add the dev server's origin (e.g.
 `http://localhost:3000`) to `cors_urls` in your backend config file.
 
 </Callout>
+
+## Design lab
+
+The `design/` folder holds mockups of the whole product in code: the app, dialogs,
+settings, sign-in, planned features, emails, social images, the website, and the
+brand. The lab shows them in a browser. It needs Node, but no backend, database, or
+frontend build.
+
+1. Run `make design-lab`.
+2. Open `http://127.0.0.1:8098/lab/`.
+3. Select a look. **Current** is the product as it is now. The other looks are
+   possible future directions.
+4. Select a page, a screen width, and the light or dark theme.
+5. Select **Compare** to see looks or saved versions side by side.
+
+When you change a visible part of the product, change the look **Current** in the
+same way, then run `make design-check`. `design/README.md` explains how to add a page
+or a look and how to save a version.
 
 ## Versions and releases
 

@@ -1,0 +1,84 @@
+// Dialogs, sheets and menus on top of the library pages.
+import { circus, elaine, general, phantom, raider, train, world } from '../library.mjs';
+import { badge, btn, card, check, dialog, empty, facts, field, icon, input, list, menu, select, sheet, switchRow, textarea, toast, userCard } from '../parts.mjs';
+import { addBody, movieBody, showBody } from './library.mjs';
+
+const behind = (title, nav, crumbs, body, extra = {}) => ({ title, nav, crumbs: [['Dashboard', 'dashboard'], ...crumbs], body, ...extra });
+const onMovie = (title, over) => behind(title, 'movies', [['Movies', 'movies'], ['The Great Train Robbery']], movieBody(), { over });
+const onShow = (title, over) => behind(title, 'shows', [['Shows', 'shows'], ['The Exploits of Elaine']], showBody(), { over });
+const hint = (kind) => `Use global default, accept Any, or restrict to specific ${kind}.`;
+
+const prefs = ({ title, name, noun, auto, metadata }) => sheet({ title, desc: name, body: [
+  field('Preferred Quality', select('Use global default'), hint('qualities')),
+  field('Preferred Codec', select('Use global default'), hint('codecs')),
+  field('Subtitle Languages', input({ placeholder: 'Add a language' }), 'Leave empty to use global default.'),
+  field('Continuous Download', select('Use global default'), auto),
+  '<hr>',
+  switchRow(`Skip this ${noun}`, 'Prevent automatic downloads.'),
+  switchRow('Keep forever', 'Library prune will never delete this title’s files.'),
+  '<hr>',
+  field('Library', `<div class="fill">${select('Silent cinema', { label: 'Library' })}${btn('Move files', { v: 'outline', icon: 'folder-input' })}</div>`),
+  '<hr>',
+  field(metadata[0], btn('Refresh Metadata', { v: 'outline', icon: 'refresh-cw', cls: 'btn-wide' }), metadata[1]),
+] });
+
+const chips = (labels) => `<div class="chips">${labels.map((l) => btn(l, { v: 'outline', size: 'sm' })).join('')}</div>`;
+const RESULTS = [['1080p H.264', '1080p', '0.50GB', 21, 310], ['720p H.265', '720p', '0.27GB', 13, 220], ['720p H.264', '720p', '0.26GB', 8, 210], ['480p VP9', '480p', '0.08GB', 4, 100]];
+const search = () => dialog({ title: 'Download a Movie', desc: 'Search and download torrents for this movie.', w: 880, body: [
+  btn('Diagnose', { v: 'link', href: 'diagnose.html', cls: 'tiny' }),
+  card({ cls: 'box', body: [
+    `<p class="cap">Searching for</p><p class="two"><b>The Great Train Robbery</b></p>`,
+    `<div class="fields" style="--n:2">${field('Quality', chips(['4K (UHD)', '1080p (Full HD)', '720p (HD)', 'SD']))}${field('Codec', chips(['H.265 (HEVC)', 'H.264 (AVC)', 'AV1']))}</div>`,
+    `<label class="pick">${check('Custom search query')}Custom search query</label>`,
+    field('Variant <span class="muted">(optional)</span>', input({ placeholder: 'e.g. remux, director-cut', label: 'Variant (optional)' }), 'Needed only to keep a second copy at the same quality as a file you already have.'),
+    `<p class="line">${btn('Search', { v: 'outline', icon: 'search' })}<span class="tiny">4 results</span></p>`,
+  ] }),
+  list({ label: 'Results', select: false, cols: [{ label: 'Title', w: 'minmax(0,2.4fr)', m: 'title' }, { label: 'Quality', w: '80px', m: 'status' }, { label: 'Size', w: '80px' }, { label: 'Seed', w: '60px' }, { label: 'Score', w: '60px' }, { label: 'Indexer', w: '90px' }, { label: 'Action', w: '100px', end: true, m: 'wide' }],
+    rows: RESULTS.map(([t, q, size, seed, score]) => ({ cells: [`The Great Train Robbery (1903) ${t}`, badge(q, 'line'), size, seed, score, 'Archive', btn('Download', { v: 'secondary', size: 'sm' })] })) }),
+] });
+
+const STEPS = ['Event gate', 'Event quality', 'Event codec', 'Event accepted'];
+const diag = () => dialog({ title: 'Diagnose', desc: 'This report is this request. It is not the Search dialog. This action does not download.', w: 520, foot: btn('Run again', { v: 'outline' }), body: [
+  `<p>${badge('accepted', 'soft', 'circle-check')}</p>`,
+  facts([['Scope', 'evaluator_only'], ['Counts', '4 raw, 4 explained, 0 omitted.'], ['Freshness', '2026-10-01T18:00:00.000Z']]),
+  `<ul class="diag">${RESULTS.map(([t], i) => `<li><b>The Great Train Robbery (1903) ${t}</b>${i < 3 ? `<p class="tiny">Accepted rank ${i + 1}. Score ${[310, 220, 210][i]}.</p><p class="chips">${STEPS.map((s) => badge(s, 'line')).join('')}</p>` : '<p class="tiny">Rejected minimum_seeders. Score 0.</p>'}</li>`).join('')}</ul>`,
+] });
+
+const EPS = [['S01E01', 'The Clutching Hand', 1], ['S01E02', 'The Twilight Sleep', 1], ['S01E03', 'The Vanishing Jewels', 1], ['S01E04', 'The Frozen Safe', 0], ['S01E05', 'The Poisoned Room', 0], ['S01E06', 'The Vampire', 0]];
+const subtitles = () => dialog({ title: 'Subtitles — The Exploits of Elaine', desc: 'Manage subtitles for all downloaded episodes.', w: 520, foot: btn('Search All Missing'), body: [`<div class="ep-rows">${EPS.map(([e, t, ok]) => `<div class="ep-row"><span class="mono">${e}</span><span>${t}</span>${ok ? `<span class="tone-ok">${icon('captions')}</span>${badge('EN')}` : icon('captions-off')}</div>`).join('')}</div>`] });
+
+const deleteIt = () => dialog({ title: 'Delete episode files?', desc: 'This will delete all files for this episode from disk and mark it as skipped. This cannot be undone.', w: 448, foot: [btn('Cancel', { v: 'outline' }), btn('Delete', { v: 'danger' })], body: [
+  `<label class="pick">${check('Add source torrent to deny list')}Add source torrent to deny list</label>`,
+  field('Type <strong>delete</strong> to confirm', input({ label: 'Type delete to confirm' })),
+] });
+
+const account = () => {
+  const box = (title, desc, body) => card({ cls: 'box', body: [`<div><h3 class="card-t">${title}</h3><p class="muted">${desc}</p></div>`, body] });
+  return [card({ title: 'Account', desc: 'Update your account email and password', action: btn('Save', { v: 'secondary', icon: 'check', off: true }), body: [
+    box('Email', 'Update your account email address', `<div class="fields" style="--n:2">${field('Current Email', input({ value: 'demo@film.test', off: true, label: 'Current Email' }))}${field('New Email', input({ placeholder: 'Leave empty to keep current email' }))}</div>`),
+    box('Password', 'Update your account password', `<div class="fields" style="--n:2">${field('New Password', input({ placeholder: 'Enter new password', type: 'password' }))}${field('Confirm Password', input({ placeholder: 'Confirm new password', type: 'password' }))}</div>`),
+    box('Viewing activity', 'Clear watched status and playback progress. Your custom watchlists are not removed.', `<p>${btn('Delete', { v: 'danger', icon: 'trash-2', size: 'sm' })}</p>`),
+  ] }),
+  card({ title: 'API Tokens', desc: 'Personal access tokens for headless API use. Send as <code>Authorization: Bearer mm_…</code>. Choose scopes at creation — existing tokens without scopes no longer work after upgrade.', action: btn('Add Token', { v: 'outline', icon: 'plus', size: 'sm' }), body: [empty('No API tokens yet.')] })];
+};
+const userMenu = () => menu([['user-cog', 'My Account'], '-', ['book-open', 'Documentation'], ['life-buoy', 'Support'], '-', ['sun', 'Light Mode'], '-', ['log-out', 'Log Out']], { head: userCard() }).replace('class="menu"', 'class="menu user-menu"');
+
+const asUser = (title, over) => behind(title, 'movies', [['Movies', 'movies'], ['Add']], addBody('movie', [general, phantom, circus, train, world], false), { admin: false, over });
+
+export default {
+  'request-movie': () => asUser('Request a movie', dialog({ title: 'Request Movie', desc: 'Submit a request for <strong>The Phantom of the Opera (1925)</strong>.', foot: btn('Submit Request'), body: [
+    field('Preferred Quality', select('default', { label: 'Preferred Quality' })),
+    field('Note (optional)', textarea({ value: 'For our silent film night.', placeholder: 'Any additional details...', label: 'Note (optional)' })),
+  ] })),
+  'movie-settings': () => onMovie('Movie settings', prefs({ title: 'Movie Settings', name: 'The Great Train Robbery', noun: 'movie', auto: 'Auto-download this movie when available.', metadata: ['Refresh Metadata', 'Re-fetch title, overview, rating, and poster from the metadata provider.'] })),
+  'show-settings': () => onShow('Show settings', prefs({ title: 'Show Settings', name: 'The Exploits of Elaine', noun: 'show', auto: 'Auto-download new episodes as they air.', metadata: ['Metadata', ''] })),
+  player: () => onMovie('Player', dialog({ title: 'The Great Train Robbery (1903)', w: 800, foot: btn('Download', { v: 'outline', size: 'sm', icon: 'download' }), body: [
+    `<div class="stage"><img class="stage-bg" src="/media/train.jpg" alt=""><img src="/media/train.jpg" alt="Still from The Great Train Robbery"><div class="ctrl"><div class="progress" role="progressbar" aria-label="Playback" aria-valuenow="0" aria-valuemin="0" aria-valuemax="5"><i style="width:0"></i></div>${btn('Play', { v: 'ghost', icon: 'play', only: true, size: 'sm' })}<span class="num">0:00 / 0:05</span><span class="grow"></span>${btn('Mute', { v: 'ghost', icon: 'volume-2', only: true, size: 'sm' })}${btn('Full screen', { v: 'ghost', icon: 'maximize', only: true, size: 'sm' })}${btn('More actions', { v: 'ghost', icon: 'ellipsis-vertical', only: true, size: 'sm' })}</div></div>`,
+  ] })),
+  search: () => onMovie('Search releases', search() + toast('Found 4 torrents.', 'info')),
+  diagnose: () => onMovie('Diagnose a search', search() + diag()),
+  'subtitle-search': () => onShow('Search subtitles', subtitles()),
+  'add-to-watchlist': () => onMovie('Add to a watchlist', dialog({ title: 'Add to Watchlist', desc: 'Choose an existing list or create one inline.', foot: btn('Add'), body: [field('Watchlist', select('Silent film night', { label: 'Watchlist' })), btn('Create a new list', { v: 'link' })] })),
+  'delete-media': () => onShow('Delete a title', deleteIt()),
+  'account-menu': () => behind('Account menu', 'account', [['Account', 'account'], ['Settings']], account(), { over: userMenu() }),
+};

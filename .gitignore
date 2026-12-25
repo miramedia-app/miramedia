@@ -121,6 +121,14 @@ docker-compose.override.yml
 skills-lock.json
 plans
 evidence/
+# Feature designs are private notes, except the ones that the project publishes.
+/design/features/*
+!/design/features/README.md
+!/design/features/520-568-execution-workflow.md
+!/design/features/536-title-gate-override-design.md
+!/design/features/541-native-move-failure-findings.md
+!/design/features/553-per-mirror-health-design.md
+!/design/features/568-arr-compatible-surface-design.md
 
 # ---- Misc ----
 *.bak

@@ -1,0 +1,9 @@
+/*
+@idea: The product as it is in version 1.2.0: neutral grey, Geist, a side menu and dense lists.
+@app: The values follow web/src/components/ui. The tokens come directly from web/src/app/globals.css.
+@touch: A tab bar with five items, lists as cards, dialogs as bottom sheets.
+@mail: The app sends plain HTML now. These emails are the first design for them.
+@social: Built from the old social preview: black mark, bold name, one line.
+@brand: One mark in one colour. Black on light, white on dark.
+*/
+/* No rules: css/app.css is the current look. */

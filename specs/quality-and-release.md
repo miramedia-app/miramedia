@@ -82,6 +82,8 @@ These targets use `docker compose -f docker-compose.dev.yaml`. Set `COMPOSE` to 
 | `make openapi-json` | Imports `miramedia.main` and writes `web/public/openapi.json`. No server is necessary. | As part of `make openapi`. |
 | `make openapi` | `make openapi-json`, then Orval, which writes `web/src/lib/api/gen/`. | After a change to a request or response shape. |
 | `make screenshots` | Builds the export and captures every scene in Chromium. | After a visible change. |
+| `make design-lab` | Serves the design lab from `design/` on `127.0.0.1:8098`. It needs only Node. | To see the mockups of the current product and the future directions. |
+| `make design-check` | Opens every design page and saved version in Chromium. It reports failed requests, script errors, requests to other hosts, sideways scroll, and low contrast. | After a change in `design/`. No CI job runs it. |
 | `make bump VERSION=X.Y.Z` | Sets the version, then runs `make openapi` and `make screenshots`. | Only for a release commit. |
 | `make plans-link` | Links the local, untracked plans folder into a worktree. | Once for each worktree, for maintainers. |
 
