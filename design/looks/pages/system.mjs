@@ -1,6 +1,6 @@
 // Account, users, indexers, logs.
 import { badge, btn, bulk, card, code, dialog, field, fields, input, list, more, pager, toggle, toolbar } from '../parts.mjs';
-import { bar, sep, touch, wide } from './activity.mjs';
+import { VIEWS, bar, sep, touch, wide } from './activity.mjs';
 
 const status = (label) => badge(label, 'solid');
 const name = (text) => `<span class="name">${text}</span>`;
@@ -50,7 +50,7 @@ const USERS = [
   ['User', [['alex@film.test', 'User', '10/1/2026, 5:35:00 PM'], ['casey@film.test', 'User', '9/30/2026, 7:00:00 PM'], ['sam@film.test', 'User', '10/1/2026, 3:00:00 PM']]],
 ];
 const users = () => [
-  toolbar('Search or filter users…', { filters: [btn('Email A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Role', { v: 'outline', icon: 'layers' })], actions: [sep, btn('Invite', { v: 'outline', icon: 'mail', href: 'invite-user.html' })], primary: btn('Add User', { icon: 'plus' }) }),
+  toolbar('Search or filter users…', { filters: [btn('Email A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Role', { v: 'outline', icon: 'layers' }), VIEWS], actions: [sep, btn('Invite', { v: 'outline', icon: 'mail', href: 'invite-user.html' })], primary: btn('Add User', { icon: 'plus' }) }),
   bulk('Select all 4', [bulkBtn('Activate', 'power'), bulkBtn('Deactivate', 'power-off')]),
   list({
     label: 'Users',
@@ -92,7 +92,7 @@ const indexer = ([label, slug, priority, kinds]) => ({
   actions: [small('Test', 'flask-conical'), small('Edit', 'pencil'), more()],
 });
 const indexers = () => [
-  toolbar('Search or filter indexers…', { filters: [btn('Name A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Type', { v: 'outline', icon: 'layers' })], actions: [sep], primary: btn('Add Indexer', { icon: 'plus' }) }),
+  toolbar('Search or filter indexers…', { filters: [btn('Name A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Type', { v: 'outline', icon: 'layers' }), VIEWS], actions: [sep], primary: btn('Add Indexer', { icon: 'plus' }) }),
   bulk('Select all 4', [bulkBtn('Enable', 'power'), bulkBtn('Disable', 'power-off')]),
   list({
     label: 'Indexers',

@@ -25,4 +25,5 @@ export type GetAllShowsParams = {
   exclude_airing?: string[] | null;
   status?: string[] | null;
   exclude_status?: string[] | null;
+  watched?: boolean | null;
 };

@@ -205,6 +205,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | [Imports](domains/imports.md) | `scan_result_cache`, `scan_run`, `import_batch`, `import_queue_item`, `import_queue_bootstrap`, `import_queue_write`, `ignored_import_path` |
 | [Streaming and playback](domains/streaming-and-playback.md) | `playback_progress`, `media_watch_state` |
 | [Watchlists](domains/watchlists.md) | `watchlist`, `watchlist_item` |
+| [Library](domains/library.md#saved-views) | `saved_view` |
 | [Viewing sync](domains/viewing-sync.md) | `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine` |
 | [Subtitles](domains/subtitles.md) | `arr_id_map` |
 | [Auth](domains/auth.md) | `user`, `oauth_account`, `revoked_session`, `user_api_tokens`, `calendar_feed_tokens`, `auth_startup_migration` |
@@ -962,6 +963,7 @@ erDiagram
     user ||--o{ oauth_account : "CASCADE"
     user ||--o{ user_api_tokens : "CASCADE"
     user ||--o{ calendar_feed_tokens : "CASCADE"
+    user ||--o{ saved_view : "CASCADE"
     user |o--o{ media_request : "requested_by SET NULL"
     user |o--o{ media_request : "decided_by SET NULL"
     movie |o--o{ media_request : "SET NULL"
@@ -1060,6 +1062,16 @@ A private calendar link. Its secret opens only the calendar feed.
 - Columns: the same as `user_api_tokens`, but without `scopes`.
 
 A password change deletes all calendar links of the user.
+
+### `saved_view`
+
+A named filter, search, sort, and group of one list.
+
+- Model: `SavedView` in `miramedia/saved_views/models.py`.
+- Primary key: `id`.
+- Foreign keys: `user_id` to `user.id`, CASCADE.
+- Unique: `uq_saved_view_user_list_name` on (`user_id`, `list_name`, `lower(name)`).
+- Columns: `list_name` varchar(40), `name` varchar(80), `query` varchar(4000) with the URL parameters of the list, and `created_at` timestamptz.
 
 ### `auth_startup_migration`
 
@@ -1422,6 +1434,7 @@ The application keeps these derived values correct. The database does not check 
 | `oauth_account` | `user_id` | Deleted |
 | `user_api_tokens` | `user_id` | Deleted |
 | `calendar_feed_tokens` | `user_id` | Deleted |
+| `saved_view` | `user_id` | Deleted |
 | `playback_progress` | `user_id` | Deleted |
 | `media_watch_state` | `user_id` | Deleted |
 | `watchlist` and its `watchlist_item` rows | `user_id` | Deleted |
@@ -1568,7 +1581,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 49 | `fcdb40fa3dbf` | Feed names and URLs | Schema and data | Adds `feed_source.name` and `uq_feed_item_source_url`. Deletes repeated `feed_item` rows without a GUID and an info-hash. |
 | 50 | `3d9b6f0c8e17` | Quality upgrades for shows | Schema | Adds `quality_upgrades` and `upgrade_until_quality` to `show`, and `quality_upgrade_checked_at` to `show` and `movie`. |
 | 51 | `f1d6082fb621` | Missing file check | Schema and data | Adds `missing_since` to `episode_file` and `movie_file`. Deletes the queue rows of kind `integrity`, so the queue is built again. |
-| 52 | `e8a01fdc39ba` | Private calendar links | Schema | Creates `calendar_feed_tokens`. Head. |
+| 52 | `e8a01fdc39ba` | Private calendar links | Schema | Creates `calendar_feed_tokens`. |
+| 53 | `cbb9212b973b` | Saved views | Schema | Creates `saved_view`. Head. |
 
 ### Downgrade
 
@@ -1659,7 +1673,6 @@ Gaps in the tests:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-DATA-01 | Add a table `smart_collection` for private saved library filters. Each row belongs to one user and stores a versioned rule tree with `schema_version` 1 and 1 to 32 rules. All rules must match. A user has at most 50 collections. The rules are validated data, never SQL text. Open: quality rules, OR groups, and sharing. | Candidate | Design 313 (local plan) |
 | FUT-DATA-04 | Add an access table that limits which users can stream or download which titles. The feature is optional and off by default. The design work did not start. Open: the unit of access, library or title, and the effect on search and lists. | Candidate | Plan 513 (local plan) |
 | FUT-DATA-05 | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. A report without secrets and a round-trip test on a disposable database support it. Media files are not included. Open: a command that wraps the steps. | Candidate | Design 321 (local plan) |
 | FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on index changes. | Candidate | Plans 334, 335, and 489 (local plans) |

@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any, cast, overload
 from uuid import UUID
 
+from sqlalchemy import ColumnElement
+
 from miramedia import media_state
 from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult
@@ -1058,6 +1060,7 @@ class ShowService(MediaService[Show, ShowId]):
         excluded_airing: list[str] | None = None,
         statuses: list[str] | None = None,
         excluded_statuses: list[str] | None = None,
+        watched: ColumnElement[bool] | None = None,
     ) -> tuple[list[PublicShow], int]:
         """Paginated counterpart pushing LIMIT/OFFSET into SQL.
 
@@ -1079,37 +1082,9 @@ class ShowService(MediaService[Show, ShowId]):
             excluded_airing=excluded_airing,
             statuses=statuses,
             excluded_statuses=excluded_statuses,
+            watched=watched,
         )
         return self._shows_to_public_list(shows), total
-
-    async def count_public_shows(
-        self,
-        *,
-        query: str | None = None,
-        libraries: list[str] | None = None,
-        excluded_libraries: list[str] | None = None,
-        genres: list[str] | None = None,
-        excluded_genres: list[str] | None = None,
-        decades: list[int] | None = None,
-        excluded_decades: list[int] | None = None,
-        airing: list[str] | None = None,
-        excluded_airing: list[str] | None = None,
-        statuses: list[str] | None = None,
-        excluded_statuses: list[str] | None = None,
-    ) -> int:
-        return await self.show_repository.count_shows_filtered(
-            query=query,
-            libraries=libraries,
-            excluded_libraries=excluded_libraries,
-            genres=genres,
-            excluded_genres=excluded_genres,
-            decades=decades,
-            excluded_decades=excluded_decades,
-            airing=airing,
-            excluded_airing=excluded_airing,
-            statuses=statuses,
-            excluded_statuses=excluded_statuses,
-        )
 
     def _shows_to_public_list(self, shows: list[ShowOrm]) -> list[PublicShow]:
         """Fast list transform using denormalized counters (no disk scan)."""

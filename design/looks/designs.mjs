@@ -18,7 +18,7 @@ export const GROUPS = [
     ['add-to-watchlist', 'Add to a watchlist'], ['delete-media', 'Delete a title'], ['account-menu', 'Account menu'],
   ] },
   { key: 'activity', label: 'Activity', pages: [
-    ['requests', 'Requests'], ['torrents', 'Torrents'], ['torrents-selected', 'Torrents, some selected'], ['add-torrent', 'Add a torrent'], ['flagged-release', 'A flagged release name'], ['usenet', 'Usenet releases without SABnzbd'], ['imports', 'Imports'], ['choose-destination', 'Choose a destination'], ['manual-map', 'Map files by hand'], ['encodes', 'Encodes'], ['notifications', 'Notifications'],
+    ['requests', 'Requests'], ['torrents', 'Torrents'], ['saved-views', 'Saved views'], ['torrents-selected', 'Torrents, some selected'], ['add-torrent', 'Add a torrent'], ['flagged-release', 'A flagged release name'], ['usenet', 'Usenet releases without SABnzbd'], ['imports', 'Imports'], ['choose-destination', 'Choose a destination'], ['manual-map', 'Map files by hand'], ['encodes', 'Encodes'], ['notifications', 'Notifications'],
   ] },
   { key: 'system', label: 'Account, users and logs', pages: [
     ['account', 'My account'], ['api-token', 'Create an API token'], ['users', 'Users'], ['edit-user', 'Edit a user'], ['invite-user', 'Invite a user'], ['indexers', 'Indexers'], ['mirrors', 'Mirrors of an indexer'], ['logs', 'Logs'], ['log-entry', 'A log entry'], ['mirror-health', 'Health of the mirrors'],
@@ -37,7 +37,7 @@ export const GROUPS = [
     ['loading', 'Loading'], ['empty-library', 'Empty library'], ['no-results', 'No results'], ['page-error', 'A page failed'], ['no-access', 'Admin access required'], ['not-found', 'Page not found'],
   ] },
   { key: 'planned', label: 'Planned pages', pages: [
-    ['discover', 'Discover (FUT-FE-01)'], ['collections', 'Smart collections (FUT-FE-02)'], ['collection-rules', 'Collection rules (FUT-FE-02)'], ['saved-views', 'Saved list views (FUT-FE-04)'],
+    ['discover', 'Discover (FUT-FE-01)'],
     ['recovery', 'Backup and recovery (FUT-ARCH-01)'],
     ['sessions', 'Second factor and sessions (FUT-SEC-13)'], ['user-access', 'Library access per user (FUT-SEC-12)'],
   ] },

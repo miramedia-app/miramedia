@@ -358,7 +358,8 @@ flowchart TD
 | REQ-FE-145 | A list change must replace the current history entry and must not scroll the page. |
 | REQ-FE-146 | A change of filter, search, sort, or group must return the list to page 1. A change of the group on the Logs page keeps the current page. |
 | REQ-FE-147 | The URL must omit default values. |
-| REQ-FE-148 | A server-paged list that syncs with the URL must read the page and page size with `readListPagination`, or with `useListFilters` on the page itself, so that the query and the list agree. The Requests list does not sync with the URL and keeps both values in component state. |
+| REQ-FE-344 | A saved view must start at page 1 and must keep the page size. The menu must mark the view that has the same parameters as the list. |
+| REQ-FE-148 | A server-paged list that syncs with the URL must read the page and page size with `readListPagination`, or with `useListFilters` on the page itself, so that the query and the list agree. |
 
 ### Forms and settings
 
@@ -625,9 +626,7 @@ Status values: **Planned** means that a design exists and work started. **Candid
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-FE-01 | Discover page. One page at `/dashboard/discover` finds, requests, and adds titles. It has a Shows tab, a Movies tab, and one search field. Without a search it shows trending titles. It uses the current search and recommendation routes and the current add card. The sidebar gets a Discover item, and the "More recommendations" link opens the page. The first slice changes only the frontend. Open decisions: keep or rename the add pages, the first tab, the add button for users who can only request, and a combined search. | Candidate | Design 312 and Plan 363 (local plans) |
-| FUT-FE-02 | Smart collections. A user saves the current library filter as a private collection and opens it later. A collection has 1 to 32 rules that must all match, and a user has a maximum of 50 collections. The frontend needs a save action in the grid and collection pages. [Library](domains/library.md) owns the rules. Open decisions: quality rules, OR groups, and sharing. | Candidate | Design 313 and Plan 364 (local plans) |
 | FUT-FE-03 | Split the movie detail page. `web/src/app/(dashboard)/dashboard/movies/[movieId]/client-page.tsx` has 1,092 lines. The show page already uses one data hook and separate components. The movie page gets the same structure, and its behavior does not change. | Candidate | Plan 501 (local plan) |
-| FUT-FE-04 | Saved list views. A user saves the filter, sort, and group of a list. Most of the shared list design is built, and this part remains. Open decision: browser storage or server storage. | Planned | Unified list design (local plan) |
 | FUT-FE-05 | Virtual scrolling for long lists. Lists now use pages and `content-visibility`. Build this item only if a measurement shows that they are not sufficient. | Candidate | Unified list design (local plan) |
 | FUT-FE-06 | Accessibility review. Check the focus and `aria-hidden` warnings that shared drawers caused in October 2026, then test the main flows with a screen reader. The warnings are not reproduced since then. | Candidate | Mobile UI report (local report) |
 | FUT-FE-07 | One generated docs page per API endpoint. The present reference is one interactive page. Open decision: whether to add the pages at all. | Candidate | Scalar API docs plan (local plan) |

@@ -10,7 +10,7 @@ const resume = ([m, sub, pct]) => `<li class="media"><a class="media-p" href="pl
 
 export const dashBody = ({ admin = true, counts = ['003', '004', '002', '003'], resumed = false } = {}) => `<div class="stack page-wide-gap">${stats([stat('Shows', counts[0], 'Total tracked shows', 'shows.html'), stat('Movies', counts[1], 'Total tracked movies', 'movies.html'), stat('Requests', counts[2], 'Pending media requests', 'requests.html'), stat('Torrents', counts[3], 'Active torrents/NZBs', 'torrents.html')])}${resumed ? section('Continue Watching', mediaGrid(CONTINUE.map(resume), { row: true })) : ''}${trending('Trending Shows', SHOWS, 'add-show', admin)}${trending('Trending Movies', MOVIES, 'add-movie', admin)}</div>`;
 
-const bar = (what, add, href) => toolbar(`Search or filter ${what}…`, { filters: [btn('Name A–Z', { v: 'outline', icon: 'arrow-up-down' })], primary: btn(add, { icon: 'plus', href }) });
+const bar = (what, add, href) => toolbar(`Search or filter ${what}…`, { filters: [btn('Name A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Views', { v: 'outline', icon: 'bookmark' })], primary: btn(add, { icon: 'plus', href }) });
 const over = (html) => `<span class="media-over">${html}</span>`;
 const DONE = `${icon('circle-check')}<span class="sr-only">Fully downloaded</span>`;
 

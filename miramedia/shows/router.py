@@ -11,6 +11,7 @@ from miramedia.auth.token_scopes import (
     token_scope,
 )
 from miramedia.auth.users import (
+    CurrentUserDep,
     current_active_user,
     current_superuser,
     require_can_add_media,
@@ -31,6 +32,7 @@ from miramedia.indexers.query_text import (
 from miramedia.media_mutation_lock import mutate_media_files
 from miramedia.metadata.dependencies import metadata_provider_dep
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
+from miramedia.playback.filters import show_watched
 from miramedia.recommended_discovery_cache import (
     _RECOMMENDED_SHOWS_CACHE,
     recommended_cache_key,
@@ -177,6 +179,7 @@ async def get_recommended_shows(
 async def get_all_shows(
     show_service: show_service_dep,
     response: Response,
+    user: CurrentUserDep,
     limit: Annotated[int, Query(gt=0, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
     q: Annotated[str | None, Query()] = None,
@@ -191,12 +194,13 @@ async def get_all_shows(
     exclude_airing: Annotated[list[str] | None, Query()] = None,
     status_filter: Annotated[list[str] | None, Query(alias="status")] = None,
     exclude_status: Annotated[list[str] | None, Query()] = None,
+    watched: Annotated[bool | None, Query()] = None,
 ) -> list[PublicShow]:
     """List shows with bounded SQL pagination and computed download/status fields.
 
     Pagination is always pushed into SQL so only the requested page is
     eager-loaded. ``limit`` defaults to 100 (max 500); ``X-Total-Count``
-    reports the filtered total.
+    reports the filtered total. ``watched`` compares the state of the caller.
     """
     page, total = await show_service.get_paginated_public_shows(
         offset=offset,
@@ -213,6 +217,7 @@ async def get_all_shows(
         excluded_airing=exclude_airing,
         statuses=status_filter,
         excluded_statuses=exclude_status,
+        watched=None if watched is None else show_watched(user.id, watched),
     )
     response.headers["X-Total-Count"] = str(total)
     return page

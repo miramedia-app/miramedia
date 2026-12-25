@@ -1,7 +1,7 @@
 // Loading, empty, error, no access and not found: media-grid-skeleton.tsx, data-list-skeleton.tsx, data-list-empty.tsx, (dashboard)/error.tsx, not-found.tsx.
 import { btn, empty, section, toolbar } from '../parts.mjs';
 
-const sort = [btn('Name A–Z', { v: 'outline', icon: 'arrow-up-down' })];
+const sort = [btn('Name A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Views', { v: 'outline', icon: 'bookmark' })];
 const addMovie = btn('Add Movie', { icon: 'plus', href: 'add-movie.html' });
 const movieBar = (filters = sort, count = 0) => toolbar('Search or filter movies…', { filters, primary: addMovie, count });
 const moviesPage = (body) => ({ title: 'Movies', nav: 'movies', crumbs: [['Dashboard', 'dashboard'], ['Movies']], body: [movieBar(), ...[body].flat()] });

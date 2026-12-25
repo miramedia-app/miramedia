@@ -516,69 +516,8 @@ Technical debt:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-WL-01 | Smart collections: saved library filters per user | Candidate | Design 313 (local plan) |
-
-### Smart collections (FUT-WL-01)
-
-Intent: a user saves a library filter under a name and opens it again on any device. Example: movies of one genre that the user did not watch. A smart collection stores rules, not members. Custom lists stay the place for a manual choice and order. No code exists.
-
-Proposed behavior:
-
-1. The user sets filters and a sort on the Movies grid or the Shows grid.
-2. The user selects "Save as collection" and enters a name.
-3. The UI turns the active filters and the sort into a rule document and sends it to the server.
-4. A menu lists the collections of the user.
-5. When the user opens a collection, the server evaluates the rules and returns a normal library page.
-
-The rule document has these fields:
-
-| Field | Rule |
-|---|---|
-| `schema_version` | Starts at 1. The server rejects a write with a higher version. The server upgrades an older stored document when it reads it. |
-| `media_kind` | `movie` or `show`. One collection has one kind. |
-| `match` | Only `all` in the first version. All rules must match. |
-| `rules` | 1 to 32 rules. A field can occur once. |
-| `sort` | A sort name that the library list accepts. The default is `name-asc`. |
-| `default_limit` | Optional. At most 500. |
-
-| Rule field | Kinds | Operators | Values |
-|---|---|---|---|
-| `library` | both | `in`, `not_in` | 1 to 64 names |
-| `genre` | both | `in`, `not_in` | 1 to 64 names |
-| `decade` | both | `in`, `not_in` | Integers that divide by 10 |
-| `download_status` | movie | `in`, `not_in` | `downloaded`, `not_downloaded` |
-| `list_progress` | show | `in`, `not_in` | `none`, `partial`, `complete` |
-| `airing` | show | `in`, `not_in` | `ended`, `continuing` |
-| `watch_state` | both | `eq` | `watched`, `unwatched` |
-| `query` | both | `eq` | One text of at most 200 characters. The design discourages it. |
-
-For a show, `unwatched` means that at least one regular episode that is not skipped is not watched by the user. `watched` means the opposite. The watched rule is the same as for list items. File progress, skipped, and download state are not watch rules.
-
-Storage: a new table `smart_collection` with `id`, `user_id` (cascade on user delete), `name` (1 to 80 characters, unique per user), `media_kind`, `rules_json`, `schema_version`, `position`, `created_at`, and `updated_at`.
-
-Proposed API: `GET` and `POST` on `/collections`, `GET`, `PATCH`, and `DELETE` on `/collections/{id}`, and `GET` on `/collections/{id}/items` with `limit`, `offset`, and `X-Total-Count`.
-
-Constraints:
-
-- Rules are validated data. The server never accepts or stores SQL text.
-- Unknown fields, unknown operators, empty value lists, and repeated fields are rejected.
-- One rule document is at most 16 KiB. One user has at most 50 collections.
-- Only the owner can use a collection. There is no sharing and no superuser access in the first version.
-- A rule for a genre or a library that no longer exists matches nothing. It is not an error.
-- A rule that the server no longer knows makes the collection stale. The evaluation fails closed, and the UI asks the user to edit the collection.
-- The evaluation reuses the library list queries and their pagination.
-
-Not in the first version: OR groups, rules for quality, cast, or rating, collections with both kinds, sharing, and sync to a media server.
-
-Remaining work: the table and migration, the rule schema and validator, the evaluator, the routes, the save action, the collection pages, tests, and documentation.
-
-### Smaller items
-
 
 ### Open questions
 
-- Smart collections: which area owns the code, the library or watchlists? The design works on library lists, and the hub is a natural place for the cards.
-- Smart collections: do quality rules, OR groups, and sharing follow after the first version?
-- Calendar subscriptions: is the UI in Account settings or on the Upcoming page?
 - Is an alias from the former address `/dashboard/calendar` still wanted? An early plan listed it. It does not exist.
 - Should an add of a show to a list also put the show in Watch Next, as the user guide says, or should the guide change?

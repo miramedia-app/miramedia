@@ -266,6 +266,7 @@ function EncodeQueue() {
         />
       )}
       <DataList<EncodeJob>
+        savedViews="encodes"
         data={jobs.data?.items ?? []}
         getId={(j) => j.id}
         columns={COLUMNS}

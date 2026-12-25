@@ -61,6 +61,7 @@ from miramedia.notifications.models import (  # noqa: E402, F401
 from miramedia.playback.models import MediaWatchState, PlaybackProgress  # noqa: E402
 from miramedia.prune.models import PruneRun  # noqa: E402, F401
 from miramedia.requests.models import MediaRequest, SeerrRequestAction  # noqa: E402, F401
+from miramedia.saved_views.models import SavedView  # noqa: E402, F401
 from miramedia.scheduler_worker_health import SchedulerWorkerHealth  # noqa: E402, F401
 from miramedia.settings.models import SystemConfigOverride  # noqa: E402, F401
 from miramedia.shows.models import (  # noqa: E402

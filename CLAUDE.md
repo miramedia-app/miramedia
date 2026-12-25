@@ -29,7 +29,7 @@ CI uses `UV_PYTHON=3.13` for all backend steps (see `.github/workflows/ci.yml`).
 ## Architecture
 
 FastAPI backend in `miramedia/` — per-domain modules: `shows`, `movies`, `torrents`, `indexers`,
-`imports`, `streams`, `subtitles`, `playback`, `encode`, `watchlists`, `events`, `metadata`, `auth`,
+`imports`, `streams`, `subtitles`, `playback`, `encode`, `watchlists`, `saved_views`, `events`, `metadata`, `auth`,
 `notifications`, `requests`, `ops`, `logs`, `settings`, `updates`, `diagnostics`, `prune`, plus non-routed
 `core`, `upcoming`, `observability`, `feeds`, `storage`, `viewing_sync`, `scheduler_tasks/`, and
 `background_services.py`. Each routed module follows a router / service / repository split. API

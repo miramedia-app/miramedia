@@ -572,6 +572,7 @@ export default function TorrentsPage() {
           />
         ) : (
           <DataList<RichTorrent>
+            savedViews="torrents"
             data={torrents}
             getId={getTorrentId}
             columns={columns}
