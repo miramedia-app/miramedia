@@ -135,6 +135,7 @@ export function authEntryRoutes(options: AuthEntryOptions = {}): Record<string, 
         oauth_providers: options.oauthProviders ?? [],
         allow_registration: options.allowRegistration ?? false,
         password_login: options.passwordLogin ?? true,
+        password_reset: true,
       },
     }),
     "GET /api/v1/auth/setup": () => ({

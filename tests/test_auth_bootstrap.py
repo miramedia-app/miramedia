@@ -444,6 +444,7 @@ def _start_with_provider(
         {
             "auth": {
                 "allow_registration": True,
+                "email_password_resets": True,
                 "openid_connect": {
                     "enabled": provider != "disabled",
                     "client_id": "client-a",
@@ -559,6 +560,7 @@ def test_public_answers_agree_with_the_routes(
     metadata = client.get("/api/v1/auth/metadata").json()
     assert metadata["password_login"] is password_login
     assert metadata["allow_registration"] is accounts
+    assert metadata["password_reset"] is accounts
     assert bool(metadata["oauth_providers"]) is (provider == "up")
     # Without a loaded provider and without the form, nobody can do the setup now.
     assert client.get(SETUP).json() == {"setup_required": setup}

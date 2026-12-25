@@ -42,8 +42,8 @@ _JWKS_MAX_AGE_SECONDS = 3600
 # A failed signature check refetches the keys at most this often.
 _JWKS_MIN_REFRESH_SECONDS = 60
 _HTTP_TIMEOUT_SECONDS = 10.0
-# The timeout above applies to each read. This one limits the complete discovery.
-_DISCOVERY_DEADLINE_SECONDS = 10.0
+# The timeout above applies to each read. This one limits the complete request.
+_REQUEST_DEADLINE_SECONDS = 10.0
 _DEFAULT_SCOPES = ["openid", "email"]
 _ENDPOINT_KEYS = (
     "authorization_endpoint",
@@ -88,13 +88,18 @@ def generate_nonce() -> str:
     return secrets.token_urlsafe(32)
 
 
-async def _fetch_discovery(url: str) -> httpx2.Response:
-    await asyncio.to_thread(check_integration_target, url)
-    async with (
-        asyncio.timeout(_DISCOVERY_DEADLINE_SECONDS),
-        httpx2.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client,
-    ):
-        return await client.get(url)
+async def _request(
+    method: Literal["GET", "POST"],
+    url: str,
+    **kwargs: Any,  # noqa: ANN401
+) -> httpx2.Response:
+    """Send one request to the provider, with an address check and a time limit."""
+    async with asyncio.timeout(_REQUEST_DEADLINE_SECONDS):
+        await asyncio.to_thread(check_integration_target, url)
+        async with httpx2.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+            response = await client.request(method, url, **kwargs)
+    response.raise_for_status()
+    return response
 
 
 class OpenID:
@@ -120,9 +125,8 @@ class OpenID:
             # Not asyncio.run: it would also wait for a name lookup that hangs.
             with contextlib.closing(asyncio.new_event_loop()) as loop:
                 response = loop.run_until_complete(
-                    _fetch_discovery(openid_configuration_endpoint)
+                    _request("GET", openid_configuration_endpoint)
                 )
-            response.raise_for_status()
             self.openid_configuration: dict[str, Any] = response.json()
         except (httpx2.HTTPError, TimeoutError, ValueError) as exc:
             msg = "OpenID discovery document could not be loaded"
@@ -202,16 +206,15 @@ class OpenID:
             data["client_id"] = self.client_id
             data["client_secret"] = self.client_secret
         try:
-            async with httpx2.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
-                response = await client.post(
-                    self.openid_configuration["token_endpoint"],
-                    data=data,
-                    auth=auth,
-                    headers={"Accept": "application/json"},
-                )
-            response.raise_for_status()
+            response = await _request(
+                "POST",
+                self.openid_configuration["token_endpoint"],
+                data=data,
+                auth=auth,
+                headers={"Accept": "application/json"},
+            )
             token: dict[str, Any] = response.json()
-        except (httpx2.HTTPError, ValueError) as exc:
+        except (httpx2.HTTPError, TimeoutError, ValueError) as exc:
             msg = "token request failed"
             raise GetAccessTokenError(msg) from exc
         if not isinstance(token, dict) or not isinstance(
@@ -232,17 +235,16 @@ class OpenID:
             msg = "provider has no userinfo endpoint"
             raise GetProfileError(msg)
         try:
-            async with httpx2.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
-                response = await client.get(
-                    endpoint,
-                    headers={
-                        "Accept": "application/json",
-                        "Authorization": f"Bearer {token}",
-                    },
-                )
-            response.raise_for_status()
+            response = await _request(
+                "GET",
+                endpoint,
+                headers={
+                    "Accept": "application/json",
+                    "Authorization": f"Bearer {token}",
+                },
+            )
             profile: dict[str, Any] = response.json()
-        except (httpx2.HTTPError, ValueError) as exc:
+        except (httpx2.HTTPError, TimeoutError, ValueError) as exc:
             msg = "userinfo request failed"
             raise GetProfileError(msg) from exc
         if not isinstance(profile, dict):
@@ -304,14 +306,13 @@ class OpenID:
             if refresh and age < _JWKS_MIN_REFRESH_SECONDS:
                 return self._jwks
         try:
-            async with httpx2.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
-                response = await client.get(
-                    self.openid_configuration["jwks_uri"],
-                    headers={"Accept": "application/json"},
-                )
-            response.raise_for_status()
+            response = await _request(
+                "GET",
+                self.openid_configuration["jwks_uri"],
+                headers={"Accept": "application/json"},
+            )
             self._jwks = KeySet.import_key_set(response.json())
-        except (httpx2.HTTPError, ValueError, JoseError) as exc:
+        except (httpx2.HTTPError, TimeoutError, ValueError, JoseError) as exc:
             msg = "provider signing keys could not be loaded"
             raise IDTokenError(msg) from exc
         self._jwks_loaded_at = time.monotonic()

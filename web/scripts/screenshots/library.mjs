@@ -636,7 +636,7 @@ const data = {
     genres: ["Western", "Comedy", "Adventure"],
     decades: [1900, 1920],
   },
-  "auth/metadata": { oauth_providers: ["OpenID"], password_login: true, allow_registration: false },
+  "auth/metadata": { oauth_providers: ["OpenID"], password_login: true, password_reset: true, allow_registration: false },
   "auth/setup": { setup_required: false },
   "torrents/blocks": [
     ["The General (1926) 480p", "user_blocked"],

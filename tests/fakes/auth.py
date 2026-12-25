@@ -65,6 +65,9 @@ class MemoryUserDatabase:
     async def create_first(self, create_dict: dict[str, Any]) -> User | None:
         return None if self.users else await self.create(create_dict)
 
+    async def create_later(self, create_dict: dict[str, Any]) -> User | None:
+        return await self.create(create_dict) if self.users else None
+
     async def create(self, create_dict: dict[str, Any]) -> User:
         user = User()
         user.id = uuid.uuid4()

@@ -152,7 +152,12 @@ class UserManager:
         user_dict["hashed_password"] = await hash_password(
             self.password_helper, password
         )
-        created_user = await self.user_db.create(user_dict)
+        if safe:
+            created_user = await self.user_db.create_later(user_dict)
+            if created_user is None:
+                raise SetupRequiredError
+        else:
+            created_user = await self.user_db.create(user_dict)
         # ``safe`` is the self-registration path; admin-created users are not.
         await self.on_after_register(created_user, self_service=safe)
         return created_user
