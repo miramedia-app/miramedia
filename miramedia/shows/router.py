@@ -18,6 +18,7 @@ from miramedia.indexers.query_text import (
     clean_alternative_titles,
     is_truncated_title,
 )
+from miramedia.media_mutation_lock import mutate_media_files
 from miramedia.metadata.dependencies import metadata_provider_dep
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.recommended_discovery_cache import _RECOMMENDED_SHOWS_CACHE
@@ -88,6 +89,10 @@ class ShowDetailBundle(ResponseModel):
     show: PublicShow
     torrents: list[RichTorrent] = Field(default_factory=list)
     subtitles_by_episode: dict[str, list[SubtitleFile]] = Field(default_factory=dict)
+
+
+def _show_episode_ids(show: Show) -> list[EpisodeId]:
+    return [episode.id for season in show.seasons for episode in season.episodes]
 
 
 def _validate_option_names(
@@ -284,9 +289,15 @@ async def delete_a_show(
     """
     Delete a show from the library.
     """
-    await show_service.delete_show(
-        show=show,
-        delete_files_on_disk=delete_files_on_disk,
+
+    async def delete() -> None:
+        await show_service.delete_show(
+            show=await show_service.get_show_by_id(show.id),
+            delete_files_on_disk=delete_files_on_disk,
+        )
+
+    await mutate_media_files(
+        show_service.show_repository.db, "episode", _show_episode_ids(show), delete
     )
 
 
@@ -390,10 +401,19 @@ async def delete_episode_file(
 ) -> None:
     """Delete a specific episode file (by surrogate id) and optionally remove
     it from disk. Missing files return 204 (idempotent)."""
-    await show_service.delete_episode_file(
-        file_id=file_id,
-        delete_from_disk=delete_from_disk,
-        block_source=block_source,
+    row = await show_service.show_repository.get_episode_file_by_id(file_id)
+    if row is None:
+        return
+
+    async def delete() -> None:
+        await show_service.delete_episode_file(
+            file_id=file_id,
+            delete_from_disk=delete_from_disk,
+            block_source=block_source,
+        )
+
+    await mutate_media_files(
+        show_service.show_repository.db, "episode", [row.episode_id], delete
     )
 
 
@@ -423,8 +443,18 @@ async def delete_season(
     """
     Delete all files for a season and mark all episodes as skipped.
     """
-    await show_service.delete_season_files(
-        season=season, delete_from_disk=delete_from_disk
+
+    async def delete() -> None:
+        await show_service.delete_season_files(
+            season=await show_service.get_season(season.id),
+            delete_from_disk=delete_from_disk,
+        )
+
+    await mutate_media_files(
+        show_service.show_repository.db,
+        "episode",
+        [episode.id for episode in season.episodes],
+        delete,
     )
 
 
@@ -461,9 +491,17 @@ async def move_show_library(
     Hardlinks every file to the new root, rewrites ``show.library``, and
     optionally removes the old directory once the link pass succeeds.
     """
-    try:
+
+    async def move() -> LibraryMoveResult:
         return await show_service.move_show_library(
-            show=show, target_library=target_library, delete_source=delete_source
+            show=await show_service.get_show_by_id(show.id),
+            target_library=target_library,
+            delete_source=delete_source,
+        )
+
+    try:
+        return await mutate_media_files(
+            show_service.show_repository.db, "episode", _show_episode_ids(show), move
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

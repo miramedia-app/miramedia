@@ -6,7 +6,6 @@ from miramedia.requests.backends.abstract_request_provider import (
 from miramedia.requests.repository import RequestRepository
 from miramedia.requests.schemas import (
     MediaRequest,
-    MediaRequestCount,
     MediaRequestCreate,
     MediaRequestId,
     MediaRequestUpdate,
@@ -103,9 +102,6 @@ class NativeRequestProvider(AbstractRequestProvider):
 
     async def delete_request(self, request_id: MediaRequestId) -> None:
         await self.repository.delete_request(request_id)
-
-    async def get_pending_count(self) -> MediaRequestCount:
-        return MediaRequestCount(pending=await self.repository.get_pending_count())
 
     async def get_approved_not_downloaded(self) -> list[MediaRequest]:
         return await self.repository.get_approved_not_downloaded()

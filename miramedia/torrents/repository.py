@@ -53,6 +53,8 @@ log = logging.getLogger(__name__)
 # Statuses the minute-level finished-download detector can still transition.
 ACTIVE_TORRENT_STATUSES = (TorrentStatus.downloading, TorrentStatus.unknown)
 
+MANUAL_PARSE_TOKEN_TTL_MINUTES = 30
+
 
 class TorrentRepository:
     def __init__(self, db: DbSessionDependency) -> None:
@@ -580,9 +582,14 @@ class TorrentRepository:
         # manual/download calls with the same token both read the row before
         # either committed the delete → double download. DELETE ... RETURNING
         # gives the payload to exactly one caller.
+        # The cleanup job runs only at intervals, so check the age here too.
+        cutoff = datetime.now(UTC) - timedelta(minutes=MANUAL_PARSE_TOKEN_TTL_MINUTES)
         stmt = (
             delete(ManualParseToken)
-            .where(ManualParseToken.id == token_id)
+            .where(
+                ManualParseToken.id == token_id,
+                ManualParseToken.created_at >= cutoff,
+            )
             .returning(ManualParseToken.payload)
         )
         result = await self.db.execute(stmt)
@@ -590,7 +597,9 @@ class TorrentRepository:
         await self.db.commit()
         return row[0] if row else None
 
-    async def delete_expired_manual_parse_tokens(self, ttl_minutes: int = 30) -> int:
+    async def delete_expired_manual_parse_tokens(
+        self, ttl_minutes: int = MANUAL_PARSE_TOKEN_TTL_MINUTES
+    ) -> int:
         cutoff = datetime.now(UTC) - timedelta(minutes=ttl_minutes)
         stmt = delete(ManualParseToken).where(ManualParseToken.created_at < cutoff)
         result = await self.db.execute(stmt)

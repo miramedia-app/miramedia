@@ -221,9 +221,22 @@ def scheduled_crons() -> dict[str, str]:
 
 
 def _interval_cron(hours: int) -> str:
-    if hours <= 0:
-        hours = 1
-    return f"0 */{hours} * * *"
+    """Closest cron text for an interval; from 24 hours on, rounded down to days.
+
+    A cron step starts again at each midnight or month start, so only the
+    divisors of 24 hours and one week keep an equal distance between runs.
+    """
+    if hours < 24:
+        return f"0 */{max(1, hours)} * * *"
+    days = hours // 24
+    if days == 1:
+        return "0 0 * * *"
+    if days == 7:
+        return "0 0 * * 0"
+    # A step near the month length would run on the 29th or later and again on the 1st.
+    if days >= 28:
+        return "0 0 1 * *"
+    return f"0 0 */{days} * *"
 
 
 def _import_sweep_cron() -> str:

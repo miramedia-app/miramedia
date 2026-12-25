@@ -48,6 +48,8 @@ async def cleanup_old_logs() -> None:
     from miramedia.logs.repository import LogRepository
 
     retention_days = MiraMediaConfig().misc.log_retention_days
+    if retention_days <= 0:
+        return
     log.info("Cleaning up activity logs older than %s days", retention_days)
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
 
@@ -222,6 +224,8 @@ async def cleanup_old_notifications() -> None:
     if not cfg.enabled:
         return
     retention_days = cfg.retention_days
+    if retention_days <= 0:
+        return
     log.info("Cleaning up read notifications older than %s days", retention_days)
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
 

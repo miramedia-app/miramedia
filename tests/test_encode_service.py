@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import DBAPIError
 
 from miramedia.encode.backends.abstract_encode_backend import (
     EncodeArtifact,
@@ -84,6 +85,7 @@ def _patch_encode_run_job(
         audio_codec="aac",
         container="matroska",
         duration_s=10,
+        source="mediainfo",
     )
 
     async def context(_self, _kind, _file_id):
@@ -408,6 +410,7 @@ def test_scan_does_not_enqueue_hdr_with_profile_mismatch(
         audio_codec="dts",
         container="matroska",
         hdr=True,
+        source="mediainfo",
     )
     batches = {MovieFile: 0, EpisodeFile: 0}
 
@@ -447,6 +450,74 @@ def test_scan_does_not_enqueue_hdr_with_profile_mismatch(
     repository.enqueue.assert_not_awaited()
 
 
+def test_scan_does_not_enqueue_source_without_a_real_probe(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from miramedia.encode import repository
+    from miramedia.encode import service as service_module
+    from miramedia.encode.config import EncodeConfig
+
+    library = _ScanLibrary([uuid4()], [])
+    source = tmp_path / "Film.2160p.HDR.mkv"
+    source.write_bytes(b"ffprobe cannot read this")
+    monkeypatch.setattr(
+        service_module, "_background_sessionmaker", lambda: library.session
+    )
+    monkeypatch.setattr(repository, "enqueue", AsyncMock())
+    service = EncodeService(None)
+    service.config = EncodeConfig(native={"enabled": True})
+    service._resolve_source = AsyncMock(return_value=source)
+
+    assert asyncio.run(service.scan_library()) == 0
+    repository.enqueue.assert_not_awaited()
+
+
+@pytest.mark.parametrize("unprobed", ["source", "output"])
+def test_run_job_fails_without_a_real_probe(
+    tmp_path: Path, monkeypatch, unprobed: str
+) -> None:
+    from miramedia.encode import service as service_module
+
+    source = tmp_path / "source.mkv"
+    source.write_bytes(b"keep-original")
+    finish_calls: list[str] = []
+    started: list[Path] = []
+    published: list[Path] = []
+
+    class Backend(_Backend):
+        async def start(self, work):
+            started.append(work.source)
+            return await super().start(work)
+
+    async def analyze(path):
+        failed = (path == source) == (unprobed == "source")
+        return MediaFileInfo(
+            height=1080,
+            video_codec="h264",
+            audio_codec="aac",
+            container="matroska",
+            duration_s=None if failed else 10,
+            source="filename" if failed else "mediainfo",
+        )
+
+    async def commit(**kwargs):
+        published.append(kwargs["working"])
+        return source
+
+    _patch_encode_run_job(monkeypatch, source=source, finish_calls=finish_calls)
+    monkeypatch.setattr(service_module, "analyze_async", analyze)
+    monkeypatch.setattr(service_module, "commit_encoded_file", commit)
+
+    backend = Backend(tmp_path / "unused.mkv")
+    asyncio.run(EncodeService(None, backend).run_job(_OWNERSHIP_JOB_ID, backend))
+
+    assert finish_calls == ["failed"]
+    assert published == []
+    assert started == ([] if unprobed == "source" else [source])
+    assert [path.name for path in tmp_path.iterdir()] == ["source.mkv"]
+    assert source.read_bytes() == b"keep-original"
+
+
 @pytest.mark.parametrize(
     ("cancel", "fail", "duration_mismatch"),
     [(True, False, False), (False, True, False), (False, False, True)],
@@ -470,6 +541,7 @@ def test_failure_or_cancel_keeps_original_and_removes_working(
         audio_codec="aac",
         container="matroska",
         duration_s=12 if duration_mismatch else 10,
+        source="mediainfo",
     )
     calls = {"finish": []}
 
@@ -488,6 +560,7 @@ def test_failure_or_cancel_keeps_original_and_removes_working(
                 audio_codec="aac",
                 container="matroska",
                 duration_s=10,
+                source="mediainfo",
             )
             if path == original
             else output
@@ -796,6 +869,7 @@ def test_identity_change_before_commit_fails_without_publish(
         audio_codec="aac",
         container="matroska",
         duration_s=10,
+        source="mediainfo",
     )
 
     class ReplacingWaitBackend(_Backend):
@@ -839,6 +913,7 @@ def test_run_job_never_starts_native_backend_for_protected_hdr(
         audio_codec="dts",
         container="matroska",
         hdr=True,
+        source="mediainfo",
     )
     snapshot = {
         "target_video_codec": "h264",
@@ -990,6 +1065,7 @@ def test_fake_backend_full_pipeline_and_size_policy(
         audio_codec="aac",
         container="matroska",
         duration_s=10,
+        source="mediainfo",
     )
 
     async def context(_self, _kind, _file_id):
@@ -1093,6 +1169,7 @@ def test_cancel_during_finalization_holds_title_lock(
         audio_codec="aac",
         container="matroska",
         duration_s=10,
+        source="mediainfo",
     )
 
     async def context(_self, _kind, _file_id):
@@ -1356,3 +1433,115 @@ def test_session_exit_before_publication_still_marks_failed(
         )
     )
     assert finish_calls == ["failed"]
+
+
+class _LockTimeoutError(Exception):
+    sqlstate = "55P03"
+
+
+def _lock_timeout() -> DBAPIError:
+    return DBAPIError("SELECT pg_advisory_lock($1)", None, _LockTimeoutError())
+
+
+class _JobSession(_Session):
+    """Serve one job row to the real queue repository."""
+
+    def __init__(self, job: SimpleNamespace, failures: list[Exception]):
+        super().__init__()
+        self.job = job
+        self.failures = failures
+
+    async def scalars(self, _query):
+        if self.failures:
+            raise self.failures.pop()
+        return SimpleNamespace(
+            all=lambda: [self.job] if self.job.status == "running" else []
+        )
+
+
+@pytest.mark.parametrize(
+    ("cancel_requested", "write_failures", "status"),
+    [(False, 0, "pending"), (True, 0, "cancelled"), (False, 2, "pending")],
+)
+def test_failed_lock_wait_returns_the_job_to_the_queue_after_a_pause(
+    monkeypatch, cancel_requested: bool, write_failures: int, status: str
+) -> None:
+    from miramedia.encode import service as service_module
+
+    job = SimpleNamespace(
+        id=uuid4(),
+        status="running",
+        cancel_requested=cancel_requested,
+        finished_at=None,
+        claim_token=uuid4(),
+        working_path=None,
+        progress_pct=0,
+    )
+    failures: list[Exception] = [_lock_timeout() for _ in range(write_failures)]
+    monkeypatch.setattr(
+        service_module.database,
+        "SessionLocalBackground",
+        lambda: _JobSession(job, failures),
+    )
+    monkeypatch.setattr(
+        service_module,
+        "repository_job_snapshot",
+        AsyncMock(return_value=("movie", uuid4(), {})),
+    )
+    monkeypatch.setattr(
+        service_module, "_logical_media_id", AsyncMock(return_value=uuid4())
+    )
+    monkeypatch.setattr(service_module, "publish_encode_update", lambda _id: None)
+    monkeypatch.setattr(service_module, "LOCK_RETRY_PAUSE_SECONDS", 0.05, raising=False)
+
+    async def run() -> None:
+        refused = asyncio.Event()
+
+        @asynccontextmanager
+        async def busy_lock(*_args, **_kwargs):
+            refused.set()
+            raise _lock_timeout()
+            yield
+
+        monkeypatch.setattr(service_module, "media_mutation_lock", busy_lock)
+        task = asyncio.create_task(EncodeService(None).run_job(job.id))
+        await refused.wait()
+        await asyncio.sleep(0)
+        # The worker claims a pending job at once, so the pause comes first.
+        assert job.status == "running"
+        async with asyncio.timeout(5):
+            await task
+
+    asyncio.run(run())
+    assert job.status == status
+
+
+def test_error_after_the_lock_does_not_requeue_the_job(monkeypatch) -> None:
+    from miramedia.encode import service as service_module
+
+    requeue = AsyncMock()
+    monkeypatch.setattr(service_module.repository, "requeue_reclaimed", requeue)
+    monkeypatch.setattr(service_module, "LOCK_RETRY_PAUSE_SECONDS", 0)
+    monkeypatch.setattr(service_module.database, "SessionLocalBackground", _Session)
+    monkeypatch.setattr(service_module, "publish_encode_update", lambda _id: None)
+    monkeypatch.setattr(
+        service_module,
+        "repository_job_snapshot",
+        AsyncMock(return_value=("movie", uuid4(), {})),
+    )
+    monkeypatch.setattr(
+        service_module, "_logical_media_id", AsyncMock(return_value=uuid4())
+    )
+    monkeypatch.setattr(
+        EncodeService, "_run_job_locked", AsyncMock(side_effect=_lock_timeout())
+    )
+
+    @asynccontextmanager
+    async def free_lock(*_args, **_kwargs):
+        yield True
+
+    monkeypatch.setattr(service_module, "media_mutation_lock", free_lock)
+    with pytest.raises(DBAPIError):
+        asyncio.run(EncodeService(None).run_job(uuid4()))
+    # A published file can wait for startup recovery. It must not run again.
+    requeue.assert_not_awaited()

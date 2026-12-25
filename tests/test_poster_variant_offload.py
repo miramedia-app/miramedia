@@ -111,3 +111,35 @@ def test_corrupt_image_returns_none(
     result = asyncio.run(core_router._poster_variant_async(source, 400))
 
     assert result is None
+
+
+def test_interrupted_save_never_exposes_a_partial_variant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    image_dir = tmp_path / "images"
+    image_dir.mkdir()
+    source = image_dir / "poster.jpg"
+    _make_poster(source)
+    _patch_image_dir(monkeypatch, image_dir)
+    visible_during_save: list[Path | None] = []
+
+    def partial_save(_image: Image.Image, target: Path, **_kwargs: object) -> None:
+        Path(target).write_bytes(b"\xff\xd8partial")
+        visible_during_save.append(core_router._fresh_poster_variant(source, 400))
+        msg = "No space left on device"
+        raise OSError(msg)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Image.Image, "save", partial_save)
+        failed = asyncio.run(core_router._poster_variant_async(source, 400))
+
+    assert failed is None
+    assert visible_during_save == [None]
+    assert list((image_dir / ".variants").iterdir()) == []
+
+    variant = asyncio.run(core_router._poster_variant_async(source, 400))
+    assert variant is not None
+    with Image.open(variant) as image:
+        image.load()
+        assert image.format == "JPEG"
+    assert list((image_dir / ".variants").iterdir()) == [variant]

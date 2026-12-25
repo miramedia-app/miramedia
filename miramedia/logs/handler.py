@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import atexit
-import contextlib
 import logging
 import os
 import queue
@@ -11,10 +10,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import create_engine
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session, sessionmaker
 
 from miramedia.database.config import DbConfig
+
+log = logging.getLogger(__name__)
 
 _sync_engine: Engine | None = None
 _sync_session_maker: sessionmaker[Session] | None = None
@@ -60,12 +63,30 @@ def _get_sync_session_maker() -> sessionmaker[Session] | None:
         return _sync_session_maker
 
 
+# The record itself cannot be stored (NUL, too long, lone surrogate), so a retry
+# cannot help. Every other error counts as a database outage.
+_RECORD_ERRORS = (DataError, UnicodeError)
+
+
+def _write(session_maker: sessionmaker[Session], entries: list[dict]) -> None:
+    from miramedia.logs.models import ActivityLog
+
+    # A commit can succeed although its answer is lost. The retry then finds the ids.
+    statement = insert(ActivityLog).on_conflict_do_nothing(index_elements=["id"])
+    with session_maker() as db:
+        db.execute(statement, entries)
+        db.commit()
+
+
 class DatabaseLogHandler(logging.Handler):
     """Custom logging handler that batches log records into PostgreSQL.
 
     Uses a background thread + queue so emit() never blocks request threads.
     Writes via a dedicated sync psycopg engine — the app's async engine
     can't be safely used from a thread that isn't running an event loop.
+
+    A batch stays in memory until the database accepts it. During an outage the
+    handler holds at most that batch plus the bounded queue.
     """
 
     # Drain ceiling per tick. Must exceed the steady-state miramedia.* record
@@ -81,6 +102,8 @@ class DatabaseLogHandler(logging.Handler):
         maxsize = int(os.getenv("MIRAMEDIA_LOG_QUEUE_MAX", "20000"))
         self._queue: queue.Queue[dict] = queue.Queue(maxsize=maxsize)
         self._dropped = 0
+        self._batch: list[dict] = []
+        self._outage = False
         self._shutdown = threading.Event()
         self._suppress_until_ts: float = 0.0
         self._thread = threading.Thread(target=self._flush_loop, daemon=True)
@@ -117,35 +140,78 @@ class DatabaseLogHandler(logging.Handler):
         if session_maker is None:
             return
 
+        if not self._batch:
+            self._batch = self._take_batch()
+            if self._dropped:
+                # Surface overflow once per new batch: the queue has room for the
+                # warning now, and an outage takes no new batch.
+                # Read-and-reset first so this warning's own record can't skew it.
+                dropped, self._dropped = self._dropped, 0
+                self._warn(
+                    "DatabaseLogHandler dropped %d log record(s): queue full", dropped
+                )
+        # drain() can replace self._batch from another thread.
+        batch = self._batch
+        if not batch:
+            return
+
+        rejected = 0
+        try:
+            try:
+                _write(session_maker, batch)
+            except _RECORD_ERRORS:
+                rejected = self._write_one_by_one(session_maker, batch)
+        except Exception as exc:
+            # One warning per outage: this logger also feeds this handler.
+            if not self._outage:
+                self._outage = True
+                self._warn(
+                    "Database log write failed (%s). Records wait in memory, and "
+                    "new records are dropped when the queue is full",
+                    type(exc).__name__,
+                )
+            return
+
+        self._batch = []
+        self._outage = False
+        if rejected:
+            self._warn(
+                "DatabaseLogHandler dropped %d log record(s): not storable", rejected
+            )
+
+    def _warn(self, message: str, *args: object) -> None:
+        # At interpreter exit the stream of another handler can already be closed.
+        if self._shutdown.is_set() and any(
+            getattr(getattr(handler, "stream", None), "closed", False)
+            for handler in logging.getLogger().handlers
+        ):
+            return
+        log.warning(message, *args)
+
+    def _take_batch(self) -> list[dict]:
         batch: list[dict] = []
         while len(batch) < self._DRAIN_PER_TICK:
             try:
                 batch.append(self._queue.get_nowait())
             except queue.Empty:
                 break
+        return batch
 
-        if not batch:
-            return
-
-        if self._dropped:
-            # Surface overflow once per flush instead of per dropped record.
-            # Read-and-reset first so this warning's own record can't skew it.
-            dropped, self._dropped = self._dropped, 0
-            logging.getLogger(__name__).warning(
-                "DatabaseLogHandler dropped %d log record(s): queue full", dropped
-            )
-        # Best-effort DB write. Swallow any error (DB down, schema mismatch,
-        # shutdown race) — logging must never raise into the flush thread, and
-        # re-logging here would risk a feedback loop.
-        with contextlib.suppress(Exception):
-            from miramedia.logs.models import ActivityLog
-
-            with session_maker() as db:
-                db.bulk_insert_mappings(ActivityLog, batch)
-                db.commit()
+    def _write_one_by_one(
+        self, session_maker: sessionmaker[Session], batch: list[dict]
+    ) -> int:
+        """Write what the database accepts and return the number of rejected records."""
+        rejected = 0
+        for entry in batch:
+            try:
+                _write(session_maker, [entry])
+            except _RECORD_ERRORS:
+                rejected += 1
+        return rejected
 
     def drain(self) -> None:
-        """Discard all pending log entries in the queue."""
+        """Discard all pending log entries."""
+        self._batch = []
         while True:
             try:
                 self._queue.get_nowait()
@@ -156,11 +222,18 @@ class DatabaseLogHandler(logging.Handler):
         self._shutdown.set()
         if self._thread.is_alive():
             self._thread.join(timeout=5.0)
+        # A thread that is still writing owns the batch, and its database hangs.
         deadline = time.monotonic() + 5.0
-        while not self._queue.empty() and time.monotonic() < deadline:
-            size_before = self._queue.qsize()
+        while (
+            not self._thread.is_alive()
+            and (pending := self._pending())
+            and time.monotonic() < deadline
+        ):
             self._flush()
-            if self._queue.qsize() >= size_before:
+            if self._pending() >= pending:
                 break
             time.sleep(0.05)
         super().close()
+
+    def _pending(self) -> int:
+        return len(self._batch) + self._queue.qsize()

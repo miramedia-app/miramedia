@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+import uuid
 from pathlib import Path
 from typing import Annotated
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, text
 from starlette.responses import FileResponse
 
-from miramedia.auth.users import current_active_user, current_superuser
+from miramedia.auth.users import CurrentUserDep, current_superuser
 from miramedia.config import MiraMediaConfig
 from miramedia.core.schemas import (
     HealthCheck,
@@ -28,9 +31,11 @@ config = MiraMediaConfig()
 router = APIRouter(tags=["core"])
 
 _VARIANT_WIDTHS = (200, 300, 400, 600, 800)
-# Deliberately never removed: key space is bounded (poster files x clamped
-# widths), and eager pop reintroduces a duplicate-generation race for queued waiters.
-_variant_locks: dict[tuple[str, int], asyncio.Lock] = {}
+# Weak values: a lock lives as long as a task holds it or waits for it. An explicit
+# pop would let a new task generate next to the queued waiters.
+_variant_locks: WeakValueDictionary[tuple[str, int], asyncio.Lock] = (
+    WeakValueDictionary()
+)
 
 _EXPECTED_ALEMBIC_HEAD: str | None = None
 
@@ -47,6 +52,10 @@ def _get_expected_alembic_head() -> str | None:
 
 
 HEALTH_DB_TIMEOUT_SECONDS = 2.0
+# Anonymous callers share one probe result, so they cannot multiply DB connections.
+HEALTH_RESULT_TTL_SECONDS = 5.0
+_health_lock = asyncio.Lock()
+_health_result: tuple[float, HealthSummary] | None = None
 
 
 async def _run_health_db_query(
@@ -191,13 +200,21 @@ async def hello_world() -> HealthSummary:
     Anonymous callers receive liveness plus per-section ``ok`` booleans only;
     use ``GET /health/details`` (superuser) for the full diagnostic payload.
     """
-    detailed = await _detailed_health()
-    return HealthSummary(
-        status=detailed["status"],
-        db=HealthCheck(ok=detailed["db"]["ok"]),
-        alembic=HealthCheck(ok=detailed["alembic"]["ok"]),
-        cache=HealthCheck(ok=detailed["cache"]["ok"]),
-    )
+    global _health_result
+    async with _health_lock:
+        if _health_result is not None:
+            finished_at, summary = _health_result
+            if time.monotonic() - finished_at < HEALTH_RESULT_TTL_SECONDS:
+                return summary
+        detailed = await _detailed_health()
+        summary = HealthSummary(
+            status=detailed["status"],
+            db=HealthCheck(ok=detailed["db"]["ok"]),
+            alembic=HealthCheck(ok=detailed["alembic"]["ok"]),
+            cache=HealthCheck(ok=detailed["cache"]["ok"]),
+        )
+        _health_result = (time.monotonic(), summary)
+        return summary
 
 
 @router.get(
@@ -257,11 +274,10 @@ class DashboardSummary(ResponseModel):
     imports_ambiguous: int = 0
 
 
-@router.get(
-    "/dashboard/summary",
-    dependencies=[Depends(current_active_user)],
-)
-async def get_dashboard_summary(db: DbSessionDependency) -> DashboardSummary:
+@router.get("/dashboard/summary")
+async def get_dashboard_summary(
+    db: DbSessionDependency, user: CurrentUserDep
+) -> DashboardSummary:
     """One cheap dashboard-count read instead of several parallel requests."""
     from miramedia.file_status import ImportOutcome
     from miramedia.movies.models import Movie, MovieFile
@@ -278,11 +294,15 @@ async def get_dashboard_summary(db: DbSessionDependency) -> DashboardSummary:
         .select_from(Torrent)
         .where(Torrent.status != TorrentStatus.finished)
     )
-    pending_requests = await db.scalar(
+    pending_stmt = (
         select(func.count())
         .select_from(MediaRequest)
         .where(MediaRequest.status == RequestStatus.pending)
     )
+    # Same owner rule as GET /requests.
+    if not user.is_superuser:
+        pending_stmt = pending_stmt.where(MediaRequest.requested_by_id == user.id)
+    pending_requests = await db.scalar(pending_stmt)
     # Collapse the failed/ambiguous counts per table into a single SELECT each
     # using conditional aggregates, so we issue one round-trip per table instead
     # of four.
@@ -383,7 +403,13 @@ def _generate_poster_variant(file_path: Path, width: int) -> Path | None:
             save_kwargs = {"quality": 82, "optimize": True}
             if file_path.suffix.lower() in {".jpg", ".jpeg"}:
                 save_kwargs["progressive"] = True
-            image.save(variant, **save_kwargs)
+            # A request can read the cache during the save, so publish atomically.
+            partial = variant_dir / f".{uuid.uuid4().hex}.tmp{file_path.suffix}"
+            try:
+                image.save(partial, **save_kwargs)
+                partial.replace(variant)
+            finally:
+                partial.unlink(missing_ok=True)
     except Exception:
         log.debug("poster resize failed for %s", file_path, exc_info=True)
         return None
@@ -392,7 +418,7 @@ def _generate_poster_variant(file_path: Path, width: int) -> Path | None:
 
 
 async def _poster_variant_async(file_path: Path, width: int) -> Path | None:
-    key = (str(file_path), width)
+    key = (str(file_path), _clamp_variant_width(width))
     lock = _variant_locks.setdefault(key, asyncio.Lock())
     async with lock:
         fresh = _fresh_poster_variant(file_path, width)

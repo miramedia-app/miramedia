@@ -15,6 +15,7 @@ from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult, MediaAddQueued, ResponseModel
 from miramedia.database import release_session_before_external_io
 from miramedia.exceptions import NotFoundError
+from miramedia.media_mutation_lock import mutate_media_files
 from miramedia.metadata.dependencies import metadata_provider_dep
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.movies.dependencies import (
@@ -261,9 +262,15 @@ async def delete_a_movie(
     """
     Delete a movie from the library.
     """
-    await movie_service.delete_movie(
-        movie=movie,
-        delete_files_on_disk=delete_files_on_disk,
+
+    async def delete() -> None:
+        await movie_service.delete_movie(
+            movie=await movie_service.get_movie_by_id(movie.id),
+            delete_files_on_disk=delete_files_on_disk,
+        )
+
+    await mutate_media_files(
+        movie_service.movie_repository.db, "movie", [movie.id], delete
     )
 
 
@@ -296,9 +303,17 @@ async def move_movie_library(
     delete_source: Annotated[bool, Query()] = True,
 ) -> LibraryMoveResult:
     """Phase 8.1 — physically move a movie's directory under a new library."""
-    try:
+
+    async def move() -> LibraryMoveResult:
         return await movie_service.move_movie_library(
-            movie=movie, target_library=target_library, delete_source=delete_source
+            movie=await movie_service.get_movie_by_id(movie.id),
+            target_library=target_library,
+            delete_source=delete_source,
+        )
+
+    try:
+        return await mutate_media_files(
+            movie_service.movie_repository.db, "movie", [movie.id], move
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
@@ -455,11 +470,17 @@ async def delete_movie_file(
 ) -> None:
     """Delete a specific file for a movie, addressed by its surrogate id.
     Missing files return 204 (idempotent)."""
-    await movie_service.delete_movie_file(
-        movie=movie,
-        file_id=file_id,
-        delete_from_disk=delete_from_disk,
-        block_source=block_source,
+
+    async def delete() -> None:
+        await movie_service.delete_movie_file(
+            movie=await movie_service.get_movie_by_id(movie.id),
+            file_id=file_id,
+            delete_from_disk=delete_from_disk,
+            block_source=block_source,
+        )
+
+    await mutate_media_files(
+        movie_service.movie_repository.db, "movie", [movie.id], delete
     )
 
 

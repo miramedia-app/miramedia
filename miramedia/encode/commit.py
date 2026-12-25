@@ -22,7 +22,7 @@ from miramedia.naming import episode_file_stem, movie_file_stem
 from miramedia.owned_tasks import settle_owned, wait_owned
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show
 from miramedia.torrents.mediainfo import MediaFileInfo, _quality_from_height
-from miramedia.torrents.parsing import normalize_codec
+from miramedia.torrents.parsing import is_video_file, normalize_codec
 from miramedia.torrents.quality_naming import NameParts
 from miramedia.torrents.schemas import Quality
 
@@ -126,19 +126,24 @@ def apply_on_disk(
         msg = "Source changed during encode"
         raise RuntimeError(msg)
     old_stem, new_stem = source.stem, dest.stem
+    matches = files_matching_stem(source.parent, old_stem)
+    # A longer video name, such as "Film.Extended.mkv", owns its own sidecars.
+    longer_prefixes = tuple(
+        f"{p.stem}." for p in matches if is_video_file(p) and p.stem != old_stem
+    )
     sidecars = [
         p
-        for p in files_matching_stem(source.parent, old_stem)
+        for p in matches
         if p.resolve() not in {source, working, dest}
+        and not is_video_file(p)
+        and not p.name.startswith(longer_prefixes)
     ]
     moves = (
         [(p, p.with_name(new_stem + p.name[len(old_stem) :])) for p in sidecars]
         if old_stem != new_stem
         else []
     )
-    if any(
-        target.exists() and target not in {source, working, dest} for _, target in moves
-    ):
+    if any(target == dest or target.exists() for _, target in moves):
         msg = "A renamed sidecar already exists"
         raise FileExistsError(msg)
     if dest.exists() and dest != source:
@@ -198,10 +203,9 @@ def apply_on_disk(
         for temp, target, _original in staged:
             temp.replace(target)
     except BaseException:
-        if published and dest.exists():
-            dest.unlink()
-        if backup.exists():
-            backup.replace(source)
+        if published and dest != source:
+            dest.unlink(missing_ok=True)
+        _restore_backup(source=source, dest=dest, backup=backup)
         for temp, target, original in reversed(staged):
             restore = target if target.exists() else temp
             if restore.exists():
@@ -265,7 +269,7 @@ def _validated_manifest(
     if not isinstance(raw_sidecars, list):
         raise_recovery_error("Encode recovery sidecars are invalid")
     sidecars: list[tuple[Path, Path, Path]] = []
-    seen: set[Path] = set()
+    seen: set[Path] = {source, dest, backup}
     for item in raw_sidecars:
         if not isinstance(item, dict) or set(item) != {"original", "target", "temp"}:
             raise_recovery_error("Encode recovery sidecar entry is invalid")
@@ -286,6 +290,16 @@ def _validated_manifest(
         seen.update((original, target, temp))
         sidecars.append((original, target, temp))
     return dest, backup, sidecars
+
+
+def _restore_backup(*, source: Path, dest: Path, backup: Path) -> None:
+    """Put the original back. A crash at any point leaves its bytes at a known name."""
+    if not backup.exists():
+        return
+    if dest == source or not source.exists():
+        backup.replace(source)
+    # A rename between two hard links of one file does nothing, so the name can remain.
+    backup.unlink(missing_ok=True)
 
 
 def _restore_published_file(
@@ -313,17 +327,10 @@ def _restore_published_file(
         candidate = target if target_exists else temp if temp_exists else None
         if candidate is not None:
             candidate.replace(original)
-    if backup.exists():
-        if dest == source:
-            if source.exists():
-                source.unlink()
-            backup.replace(source)
-        elif source.exists():
-            backup.unlink()
-        else:
-            backup.replace(source)
-    if dest != source and dest.exists():
-        dest.unlink()
+    # A second run accepts the output only while the backup exists, so delete it first.
+    if dest != source:
+        dest.unlink(missing_ok=True)
+    _restore_backup(source=source, dest=dest, backup=backup)
 
 
 def rollback_published_file(*, source: Path, dest: Path, job_id: UUID) -> None:

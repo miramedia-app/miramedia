@@ -5,7 +5,8 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -32,13 +33,24 @@ def _candidate() -> PruneCandidate:
 
 
 def test_unknown_volume_probe_is_not_reported_as_empty_space(monkeypatch) -> None:
-    item = _candidate()
+    from miramedia.prune.repository import PruneRepository
+
+    async def fake_load(_self, **_kwargs):
+        return [_candidate()]
+
+    session, _row = _prune_db_session()
+    monkeypatch.setattr("miramedia.database.SessionLocalBackground", session)
+    monkeypatch.setattr(PruneRepository, "load_candidates", fake_load)
     monkeypatch.setattr(
         "miramedia.prune.service.probe_volume",
-        lambda *_args: SimpleNamespace(free_bytes=None),
+        lambda *_args: SimpleNamespace(total_bytes=None, free_bytes=None),
     )
 
-    assert PruneService._volume_free([item]) == {}
+    _plan, _candidates, free = asyncio.run(
+        PruneService(SimpleNamespace(prune=PruneConfig())).preview()
+    )
+
+    assert free == {}
 
 
 def test_preview_volume_probe_runs_off_event_loop(monkeypatch) -> None:
@@ -56,7 +68,7 @@ def test_preview_volume_probe_runs_off_event_loop(monkeypatch) -> None:
         assert probe_thread_id["id"] != loop_thread
         probe_entered.set()
         assert probe_release.wait(timeout=5.0)
-        return SimpleNamespace(free_bytes=50 * 1024**3)
+        return SimpleNamespace(total_bytes=100 * 1024**3, free_bytes=50 * 1024**3)
 
     monkeypatch.setattr("miramedia.prune.service.probe_volume", fake_probe)
 
@@ -107,6 +119,79 @@ def test_preview_volume_probe_runs_off_event_loop(monkeypatch) -> None:
             probe_release.set()
 
     asyncio.run(run())
+
+
+_GIB = 1024**3
+
+
+@pytest.mark.parametrize(
+    ("second_device", "second_total", "second_free", "expected"),
+    [
+        pytest.param(1, 100 * _GIB, 5 * _GIB + 4096, 1, id="same-device"),
+        pytest.param(2, 100 * _GIB, 5 * _GIB, 1, id="subvolumes-of-one-volume"),
+        pytest.param(2, 200 * _GIB, 5 * _GIB, 2, id="different-size"),
+        pytest.param(2, 100 * _GIB, 6 * _GIB, 2, id="different-free-space"),
+    ],
+)
+def test_library_folders_on_one_disk_share_one_free_space_target(
+    monkeypatch,
+    tmp_path: Path,
+    second_device: int,
+    second_total: int,
+    second_free: int,
+    expected: int,
+) -> None:
+    from miramedia.prune.repository import PruneRepository
+
+    # The first folder is device 1 with 100 GiB in total and 5 GiB free.
+    movies, shows = str(tmp_path / "movies"), str(tmp_path / "shows")
+    devices = {movies: 1, shows: second_device}
+    volumes = {
+        movies: SimpleNamespace(total_bytes=100 * _GIB, free_bytes=5 * _GIB),
+        shows: SimpleNamespace(total_bytes=second_total, free_bytes=second_free),
+    }
+    items = [
+        replace(
+            _candidate(),
+            volume_path=folder,
+            size_bytes=5 * _GIB,
+            reclaimable_bytes=5 * _GIB,
+            imported_at=datetime.now(UTC) - timedelta(days=90),
+        )
+        for folder in (movies, movies, shows, shows)
+    ]
+
+    async def fake_load(_self, **_kwargs):
+        return items
+
+    real_stat = Path.stat
+
+    def fake_stat(self: Path, **kwargs):
+        device = devices.get(str(self))
+        if device is None:
+            return real_stat(self, **kwargs)
+        return SimpleNamespace(st_dev=device)
+
+    session, _row = _prune_db_session()
+    monkeypatch.setattr("miramedia.database.SessionLocalBackground", session)
+    monkeypatch.setattr(PruneRepository, "load_candidates", fake_load)
+    monkeypatch.setattr(Path, "stat", fake_stat)
+    monkeypatch.setattr(
+        "miramedia.prune.service.probe_volume", lambda _label, path: volumes[path]
+    )
+    cfg = PruneConfig(
+        added_days=30,
+        space_enabled=True,
+        min_free_gb=8,
+        target_free_gb=10,
+    )
+    plan, _candidates, free = asyncio.run(
+        PruneService(SimpleNamespace(prune=cfg)).preview()
+    )
+
+    assert len(plan.eligible) == 4
+    assert len(plan.selected) == expected
+    assert free == {movies: 5 * _GIB, shows: second_free}
 
 
 def test_disabled_prune_creates_no_run(monkeypatch) -> None:

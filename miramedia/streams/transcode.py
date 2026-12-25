@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -27,6 +28,9 @@ log = logging.getLogger(__name__)
 
 _DIRECT_PLAY_EXTENSIONS = {".mp4", ".m4v", ".webm", ".mov"}
 _HLS_SEGMENT_SECONDS = 4
+_HLS_SEGMENT_TEMPLATE = "seg_%03d.ts"
+# ``%03d`` is a minimum width: a film over about 67 minutes has ``seg_1000.ts``.
+HLS_SEGMENT_NAME = re.compile(r"seg_[0-9]{3,}\.ts")
 _HLS_CACHE_VERSION = "event-v2"
 _HLS_POLL_INTERVAL_S = 0.25
 _HLS_START_TIMEOUT_S = 120.0
@@ -169,7 +173,8 @@ def _ffmpeg_cmd(ffmpeg: str, source: Path, out_dir: Path, playlist: Path) -> lis
         ffmpeg,
         "-y",
         "-i",
-        str(source),
+        # ``file:`` keeps ffmpeg from reading a name with a colon as a protocol.
+        f"file:{source}",
         "-c:v",
         "libx264",
         "-preset",
@@ -189,7 +194,7 @@ def _ffmpeg_cmd(ffmpeg: str, source: Path, out_dir: Path, playlist: Path) -> lis
         "-hls_flags",
         "independent_segments",
         "-hls_segment_filename",
-        str(out_dir / "seg_%03d.ts"),
+        str(out_dir / _HLS_SEGMENT_TEMPLATE),
         str(playlist),
     ]
 

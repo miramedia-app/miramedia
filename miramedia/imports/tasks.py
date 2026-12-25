@@ -21,6 +21,7 @@ from miramedia.task_runtime import task
 
 if TYPE_CHECKING:
     from miramedia.imports.repository import ImportsRepository
+    from miramedia.imports.schemas import ScanResult
     from miramedia.torrents.schemas import MediaType
 
 log = logging.getLogger(__name__)
@@ -36,10 +37,85 @@ def _get_scan_lock() -> asyncio.Lock:
     return _SCAN_LOCK
 
 
-async def _auto_import_item(
-    item,  # noqa: ANN001 - ScanResult
+def _top_confidences(item: ScanResult) -> tuple[float, float]:
+    """Best existing-library and best provider confidence of one scan item."""
+    return (
+        item.candidates[0].confidence if item.candidates else 0.0,
+        item.provider_candidates[0].confidence if item.provider_candidates else 0.0,
+    )
+
+
+async def _claim_and_auto_import(
+    item: ScanResult,
     min_confidence: float,
+    snapshot: dict[str, dict],
 ) -> tuple[str, MediaType | None, object] | None:
+    """Auto-import one item unless a user handled its folder.
+
+    A user can queue only a cached ``pending`` or ``failed`` row. For such a
+    row this takes the same atomic claim as a manual import, so the folder has
+    one worker. Any other folder has no row that a user can queue.
+
+    Returns ``None`` when the item was not attempted.
+    """
+    if max(_top_confidences(item)) < min_confidence:
+        return None
+
+    from miramedia.database import background_session
+    from miramedia.imports.repository import ImportsRepository, ScanWorkerBeginResult
+
+    directory = item.directory
+    status = snapshot.get(directory, {}).get("status")
+    if status == "queued":
+        log.info("Skipping auto-import of %s: already queued", directory)
+        return None
+    if status not in {"pending", "failed"} or item.media_type_hint is None:
+        return await _auto_import_item(item)
+
+    media_type_hint = item.media_type_hint.value
+    async with background_session() as db:
+        repo = ImportsRepository(db=db)
+        claim_token = (
+            await repo.claim_scan_cache_row(directory, media_type=media_type_hint)
+        ).claim_token
+        if claim_token is None:
+            log.info("Skipping auto-import of %s: changed during scan", directory)
+            return None
+        began = await repo.begin_manual_scan_worker(
+            directory, claim_token=claim_token, media_type=media_type_hint
+        )
+        if began.result is not ScanWorkerBeginResult.started:
+            log.info("Skipping auto-import of %s: claim was lost", directory)
+            return None
+
+    result = await _auto_import_item(item)
+    outcome, media_type, media = result
+
+    async with background_session() as db:
+        repo = ImportsRepository(db=db)
+        if outcome == "imported" and media_type is not None:
+            media_id = getattr(media, "id", None)
+            await repo.complete_manual_scan_import(
+                directory,
+                claim_token=claim_token,
+                imported_name=getattr(media, "name", None),
+                imported_media_id=str(media_id) if media_id else None,
+                imported_media_type=media_type.value,
+            )
+        else:
+            await repo.fail_manual_scan_import(
+                directory, claim_token=claim_token, error="auto-import failed"
+            )
+        # The publish step writes only rows that still match the snapshot.
+        current = await repo.get_scan_cache_entry(directory)
+        if current is not None:
+            snapshot[directory] = current
+    return result
+
+
+async def _auto_import_item(
+    item: ScanResult,
+) -> tuple[str, MediaType | None, object]:
     """Try to auto-import a scan item using its single highest-confidence
     candidate (existing library item OR metadata-provider hit).
 
@@ -53,7 +129,6 @@ async def _auto_import_item(
     Returns:
     * ``("imported", MediaType, media)`` — imported OK (run follow-up).
     * ``("failed", None, None)`` — attempted but the import did not succeed.
-    * ``None`` — not attempted (below the confidence threshold).
     """
     from pathlib import Path
 
@@ -61,14 +136,7 @@ async def _auto_import_item(
     from miramedia.metadata.dependencies import get_metadata_provider
     from miramedia.torrents.schemas import MediaType
 
-    top_existing = item.candidates[0].confidence if item.candidates else 0.0
-    top_provider = (
-        item.provider_candidates[0].confidence if item.provider_candidates else 0.0
-    )
-    best = max(top_existing, top_provider)
-    if best < min_confidence:
-        return None
-
+    top_existing, top_provider = _top_confidences(item)
     source_dir = Path(item.directory)
     try:
         if top_existing >= top_provider:
@@ -185,7 +253,7 @@ async def _scan_and_cache() -> None:
     * Phase 3 (DB read): copy the cache snapshot. Terminal rows are the
       imported and failed payloads in that copy. Then read tracked-id sets.
     * Phase 4 (per-item, no outer DB): auto-import loop opens a fresh
-      bg session per item via ``_auto_import_item`` + follow-up.
+      bg session per item via ``_claim_and_auto_import`` + follow-up.
     * Phase 5 (DB write): reconcile the snapshot with discovered rows,
       then mark scan_run done. The administrative cache clear stays on
       ``replace_scan_cache([])``.
@@ -274,12 +342,13 @@ async def _scan_and_cache_body() -> None:
         auto_imported = 0
 
         # Phase 4: per-item auto-import. Each item opens its own short bg
-        # sessions inside ``_auto_import_item`` and the follow-up.
+        # sessions inside ``_claim_and_auto_import`` and the follow-up.
         for item in active_items:
             result = (
-                await _auto_import_item(
+                await _claim_and_auto_import(
                     item,
                     imports_cfg.auto_import_min_confidence,
+                    snapshot,
                 )
                 if imports_cfg.auto_import_on_scan
                 else None

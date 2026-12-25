@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -30,7 +31,8 @@ def _stat_imported_paths(
     """Return logical and conservatively reclaimable bytes for safe paths."""
     try:
         resolved_root = root.resolve(strict=True)
-        stats = []
+        # Rows can share one path, and one path is one link.
+        stats_by_path: dict[Path, os.stat_result] = {}
         for file_id in file_ids:
             path = paths.get(file_id)
             if path is None:
@@ -39,10 +41,11 @@ def _stat_imported_paths(
             resolved.relative_to(resolved_root)
             if not resolved.is_file():
                 return None
-            stats.append(resolved.stat())
+            stats_by_path[resolved] = resolved.stat()
     except (OSError, RuntimeError, ValueError):
         return None
     else:
+        stats = stats_by_path.values()
         # Count bytes only when removing these paths removes the final link.
         links_by_inode: dict[tuple[int, int], tuple[int, int, int]] = {}
         for stat in stats:

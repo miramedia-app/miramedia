@@ -51,11 +51,13 @@ from miramedia.naming import (
 )
 from miramedia.owned_tasks import wait_owned
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show
-from miramedia.torrents.mediainfo import analyze_async
+from miramedia.torrents.mediainfo import MediaFileInfo, analyze_async
 from miramedia.torrents.quality_naming import NameParts
 
 log = logging.getLogger(__name__)
 Kind = Literal["movie", "episode"]
+
+LOCK_RETRY_PAUSE_SECONDS = 30.0
 
 
 class EncodeCancelledError(Exception):
@@ -185,6 +187,11 @@ async def _recover_owned_task[T](task: asyncio.Task[T] | None) -> T | None:
         return None
 
 
+def _is_real_probe(info: MediaFileInfo) -> bool:
+    """Facts from a file name cannot show HDR or prove that a file is readable."""
+    return info.source == "mediainfo"
+
+
 def policy_snapshot(cfg: EncodeConfig) -> dict:
     return {
         **cfg.model_dump(exclude={"native"}),
@@ -281,6 +288,9 @@ class EncodeService:
                 info = await analyze_async(source)
             except Exception:
                 log.exception("Encode scan probe failed for %s", source)
+                continue
+            if not _is_real_probe(info):
+                log.warning("Encode scan skipped %s: ffprobe gave no facts", source)
                 continue
             matches, reason = file_matches_policy(info, self.config)
             if matches or reason == "hdr":
@@ -454,16 +464,30 @@ class EncodeService:
     async def run_job(
         self, job_id: UUID, backend: AbstractEncodeBackend | None = None
     ) -> None:
-        job = await repository_job_snapshot(job_id)
-        if job is None:
-            return
-        kind, file_id, _snapshot = job
-        media_id = await _logical_media_id(kind, file_id)
-        if media_id is None:
-            await self._run_job_locked(job_id, backend)
-            return
-        async with media_mutation_lock(kind, media_id, wait=True):
-            await self._run_job_locked(job_id, backend)
+        started = False
+        try:
+            job = await repository_job_snapshot(job_id)
+            if job is None:
+                return
+            kind, file_id, _snapshot = job
+            media_id = await _logical_media_id(kind, file_id)
+            if media_id is None:
+                started = True
+                await self._run_job_locked(job_id, backend)
+                return
+            async with media_mutation_lock(kind, media_id, wait=True):
+                started = True
+                await self._run_job_locked(job_id, backend)
+        except Exception:
+            if started:
+                raise
+            # PostgreSQL ends a long lock wait with an error (lock_timeout).
+            log.warning(
+                "Encode job %s could not lock its title; it goes back to the queue",
+                job_id,
+                exc_info=True,
+            )
+            await _requeue_after_pause(job_id)
 
     async def _run_job_locked(
         self, job_id: UUID, backend: AbstractEncodeBackend | None = None
@@ -518,6 +542,9 @@ class EncodeService:
                 msg = "Not enough free disk space for a safe encode"
                 raise RuntimeError(msg)  # noqa: TRY301
             source_info = await analyze_async(source)
+            if not _is_real_probe(source_info):
+                msg = "Could not read the source with ffprobe"
+                raise RuntimeError(msg)  # noqa: TRY301
             claimed_config = EncodeConfig.model_validate(
                 {
                     key: value
@@ -595,6 +622,9 @@ class EncodeService:
                     await asyncio.sleep(0.5)
             artifact = await wait_task
             output = await analyze_async(artifact.path)
+            if not _is_real_probe(output):
+                msg = "Could not verify the encoded output with ffprobe"
+                raise RuntimeError(msg)  # noqa: TRY301
             if output.height is None:
                 msg = "Encoded output has no video stream"
                 raise RuntimeError(msg)  # noqa: TRY301
@@ -743,6 +773,22 @@ class EncodeService:
         stems: list[str],
     ) -> Path | None:
         return await asyncio.to_thread(_resolve_source_path, inventory, root, stems)
+
+
+async def _requeue_after_pause(job_id: UUID) -> None:
+    """Return a job that did not start to the queue, also after a database outage."""
+    while True:
+        # The worker claims a pending job at once, so the pause comes first.
+        await asyncio.sleep(LOCK_RETRY_PAUSE_SECONDS)
+        try:
+            async with _background_sessionmaker()() as db:
+                await repository.requeue_reclaimed(db, [job_id])
+                await db.commit()
+        except Exception:
+            log.exception("Could not requeue encode job %s", job_id)
+        else:
+            publish_encode_update(job_id)
+            return
 
 
 def _log_finalize_failure(task: asyncio.Task[None], job_id: UUID) -> None:

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -14,6 +15,7 @@ import anyio.lowlevel
 import pytest
 
 from miramedia.encode.commit import (
+    EncodeRecoveryError,
     UncertainPublicationCommitError,
     _rollback_db,
     apply_on_disk,
@@ -72,6 +74,176 @@ def test_extension_and_stem_change_commits_with_sidecar(tmp_path: Path) -> None:
     assert source.read_bytes() == b"source"
     source.with_name(f".{source.name}.encode-{uuid4().hex}.backup")
     assert (tmp_path / "Film.h264.en.srt").read_text() == "sub"
+
+
+def test_other_videos_are_never_published_as_sidecars(tmp_path: Path) -> None:
+    source = tmp_path / "Old.mkv"
+    working = tmp_path / "Old.work.mp4"
+    dest = tmp_path / "New.mp4"
+    other = tmp_path / "Old.mp4"
+    extended = tmp_path / "Old.Extended.mkv"
+    extended_subtitle = tmp_path / "Old.Extended.en.srt"
+    source.write_bytes(b"original")
+    working.write_bytes(b"encoded")
+    other.write_bytes(b"other video")
+    extended.write_bytes(b"extended video")
+    extended_subtitle.write_text("extended subtitle")
+    (tmp_path / "Old.en.srt").write_text("subtitle")
+    job_id = uuid4()
+
+    apply_on_disk(source=source, working=working, dest=dest, job_id=job_id)
+    finalize_published_file(source=source, job_id=job_id, expected_dest=dest)
+
+    assert dest.read_bytes() == b"encoded"
+    assert other.read_bytes() == b"other video"
+    assert extended.read_bytes() == b"extended video"
+    assert extended_subtitle.read_text() == "extended subtitle"
+    assert (tmp_path / "New.en.srt").read_text() == "subtitle"
+    assert not source.exists()
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda source, job_id: finalize_published_file(
+            source=source, job_id=job_id, expected_dest=source.with_name("New.mp4")
+        ),
+        recover_interrupted_publish,
+    ],
+    ids=["finalize", "recover"],
+)
+def test_manifest_with_destination_as_sidecar_target_changes_no_file(
+    tmp_path: Path, operation: Callable[..., None]
+) -> None:
+    source = tmp_path / "Old.mkv"
+    dest = tmp_path / "New.mp4"
+    job_id = uuid4()
+    backup = source.with_name(f".{source.name}.encode-{job_id.hex}.backup")
+    source.write_bytes(b"original")
+    backup.hardlink_to(source)
+    dest.write_bytes(b"other video")
+    _manifest(source, job_id).write_text(
+        json.dumps(
+            {
+                "job_id": str(job_id),
+                "source": str(source),
+                "dest": str(dest),
+                "backup": str(backup),
+                "sidecars": [
+                    {
+                        "original": str(tmp_path / "Old.mp4"),
+                        "target": str(dest),
+                        "temp": str(tmp_path / f".Old.mp4.encode-{job_id.hex}.tmp"),
+                    }
+                ],
+            }
+        )
+    )
+
+    with pytest.raises(EncodeRecoveryError):
+        operation(source=source, job_id=job_id)
+
+    assert source.read_bytes() == b"original"
+    assert backup.read_bytes() == b"original"
+    assert dest.read_bytes() == b"other video"
+
+
+class _SimulatedCrashError(Exception):
+    pass
+
+
+def _crash_after_file_step(monkeypatch: pytest.MonkeyPatch, step: int) -> None:
+    """Let ``step`` renames or deletes reach the disk, then stop the process."""
+    done = 0
+
+    def crashing(operation):
+        def run(*args, **kwargs):
+            nonlocal done
+            result = operation(*args, **kwargs)
+            done += 1
+            if done == step:
+                raise _SimulatedCrashError
+            return result
+
+        return run
+
+    monkeypatch.setattr(Path, "replace", crashing(Path.replace))
+    monkeypatch.setattr(Path, "unlink", crashing(Path.unlink))
+
+
+@pytest.mark.parametrize("dest_name", ["Film.mkv", "Film.h264.mp4"])
+@pytest.mark.parametrize("hardlink", [True, False])
+@pytest.mark.parametrize("published", [True, False])
+@pytest.mark.parametrize("step", range(1, 6))
+def test_restore_can_run_again_after_a_crash_at_each_file_step(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dest_name: str,
+    hardlink: bool,
+    published: bool,
+    step: int,
+) -> None:
+    source = tmp_path / "Film.mkv"
+    working = tmp_path / "working.mp4"
+    sidecar = tmp_path / "Film.en.srt"
+    dest = tmp_path / dest_name
+    job_id = uuid4()
+    backup = source.with_name(f".{source.name}.encode-{job_id.hex}.backup")
+    source.write_bytes(b"original")
+    working.write_bytes(b"encoded")
+    sidecar.write_text("subtitle")
+    if not hardlink:
+        monkeypatch.setattr(
+            os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError())
+        )
+    apply_on_disk(source=source, working=working, dest=dest, job_id=job_id)
+    if not published:
+        # The state just before the output takes the library name.
+        dest.unlink()
+        if not source.exists():
+            if hardlink:
+                source.hardlink_to(backup)
+            else:
+                shutil.copy2(backup, source)
+
+    with monkeypatch.context() as crash:
+        _crash_after_file_step(crash, step)
+        with contextlib.suppress(_SimulatedCrashError):
+            recover_interrupted_publish(source=source, job_id=job_id)
+
+    # Startup recovery finds the job only through a file at the source name.
+    assert source.is_file()
+    recover_interrupted_publish(source=source, job_id=job_id)
+
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == {
+        "Film.mkv": b"original",
+        "Film.en.srt": b"subtitle",
+    }
+
+
+def test_failed_publication_can_be_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "Film.mkv"
+    working = tmp_path / "working.mkv"
+    job_id = uuid4()
+    source.write_bytes(b"original")
+    working.write_bytes(b"encoded")
+    replace = Path.replace
+
+    def refuse_output(self: Path, target: Path) -> Path:
+        if self == working:
+            raise PermissionError
+        return replace(self, target)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(Path, "replace", refuse_output)
+        with pytest.raises(PermissionError):
+            apply_on_disk(source=source, working=working, dest=source, job_id=job_id)
+    assert source.read_bytes() == b"original"
+
+    apply_on_disk(source=source, working=working, dest=source, job_id=job_id)
+    assert source.read_bytes() == b"encoded"
 
 
 def test_rejects_paths_outside_same_directory_without_changes(

@@ -7,7 +7,7 @@ Ports and health checks
   the live API on ``http://localhost:<port>``.
 * Readiness: ``GET http://localhost:<port>/api/v1/health`` with ``db.ok == true``.
 * Credentials for Playwright are written to **SMOKE_CREDS_FILE** (default
-  ``web/.smoke-credentials.json``); the file is chmod 0600 and never logged.
+  ``web/.smoke-credentials.json``); the file is created with mode 0600 and never logged.
 
 Environment
 -----------
@@ -97,12 +97,12 @@ def _run_alembic_upgrade(sync_url: str) -> None:
 def _write_credentials(path: Path, email: str, password: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with path.open("x", encoding="utf-8") as handle:
-            handle.write(json.dumps({"email": email, "password": password}))
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         msg = f"Smoke credentials file already exists (remove stale file): {path}"
         raise SystemExit(msg) from None
-    path.chmod(0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"email": email, "password": password}))
 
 
 def _build_uvicorn_command(port: int) -> list[str]:
@@ -117,7 +117,7 @@ def _build_uvicorn_command(port: int) -> list[str]:
         "127.0.0.1",
         "--port",
         str(port),
-        "--proxy-headers",
+        "--no-proxy-headers",
     ]
 
 

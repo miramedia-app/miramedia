@@ -302,3 +302,27 @@ def test_space_trigger_selection_reclaims_to_target_not_just_minimum() -> None:
         {"/movies": 1 * gib},
     )
     assert len(plan.selected) == 4
+
+
+def test_space_selection_combines_folders_of_one_disk_only() -> None:
+    gib = 1024**3
+    first = candidate(volume_path="/disk/movies", size_bytes=5 * gib)
+    same_disk = candidate(volume_path="/disk/shows", size_bytes=5 * gib)
+    other_disk = candidate(volume_path="/other", size_bytes=5 * gib)
+    policy = PruneConfig(
+        watched_days=30,
+        space_enabled=True,
+        min_free_gb=8,
+        target_free_gb=15,
+    )
+    free = {"/disk/movies": 5 * gib, "/disk/shows": 5 * gib, "/other": 9 * gib}
+    disks = {
+        "/disk/movies": "/disk/movies",
+        "/disk/shows": "/disk/movies",
+        "/other": "/other",
+    }
+
+    plan = plan_prune([first, same_disk, other_disk], policy, NOW, free, disks)
+
+    assert set(plan.selected) == {first, same_disk}
+    assert plan.bytes_by_volume == {"/disk/movies": 10 * gib}

@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -18,6 +19,7 @@ class _FakeResult:
         return self._row
 
 
+@pytest.mark.usefixtures("health_engine")
 def test_health_anonymous_returns_minimal_payload() -> None:
     from miramedia.database import get_session
     from miramedia.main import app
@@ -34,7 +36,7 @@ def test_health_anonymous_returns_minimal_payload() -> None:
         assert set(body.keys()) == {"status", "db", "alembic", "cache"}
         assert body["status"] == "ok"
         for section in ("db", "alembic", "cache"):
-            assert set(body[section].keys()) == {"ok"}
+            assert body[section] == {"ok": True}
         raw = json.dumps(body)
         assert "error" not in raw
         assert "expected_head" not in raw
@@ -43,7 +45,10 @@ def test_health_anonymous_returns_minimal_payload() -> None:
         app.dependency_overrides.clear()
 
 
-def test_health_anonymous_reports_db_degraded_without_exception_text() -> None:
+def test_health_anonymous_reports_db_degraded_without_exception_text(
+    health_engine: MagicMock,
+) -> None:
+    health_engine.connect.side_effect = ConnectionRefusedError("connection refused")
     from miramedia.database import get_session
     from miramedia.main import app
 
@@ -84,6 +89,7 @@ def test_health_details_requires_superuser_anonymous() -> None:
         app.dependency_overrides.clear()
 
 
+@pytest.mark.usefixtures("health_engine")
 def test_health_details_returns_full_payload_for_superuser() -> None:
     from miramedia.auth.users import current_superuser
     from miramedia.database import get_session
@@ -105,10 +111,13 @@ def test_health_details_returns_full_payload_for_superuser() -> None:
         response = client.get("/api/v1/health/details")
         assert response.status_code == 200, response.text
         body = response.json()
-        assert "db" in body
-        assert "alembic" in body
-        assert "cache" in body
-        assert "pools" in body["db"] or "error" in body["db"]
+        assert body["db"] == {"ok": True, "pools": {}}
+        assert body["alembic"] == {
+            "ok": True,
+            "expected_head": "head",
+            "current_revision": "head",
+        }
+        assert "metadata" in body["cache"]
     finally:
         app.dependency_overrides.clear()
 

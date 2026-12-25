@@ -23,7 +23,6 @@ from miramedia.requests.backends.seerr import SeerrClient
 from miramedia.requests.repository import RequestRepository
 from miramedia.requests.schemas import (
     MediaRequest,
-    MediaRequestCount,
     MediaRequestCreate,
     MediaRequestId,
     MediaRequestUpdate,
@@ -78,9 +77,6 @@ class CompositeRequestProvider(AbstractRequestProvider):
 
     async def get_request(self, request_id: MediaRequestId) -> MediaRequest:
         return await self.native.get_request(request_id)
-
-    async def get_pending_count(self) -> MediaRequestCount:
-        return await self.native.get_pending_count()
 
     async def get_approved_not_downloaded(self) -> list[MediaRequest]:
         return await self.native.get_approved_not_downloaded()

@@ -10,14 +10,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.sql.dml import Delete, Insert
 from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.sql.selectable import Select
 
+import miramedia.movies.models
+import miramedia.shows.models  # noqa: F401 - mappers of the related tables
 from miramedia.imports.repository import (
     BEGIN_MANUAL_SCAN_WORKER_SQL,
     CLAIM_SCAN_CACHE_ROW_SQL,
@@ -25,9 +32,10 @@ from miramedia.imports.repository import (
     FAIL_MANUAL_SCAN_IMPORT_SQL,
     RESET_IMPORT_BATCH_IF_IDLE_SQL,
     ImportsRepository,
+    ScanClaimResult,
     ScanWorkerBeginResult,
 )
-from miramedia.imports.schemas import MediaType, ScanResult
+from miramedia.imports.schemas import MediaType, ScanCandidate, ScanResult
 from miramedia.imports.tasks import _scan_and_cache_body
 
 _SHOW = "/libraries/Show"
@@ -107,6 +115,10 @@ class _ScanState:
         if getattr(model, "__name__", "") == "ScanRun":
             return self.scan_run
         return None
+
+    async def scalar(self, stmt: Select) -> str | None:
+        directory = stmt.compile().params["directory_1"]
+        return directory if directory in self.rows else None
 
     async def execute(
         self, stmt: object, params: dict[str, Any] | list[dict[str, Any]] | None = None
@@ -289,6 +301,16 @@ class _ScanState:
             self.rows.clear()
             self.full_wipes += 1
             return _Result([], rowcount=count)
+        where = str(
+            stmt.whereclause.compile(
+                dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+            )
+        )
+        if where.endswith("payload ->> 'status') IS DISTINCT FROM 'queued'"):
+            removed = [d for d, p in self.rows.items() if p.get("status") != "queued"]
+            for directory in removed:
+                del self.rows[directory]
+            return _Result([], rowcount=len(removed))
         directory = stmt.compile().params["directory_1"]
         existed = self.rows.pop(directory, None) is not None
         return _Result([], rowcount=1 if existed else 0)
@@ -388,13 +410,20 @@ async def _session(state: _ScanState):
 
 
 @contextmanager
-def _patched_scan(state: _ScanState, items: list[ScanResult], pause):
+def _patched_scan(
+    state: _ScanState,
+    items: list[ScanResult],
+    pause,
+    *,
+    auto_import: bool = False,
+    show_methods: dict[str, Any] | None = None,
+):
     async def scan_libraries(_ignored: set[str]) -> MagicMock:
         return MagicMock(items=items)
 
     @asynccontextmanager
     async def show_service():
-        service = MagicMock()
+        service = MagicMock(**(show_methods or {}))
 
         async def get_all_show_ids() -> list[object]:
             if pause is not None:
@@ -411,7 +440,8 @@ def _patched_scan(state: _ScanState, items: list[ScanResult], pause):
         yield service
 
     config = MagicMock()
-    config.imports.auto_import_on_scan = False
+    config.imports.auto_import_on_scan = auto_import
+    config.imports.auto_import_min_confidence = 0.9
 
     def rebuild() -> None:
         state.events.append("rebuild")
@@ -710,15 +740,34 @@ def test_obsolete_rows_are_removed_and_new_discoveries_are_added() -> None:
     asyncio.run(run())
 
 
-def test_admin_cache_clear_still_wipes_live_claims() -> None:
-    state = _ScanState({_SHOW: _queued("token-clear")})
+def test_admin_cache_clear_keeps_queued_imports() -> None:
+    waiting = _queued("token-waiting")
+    running = _queued("token-running", started="2026-10-16T00:00:01+00:00")
+    no_status = {"detected_name": "Old payload"}
+    state = _ScanState(
+        {
+            _SHOW: running,
+            _HELD: waiting,
+            _STILL: _pending("Still"),
+            _FRESH: {**_pending("Done"), "status": "imported"},
+            _OBSOLETE: no_status,
+        }
+    )
     repo = ImportsRepository(db=state)
 
     async def run() -> None:
-        with patch("miramedia.imports.queue_hooks.schedule_import_queue_rebuild"):
+        with (
+            patch("miramedia.imports.queue_hooks.schedule_import_queue_rebuild"),
+            patch("miramedia.imports.queue_hooks.schedule_scan_queue_sync"),
+        ):
             await repo.replace_scan_cache([])
-        assert _SHOW not in state.rows
-        assert state.full_wipes == 1
+            assert state.rows == {_SHOW: running, _HELD: waiting}
+            finished = await repo.complete_manual_scan_import(
+                _SHOW, claim_token="token-running", imported_name="Finished Show"
+            )
+            assert finished is True
+            await repo.replace_scan_cache([])
+        assert state.rows == {_HELD: waiting}
 
     asyncio.run(run())
 
@@ -771,3 +820,136 @@ def test_reconcile_sql_guards_claims_ignores_and_lock_order() -> None:
     assert "NOT EXISTS" in RECONCILE_INSERT_SCAN_CACHE_SQL
     assert "scan_result_cache" in RECONCILE_INSERT_SCAN_CACHE_SQL
     assert "ignored_import_path" in RECONCILE_INSERT_SCAN_CACHE_SQL
+
+
+def _matched_item(directory: str) -> ScanResult:
+    item = _item(directory, name="Matched Show")
+    item.candidates = [
+        ScanCandidate(
+            media_type=MediaType.show,
+            media_id=uuid.uuid4(),
+            media_name="Matched Show",
+            confidence=1.0,
+        )
+    ]
+    return item
+
+
+async def _auto_import(
+    state: _ScanState,
+    items: list[ScanResult],
+    *,
+    pause=None,
+    during_import=None,
+    ok: bool = True,
+) -> list[str]:
+    """Scan with automatic import on and return the folders that it imported."""
+    imported: list[str] = []
+
+    async def get_show_by_id(show_id: uuid.UUID) -> SimpleNamespace:
+        return SimpleNamespace(id=show_id, name="Matched Show")
+
+    async def import_directory(*, show: object, source_directory: Path) -> bool:  # noqa: ARG001
+        imported.append(str(source_directory))
+        if during_import is not None:
+            await during_import(ImportsRepository(db=state))
+        return ok
+
+    with (
+        _patched_scan(
+            state,
+            items,
+            pause,
+            auto_import=True,
+            show_methods={
+                "get_show_by_id": get_show_by_id,
+                "import_show_from_directory": import_directory,
+            },
+        ),
+        patch("miramedia.imports.followup.run_post_import_completion", AsyncMock()),
+    ):
+        await _scan_and_cache_body()
+    assert state.scan_run.state == "done", state.scan_run.last_error
+    return imported
+
+
+def test_auto_import_skips_folder_queued_before_snapshot() -> None:
+    queued = _queued("user-token")
+    state = _ScanState({_SHOW: queued, _STILL: _pending("Still")})
+
+    imported = asyncio.run(
+        _auto_import(state, [_matched_item(_SHOW), _matched_item(_STILL)])
+    )
+
+    assert imported == [_STILL]
+    assert state.rows[_SHOW] == queued
+
+
+@pytest.mark.parametrize("outcome", ["queued", "imported", "ignored"])
+def test_auto_import_skips_folder_that_user_handled_after_snapshot(
+    outcome: str,
+) -> None:
+    state = _ScanState({_SHOW: _pending()})
+
+    async def pause(repo: ImportsRepository) -> None:
+        claim = await repo.claim_scan_cache_row(_SHOW, media_type="show")
+        assert claim.claim_token is not None
+        if outcome == "imported":
+            await repo.begin_manual_scan_worker(
+                _SHOW, claim_token=claim.claim_token, media_type="show"
+            )
+            await repo.complete_manual_scan_import(
+                _SHOW, claim_token=claim.claim_token, imported_name="User Pick"
+            )
+        elif outcome == "ignored":
+            await repo.delete_scan_cache_entry(_SHOW)
+
+    imported = asyncio.run(_auto_import(state, [_matched_item(_SHOW)], pause=pause))
+
+    assert imported == []
+    if outcome == "ignored":
+        assert _SHOW not in state.rows
+    else:
+        assert state.rows[_SHOW]["status"] == outcome
+
+
+@pytest.mark.parametrize(("ok", "status"), [(True, "imported"), (False, "failed")])
+def test_user_cannot_queue_folder_while_auto_import_runs(ok: bool, status: str) -> None:
+    state = _ScanState({_SHOW: {"directory": _SHOW, **_pending()}})
+    claims: list[ScanClaimResult] = []
+
+    async def user_clicks_import(repo: ImportsRepository) -> None:
+        claim = await repo.claim_scan_cache_row(_SHOW, media_type="show")
+        claims.append(claim.result)
+
+    imported = asyncio.run(
+        _auto_import(
+            state, [_matched_item(_SHOW)], during_import=user_clicks_import, ok=ok
+        )
+    )
+
+    assert imported == [_SHOW]
+    assert claims == [ScanClaimResult.not_eligible]
+    row = state.rows[_SHOW]
+    assert row["status"] == status
+    # The next scan compares these counts with the folder on disk.
+    assert (row["file_count"], row["size_bytes"]) == (4, 40)
+    assert "claim_token" not in row
+
+
+def test_auto_import_repeats_import_when_the_media_was_deleted() -> None:
+    gone = {
+        **_pending(),
+        "status": "imported",
+        "imported_media_id": str(uuid.uuid4()),
+        "imported_media_type": "show",
+    }
+    state = _ScanState({_SHOW: gone})
+
+    imported = asyncio.run(
+        _auto_import(state, [_matched_item(_SHOW), _matched_item(_FRESH)])
+    )
+
+    assert imported == [_SHOW, _FRESH]
+    assert state.rows[_SHOW]["imported_media_id"] != gone["imported_media_id"]
+    assert state.rows[_FRESH]["status"] == "imported"

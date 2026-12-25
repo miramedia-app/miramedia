@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -365,7 +364,8 @@ async def _finish_committed_publish_manifests() -> None:
                             )
                         )
                         await wait_owned(finalize_task)
-                except (OSError, ValueError, KeyError, json.JSONDecodeError):
+                except Exception:
+                    # One bad or busy manifest must not stop the encode worker.
                     log.exception(
                         "Could not safely reconcile encode manifest %s", manifest
                     )

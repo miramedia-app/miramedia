@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Generator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from uuid import UUID
 
 import httpx2
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from miramedia.exceptions import ConflictError
 from miramedia.requests.backends.abstract_request_provider import (
@@ -26,8 +31,9 @@ from miramedia.requests.backends.seerr import (
     SeerrRequest,
     is_seerr_fallback_title,
 )
-from miramedia.requests.models import SeerrActionKind
-from miramedia.requests.repository import ClaimedSeerrAction
+from miramedia.requests.models import MediaRequest as OrmMediaRequest
+from miramedia.requests.models import SeerrActionKind, SeerrRequestAction
+from miramedia.requests.repository import ClaimedSeerrAction, RequestRepository
 from miramedia.requests.schemas import (
     MediaRequest,
     MediaRequestCreate,
@@ -1056,6 +1062,163 @@ def test_pull_failed_title_lookup_still_upserts_with_fallback_title() -> None:
 
 
 # ---------------------------------------------------------------------------
+# pull into the real repository: which side owns which field
+# ---------------------------------------------------------------------------
+
+
+class _AsyncSession:
+    """The async calls that the repository uses, over a sync SQLite session."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, instance: object) -> None:
+        self._session.add(instance)
+
+    async def execute(self, statement: Any, params: Any = None) -> Any:
+        if "pg_advisory_xact_lock" in str(statement):
+            return None
+        return self._session.execute(statement, params)
+
+    async def scalar(self, statement: Any) -> Any:
+        return self._session.scalar(statement)
+
+    async def commit(self) -> None:
+        self._session.commit()
+
+    async def close(self) -> None:
+        self._session.close()
+
+
+@pytest.fixture
+def request_repository(tmp_path: Path) -> Generator[RequestRepository]:
+    from miramedia.auth.db import OAuthAccount, User
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'requests.sqlite'}")
+    OrmMediaRequest.metadata.create_all(
+        engine,
+        tables=[
+            model.__table__
+            for model in (OrmMediaRequest, SeerrRequestAction, User, OAuthAccount)
+        ],
+    )
+    with Session(engine, expire_on_commit=False, autoflush=False) as session:
+        yield RequestRepository(_AsyncSession(session))  # type: ignore[arg-type]
+    engine.dispose()
+
+
+def _linked_request(**overrides: Any) -> MediaRequest:
+    return MediaRequest(
+        **{
+            "media_type": MediaType.movie,
+            "title": "The Circus",
+            "external_id": "28978",
+            "metadata_provider": "tmdb",
+            "status": RequestStatus.approved,
+            "tmdb_id": 28978,
+            "seerr_request_id": 42,
+            "seerr_media_id": 7,
+            **overrides,
+        }
+    )
+
+
+def _circus_in_seerr(**overrides: Any) -> FakeSeerrClient:
+    return FakeSeerrClient(
+        requests=[
+            _seerr_request(
+                **{
+                    "request_id": 42,
+                    "media_id": 7,
+                    "request_status": SEERR_REQ_APPROVED,
+                    "tmdb_id": 28978,
+                    "imdb_id": "tt0018773",
+                    **overrides,
+                }
+            )
+        ],
+        title_imdb={("movie", 28978): ("The Circus", "tt0018773")},
+    )
+
+
+def test_pull_starts_the_download_of_an_approved_request_once(
+    request_repository: RequestRepository,
+) -> None:
+    async def run() -> list[RequestStatus]:
+        sync = SeerrSyncService(request_repository, _circus_in_seerr())  # type: ignore[arg-type]
+        seen: list[RequestStatus] = []
+        for _ in range(3):
+            await sync.pull()
+            # The fulfillment task searches only for rows that are "approved".
+            for row in await request_repository.get_approved_not_downloaded():
+                seen.append(row.status)
+                await request_repository.update_request(
+                    row.id, status=RequestStatus.downloading
+                )
+        return seen
+
+    assert run_async(run()) == [
+        RequestStatus.approved,
+        RequestStatus.downloading,
+        RequestStatus.downloading,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("remote", "expected"),
+    [
+        ({"media_status": SEERR_MEDIA_AVAILABLE}, RequestStatus.downloaded),
+        ({"request_status": SEERR_REQ_DECLINED}, RequestStatus.rejected),
+    ],
+    ids=["available", "declined"],
+)
+def test_pull_still_ends_a_running_download(
+    request_repository: RequestRepository,
+    remote: dict[str, int],
+    expected: RequestStatus,
+) -> None:
+    async def run() -> MediaRequest:
+        stored = await request_repository.save_request(
+            _linked_request(status=RequestStatus.downloading)
+        )
+        await SeerrSyncService(
+            request_repository,
+            _circus_in_seerr(**remote),  # type: ignore[arg-type]
+        ).pull()
+        return await request_repository.get_request(stored.id)
+
+    assert run_async(run()).status == expected
+
+
+@pytest.mark.parametrize(
+    ("provider", "stored_id", "expected_id"),
+    [
+        ("tmdb", "28978", "28978"),
+        ("tvdb", "1234", "1234"),
+        ("native", "tt0000001", "tt0018773"),
+        ("", "", "tt0018773"),
+    ],
+)
+def test_pull_keeps_the_external_id_of_its_metadata_provider(
+    request_repository: RequestRepository,
+    provider: str,
+    stored_id: str,
+    expected_id: str,
+) -> None:
+    async def run() -> MediaRequest:
+        stored = await request_repository.save_request(
+            _linked_request(metadata_provider=provider, external_id=stored_id)
+        )
+        await SeerrSyncService(request_repository, _circus_in_seerr()).pull()  # type: ignore[arg-type]
+        return await request_repository.get_request(stored.id)
+
+    row = run_async(run())
+
+    assert (row.metadata_provider, row.external_id) == (provider, expected_id)
+    assert row.imdb_id == "tt0018773"
+
+
+# ---------------------------------------------------------------------------
 # push
 # ---------------------------------------------------------------------------
 
@@ -1411,15 +1574,6 @@ class TrackingRequestProvider(AbstractRequestProvider):
 
     async def delete_request(self, request_id: MediaRequestId) -> None:
         self.rows.pop(request_id, None)
-
-    async def get_pending_count(self):
-        from miramedia.requests.schemas import MediaRequestCount
-
-        return MediaRequestCount(
-            pending=sum(
-                1 for r in self.rows.values() if r.status == RequestStatus.pending
-            )
-        )
 
     async def get_approved_not_downloaded(self) -> list[MediaRequest]:
         return [

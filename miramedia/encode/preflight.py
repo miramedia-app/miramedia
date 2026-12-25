@@ -15,10 +15,11 @@ stereo AAC at 160 kbps. Otherwise those streams are copied.
 
 ``analyze_async`` can return filename-derived facts after a native probe
 failure. ``analyze`` uses the filename when ffprobe is missing, the
-native parse fails, or the native probe has no height. That result is still
-a policy decision and gets a ``filename_derived`` caveat. ``probe_failed``
-is only for an exception raised by ``analyze_async``. The item stores the
-exception class name, not the message.
+native parse fails, or the native probe has no height. A library scan skips
+that file, so the preview reports ``probe_failed`` with a ``filename_derived``
+caveat and keeps the filename facts. An exception raised by ``analyze_async``
+is also ``probe_failed``. That item stores the exception class name, not the
+message.
 
 Cancellation is cooperative. The preview checks the cancel event before each
 new file. An in-flight ``analyze_async`` is allowed to finish. Cancelling an
@@ -69,6 +70,7 @@ from miramedia.encode.preflight_schemas import (
 from miramedia.encode.service import (
     EncodeService,
     Kind,
+    _is_real_probe,
     iter_imported_file_ids,
     policy_snapshot,
 )
@@ -254,11 +256,20 @@ def _policy_item(
     frozen: EncodeConfig,
     size: int,
 ) -> PreflightItem:
-    matches, reason = file_matches_policy(info, frozen)
     caveats = list(_ITEM_UNKNOWNS)
     if info.source == "filename":
         caveats.append("filename_derived")
     probed = _probe(info)
+    if not _is_real_probe(info):
+        return _item(
+            kind,
+            file_id,
+            "probe_failed",
+            source_size_bytes=size,
+            probed=probed,
+            caveats=caveats,
+        )
+    matches, reason = file_matches_policy(info, frozen)
     if matches:
         return _item(
             kind,

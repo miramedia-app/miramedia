@@ -6,6 +6,8 @@ import asyncio
 import io
 import logging
 import os
+import shutil
+import subprocess
 import threading
 import time
 from collections.abc import Iterator
@@ -162,7 +164,7 @@ def test_ffmpeg_cmd_is_trusted_argv_list(tmp_path: Path) -> None:
     cmd = _ffmpeg_cmd(ffmpeg, source, out_dir, playlist)
 
     assert isinstance(cmd, list)
-    assert cmd.count(str(source)) == 1
+    assert cmd[cmd.index("-i") + 1] == f"file:{source}"
     assert cmd[-1] == str(playlist)
     assert "-f" in cmd
     assert "hls" in cmd
@@ -176,6 +178,33 @@ def test_ffmpeg_cmd_is_trusted_argv_list(tmp_path: Path) -> None:
     assert "-hls_segment_filename" in cmd
     seg_idx = cmd.index("-hls_segment_filename") + 1
     assert cmd[seg_idx] == str(out_dir / "seg_%03d.ts")
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_ffmpeg_cmd_reads_a_name_with_a_colon_as_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A name is only open to protocol parsing when the library path is relative.
+    monkeypatch.chdir(tmp_path)
+    source = Path("concat:movie.mkv")
+    subprocess.run(  # noqa: S603 - argv list, no shell
+        [
+            *("ffmpeg", "-v", "error", "-f", "lavfi"),
+            *("-i", "testsrc=d=1:s=64x64:r=5", "-c:v", "libx264", f"file:{source}"),
+        ],
+        check=True,
+    )
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    result = subprocess.run(  # noqa: S603 - argv list, no shell
+        _ffmpeg_cmd("ffmpeg", source, out_dir, out_dir / "index.m3u8"),
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr.decode(errors="replace")[-500:]
+    assert (out_dir / "seg_000.ts").is_file()
 
 
 def test_cache_key_is_deterministic_for_same_file(tmp_path: Path) -> None:

@@ -1,14 +1,21 @@
-"""Route-level auth tests for GET /api/v1/requests list ownership."""
+"""Route-level auth tests for request ownership on the list and count routes."""
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from miramedia.config import MiraMediaConfig
+from miramedia.requests.schemas import MediaType, RequestStatus
 
 PREFIX = "/api/v1/requests"
 
@@ -221,3 +228,103 @@ def test_list_requests_two_ordinary_users_each_filter_to_self() -> None:
                 media_type=None,
                 requested_by_id=user_id,
             )
+
+
+_USER_A = uuid.UUID("aaaaaaaa-0000-4000-8000-000000000000")
+_USER_B = uuid.UUID("bbbbbbbb-0000-4000-8000-000000000000")
+
+
+class _AsyncSession:
+    """The async calls that the count routes use, over a sync SQLite session."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    async def execute(self, statement: Any) -> Any:
+        return self._session.execute(statement)
+
+    async def scalar(self, statement: Any) -> Any:
+        return self._session.scalar(statement)
+
+
+@pytest.fixture
+def stored_requests(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    override_dependency: Callable[[Callable, object], None],
+) -> Generator[None]:
+    """A has one pending request, B has two, and A has one approved request."""
+    from miramedia.database import get_session
+    from miramedia.movies.models import Movie, MovieFile
+    from miramedia.requests.models import MediaRequest
+    from miramedia.shows.models import EpisodeFile, Show
+    from miramedia.torrents.models import Torrent
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'requests.sqlite'}")
+    MediaRequest.metadata.create_all(
+        engine,
+        tables=[
+            model.__table__
+            for model in (MediaRequest, Movie, MovieFile, Show, EpisodeFile, Torrent)
+        ],
+    )
+    with Session(engine) as session:
+        for owner, status in (
+            (_USER_A, RequestStatus.pending),
+            (_USER_A, RequestStatus.approved),
+            (_USER_B, RequestStatus.pending),
+            (_USER_B, RequestStatus.pending),
+        ):
+            session.add(
+                MediaRequest(
+                    id=uuid.uuid4(),
+                    media_type=MediaType.movie,
+                    title="The Circus",
+                    external_id="tt0018773",
+                    status=status,
+                    requested_by_id=owner,
+                )
+            )
+        session.commit()
+
+    async def _session() -> AsyncGenerator[Any]:
+        with Session(engine) as session:
+            yield _AsyncSession(session)
+
+    monkeypatch.setattr(MiraMediaConfig().requests.native, "enabled", True)
+    override_dependency(get_session, _session)
+    yield
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("path", "field"),
+    [
+        (f"{PREFIX}/count", "pending"),
+        ("/api/v1/dashboard/summary", "requests_pending"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("user_id", "is_superuser", "expected"),
+    [(_USER_A, False, 1), (_USER_B, False, 2), (_USER_A, True, 3)],
+    ids=["user_a", "user_b", "superuser"],
+)
+@pytest.mark.usefixtures("stored_requests")
+def test_pending_count_covers_only_requests_that_the_caller_can_list(
+    override_dependency: Callable[[Callable, object], None],
+    path: str,
+    field: str,
+    user_id: uuid.UUID,
+    is_superuser: bool,
+    expected: int,
+) -> None:
+    from miramedia.auth.users import current_active_user
+    from miramedia.main import app
+
+    user = MagicMock(id=user_id, is_superuser=is_superuser)
+    override_dependency(current_active_user, lambda: user)
+
+    response = TestClient(app).get(path)
+
+    assert response.status_code == 200, response.text
+    assert response.json()[field] == expected

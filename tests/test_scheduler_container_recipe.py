@@ -82,6 +82,7 @@ def _prepare_startup_tree(
             #!/bin/bash
             set -euo pipefail
             printf 'scheduler_exec\\n' >> "{events}"
+            printf 'USER scheduler=%s\\n' "${{STUB_USER:-root}}" >> "{events}"
             printf 'ENV DISPLAY=%s\\n' "${{DISPLAY:-}}" >> "{record_file}"
             printf 'ENV DBUS=%s\\n' "${{DBUS_SESSION_BUS_ADDRESS:-}}" >> "{record_file}"
             printf '%s\\n' "$*" >> "{record_file}"
@@ -135,6 +136,7 @@ def _install_startup_stubs(
         textwrap.dedent(
             """\
             #!/bin/bash
+            export STUB_USER="$1"
             shift
             exec "$@"
             """
@@ -192,11 +194,13 @@ def _install_startup_stubs(
               shift
               if [ "$1" = "alembic" ]; then
                 printf 'alembic_run\\n' >> "{events_file}"
+                printf 'USER migration=%s\\n' "${{STUB_USER:-root}}" >> "{events_file}"
                 exit 0
               fi
               if [ "$1" = "uvicorn" ]; then
                 shift
                 printf 'server_exec\\n' >> "{events_file}"
+                printf 'USER server=%s\\n' "${{STUB_USER:-root}}" >> "{events_file}"
                 printf 'ARGS %s\\n' "$*" >> "{events_file}"
                 printf 'ENV DISPLAY=%s\\n' "${{DISPLAY:-}}" >> "{events_file}"
                 printf 'ENV DBUS=%s\\n' "${{DBUS_SESSION_BUS_ADDRESS:-}}" >> "{events_file}"
@@ -215,6 +219,7 @@ def _install_startup_stubs(
                 f"""\
                 #!/bin/bash
                 printf 'xvfb_start\\n' >> "{events_file}"
+                printf 'USER Xvfb=%s\\n' "${{STUB_USER:-root}}" >> "{events_file}"
                 exec /bin/sleep 20 </dev/null >/dev/null 2>&1
                 """
             )
@@ -223,6 +228,7 @@ def _install_startup_stubs(
                 f"""\
                 #!/bin/bash
                 printf 'xvfb_start\\n' >> "{events_file}"
+                printf 'USER Xvfb=%s\\n' "${{STUB_USER:-root}}" >> "{events_file}"
                 exit 1
                 """
             )
@@ -232,6 +238,7 @@ def _install_startup_stubs(
                 #!/bin/bash
                 set -euo pipefail
                 printf 'xvfb_start\\n' >> "{events_file}"
+                printf 'USER Xvfb=%s\\n' "${{STUB_USER:-root}}" >> "{events_file}"
                 socket_dir="${{XVFB_SOCKET_DIR:-{socket_dir}}}"
                 mkdir -p "$socket_dir"
                 : > "$socket_dir/X99"
@@ -248,6 +255,7 @@ def _install_startup_stubs(
                 f"""\
                 #!/bin/bash
                 printf 'dbus_launch\\n' >> "{events_file}"
+                printf 'USER dbus=%s\\n' "${{STUB_USER:-root}}" >> "{events_file}"
                 echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/fake/session-bus"
                 echo "export DBUS_SESSION_BUS_ADDRESS"
                 echo "DBUS_SESSION_BUS_PID=424242"
@@ -297,7 +305,8 @@ def _run_startup(
     env["PATH"] = str(bin_dir)
     if include_xvfb:
         env["XVFB_SOCKET_DIR"] = str(xvfb_socket_dir)
-        env["XVFB_READY_TIMEOUT_S"] = "1"
+        # Only a display that never comes up waits for the full limit.
+        env["XVFB_READY_TIMEOUT_S"] = "1" if xvfb_never_ready else "20"
     if extra_env:
         env.update(extra_env)
     return subprocess.run(  # noqa: S603
@@ -422,20 +431,31 @@ def test_scheduler_preserves_preset_display_and_dbus(tmp_path: Path) -> None:
     assert "ENV DBUS=unix:path=/preset/bus" in record_text
 
 
-def test_scheduler_root_privilege_drop_still_runs(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("role", "services"),
+    [("api", {"migration", "server"}), ("scheduler", {"scheduler"})],
+)
+def test_root_start_leaves_no_long_process_as_root(
+    tmp_path: Path, role: str, services: set[str]
+) -> None:
     record = tmp_path / "invocations.log"
     startup, config_dir = _prepare_startup_tree(tmp_path, record_file=record)
     result = _run_startup(
         startup,
         config_dir,
         tmp_path,
-        "scheduler",
+        role,
         uid=0,
         include_xvfb=True,
         include_dbus=True,
     )
     assert result.returncode == 0
-    assert "scheduler_exec" in _read_events(tmp_path)
+    events = _read_events(tmp_path)
+    users = {line for line in events if line.startswith("USER ")}
+    assert users == {f"USER {name}=miramedia" for name in {"Xvfb", "dbus", *services}}
+    environment = events if role == "api" else record.read_text("utf-8").splitlines()
+    assert "ENV DISPLAY=:99" in environment
+    assert "ENV DBUS=unix:path=/fake/session-bus" in environment
 
 
 def test_api_browser_prerequisites_after_migrations(tmp_path: Path) -> None:
@@ -519,29 +539,11 @@ def test_api_slim_without_browser_binaries(tmp_path: Path) -> None:
     assert "alembic_run" in events
     assert "server_exec" in events
     assert (
-        "ARGS miramedia.main:app --app-dir /app --host 0.0.0.0 --port 8000 --proxy-headers"
-        " --workers 1"
+        "ARGS miramedia.main:app --app-dir /app --host 0.0.0.0 --port 8000"
+        " --no-proxy-headers --workers 1"
     ) in events
     assert "xvfb_start" not in events
     assert "dbus_launch" not in events
-
-
-def test_api_root_privilege_drop_still_runs(tmp_path: Path) -> None:
-    record = tmp_path / "invocations.log"
-    startup, config_dir = _prepare_startup_tree(tmp_path, record_file=record)
-    result = _run_startup(
-        startup,
-        config_dir,
-        tmp_path,
-        "api",
-        uid=0,
-        include_xvfb=True,
-        include_dbus=True,
-    )
-    assert result.returncode == 0
-    events = _read_events(tmp_path)
-    assert "alembic_run" in events
-    assert "server_exec" in events
 
 
 def test_sigterm_exits_zero_after_coordinated_shutdown() -> None:

@@ -5,15 +5,35 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Iterable
 from contextlib import asynccontextmanager
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from miramedia import database
+from miramedia.exceptions import ConflictError
+from miramedia.owned_tasks import wait_owned
 
 log = logging.getLogger(__name__)
+
+MEDIA_LOCK_WAIT_SECONDS = 5.0
+
+# Each mutation holds a lock connection and needs one more from the same pool.
+_mutation_slots = asyncio.Semaphore(4)
+
+# FOREACH visits an array in storage order. A plain SELECT promises no order.
+_LOCK_ALL_SQL = """DO $$
+DECLARE
+    lock_key bigint;
+BEGIN
+    FOREACH lock_key IN ARRAY CAST('{%s}' AS bigint[]) LOOP
+        PERFORM pg_advisory_lock(lock_key);
+    END LOOP;
+END
+$$"""
 
 
 def media_lock_key(kind: str, media_id: UUID) -> int:
@@ -23,43 +43,28 @@ def media_lock_key(kind: str, media_id: UUID) -> int:
 
 
 @asynccontextmanager
-async def media_mutation_lock(
-    kind: str, media_id: UUID, *, wait: bool = False
+async def _lock_session(
+    acquire: Callable[[AsyncConnection], Awaitable[bool]],
+    release: Callable[[AsyncConnection], Awaitable[bool]],
 ) -> AsyncGenerator[bool]:
-    """Hold a session advisory lock on a dedicated autocommit connection."""
+    """Hold session advisory locks on a dedicated autocommit connection."""
     connection = await database.get_engine().connect()
     acquired = False
     invalidate = False
-    lock_requested = False
     try:
         await connection.execution_options(isolation_level="AUTOCOMMIT")
-        key = media_lock_key(kind, media_id)
-        lock_requested = True
         try:
-            if wait:
-                await connection.scalar(
-                    text("SELECT pg_advisory_lock(:key)"), {"key": key}
-                )
-                acquired = True
-            else:
-                acquired = bool(
-                    await connection.scalar(
-                        text("SELECT pg_try_advisory_lock(:key)"), {"key": key}
-                    )
-                )
+            acquired = await acquire(connection)
         except BaseException:
             # The server may have granted a lock before the connection failed.
-            invalidate = lock_requested
+            invalidate = True
             raise
         try:
             yield acquired
         finally:
             if acquired:
                 try:
-                    released = await connection.scalar(
-                        text("SELECT pg_advisory_unlock(:key)"), {"key": key}
-                    )
-                    if released is not True:
+                    if not await release(connection):
                         invalidate = True
                         log.error("Media advisory lock unlock returned false")
                 except asyncio.CancelledError:
@@ -75,3 +80,88 @@ async def media_mutation_lock(
             except BaseException:
                 log.exception("Could not invalidate media lock connection")
         await connection.close()
+
+
+@asynccontextmanager
+async def media_mutation_lock(
+    kind: str, media_id: UUID, *, wait: bool = False
+) -> AsyncGenerator[bool]:
+    """Hold the lock of one title. Yield whether it was acquired."""
+    params = {"key": media_lock_key(kind, media_id)}
+
+    async def acquire(connection: AsyncConnection) -> bool:
+        if wait:
+            await connection.scalar(text("SELECT pg_advisory_lock(:key)"), params)
+            return True
+        return bool(
+            await connection.scalar(text("SELECT pg_try_advisory_lock(:key)"), params)
+        )
+
+    async def release(connection: AsyncConnection) -> bool:
+        released = await connection.scalar(
+            text("SELECT pg_advisory_unlock(:key)"), params
+        )
+        return released is True
+
+    async with _lock_session(acquire, release) as acquired:
+        yield acquired
+
+
+@asynccontextmanager
+async def media_mutation_locks(
+    kind: str, media_ids: Iterable[UUID]
+) -> AsyncGenerator[None]:
+    """Wait for and hold the locks of many titles on one connection."""
+    # One order for every caller, so that two callers cannot deadlock.
+    keys = sorted({media_lock_key(kind, media_id) for media_id in media_ids})
+
+    async def acquire(connection: AsyncConnection) -> bool:
+        if keys:
+            # DO accepts no parameters. The keys are integers from our own hash.
+            await connection.exec_driver_sql(_LOCK_ALL_SQL % ",".join(map(str, keys)))
+        return True
+
+    async def release(connection: AsyncConnection) -> bool:
+        await connection.scalar(text("SELECT pg_advisory_unlock_all()"))
+        return True
+
+    async with _lock_session(acquire, release):
+        yield
+
+
+async def mutate_media_files[T](
+    db: AsyncSession,
+    kind: str,
+    media_ids: Iterable[UUID],
+    mutate: Callable[[], Coroutine[Any, Any, T]],
+) -> T:
+    """Run ``mutate`` and commit ``db`` while the request holds the title locks.
+
+    ``mutate`` must read its rows again, because the previous lock holder can
+    have moved or deleted them. Raise ``ConflictError`` when the locks stay busy.
+    """
+
+    async def mutate_and_commit() -> T:
+        result = await mutate()
+        await db.commit()
+        return result
+
+    await database.release_session_before_external_io(db)
+    try:
+        # PostgreSQL applies lock_timeout to each lock. This limits the total wait.
+        async with (
+            asyncio.timeout(MEDIA_LOCK_WAIT_SECONDS) as deadline,
+            _mutation_slots,
+            media_mutation_locks(kind, media_ids),
+        ):
+            deadline.reschedule(None)
+            # File threads outlive a cancelled request, so the locks must too.
+            return await wait_owned(asyncio.create_task(mutate_and_commit()))
+    except TimeoutError:
+        if not deadline.expired():
+            raise
+        msg = (
+            "These files are in use, or too many file operations are running. "
+            "Try again when they are complete."
+        )
+        raise ConflictError(msg) from None

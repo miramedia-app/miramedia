@@ -97,8 +97,13 @@ async def list_requests(
 @router.get("/count")
 async def get_pending_count(
     request_service: request_service_dep,
+    user: CurrentUserDep,
 ) -> MediaRequestCount:
-    return await request_service.get_pending_count()
+    pending = await request_service.count_requests(
+        status=RequestStatus.pending,
+        requested_by_id=None if user.is_superuser else UUID(str(user.id)),
+    )
+    return MediaRequestCount(pending=pending)
 
 
 # --------------------------------

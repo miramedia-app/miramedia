@@ -5,13 +5,25 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import uuid
 from collections.abc import Callable
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx2
 import pytest
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
-from miramedia.events.bus import EventBus
+from miramedia.auth.db import User
+from miramedia.auth.transports import SESSION_COOKIE_NAME
+from miramedia.auth.users import (
+    current_active_user,
+    get_jwt_strategy,
+    get_user_manager,
+    invalidate_auth_cache,
+)
+from miramedia.database import get_session
+from miramedia.events.bus import Event, EventBus
+from miramedia.main import app
 
 _events_router = sys.modules["miramedia.events.router"]
 event_stream = _events_router.event_stream
@@ -201,4 +213,121 @@ async def test_disconnect_unsubscribes_without_bus_events(
         schedule_clock=heartbeat_schedule_clock,
     )
 
+    assert not bus._subscribers
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("busy", [False, True], ids=["idle", "busy"])
+async def test_stream_ends_so_a_disabled_user_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    override_dependency: Callable[[Callable, object], None],
+    busy: bool,
+) -> None:
+    bus = EventBus()
+    monkeypatch.setattr(_events_router, "get_event_bus", lambda: bus)
+    user = User(
+        id=uuid.uuid4(),
+        email="viewer@example.com",
+        hashed_password="",
+        is_active=True,
+        is_verified=True,
+        is_superuser=False,
+    )
+    override_dependency(get_session, lambda: AsyncMock())
+    override_dependency(
+        get_user_manager, lambda: MagicMock(get=AsyncMock(return_value=user))
+    )
+    token = await get_jwt_strategy().write_token(user)
+
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    skipped = 0.0
+    monkeypatch.setattr(loop, "time", lambda: real_time() + skipped)
+
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app),
+        base_url="http://testserver",
+        cookies={SESSION_COOKIE_NAME: token},
+    ) as client:
+        # The transport returns the answer only after the stream ends.
+        stream = asyncio.create_task(client.get("/api/v1/events/stream"))
+        try:
+            while not bus._subscribers:
+                assert not stream.done(), "the stream did not open"
+                await asyncio.sleep(0)
+            user.is_active = False
+            invalidate_auth_cache(user.id)
+
+            while not stream.done() and skipped < 600:
+                skipped += 5
+                if busy:
+                    bus.publish(Event(type="torrent.refresh"))
+                for _ in range(20):
+                    await asyncio.sleep(0)
+
+            assert stream.done(), "the stream is still open after ten minutes"
+            assert skipped >= 60, "the stream must not make the browser reconnect often"
+            response = stream.result()
+            assert response.status_code == 200
+            assert _has_ready_event(response.text)
+            assert ("event: torrent.refresh" in response.text) is busy
+            assert not bus._subscribers
+
+            reconnect = await client.get("/api/v1/events/stream")
+            assert reconnect.status_code == 401
+            assert not bus._subscribers
+        finally:
+            stream.cancel()
+            await asyncio.gather(stream, return_exceptions=True)
+            invalidate_auth_cache(user.id)
+
+
+@pytest.mark.anyio
+async def test_cancel_before_the_stream_starts_leaves_no_subscription(
+    monkeypatch: pytest.MonkeyPatch,
+    override_dependency: Callable[[Callable, object], None],
+) -> None:
+    bus = EventBus()
+    monkeypatch.setattr(_events_router, "get_event_bus", lambda: bus)
+    releasing = asyncio.Event()
+
+    async def commit() -> None:
+        releasing.set()
+        await asyncio.Event().wait()
+
+    override_dependency(current_active_user, lambda: MagicMock())
+    override_dependency(get_session, lambda: AsyncMock(commit=commit))
+
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        request = asyncio.create_task(client.get("/api/v1/events/stream"))
+        await asyncio.wait_for(releasing.wait(), timeout=5)
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+
+    assert not bus._subscribers
+
+
+@pytest.mark.anyio
+async def test_disconnect_before_the_first_byte_leaves_no_subscription(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus = EventBus()
+    monkeypatch.setattr(_events_router, "get_event_bus", lambda: bus)
+    sent: list[dict] = []
+
+    async def receive() -> dict:
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict) -> None:
+        await asyncio.sleep(0)
+        sent.append(message)
+
+    response = await event_stream(db=AsyncMock())
+    scope = {"type": "http", "method": "GET", "asgi": {"spec_version": "2.3"}}
+    await asyncio.wait_for(response(scope, receive, send), timeout=5)
+
+    assert not sent
     assert not bus._subscribers
