@@ -588,7 +588,6 @@ No entry.
 | FUT-SEC-12 | Add an optional access limit for libraries and streams for each user. | Candidate | Plan 513 (local plan) |
 | FUT-SEC-13 | Add a second login factor and a list of active sessions. | Candidate | Feature backlog (local plan) |
 | FUT-SEC-15 | Add private calendar subscriptions with a separate token for each user. | Candidate | Plans 320 and 365 (local plans) |
-| FUT-SEC-16 | Let a superuser approve one release that the executable title check rejects. | Candidate | Design 536 (local plan) |
 | FUT-SEC-18 | Define a tag policy for the images in the compose files. | Candidate | Plan 384 (local plan) |
 
 [Roadmap](roadmap.md) gives the order of work across domains.

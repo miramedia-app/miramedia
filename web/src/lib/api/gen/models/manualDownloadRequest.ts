@@ -17,4 +17,5 @@ export interface ManualDownloadRequest {
   variant?: string;
   quality_override?: Quality | null;
   library?: string | null;
+  allow_flagged_title?: boolean;
 }

@@ -132,6 +132,8 @@ class ManualParseResponse(ResponseModel):
     seasons: list[int]
     episodes: list[int]
     candidates: list[ManualParseCandidate]
+    # The download needs ``allow_flagged_title``.
+    flagged_title: bool
 
 
 class ImportTab(StrEnum):

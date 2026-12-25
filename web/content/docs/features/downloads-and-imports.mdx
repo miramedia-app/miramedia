@@ -29,8 +29,9 @@ With the native client and a split `incomplete_torrent_path`, a finished
 torrent stays reported as **downloading at 100%** until the incomplete →
 completed move actually lands on disk. That keeps the import sweep from
 reading a half-moved directory. A move that never lands is re-issued after
-60 seconds and logs a `WARNING`, so a torrent parked at 100% for minutes is a
-signal to check **System → Logs**.
+60 seconds and logs a `WARNING`. After three failed moves the status is
+**Error**, and administrators get one notification. Correct the cause, for
+example a full disk. MiraMedia continues to try the move.
 
 </Callout>
 

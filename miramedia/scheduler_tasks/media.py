@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from miramedia.metadata.backends.generic import AbstractMetadataProvider
     from miramedia.movies.schemas import MovieFile
     from miramedia.shows.schemas import EpisodeFile, Season, Show
+    from miramedia.torrents.schemas import Torrent
     from miramedia.updates.schemas import UpdateInfo
 
 log = logging.getLogger(__name__)
@@ -94,7 +95,9 @@ async def detect_finished_downloads() -> None:
             for t in finished:
                 await svc.torrent_repository.save_torrent(torrent=t)
             newly_finished = bool(finished)
+            broken = [t for t in live if t.status == TorrentStatus.error]
 
+        await notify_download_errors(broken)
         if newly_finished:
             enqueue = dispatch_tasks.enqueue_import_all
             if enqueue is None:
@@ -110,6 +113,21 @@ async def detect_finished_downloads() -> None:
         _run,
         skip_message="Finished-download detector already running; skipping overlapping tick",
     )
+
+
+async def notify_download_errors(torrents: list[Torrent]) -> None:
+    """Tell the administrators one time about each download with an error."""
+    from miramedia.notifications.schemas import NotificationCategory
+    from miramedia.notifications.service import notify_administrators
+
+    for torrent in torrents:
+        await notify_administrators(
+            "Download error",
+            f"The download client reports an error for {torrent.title}. "
+            "Check the free disk space and the log, then retry it in Torrents.",
+            category=NotificationCategory.library,
+            event_key=f"download-error:{torrent.id}",
+        )
 
 
 async def update_all_movies_metadata() -> None:

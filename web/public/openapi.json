@@ -19729,6 +19729,11 @@
               }
             ],
             "title": "Library"
+          },
+          "allow_flagged_title": {
+            "type": "boolean",
+            "title": "Allow Flagged Title",
+            "default": false
           }
         },
         "type": "object",
@@ -19939,6 +19944,10 @@
             },
             "type": "array",
             "title": "Candidates"
+          },
+          "flagged_title": {
+            "type": "boolean",
+            "title": "Flagged Title"
           }
         },
         "type": "object",
@@ -19948,7 +19957,8 @@
           "quality",
           "seasons",
           "episodes",
-          "candidates"
+          "candidates",
+          "flagged_title"
         ],
         "title": "ManualParseResponse",
         "description": "Result of parsing a magnet link or .torrent file."
@@ -28325,6 +28335,11 @@
               }
             ],
             "title": "Library"
+          },
+          "allow_flagged_title": {
+            "type": "boolean",
+            "title": "Allow Flagged Title",
+            "default": false
           }
         },
         "type": "object",

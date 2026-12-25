@@ -32,8 +32,10 @@ Movie", "Download Selected Episodes", etc.
   `.msi`, `.apk`, …) are scored below the floor by the default `avoid_exe`
   rule, so they drop out of the list. If you see them, that rule is disabled
   or missing from the rule set covering this library — see
-  [Scoring](/docs/configuration/scoring). Downloading one is still blocked
-  pre-add by the release-name screen.
+  [Scoring](/docs/configuration/scoring). When you download one, MiraMedia asks
+  you to confirm it. Confirm only when you know the release, for example a title
+  with the word "CMD". The checks of the files still apply, and the log records
+  your choice. The automatic download never takes such a release.
 
 <Callout type="warn">
 
@@ -66,7 +68,9 @@ Sidebar → **Torrents** → **Add Torrent**. Three steps:
    A live preview shows the destination directory. **Download Torrent**.
 
    Finish this step within 30 minutes after you parse the torrent. After that,
-   the download is refused. Parse the torrent again.
+   the download is refused. Parse the torrent again. When the server refuses a
+   download, for example because the same quality exists, change the selection
+   and try again.
 
 3. **Add-new** (via **+ Search for new show/movie** on step 2) — pick a
    provider (native / TMDB / TVDB), search, and click **Add & select** on a

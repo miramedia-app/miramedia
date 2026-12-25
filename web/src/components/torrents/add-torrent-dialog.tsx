@@ -45,6 +45,7 @@ import type {
 import { getTorrentQualityString, qualityToNumber } from "@/lib/utils";
 import { MatchConfidencePill } from "@/components/match-confidence-pill";
 import { useFeatures } from "@/components/providers/features-provider";
+import { confirmFlaggedTitle } from "@/components/torrents/confirm-flagged-title";
 import { FilePathSuffixSelector } from "@/components/torrents/file-path-suffix-selector";
 
 type SearchResult = MetaDataProviderSearchResult;
@@ -202,6 +203,7 @@ export function AddTorrentDialog() {
       toast.error("Please select a media item to link this torrent to.");
       return;
     }
+    if (parseResult.flagged_title && !(await confirmFlaggedTitle())) return;
     const session = sessionRef.current;
     downloadPendingRef.current = true;
     setIsLoading(true);
@@ -213,6 +215,7 @@ export function AddTorrentDialog() {
         media_id: selectedCandidate.media_id,
         variant: variant || "",
         quality_override: quality !== "unknown" ? qualityToNumber(quality) : null,
+        allow_flagged_title: parseResult.flagged_title,
       });
       toast.success("Torrent download started!");
       if (sessionRef.current === session) {

@@ -29,6 +29,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  confirmFlaggedTitle,
+  isFlaggedTitleError,
+} from "@/components/torrents/confirm-flagged-title";
 import { useFeatures } from "@/components/providers/features-provider";
 import { ApiError } from "@/lib/api/fetch";
 import { downloadTorrentUnified } from "@/lib/api/gen/endpoints/torrents/torrents";
@@ -403,7 +407,7 @@ export function DownloadMediaDialog({
     };
   }, []);
 
-  async function downloadTorrent(resultId: string) {
+  async function downloadTorrent(resultId: string, allowFlaggedTitle = false) {
     // Free the SSE connection slot before issuing the POST. Chrome's
     // per-origin HTTP/1.1 connection cap (~6) can starve the POST while a
     // long-running search stream still holds a slot, surfacing as
@@ -425,10 +429,15 @@ export function DownloadMediaDialog({
         variant,
         quality_override: null,
         library: null,
+        allow_flagged_title: allowFlaggedTitle,
       });
       toast.success("Torrent download started successfully!");
       onOpenChange(false);
     } catch (err) {
+      if (!allowFlaggedTitle && isFlaggedTitleError(err)) {
+        if (await confirmFlaggedTitle()) await downloadTorrent(resultId, true);
+        return;
+      }
       if (err instanceof ApiError && err.status === 409) {
         const msg = apiErrorDetail(
           err,
