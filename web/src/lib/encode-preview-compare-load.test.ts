@@ -80,6 +80,8 @@ function movie(
     disposition,
     mismatch_reason: disposition === "would_encode" ? "codec" : null,
     source_size_bytes: 100,
+    hardlink_count: 1,
+    embedded_subtitles: 0,
     probed: {
       video_codec: disposition === "would_encode" ? "hevc" : "h264",
       audio_codec: "aac",

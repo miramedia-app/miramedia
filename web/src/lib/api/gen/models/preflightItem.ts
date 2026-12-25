@@ -20,6 +20,8 @@ export interface PreflightItem {
   disposition: PreflightItemDisposition;
   mismatch_reason: PreflightItemMismatchReason;
   source_size_bytes: number | null;
+  hardlink_count: number | null;
+  embedded_subtitles: number | null;
   probed: PreflightProbe | null;
   track_changes: PreflightTrackChanges | null;
   caveats: PreflightItemCaveatsItem[];

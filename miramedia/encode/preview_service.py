@@ -9,12 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.encode import preview_repository as repo
 from miramedia.encode.models import EncodePreviewRun
-from miramedia.encode.preflight import _validate_bounds
+from miramedia.encode.preflight import MAX_LIMIT_FILES, _validate_bounds
 from miramedia.encode.preflight_schemas import (
     PreflightCounts,
     PreflightPolicy,
     PreflightTruncation,
 )
+from miramedia.encode.preview_export import preview_csv
 from miramedia.encode.preview_schemas import (
     EncodePreviewCreate,
     EncodePreviewHeader,
@@ -137,6 +138,16 @@ class EncodePreviewService:
             offset=offset,
             limit=limit,
         )
+
+    async def export_csv(self, owner_user_id: UUID, preview_id: UUID) -> str:
+        header = await self.get_header(owner_user_id, preview_id)
+        if header.engine_status is None or header.wrapper_status == "expired":
+            msg = "The encode preview has no finished report"
+            raise ConflictError(msg)
+        page = await self.list_items(
+            owner_user_id, preview_id, offset=0, limit=MAX_LIMIT_FILES
+        )
+        return preview_csv(page.items)
 
     async def cancel(
         self, owner_user_id: UUID, preview_id: UUID

@@ -20,13 +20,13 @@ from miramedia.shows.models import EpisodeFile
 from miramedia.torrents.mediainfo import MediaFileInfo
 
 _UNKNOWNS = [
-    "embedded_subtitles_unknown",
     "audio_channels_unknown",
+    "embedded_subtitles_unknown",
     "hardlink_not_detected",
 ]
 _RUN_CAVEATS = [
     "may_be_stale",
-    *_UNKNOWNS,
+    "audio_channels_unknown",
     "embedded_subtitles_not_preserved",
 ]
 _SECRET = "PREVIEW-SECRET-PATH"
@@ -305,7 +305,8 @@ def test_preview_dispositions_follow_policy_while_encoding_stays_off(
     assert named.source_size_bytes == len(b"media-bytes")
     assert named.probed is not None
     assert named.probed.source == "filename"
-    assert named.caveats == [*_UNKNOWNS, "filename_derived"]
+    assert named.caveats == [*_UNKNOWNS[:2], "filename_derived"]
+    assert named.hardlink_count == 1
     assert named.track_changes is None
     assert "extra" not in named.probed.model_dump()
     assert hdr.disposition == "skipped_hdr"
@@ -348,6 +349,29 @@ def test_filename_facts_are_never_a_policy_decision(
     assert result.counts.probe_failed == 1
     assert result.items[0].disposition == "probe_failed"
     assert "filename_derived" in result.items[0].caveats
+
+
+def test_item_counts_hard_links_and_embedded_subtitles(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from miramedia.encode import preflight as preflight_module
+
+    _install(monkeypatch, _Pages(_ids(1), []))
+    service = _service()
+    clip = tmp_path / "clip.mkv"
+    clip.write_bytes(b"clip")
+    (tmp_path / "seed.mkv").hardlink_to(clip)
+    info = _match_info(video_codec="hevc", subtitle_streams=3)
+
+    async def resolve(_kind, _file_id):
+        return clip
+
+    monkeypatch.setattr(preflight_module, "analyze_async", lambda _path: _ready(info))
+    monkeypatch.setattr(service, "_resolve_source", resolve)
+    item = asyncio.run(run_preflight(service)).items[0]
+    assert item.disposition == "would_encode"
+    assert (item.hardlink_count, item.embedded_subtitles) == (2, 3)
+    assert item.caveats == ["audio_channels_unknown"]
 
 
 def test_track_changes_copy_audio_and_unknown_height(

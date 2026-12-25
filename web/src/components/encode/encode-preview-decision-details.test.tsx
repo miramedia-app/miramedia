@@ -34,6 +34,8 @@ function item(overrides: Partial<PreflightItem> & Pick<PreflightItem, "file_id">
     disposition: "matches",
     mismatch_reason: null,
     source_size_bytes: 10,
+    hardlink_count: 1,
+    embedded_subtitles: 0,
     probed: {
       video_codec: "h264",
       audio_codec: "aac",
@@ -498,6 +500,8 @@ describe("EncodePreviewDecisionList", () => {
     const recorded = item({
       file_id: FILE_B,
       disposition: "would_encode",
+      hardlink_count: 2,
+      embedded_subtitles: 3,
       track_changes: {
         video_codec: "hevc",
         downscale: false,
@@ -526,7 +530,8 @@ describe("EncodePreviewDecisionList", () => {
     const openText = document.body.textContent ?? "";
     expect(openText).toContain("Expected video codec: hevc");
     expect(openText).toContain("Embedded subtitles preserved: false.");
-    expect(openText).toContain("This does not mean those streams are absent.");
+    expect(openText).toContain("This file would lose 3.");
+    expect(openText).toContain("A replacement does not free this space");
     expect(openText).not.toContain("Embedded subtitles preserved: not recorded");
   });
 

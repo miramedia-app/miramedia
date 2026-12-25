@@ -348,9 +348,9 @@ A superuser creates a run with `/api/v1/encode/previews`. `run_encode_preview_lo
 | `probe_failed` | `ffprobe` gave no facts, or the file size or the probe raised an exception. Without `ffprobe` facts, the item keeps the filename facts. After an exception, the item has only the class name. |
 | `source_missing` | No regular source file was found. |
 
-An item stores the kind, file id, disposition, mismatch reason, source size, allowed probe facts, track changes, caveats, and error class. It never stores a path.
+An item stores the kind, file id, disposition, mismatch reason, source size, number of hard links, number of embedded subtitle streams, allowed probe facts, track changes, caveats, and error class. It never stores a path.
 
-Each report has the caveats `may_be_stale`, `embedded_subtitles_unknown`, `audio_channels_unknown`, `hardlink_not_detected`, and `embedded_subtitles_not_preserved`. An item gets `filename_derived` when its probe facts came from the filename.
+Each report has the caveats `may_be_stale`, `audio_channels_unknown`, and `embedded_subtitles_not_preserved`. An item gets `embedded_subtitles_unknown` when no probe counted the subtitle streams, and `hardlink_not_detected` when MiraMedia could not read the file facts. An item gets `filename_derived` when its probe facts came from the filename.
 
 | ID | Requirement |
 |---|---|
@@ -370,6 +370,8 @@ Each report has the caveats `may_be_stale`, `embedded_subtitles_unknown`, `audio
 | REQ-ENC-093 | Cancel must return 202 for an active run and 409 for a finished, failed, or expired run. |
 | REQ-ENC-094 | A preview route must return 503 with `Encode preview store unavailable` when the database gives an error, refuses the connection, or has no free connection. Exception: an `IntegrityError` during the insert of a create returns 409. |
 | REQ-ENC-095 | A preview must report `probe_failed` for a file without `ffprobe` facts. The item must have the caveat `filename_derived` and no mismatch reason. |
+| REQ-ENC-128 | A preview item must have the number of hard links from the same file read as the size. It must have the number of embedded subtitle streams from the same `ffprobe` read as the codecs. A preview must not read a file again for these facts. |
+| REQ-ENC-129 | The CSV export must contain only stored item facts and must not contain a path. A text that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return must get a `'` prefix. An active, failed, or expired run must return 409. |
 
 The header field `cancel_state` has these values:
 
@@ -448,6 +450,7 @@ All routes need an active superuser (`current_superuser`). An API token also nee
 | GET | `/api/v1/encode/previews` | superuser, API token (`ops:read`) | List the caller's runs. Query: `offset`, `limit` (1 to 20, default 20). |
 | GET | `/api/v1/encode/previews/{preview_id}` | superuser, API token (`ops:read`) | Read one header of the caller. |
 | GET | `/api/v1/encode/previews/{preview_id}/items` | superuser, API token (`ops:read`) | Read items. Query: `offset`, `limit` (1 to 200, default 50). An expired run returns an empty page. |
+| GET | `/api/v1/encode/previews/{preview_id}/export` | superuser, API token (`ops:read`) | Download the items of a finished report as CSV. Returns 404, 409, or 503. |
 | POST | `/api/v1/encode/previews/{preview_id}/cancel` | superuser, API token (`library:write`) | Request cancellation. Returns 202, 404, 409, or 503. |
 
 | ID | Requirement |
@@ -551,8 +554,6 @@ Limits:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-ENC-01 | Add file facts to the preview. Detect hard links, so the user knows when a replacement does not free space. Probe embedded subtitle streams, so the user knows what an encode would drop. The preview must stay read-only and keep its file and time bounds. Open decision: whether the facts are worth the extra file reads. | Candidate | Design 578 (local plan), remaining slice |
-| FUT-ENC-02 | Export a stored preview report as CSV. The export must use stored facts and must not contain file paths. | Planned | Design 578 (local plan), remaining slice |
 | FUT-ENC-03 | Support a second encode backend. MiraMedia keeps the queue, policy, verification, and publication. The backend only makes the output. The UI must not show a backend until it works. Open decision: which engine, if any. | Candidate | Plan 519 (local plan) and the backend interface in the code |
 
 ## Open questions

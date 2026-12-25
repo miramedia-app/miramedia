@@ -113,7 +113,9 @@ async function capture(browser, root, scene, scenes) {
     if (scene.tab) {
       const tab = page.getByRole("tab", { name: scene.tab, exact: true });
       await tab.click();
-      const tabs = await page.getByRole("tab").allTextContents();
+      // A panel can have tabs of its own. Read only the tabs beside this one.
+      const list = page.getByRole("tablist").filter({ has: tab });
+      const tabs = await list.getByRole("tab").allTextContents();
       const missing = tabs.filter(
         (label) => !scenes.some((s) => s.path === scene.path && s.tab === label.trim()),
       );

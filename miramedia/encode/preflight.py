@@ -43,6 +43,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
 import stat
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -83,14 +84,9 @@ MAX_LIMIT_FILES = 2000
 DEFAULT_TIME_BUDGET_SECONDS = 1800
 MAX_TIME_BUDGET_SECONDS = 1800
 
-_ITEM_UNKNOWNS: tuple[PreflightCaveat, ...] = (
-    "embedded_subtitles_unknown",
-    "audio_channels_unknown",
-    "hardlink_not_detected",
-)
 _RUN_CAVEATS: tuple[PreflightCaveat, ...] = (
     "may_be_stale",
-    *_ITEM_UNKNOWNS,
+    "audio_channels_unknown",
     "embedded_subtitles_not_preserved",
 )
 
@@ -215,7 +211,7 @@ async def _evaluate_file(
     if source is None:
         return _plain_item(kind, file_id, "source_missing")
     try:
-        size = await asyncio.to_thread(_regular_file_size, source)
+        file_stat = await asyncio.to_thread(_regular_file_stat, source)
     except OSError as exc:
         return _plain_item(
             kind,
@@ -223,7 +219,7 @@ async def _evaluate_file(
             "probe_failed",
             error_class=type(exc).__name__,
         )
-    if size is None:
+    if file_stat is None:
         return _plain_item(kind, file_id, "source_missing")
     try:
         info = await analyze_async(source)
@@ -233,20 +229,20 @@ async def _evaluate_file(
             kind,
             file_id,
             "probe_failed",
-            source_size_bytes=size,
+            file_stat=file_stat,
             error_class=type(exc).__name__,
         )
-    return _policy_item(kind, file_id, info, frozen, size)
+    return _policy_item(kind, file_id, info, frozen, file_stat)
 
 
-def _regular_file_size(path: Path) -> int | None:
+def _regular_file_stat(path: Path) -> os.stat_result | None:
     try:
         info = path.stat()
     except FileNotFoundError:
         return None
     if not stat.S_ISREG(info.st_mode):
         return None
-    return info.st_size
+    return info
 
 
 def _policy_item(
@@ -254,20 +250,15 @@ def _policy_item(
     file_id: UUID,
     info: MediaFileInfo,
     frozen: EncodeConfig,
-    size: int,
+    file_stat: os.stat_result,
 ) -> PreflightItem:
-    caveats = list(_ITEM_UNKNOWNS)
-    if info.source == "filename":
-        caveats.append("filename_derived")
-    probed = _probe(info)
     if not _is_real_probe(info):
         return _item(
             kind,
             file_id,
             "probe_failed",
-            source_size_bytes=size,
-            probed=probed,
-            caveats=caveats,
+            file_stat=file_stat,
+            info=info,
         )
     matches, reason = file_matches_policy(info, frozen)
     if matches:
@@ -275,28 +266,25 @@ def _policy_item(
             kind,
             file_id,
             "matches",
-            source_size_bytes=size,
-            probed=probed,
-            caveats=caveats,
+            file_stat=file_stat,
+            info=info,
         )
     if reason == "hdr":
         return _item(
             kind,
             file_id,
             "skipped_hdr",
-            source_size_bytes=size,
-            probed=probed,
-            caveats=caveats,
+            file_stat=file_stat,
+            info=info,
         )
     return _item(
         kind,
         file_id,
         "would_encode",
         mismatch_reason=_mismatch(reason),
-        source_size_bytes=size,
-        probed=probed,
+        file_stat=file_stat,
+        info=info,
         track_changes=_track_changes(info, frozen),
-        caveats=caveats,
     )
 
 
@@ -356,16 +344,11 @@ def _plain_item(
     file_id: UUID,
     disposition: PreflightDisposition,
     *,
-    source_size_bytes: int | None = None,
+    file_stat: os.stat_result | None = None,
     error_class: str | None = None,
 ) -> PreflightItem:
     return _item(
-        kind,
-        file_id,
-        disposition,
-        source_size_bytes=source_size_bytes,
-        error_class=error_class,
-        caveats=list(_ITEM_UNKNOWNS),
+        kind, file_id, disposition, file_stat=file_stat, error_class=error_class
     )
 
 
@@ -375,19 +358,28 @@ def _item(
     disposition: PreflightDisposition,
     *,
     mismatch_reason: PreflightMismatch | None = None,
-    source_size_bytes: int | None = None,
-    probed: PreflightProbe | None = None,
+    file_stat: os.stat_result | None = None,
+    info: MediaFileInfo | None = None,
     track_changes: PreflightTrackChanges | None = None,
-    caveats: list[PreflightCaveat],
     error_class: str | None = None,
 ) -> PreflightItem:
+    subtitles = info.subtitle_streams if info else None
+    caveats: list[PreflightCaveat] = ["audio_channels_unknown"]
+    if subtitles is None:
+        caveats.append("embedded_subtitles_unknown")
+    if file_stat is None:
+        caveats.append("hardlink_not_detected")
+    if info and info.source == "filename":
+        caveats.append("filename_derived")
     return PreflightItem(
         kind=kind,
         file_id=file_id,
         disposition=disposition,
         mismatch_reason=mismatch_reason,
-        source_size_bytes=source_size_bytes,
-        probed=probed,
+        source_size_bytes=file_stat.st_size if file_stat else None,
+        hardlink_count=file_stat.st_nlink if file_stat else None,
+        embedded_subtitles=subtitles,
+        probed=_probe(info) if info else None,
         track_changes=track_changes,
         caveats=caveats,
         error_class=error_class,

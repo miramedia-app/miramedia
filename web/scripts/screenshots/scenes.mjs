@@ -259,8 +259,12 @@ export const scenes = [
   }),
   setting("playback.png", "Playback", "Playback Settings", 615),
   setting("encode-profile.png", "Encodes", "Encode Settings", 950),
-  setting("encode-preview.png", "Encodes", "Select two stored reports.", 1010, {
-    focus: (p) => [card(p, "Encode Preview"), card(p, "Compare Stored Reports")],
+  setting("encode-preview.png", "Encodes", "Export CSV", 2150, {
+    open: (p) => p.getByRole("button", { name: /Show decision details/ }).first().click(),
+    focus: (p) => card(p, "Encode Preview"),
+  }),
+  setting("encode-preview-compare.png", "Encodes", "Select two stored reports.", 1010, {
+    focus: (p) => card(p, "Compare Stored Reports"),
   }),
   setting("viewing-sync.png", "Viewing Sync", "Proposals", 1240),
   setting("watchlist-settings.png", "Watchlists", "Watchlist Settings", 936),

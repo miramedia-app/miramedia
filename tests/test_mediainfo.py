@@ -461,3 +461,15 @@ def test_real_ffprobe_on_generated_file(tmp_path: Path) -> None:
     assert result.duration_s is not None
     assert 0.5 < result.duration_s < 2
     assert result.hdr is False
+
+
+def test_ffprobe_counts_subtitle_streams(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    video = {"codec_type": "video", "codec_name": "h264", "height": 1080}
+    subtitle = {"codec_type": "subtitle", "codec_name": "subrip"}
+    _install(monkeypatch, probe=_serve(_probe_json([video, subtitle, subtitle])))
+    assert analyze(_file(tmp_path)).subtitle_streams == 2
+    _ffprobe_available.cache_clear()
+    _install(monkeypatch, binary=None)
+    assert analyze(_file(tmp_path)).subtitle_streams is None

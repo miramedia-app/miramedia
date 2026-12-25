@@ -305,7 +305,7 @@ def imports_resolve_client(
     task_mock = AsyncMock()
     with (
         patch(
-            "miramedia.imports.router.validate_scan_resolve_request",
+            "miramedia.imports.service.validate_scan_resolve_request",
             new=AsyncMock(return_value="/safe/show"),
         ),
         patch("miramedia.imports.tasks.resolve_import_task") as task_module,

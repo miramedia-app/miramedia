@@ -2,8 +2,8 @@
 
 The result is an internal contract for a later API. It is not an HTTP schema.
 Items never carry filesystem paths, probe ``extra`` dictionaries, or exception
-text. Unknown subtitle, channel, and hardlink facts stay explicit because this
-engine does not probe them.
+text. A fact that nobody could read is null and has a caveat. Audio channels stay
+unknown because this engine does not probe them.
 
 ``-map 0:a?`` selects every matching audio stream from input 0. The trailing
 ``?`` makes that map optional when the input has no audio stream. It is not a
@@ -107,6 +107,10 @@ class PreflightItem(ResponseModel):
     disposition: PreflightDisposition
     mismatch_reason: PreflightMismatch | None = None
     source_size_bytes: int | None = None
+    # Names of the same file on the disk. Above 1, a replacement of the library
+    # file does not free the space, because another name keeps the old bytes.
+    hardlink_count: int | None = None
+    embedded_subtitles: int | None = None
     probed: PreflightProbe | None = None
     track_changes: PreflightTrackChanges | None = None
     caveats: list[PreflightCaveat]
