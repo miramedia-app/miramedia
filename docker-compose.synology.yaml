@@ -142,6 +142,8 @@ services:
         condition: service_healthy
     networks:
       - media
+    # The container does not run as root, so it needs no special rights.
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
       # Synology's Container Manager ships an outdated Docker whose default
@@ -210,7 +212,7 @@ services:
     volumes:
       - /volume1/docker/miramedia/postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
       interval: 10s
       timeout: 5s
       retries: 5

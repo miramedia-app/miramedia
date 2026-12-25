@@ -4,7 +4,7 @@ This folder states what MiraMedia does now and where it goes next. A maintainer 
 
 | | |
 |---|---|
-| Baseline | Version 1.2.0, branch `main` at commit `0933aa11`, plus the uncommitted import changes and defect fixes that were in the working tree on 2026-12-25 |
+| Baseline | Version 1.2.0 plus the changes on `main` up to 2026-12-25 |
 | Source of truth | The code. Where the documentation site or the README says something different, the spec states what the code does and records the conflict. |
 | Check | `python3 specs/check_specs.py` |
 
@@ -26,7 +26,7 @@ This folder states what MiraMedia does now and where it goes next. A maintainer 
 | [api.md](api.md) | API | HTTP conventions, access levels, the error model, pagination, OpenAPI and the generated client, all route groups, the core routes |
 | [configuration.md](configuration.md) | CFG | Every `config.toml` section and key with its code default, environment variables, runtime settings and their routes |
 | [security.md](security.md) | SEC | The trust model, authorization rules, path safety, untrusted content, outbound requests, browser controls, rate limits, secrets, deployment hardening |
-| [frontend.md](frontend.md) | FE | The Next.js static export, all 33 routes, the data layer, state rules, shared components, mobile rules, the docs site, frontend tests |
+| [frontend.md](frontend.md) | FE | The Next.js static export, all 35 routes, the data layer, state rules, shared components, mobile rules, the docs site, frontend tests |
 | [quality-and-release.md](quality-and-release.md) | QA | Commands, local gates, the test strategy, static checks, CI workflows, the release process, documentation rules, dependency policy |
 
 ## Domain specs
@@ -90,7 +90,7 @@ The specs use Simplified Technical English: short sentences, active voice, one n
 
 ## How the specs were checked
 
-1. **Coverage.** `specs/check_specs.py` builds an inventory from the code: 31 module directories, 35 top-level Python files, 55 tables, 197 OpenAPI paths, 28 scheduled tasks, 71 config sections, 33 frontend routes, 5 workflows, and 9 deployment and build files. Each of the 459 items appears in a spec. The script also checks that each cited path exists, that each link resolves, and that each ID is unique.
+1. **Coverage.** `specs/check_specs.py` builds an inventory from the code: 32 module directories, 40 top-level Python files, 55 tables, 226 OpenAPI paths, 29 scheduled tasks, 74 config sections, 35 frontend routes, 5 workflows, and 9 deployment and build files. Each of the 505 items appears in a spec. The script also checks that each cited path exists, that each link resolves, and that each ID is unique.
 2. **Fact check.** Readers who did not write the spec checked each spec against the code, in three passes:
    - First pass: every "Known gaps" claim, every row of the API, configuration, data model, and background task tables, and a fixed random sample of 30 requirements for each spec (all requirements for `architecture.md` and `background-jobs.md`). For `data-model.md`, a script compared all 48 tables with the SQLAlchemy metadata, and all 34 revisions with `alembic/versions/`. For `configuration.md`, a script compared all 73 sections and 320 keys with the config classes.
    - Second pass: a strict check of the 1,450 requirements that were not in the sample. The reader found the code that enforces each statement, checked each number, and looked for a missing condition, a second code path, and an exception for one backend, one site, or one media type.

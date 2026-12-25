@@ -436,3 +436,15 @@ def test_a_built_in_site_becomes_a_page_of_the_feed(monkeypatch: pytest.MonkeyPa
     assert FeedPoller().poll_native_site(site) == FeedPollResult(
         envelopes=[], http_error="ConnectError"
     )
+
+
+def test_poll_stops_a_slow_body(
+    feed_server: _FeedServer, monkeypatch: pytest.MonkeyPatch
+):
+    feed_server.answers = {_JACKETT_URL: (200, {}, _TORZNAB_FEED_XML.encode())}
+    monkeypatch.setattr(poller, "_MAX_FEED_SECONDS", -1.0)
+
+    result = FeedPoller().poll_jackett("idx")
+
+    assert result.envelopes == []
+    assert result.http_error

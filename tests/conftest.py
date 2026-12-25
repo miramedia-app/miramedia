@@ -6,6 +6,7 @@ import _socket
 import logging
 import re
 import socket
+import sys
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -220,3 +221,11 @@ def override_dependency() -> Generator[Callable[[Callable, object], None]]:
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prior)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_openid_limit() -> None:
+    """All tests share one client address, and the app counts its calls."""
+    main = sys.modules.get("miramedia.main")
+    if main is not None:
+        main._openid_limiter._buckets.clear()

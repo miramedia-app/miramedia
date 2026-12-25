@@ -150,6 +150,7 @@ Custom Torznab is not a separate backend. A custom Torznab endpoint is an `index
 | REQ-IDX-006 | The Jackett backend must read the capabilities of an indexer before it searches the indexer. |
 | REQ-IDX-007 | The Prowlarr and Jackett backends must skip an indexer that fails and must continue with the other indexers. When all indexers fail, the backend must report an error. |
 | REQ-IDX-008 | A custom Torznab site must try its next enabled URL after a failed request or an answer that is not valid XML. It must return an empty list when all URLs fail. |
+| REQ-IDX-136 | The address and each mirror of a custom Torznab site must use `http` or `https` and must have a host. A link-local or multicast IP address must be refused. A private address is permitted, because the server is often in the same network. |
 | REQ-IDX-009 | The Torznab parser must skip an item that it cannot parse and must keep the other items. |
 | REQ-IDX-010 | The Torznab parser must read XML through `miramedia/xml_safety.py`. |
 | REQ-IDX-011 | The Torznab parser must skip an item with a missing or invalid size. |

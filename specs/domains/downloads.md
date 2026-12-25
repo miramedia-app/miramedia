@@ -584,12 +584,12 @@ Error answers:
 | Status | Cause |
 |---|---|
 | 400 | Bad cursor, unknown library, unreadable manual input, missing `state` |
-| 404 | Unknown torrent, title, season, or integrity file, or a token that is unknown or older than 30 minutes |
+| 404 | Unknown torrent, title, season, integrity file, or indexer result, or a token that is unknown or older than 30 minutes |
 | 409 | File row with the same quality and variant exists, or no target of the release is wanted, no client is configured for the release, or the integrity row changed |
 | 413 | Upload larger than 5 MiB |
 | 422 | No meaningful video, executable title, blocked release, or unsafe title |
 | 429, 499, 504 | Diagnose: already running, client disconnected, time limit |
-| 500 | The indexer result does not exist, the client refuses it, or the fetch of the `.torrent` file fails |
+| 500 | The client refuses the release, or the fetch of the `.torrent` file fails |
 
 ## Background tasks
 
@@ -598,12 +598,12 @@ All tasks use the lane `background`.
 | Task | Lane | Schedule | Purpose | Safe to repeat because |
 |---|---|---|---|---|
 | `detect_finished_downloads_task` | background | `* * * * *` | Find finished downloads, screen them, save the status, and start the imports | It reads the live state again. A lock stops a second run in the same process. |
-| `auto_download_missing_episodes_task` | background | `0 */N * * *`, N is `[misc] auto_download_interval_hours` | Search for missing episodes | A linked episode is no longer missing, and an unfinished torrent stops the show |
-| `auto_download_missing_movies_task` | background | `0 */N * * *`, same N | Search for missing movies and upgrades | A linked movie is no longer a candidate |
+| `auto_download_missing_episodes_task` | background | Each N hours, N is `[misc] auto_download_interval_hours`. A value that divides 24 is exact. | Search for missing episodes | A linked episode is no longer missing, and an unfinished torrent stops the show |
+| `auto_download_missing_movies_task` | background | Same as the row before | Search for missing movies and upgrades | A linked movie is no longer a candidate |
 | `prune_empty_torrent_dirs_task` | background | `45 3 * * *` | Remove empty download directories | It removes only empty directories |
 | `save_native_resume_data_task` | background | `*/5 * * * *` | Save the resume data of the native client. It does nothing when the native client does not run in this process. | It writes the current state over the old file |
 | `cleanup_expired_manual_parse_tokens_task` | background | `*/15 * * * *` | Delete tokens older than 30 minutes | A deleted token stays deleted |
-| `verify_imported_files_task` | background | `0 */N * * *`, N is `[misc] integrity_check_interval_hours` | Run the integrity audit | It writes a row only when the row did not change |
+| `verify_imported_files_task` | background | Each N hours, N is `[misc] integrity_check_interval_hours` | Run the integrity audit | It writes a row only when the row did not change |
 
 The import tasks `import_all_movie_torrents_task` and `import_all_show_torrents_task` are in [Imports](imports.md) and [Library](library.md).
 
@@ -723,7 +723,7 @@ These rules must stay true:
 
 - Every route needs a signed-in user. A regular user can read the list, the count, and one download. The other routes need a superuser.
 - An API token can use only the routes for a download and for an unblock. It needs the scope `downloads:write`. See [Auth](auth.md).
-- The fetch of a `.torrent` file (`miramedia/torrents/fetch.py`) accepts only `http` and `https` without user information. The code rejects a host that resolves to a private, shared (`100.64.0.0/10`), site-local, or loopback address, unless a switch `allow_private_network` permits it. It connects only to the address that it checked. The code checks each redirect again, follows at most 5, and reads at most 32 MiB. A redirect to a magnet link gives that magnet link. See [Security](../security.md).
+- The fetch of a `.torrent` file (`miramedia/torrents/fetch.py`) accepts only `http` and `https` without user information. The code rejects a host that resolves to a private, shared (`100.64.0.0/10`), site-local, or loopback address, unless a switch `allow_private_network` permits it. It connects only to the address that it checked. The code checks each redirect again, follows at most 5, and reads at most 32 MiB in at most 120 seconds. A redirect to a magnet link gives that magnet link. See [Security](../security.md).
 - `_redact_torrent_url` in `miramedia/torrents/fetch.py` keeps only the scheme, the host, and the port of a download URL for a log message. The search response has no download URL.
 - A title from an indexer is untrusted. `miramedia/torrents/paths.py` turns it into one path component before any file operation.
 - The manual map resolves each path and rejects a path outside the torrent directory.

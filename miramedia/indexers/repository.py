@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -28,6 +29,7 @@ from miramedia.indexers.schemas import (
 )
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites import get_preloaded_sites
+from miramedia.notifications.destination_policy import validate_resolved_address
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +47,26 @@ def _refuse_key_for_new_origin(urls: list[str], *, known: list[str]) -> None:
             "together with the API key."
         )
         raise MirrorRuleError(msg)
+
+
+def _require_torznab_url(url: str) -> None:
+    """Refuse an address that no Torznab server has. A private one is normal."""
+    msg = "Enter the address of the Torznab server with http:// or https://"
+    try:
+        parts = urlsplit(url)
+        _port = parts.port  # Access validates the port.
+    except ValueError:
+        raise BadRequestError(msg) from None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise BadRequestError(msg)
+    try:
+        ipaddress.ip_address(parts.hostname)
+    except ValueError:
+        return
+    if not validate_resolved_address(
+        parts.hostname, allow_private_network=True
+    ).allowed:
+        raise BadRequestError(msg)
 
 
 _CLASS_OWNED_FIELDS = (
@@ -181,6 +203,9 @@ class IndexerRepository:
                 )
             except MirrorRuleError as exc:
                 raise BadRequestError(str(exc)) from None
+        else:
+            for url in (dump["url"], *(m.url for m in mirrors)):
+                _require_torznab_url(url)
         dump["available_urls"] = derive_available_urls(mirrors)
         dump["mirrors"] = [m.model_dump() for m in mirrors]
         site = IndexerSite(
@@ -265,6 +290,11 @@ class IndexerRepository:
                 [new_url, *derive_available_urls(reconciled or [])],
                 known=[stored_url, *(entry.url for entry in existing_mirrors)],
             )
+
+        if site.site_type != "native":
+            known = {stored_url, *(entry.url for entry in existing_mirrors)}
+            for url in {new_url, *(m.url for m in reconciled or [])} - known:
+                _require_torznab_url(url)
 
         if reconciled is not None:
             site.mirrors = [m.model_dump() for m in reconciled]

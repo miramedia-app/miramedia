@@ -194,6 +194,7 @@ The search chooses a provider file automatically. No route lists candidates, and
 | REQ-SUB-144 | A request of a first-party provider must go only to the domain of the provider or a subdomain, with HTTPS on port 443. Each redirect must follow the same rule, and at most 5 redirects are allowed. |
 | REQ-SUB-145 | A request of a first-party provider must stop after 120 seconds in total. The total includes the connection, the redirects, and the body. |
 | REQ-SUB-146 | A first-party provider must stop the read of a response body at 10 MiB. |
+| REQ-SUB-150 | A provider that ships with subliminal, and each vendored plugin, must use only `https` and public addresses. The rule applies to each redirect too. A provider that ships with subliminal must stop the read of one response at 10 MiB or after 120 seconds, and the read of a compressed subtitle at 5 MiB (`miramedia/subtitles/builtin_limits.py`, `miramedia/subtitles/plugins/adapter.py`). |
 
 ### Vendored plugins
 

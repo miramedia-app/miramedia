@@ -131,9 +131,12 @@ copies (and may fail on space). See
 
 ## Container runtime
 
-- The container **starts as root**, fixes ownership on `/app/config` and
-  `/data`, then drops to the unprivileged `miramedia` user via `gosu` for
+- The container **starts as root**, fixes ownership on `/app/config`,
+  `/data`, and `/app/images`, then drops to the unprivileged `miramedia` user via `gosu` for
   migrations and the server itself. Nothing long-running stays root.
+- The `api` service drops all Linux capabilities and gets back only the six that
+  the start script needs (`cap_drop` and `cap_add`). Keep `KILL` in the list:
+  without it, `init` cannot pass the stop signal to the app.
 - Both services set `security_opt: [no-new-privileges:true]`, which blocks
   setuid escalation inside the container. Keep it. The Synology compose adds
   `seccomp:unconfined` on top for the Chromium `clone3()` issue — see the

@@ -335,15 +335,13 @@ The background pool has 10 connections plus 10 overflow connections by default. 
 
 - After a crash, a job that a schedule started runs from an internal DBOS queue and not from its lane (`miramedia/task_runtime.py`). The lane limit does not apply to it. This comes from code reading.
 
-Not verified:
+Checks in a running stack:
 
-- The dedicated scheduler container was not checked against a live stack for this spec. No record of such a check was found.
+- 2026-12-25: The API container and the dedicated scheduler container started together on a new database. The schedules ran in the scheduler container. A job that `POST /api/v1/encode/scan` put in the queue ran there too. With `client = "native"`, the scheduler container has no torrent client, and its log says to use qBittorrent or Transmission.
 
 ## Future direction
 
-| ID | Item | Status | Source |
-|---|---|---|---|
-| FUT-JOB-03 | Check the dedicated scheduler container against a live stack and record the result. | Candidate | Plan 642 (local plan) |
+No planned work.
 
 Open questions:
 

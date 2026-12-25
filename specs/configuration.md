@@ -1252,9 +1252,8 @@ The page is `/dashboard/system/settings` (`web/src/app/(dashboard)/dashboard/sys
 
 These editable keys have no control on the page. Use the API, the file, or the environment.
 
-- `auth.allow_registration`, `auth.cookie_secure`
+- `auth.cookie_secure`
 - `misc.trusted_proxy_hosts`, `misc.metrics_public`, `misc.csp_enabled`, `misc.csp_enforce`
-- `misc.quality_upgrades`, `misc.upgrade_until_quality`
 - `torrents.sabnzbd.verify_tls`, `torrents.native.listen_port_start`
 - `indexers.jackett.indexers`
 - `metadata.failure_backoff_hours`

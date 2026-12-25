@@ -13,6 +13,18 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  # A pushed tag can point to any commit. Publish only what is on main.
+  on-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the commit of the tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
   # Same gates CI runs on main. A tag on a red (or not-yet-tested) commit must
   # not publish images or move :latest.
   gates:
@@ -27,7 +39,7 @@ jobs:
   # assembles the multi-arch manifest. (docker docs: "Distribute build across
   # multiple runners".)
   build:
-    needs: gates
+    needs: [gates, on-main]
     runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
     permissions:

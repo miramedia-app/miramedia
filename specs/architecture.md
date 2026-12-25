@@ -1,6 +1,6 @@
 # Architecture
 
-This spec describes the processes, modules, rules, and deployment of MiraMedia 1.2.0. The baseline is `main` at `0933aa11` plus the uncommitted working tree. Other specs own the behavior of each domain. This spec owns the parts that hold the domains together.
+This spec describes the processes, modules, rules, and deployment of MiraMedia 1.2.0. The baseline is `main` on 2026-12-25. Other specs own the behavior of each domain. This spec owns the parts that hold the domains together.
 
 ## Purpose and scope
 
@@ -308,7 +308,7 @@ Some work must finish even when its caller is cancelled. Examples are file delet
 `scripts/startup.sh` does these steps for the `api` role:
 
 1. Create the config directory. Copy the example config if no config exists, and generate a token secret.
-2. As root, set the owner of the config directory. Set the owner of `/data` only if the user `miramedia` does not own it.
+2. As root, set the owner of the config directory. Set the owner of `/data` and of `/app/images` only if the user `miramedia` does not own the folder. Docker creates a missing folder of a bind mount with the owner `root`.
 3. Run `alembic upgrade head`. A failure prints a fatal message and stops the container with exit code 1.
 4. Prepare the browser environment if the image contains a browser. When the container starts as root, its processes run as the user `miramedia`.
 5. Replace the shell with Uvicorn, as the user `miramedia`. Uvicorn runs with `--no-proxy-headers`, so `[misc] trusted_proxy_hosts` is the only rule for forwarded headers.
@@ -453,7 +453,7 @@ The container health check calls `/api/v1/health` on the port of the variable `P
 - The API waits until the database is healthy.
 - `/data` is one mount, so that hardlinks between downloads and the library work.
 - The config is in `/app/config`, and the images are in `/app/images`.
-- The containers use `no-new-privileges`.
+- The containers use `no-new-privileges`. The app container drops the Linux capabilities that it does not need (see [Security](security.md)).
 - The compose health check runs every 10 seconds. The first 60 seconds are a start period.
 
 With a dedicated scheduler, upgrade in this order:

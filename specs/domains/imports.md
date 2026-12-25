@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Implemented. The retry rule and the dotted-title rule describe uncommitted work in the working tree. |
+| Status | Implemented |
 | Code | `miramedia/imports/`, `miramedia/disk_scan.py`, `miramedia/disk_scan_cache.py`, `miramedia/library_watcher.py` |
 | API prefix | `/api/v1/imports` |
 | Baseline | Version 1.2.0 |

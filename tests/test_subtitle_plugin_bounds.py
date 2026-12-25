@@ -12,9 +12,11 @@ import types
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from email.message import Message
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 from unittest.mock import MagicMock
+from urllib.response import addinfourl
 
 import pytest
 from babelfish import Language
@@ -24,6 +26,7 @@ from subliminal.video import Movie
 from miramedia.subtitles.bounded_decode import (
     MAX_SUBTITLE_MEMBER_BYTES,
     MAX_SUBTITLE_RESPONSE_BYTES,
+    ProviderRequestRefusedError,
     ResponseReadLimitError,
     read_bounded_stream,
 )
@@ -147,10 +150,43 @@ class TestVendoredHttpBounds:
 
         read.assert_not_called()
 
+    @pytest.mark.parametrize(
+        ("url", "target"),
+        [
+            ("https://10.0.0.5/x", None),
+            ("https://93.184.216.34/x", "https://127.0.0.1/admin"),
+            ("https://93.184.216.34/x", "http://93.184.216.34/x"),
+        ],
+    )
+    def test_an_internal_or_plain_address_is_refused(
+        self, url: str, target: str | None
+    ) -> None:
+        sent: list[str] = []
+
+        class Network(urllib.request.HTTPSHandler, urllib.request.HTTPHandler):
+            def https_open(self, req: urllib.request.Request) -> Any:
+                sent.append(req.full_url)
+                headers = Message()
+                headers["Location"] = str(target)
+                answer = addinfourl(io.BytesIO(), headers, req.full_url, 302)
+                answer.msg = "Found"
+                return answer
+
+            http_open = https_open
+
+        opener = urllib.request.build_opener(Network())
+        adapter._guard_opener(opener)
+        with pytest.raises(ProviderRequestRefusedError):
+            opener.open(url)
+        assert sent == ([url] if target else [])
+
 
 class _FakeOpener:
     def __init__(self, response: object) -> None:
         self._response = response
+
+    def add_handler(self, _handler: object) -> None:
+        pass
 
     def open(self, *_args: object, **_kwargs: object) -> object:
         return self._response

@@ -34,6 +34,10 @@ services:
     init: true
     security_opt:
       - no-new-privileges:true
+    # The start script needs these rights to correct file owners and to change to
+    # the user miramedia. KILL lets `init` pass the stop signal to the app.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     ports:
       - "8000:8000"
       # Native libtorrent backend listen port. Must match
@@ -109,6 +113,10 @@ services:
   #     - MIRAMEDIA_CONFIG_DIR=/app/config
   #     - MIRAMEDIA_SCHEDULER_DISABLED=false
   #   command: ["/app/startup.sh", "scheduler"]
+  #   security_opt:
+  #     - no-new-privileges:true
+  #   cap_drop: [ALL]
+  #   cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
   #   volumes:
   #     - ./data/:/data/
   #     - ./config/:/app/config/
@@ -187,7 +195,7 @@ services:
       -c tcp_keepalives_count=6
       -c pg_stat_statements.track=all
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}" ]
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -d $${POSTGRES_DB} -U $${POSTGRES_USER}" ]
       interval: 10s
       timeout: 5s
       retries: 5

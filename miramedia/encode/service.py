@@ -191,6 +191,9 @@ def policy_snapshot(cfg: EncodeConfig) -> dict:
     return {**rules, "crf": cfg.native.crf, "preset": cfg.native.preset}
 
 
+# A damaged file or a graphics driver can stop the encoder without an error.
+_ENCODE_STALL_SECONDS = 1800.0
+
 # These settings control when a job runs, not what the encode makes.
 _TIMING_KEYS = frozenset(
     {"max_concurrent", "window_start", "window_end", "scan_interval_hours"}
@@ -634,9 +637,15 @@ class EncodeService:
             wait_task = asyncio.create_task(backend.wait(handle))
             last_write = 0.0
             encode_started = asyncio.get_running_loop().time()
+            last_position, last_move = None, encode_started
             while not wait_task.done():
                 progress = await backend.poll(handle)
                 now = asyncio.get_running_loop().time()
+                if progress.out_time_ms != last_position:
+                    last_position, last_move = progress.out_time_ms, now
+                elif now - last_move > _ENCODE_STALL_SECONDS:
+                    msg = "The encoder made no progress for 30 minutes"
+                    raise RuntimeError(msg)  # noqa: TRY301
                 async with _background_sessionmaker()() as db:
                     cancel = await repository.job_cancel_requested(db, job_id)
                     if cancel:

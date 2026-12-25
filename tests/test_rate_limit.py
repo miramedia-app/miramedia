@@ -395,3 +395,19 @@ def test_login_budget_shared_across_jwt_and_cookie_paths() -> None:
         assert exc_info.value.status_code == 429
 
     asyncio.run(_run())
+
+
+def test_openid_routes_have_a_limit() -> None:
+    from miramedia.main import _limit_openid
+
+    request = MagicMock()
+    request.client = SimpleNamespace(host="203.0.113.9")
+
+    async def _run() -> None:
+        for _ in range(60):
+            await _limit_openid(request)
+        with pytest.raises(HTTPException) as exc_info:
+            await _limit_openid(request)
+        assert exc_info.value.status_code == 429
+
+    asyncio.run(_run())

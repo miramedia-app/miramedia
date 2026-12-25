@@ -295,6 +295,9 @@ _REGISTER_BUDGET = effective_budget(5)
 _VERIFY_BUDGET = effective_budget(5)
 
 _login_limiter = SlidingWindowLimiter(max_requests=_LOGIN_BUDGET, window_seconds=60.0)
+_openid_limiter = SlidingWindowLimiter(
+    max_requests=effective_budget(60), window_seconds=60.0
+)
 _reset_password_limiter = SlidingWindowLimiter(
     max_requests=_RESET_PASSWORD_BUDGET, window_seconds=300.0
 )
@@ -366,6 +369,12 @@ async def _limit_login(request: Request) -> None:
         identifier = None
     if identifier is not None:
         _login_limiter.check(f"acct:{identifier}:login")
+
+
+async def _limit_openid(request: Request) -> None:
+    # Each call does cryptographic work, and a callback also calls the provider.
+    client_host = request.client.host if request.client else "unknown"
+    _openid_limiter.check(client_host)
 
 
 async def _limit_own_account_update(request: Request) -> None:
@@ -488,7 +497,12 @@ api_app.include_router(
     dependencies=[Depends(_limit_own_account_update)],
 )
 api_app.include_router(auth_metadata_router)
-api_app.include_router(get_openid_router(), tags=["openid"], prefix="/auth/oauth")
+api_app.include_router(
+    get_openid_router(),
+    tags=["openid"],
+    prefix="/auth/oauth",
+    dependencies=[Depends(_limit_openid)],
+)
 
 api_app.include_router(shows_router.router)
 api_app.include_router(shows_router.episodes_router)
@@ -883,6 +897,6 @@ if __name__ == "__main__":
         host="127.0.0.1",
         port=5049,
         log_config=LOGGING_CONFIG,
-        proxy_headers=True,
-        forwarded_allow_ips="*",
+        # ``LiveProxyHeadersMiddleware`` reads the trusted proxies.
+        proxy_headers=False,
     )
