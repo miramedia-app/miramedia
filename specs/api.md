@@ -38,6 +38,7 @@ The counts come from `web/public/openapi.json`. "Paths" counts each path once. "
 | `/api/v1/episodes` | 3 | 3 | user | [Library](domains/library.md) |
 | `/api/v1/events` | 1 | 1 | user | [Notifications and events](domains/notifications-and-events.md) |
 | `/api/v1/features` | 1 | 1 | public | This spec |
+| `/api/v1/feeds` | 3 | 3 | superuser | [Feeds](domains/feeds.md) |
 | `/api/v1/health` | 2 | 2 | public and superuser | This spec |
 | `/api/v1/imports` | 9 | 9 | user, set per route | [Imports](domains/imports.md) |
 | `/api/v1/indexers` | 4 | 7 | superuser | [Indexers](domains/indexers.md) |
@@ -177,7 +178,7 @@ Most lists use `limit` and `offset`. Two response shapes exist.
 | Shape | Total | Routes |
 |---|---|---|
 | JSON array | `X-Total-Count` header | `/api/v1/shows`, `/api/v1/movies`, `/api/v1/requests`, `/api/v1/torrents` when `limit` is set |
-| Object with `items`, `total`, `offset`, `limit` | `total` field | `/api/v1/imports`, `/api/v1/system/logs`, `/api/v1/encode/jobs`, `/api/v1/diagnostics/storage/files`, `/api/v1/torrents/integrity/mismatches` |
+| Object with `items`, `total`, `offset`, `limit` | `total` field | `/api/v1/imports`, `/api/v1/system/logs`, `/api/v1/encode/jobs`, `/api/v1/feeds/items`, `/api/v1/diagnostics/storage/files`, `/api/v1/torrents/integrity/mismatches` |
 
 The last two object lists also have `next_offset`. Encode previews and preview items also use `limit` and `offset`. See [encode](domains/encode.md).
 
@@ -189,6 +190,7 @@ The last two object lists also have `next_offset`. Encode previews and preview i
 | `/api/v1/encode/previews` | 20 | 20 |
 | `/api/v1/encode/previews/{preview_id}/items` | 50 | 200 |
 | `/api/v1/diagnostics/storage/files`, `/api/v1/torrents/integrity/mismatches` | 50 | 100 |
+| `/api/v1/feeds/items` | 50 | 200 |
 | `/api/v1/prune/runs` | 10 | 100 |
 | `/api/v1/prune/preview` | 50 | 500 |
 | `/api/v1/playback/continue` | 20 | 50 |

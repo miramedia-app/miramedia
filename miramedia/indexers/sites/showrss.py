@@ -51,6 +51,7 @@ class ShowRssSite(BaseSite):
     supports_tv = True
     supports_movies = False
     cloudflare_protected = False
+    has_latest = True
     default_enabled = True
     test_path = _FEED_PATH
 
@@ -80,6 +81,10 @@ class ShowRssSite(BaseSite):
             log.exception("showRSS feed fetch failed")
             return []
         return self._parse_feed(xml, query_tokens)
+
+    def latest(self) -> list[IndexerQueryResult]:
+        # No query words: each item of the feed matches.
+        return self._parse_feed(self._fetch_over_mirrors(_FEED_PATH), [])
 
     def _parse_feed(
         self, xml: str, query_tokens: list[str]

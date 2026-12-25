@@ -9,12 +9,14 @@ from urllib.parse import urljoin
 from xml.etree.ElementTree import ParseError
 
 import requests
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.config import MiraMediaConfig
-from miramedia.feeds.envelope import FeedTorznabParser
+from miramedia.feeds.envelope import FeedTorznabParser, envelope_from_result
 from miramedia.feeds.schemas import FeedEnvelope
 from miramedia.indexers.models import IndexerSite
+from miramedia.indexers.schemas import IndexerSiteRead
 from miramedia.xml_safety import XmlEntitiesForbiddenError
 
 log = logging.getLogger(__name__)
@@ -105,7 +107,19 @@ class FeedPoller:
             url, params, headers=headers, timeout=cfg.timeout_seconds
         )
 
-    def poll_torznab_site(self, site: IndexerSite) -> FeedPollResult:
+    def poll_native_site(self, site: IndexerSiteRead) -> FeedPollResult:
+        """Read the newest releases of a built-in site that publishes a list."""
+        from miramedia.indexers.backends.native import NativeIndexer
+
+        try:
+            results = NativeIndexer([site]).sites[0].latest()
+        except Exception as exc:
+            return FeedPollResult(envelopes=[], http_error=type(exc).__name__)
+        return FeedPollResult(
+            envelopes=[envelope_from_result(result) for result in results]
+        )
+
+    def poll_torznab_site(self, site: IndexerSiteRead) -> FeedPollResult:
         cfg = MiraMediaConfig().indexers
         cats = f"{site.categories_movies},{site.categories_tv}"
         params: dict[str, str | int] = {
@@ -176,11 +190,16 @@ def prowlarr_feed_indexer_ids() -> list[tuple[int, str]] | None:
         return None
 
 
-async def list_native_torznab_sites(db: AsyncSession) -> list[IndexerSite]:
-    from sqlalchemy import select
+async def list_feed_sites(db: AsyncSession) -> list[IndexerSite]:
+    """The enabled sites that can list their newest releases."""
+    from miramedia.indexers.sites import get_preloaded_sites
 
+    latest = [name for name, site in get_preloaded_sites().items() if site.has_latest]
     stmt = select(IndexerSite).where(
         IndexerSite.enabled.is_(True),
-        IndexerSite.site_type == "torznab",
+        or_(
+            IndexerSite.site_type == "torznab",
+            and_(IndexerSite.site_type == "native", IndexerSite.name.in_(latest)),
+        ),
     )
     return list((await db.execute(stmt)).scalars().all())

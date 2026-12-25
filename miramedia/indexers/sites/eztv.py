@@ -18,6 +18,7 @@ from miramedia.shows.schemas import Show
 
 log = logging.getLogger(__name__)
 
+_API_PATH = "/api/get-torrents"
 _PAGE_SIZE = 100
 # The API lists a show's releases newest first, so an older season is on a
 # later page. Bounded so one search cannot walk a long show's whole history.
@@ -43,6 +44,7 @@ class EztvSite(BaseSite):
     supports_tv = True
     supports_movies = False
     cloudflare_protected = False
+    has_latest = True
     # Probe the JSON API, not the (CF-frontable) website root.
     test_path = "/api/get-torrents?limit=1"
 
@@ -140,16 +142,30 @@ class EztvSite(BaseSite):
         log.info("EZTV returned %s results", len(results))
         return results
 
+    def latest(self) -> list[IndexerQueryResult]:
+        data = self._fetch_over_mirrors(
+            _API_PATH, params={"limit": _PAGE_SIZE, "page": 1}, as_json=True
+        )
+        return [
+            result
+            for row in self._rows(data)
+            if (result := self._map_row(row)) is not None
+        ]
+
     def _fetch_rows(
         self, params: dict[str, str | int], *, deadline: float | None = None
     ) -> list[dict]:
         try:
             data = self._fetch_over_mirrors(
-                "/api/get-torrents", params=params, as_json=True, deadline=deadline
+                _API_PATH, params=params, as_json=True, deadline=deadline
             )
         except Exception:
             log.exception("EZTV search failed")
             return []
+        return self._rows(data)
+
+    @staticmethod
+    def _rows(data: object) -> list[dict]:
         torrents = data.get("torrents") if isinstance(data, dict) else None
         return [t for t in torrents or [] if isinstance(t, dict)]
 

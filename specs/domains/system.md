@@ -204,8 +204,9 @@ The route returns `EncodeService.status()`: the enabled and paused flags, the ti
 
 ### Manage blocked releases and ignored imports
 
-Two tabs of the Status page use routes of other domains.
+Three tabs of the Status page use routes of other domains.
 
+- **Release Feeds** shows the feeds and their decisions. See [feeds](feeds.md).
 - **Blocked Releases** lists info hashes that MiraMedia must not download again. The reasons are `user_blocked`, `no_meaningful_video`, and `no_video_files`. A superuser can unblock one release after a confirmation.
 - **Ignored Imports** lists files and folders that import discovery skips. A superuser can stop ignoring one item.
 
@@ -216,7 +217,7 @@ Two tabs of the Status page use routes of other domains.
 
 ### Diagnose an acquisition
 
-Diagnose explains why the automatic search accepts or rejects releases for a movie, a season, or an episode. It is a control in the Search dialog of a title, not a tab of the Status page. It calls `POST /api/v1/torrents/acquisition-explanations`.
+Diagnose explains why a search accepts or rejects releases for a movie, a season, or an episode. It can also explain one release of the results. It is a control in the Search dialog of a title, not a tab of the Status page. It calls `POST /api/v1/torrents/acquisition-explanations`.
 
 For the user, Diagnose has these limits:
 
@@ -224,8 +225,8 @@ For the user, Diagnose has these limits:
 - One user can run one diagnosis at a time in each process. A second run returns 429.
 - A run has a limit of 180 seconds.
 - The result has at most 50 candidates.
-- It runs a real indexer search. It does not start a download.
-- It is not available for specials, for a selection of several items, or for a custom search text.
+- It runs a real indexer search, except for one release. It does not start a download.
+- It is not available for a selection of several items.
 
 The [indexers](indexers.md) and [downloads](downloads.md) specs own the requirements.
 
@@ -419,6 +420,7 @@ Route: `/dashboard/system/status` (`web/src/app/(dashboard)/dashboard/system/sta
 | Scheduled Tasks | `scheduler` | Each 15 seconds |
 | Notifications | `notifications` | Each 5 seconds |
 | Encodes | `encode` | Each 5 seconds while a job runs, else each 60 seconds |
+| Release Feeds | `feeds` | On open |
 | Blocked Releases | `blocked` | On open and after an action |
 | Ignored Imports | `ignored` | On open and after an action |
 

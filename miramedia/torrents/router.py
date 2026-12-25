@@ -5,7 +5,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Coroutine
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import (
     APIRouter,
@@ -56,12 +56,14 @@ from miramedia.indexers.schemas import (
     SearchStreamChunk,
 )
 from miramedia.indexers.scoring_observer import ScoringDecisionObserver
+from miramedia.indexers.service import IndexerService
+from miramedia.media_service import MediaService
 from miramedia.movies.dependencies import movie_repository_dep, movie_service_dep
-from miramedia.movies.schemas import MovieId
+from miramedia.movies.schemas import Movie, MovieId
 from miramedia.movies.service import MovieService
 from miramedia.naming import episode_file_stem, movie_file_stem
 from miramedia.shows.dependencies import show_repository_dep, show_service_dep
-from miramedia.shows.schemas import ShowId
+from miramedia.shows.schemas import Show, ShowId
 from miramedia.shows.service import ShowService
 from miramedia.torrents.dependencies import (
     torrent_dep,
@@ -266,34 +268,54 @@ async def _explanation_search(
     body: AcquisitionExplanationRequest,
     movie_service: MovieService,
     show_service: ShowService,
+    indexer_service: IndexerService,
     observer: ScoringDecisionObserver,
-) -> Coroutine[Any, Any, list[IndexerQueryResult]]:
-    """Look up the media (404 if missing) and return the unstarted search."""
+) -> Coroutine[Any, Any, object]:
+    """Look up the media (404 if missing) and return the unstarted work."""
+    # The app 404 handler serves the SPA shell for HTTPException(404).
+    # NotFoundError keeps the fixed JSON detail on API routes.
     if body.context == "movie":
         try:
             movie = await movie_service.get_movie_by_id(MovieId(body.media_id))
         except NotFoundError:
-            # The app 404 handler serves the SPA shell for HTTPException(404).
-            # NotFoundError keeps the fixed JSON detail on API routes.
             message = "Movie not found."
             raise NotFoundError(message) from None
+        if body.indexer_result_id is not None:
+            return _replay_release(
+                body, movie, movie_service, indexer_service, observer
+            )
         return movie_service.get_all_available_torrents_for_movie(
-            movie, search_query_override=None, observer=observer
+            movie, search_query_override=body.query, observer=observer
         )
     show_id = ShowId(body.media_id)
     try:
-        await show_service.get_show_by_id(show_id)
+        show = await show_service.get_show_by_id(show_id)
     except NotFoundError:
         message = "Show not found."
         raise NotFoundError(message) from None
+    if body.indexer_result_id is not None:
+        return _replay_release(body, show, show_service, indexer_service, observer)
     season = body.season_number or 0  # the request model requires it for shows
     if body.episode_number is None:
         return show_service.get_all_available_torrents_for_a_season(
-            season, show_id, observer=observer
+            season, show_id, body.query, observer=observer
         )
     return show_service.get_all_available_torrents_for_an_episode(
-        season, body.episode_number, show_id, observer=observer
+        season, body.episode_number, show_id, body.query, observer=observer
     )
+
+
+async def _replay_release[T: (Movie, Show)](
+    body: AcquisitionExplanationRequest,
+    media: T,
+    service: MediaService[T, Any],
+    indexer_service: IndexerService,
+    observer: ScoringDecisionObserver,
+) -> None:
+    release = await indexer_service.get_result(
+        IndexerQueryResultId(cast(uuid.UUID, body.indexer_result_id))
+    )
+    service.explain_release(media, release, observer=observer, query=body.query)
 
 
 @router.post(
@@ -304,7 +326,7 @@ async def _explanation_search(
     responses={
         401: {"description": "Not authenticated"},
         403: {"description": "Not a session superuser"},
-        404: {"description": "Movie not found. / Show not found."},
+        404: {"description": "Movie not found. / Show not found. / Release not found."},
         429: {"description": "explanation_in_progress"},
         500: {"description": "explanation_failed"},
         504: {"description": "explanation_timeout"},
@@ -316,9 +338,10 @@ async def explain_acquisition(
     request: Request,
     movie_service: movie_service_dep,
     show_service: show_service_dep,
+    indexer_service: indexer_service_dep,
     user: SuperuserDep,
 ) -> AcquisitionExplanationResponse | Response:
-    """Explain one plain movie, season or episode search. It does not download."""
+    """Explain a search, or one release that a search found. It does not download."""
     if not try_acquire_explanation_slot(user.id):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -330,7 +353,9 @@ async def explain_acquisition(
             max_events=body.max_events,
             display_sanitizer=redact_display_text,
         )
-        search = await _explanation_search(body, movie_service, show_service, observer)
+        search = await _explanation_search(
+            body, movie_service, show_service, indexer_service, observer
+        )
         started = time.perf_counter()
         await supervise_explanation(
             search,
@@ -344,6 +369,7 @@ async def explain_acquisition(
             media_id=body.media_id,
             generated_at=datetime.now(UTC),
             elapsed_ms=elapsed_ms,
+            from_search=body.indexer_result_id is None,
         )
     except ExplanationTimeoutError:
         raise HTTPException(

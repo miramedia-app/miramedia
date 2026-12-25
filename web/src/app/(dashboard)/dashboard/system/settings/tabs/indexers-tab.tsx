@@ -9,7 +9,7 @@ import { NumberField } from "../_fields";
 import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 
-function PrivateNetworkSwitch({
+function SettingSwitch({
   label,
   path,
   hint,
@@ -78,6 +78,54 @@ export function IndexersTab({
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Release Feeds</CardTitle>
+          <CardDescription>
+            Read the newest releases of the indexers and compare them with the library. The results
+            are on the Release Feeds tab of the Status page.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <SettingSwitch
+            label="Read release feeds"
+            path={["misc", "release_feeds_enabled"]}
+            hint="Off by default. Without the next switch, MiraMedia only records what it would do."
+            checked={Boolean(misc.release_feeds_enabled)}
+            onChange={(v) => setMiscPath(["release_feeds_enabled"], v)}
+          />
+          {misc.release_feeds_enabled ? (
+            <>
+              <SettingSwitch
+                label="Search at once for a match"
+                path={["misc", "release_feeds_start_downloads"]}
+                hint="Starts the automatic search of the title when a feed shows a suitable release. The search can download, with the same rules as the scheduled search. Applies only to titles with continuous download."
+                checked={Boolean(misc.release_feeds_start_downloads)}
+                onChange={(v) => setMiscPath(["release_feeds_start_downloads"], v)}
+              />
+              <div className="grid gap-4 md:grid-cols-2">
+                <NumberField
+                  label="Read interval (minutes)"
+                  path={["misc", "release_feeds_poll_interval_minutes"]}
+                  section={misc}
+                  set={setMiscPath}
+                  min={1}
+                  hint="How often each feed is read. A feed that fails waits longer."
+                />
+                <NumberField
+                  label="Maximum age (days)"
+                  path={["misc", "release_feeds_maxage_days"]}
+                  section={misc}
+                  set={setMiscPath}
+                  min={1}
+                  hint="Older releases are ignored."
+                />
+              </div>
+            </>
+          ) : null}
+        </CardContent>
+      </Card>
+
       <div className="space-y-4">
         <Card>
           <CardHeader>
@@ -102,7 +150,7 @@ export function IndexersTab({
                 min={1}
               />
             </div>
-            <PrivateNetworkSwitch
+            <SettingSwitch
               label="Torrent files on a private network"
               path={["indexers", "native", "allow_private_network"]}
               hint="Permit torrent files from each private address that a site names. Turn this on only when you trust all sites, for example for a Torznab server on your network."
@@ -152,7 +200,7 @@ export function IndexersTab({
                     />
                   </div>
                 </div>
-                <PrivateNetworkSwitch
+                <SettingSwitch
                   label={`${name} on a private network`}
                   path={["indexers", provider, "allow_private_network"]}
                   hint={`Permit torrent files from the ${name} address when it is private. Other private addresses stay blocked.`}

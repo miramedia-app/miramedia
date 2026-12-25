@@ -33,6 +33,7 @@ export interface MiscSettingsSchema {
   release_feeds_enabled?: boolean | null;
   release_feeds_poll_interval_minutes?: number | null;
   release_feeds_maxage_days?: number | null;
+  release_feeds_start_downloads?: boolean | null;
   integrity_check_enabled?: boolean | null;
   integrity_check_interval_hours?: number | null;
   auto_pick_confidence_threshold?: number | null;

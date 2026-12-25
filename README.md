@@ -182,7 +182,7 @@ them from inside the container.
 | `miramedia/movies/` | Movie management | `/api/v1/movies/` |
 | `miramedia/torrents/` | Torrent lifecycle, unified download system, manual add, scoring | `/api/v1/torrents/` |
 | `miramedia/indexers/` | Torrent search (native sites, Prowlarr, Jackett, custom Torznab) | `/api/v1/indexers/` |
-| `miramedia/feeds/` | Observe-only release-feed orchestration (bind, gates, lease). Scheduler task composes the service; does not own domain rules. | - |
+| `miramedia/feeds/` | Release-feed orchestration (bind, gates, lease, read routes). Scheduler task composes the service; does not own domain rules. | - |
 | `miramedia/imports/` | Import pipeline, recovery dashboard, library scan | `/api/v1/imports/` |
 | `miramedia/metadata/` | Metadata providers (native TVmaze+Cinemeta, TMDB, TVDB) | - |
 | `miramedia/notifications/` | Notification system | `/api/v1/notifications/` |

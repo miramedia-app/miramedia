@@ -14,13 +14,22 @@ _SENSITIVE_QUERY_KEYS = frozenset(
 _URL_CHARACTERS = re.compile(r"[/?=%]")
 
 
+# Length of ``feed_item.provider_guid``.
+_MAX_GUID_CHARS = 512
+
+
 def _fingerprint(value: str) -> str:
     return f"sha256:{hashlib.sha256(value.encode()).hexdigest()}"
 
 
 def redact_provider_guid(guid: str) -> str:
-    """Return a stable GUID that holds no URL, because a URL can hold a passkey."""
-    return _fingerprint(guid) if _URL_CHARACTERS.search(guid) else guid
+    """Return a stable GUID that fits its column and holds no URL.
+
+    A URL can hold a passkey.
+    """
+    if len(guid) > _MAX_GUID_CHARS or _URL_CHARACTERS.search(guid):
+        return _fingerprint(guid)
+    return guid
 
 
 def redact_download_url(url: str) -> str:

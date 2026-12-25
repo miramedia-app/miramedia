@@ -332,6 +332,41 @@ const explanation = {
     ],
   })),
 };
+const feedSources = [
+  ["prowlarr", "7", "Archive", 0],
+  ["native", "eztv", "EZTV", 2],
+].map(([backend, indexer_key, name, failures], i) => ({
+  id: id(1500 + i),
+  backend,
+  indexer_key,
+  name,
+  enabled: true,
+  consecutive_failures: failures,
+  last_error: failures ? "HTTP 503" : null,
+  last_success_at: ago(failures ? 47 : 4),
+  next_poll_at: ago(failures ? -28 : -11),
+}));
+const feedItems = [
+  [phantom.name + " 1925 1080p H.264", "would_grab", 310, phantom],
+  [train.name + " 1903 720p H.264", "already_have", 210, train],
+  [circus.name + " 1928 480p", "drop_score", -40, circus],
+  ["Public Domain Shorts Volume 4 720p", "unmatched", null, null],
+].map(([title, decision, score, movie], i) => ({
+  id: id(1510 + i),
+  source_id: feedSources[0].id,
+  title,
+  indexer: "Archive",
+  size: [536870912, 279172874, 75161928, 408944640][i],
+  usenet: false,
+  seeders: [21, 8, 4, 12][i],
+  age: 0,
+  media_type: movie && "movie",
+  media_id: movie && movie.id,
+  media_name: movie && movie.name,
+  decision,
+  score,
+  first_seen_at: ago(i * 15 + 4),
+}));
 const logItems = [
   [
     "viewing_sync.service",
@@ -503,6 +538,15 @@ const data = {
     volumes: [],
   },
   "prune/runs": [],
+  feeds: {
+    enabled: true,
+    start_downloads: false,
+    poll_interval_minutes: 15,
+    sources: feedSources,
+    decisions: { would_grab: 6, already_have: 21, drop_score: 9, unmatched: 188 },
+    accuracy: { matched_titles: 5, downloaded_titles: 4, average_lead_minutes: 38 },
+  },
+  "feeds/items": { items: feedItems, total: feedItems.length, offset: 0, limit: 50 },
   "prune/recycle-bin": [phantom, general].map((m, i) => ({
     id: id(1300 + i),
     kind: "movie",

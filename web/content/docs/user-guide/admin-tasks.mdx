@@ -133,18 +133,16 @@ Settings page just makes everything editable from the UI. See
 
 </Callout>
 
-### Pilot features (config-file only)
+### Optional features
 
-Three opt-in pilots have **no Settings tab and no dashboard pages**. Enable
-them in `config.toml`, then watch **System → Logs** (and Prometheus if you
-scrape `/api/v1/metrics`):
+These features are off by default:
 
-- Movie quality upgrades (retain existing files) —
-  [Quality upgrades](/docs/configuration/quality-upgrades)
-- Observe-only release feeds (never auto-grab) —
-  [Release feeds](/docs/configuration/release-feeds)
-- Plays from Jellyfin, as proposals or as an import —
-  [Viewing sync](/docs/configuration/viewing-sync)
+- Movie quality upgrades: **Settings → Torrents**. See
+  [Quality upgrades](/docs/configuration/quality-upgrades).
+- Release feeds: **Settings → Indexers**. See
+  [Release feeds](/docs/configuration/release-feeds).
+- Plays from Jellyfin: **Settings → Viewing Sync**. See
+  [Viewing sync](/docs/configuration/viewing-sync).
 
 ## System → Users
 
@@ -194,12 +192,12 @@ not deleted. See [Indexers](/docs/configuration/indexers) and
 ## System → Status
 
 **System → Status** is superuser-only. Tabs: **Storage**, **Database**, **Scheduled Tasks**,
-**Notifications**, **Encodes**, **Blocked Releases**, **Ignored Imports**.
+**Notifications**, **Encodes**, **Release Feeds**, **Blocked Releases**, **Ignored Imports**.
 
 <Callout type="warn">
 
-**Storage**, **Database**, **Scheduled Tasks**, **Notifications**, and
-**Encodes** are read-only. They do not repair, backup, restore, delete, or
+**Storage**, **Database**, **Scheduled Tasks**, **Notifications**,
+**Encodes**, and **Release Feeds** are read-only. They do not repair, backup, restore, delete, or
 reacquire anything. **Blocked Releases** can unblock a hash. **Ignored
 Imports** can stop ignoring a folder. Neither action starts a search,
 download, scan, or import. For import recovery, use
@@ -278,6 +276,11 @@ catalog queries succeed."** No pagination.
 Load error: **"Failed to load database"** with **"Unable to load
 status. Check that the server is reachable and try again."** and
 **Retry**.
+
+### Release Feeds
+
+The newest releases of the indexers, with the decision for each one. See
+[Release feeds](/docs/configuration/release-feeds#see-the-results).
 
 ### Scheduled Tasks
 

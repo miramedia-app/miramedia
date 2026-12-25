@@ -110,17 +110,16 @@ it("drops a late report after cancel and starts a clear new run", async () => {
     first.resolve(success(41));
     await first.promise;
   });
-  expect(screen.queryByText(/41 raw/)).toBeNull();
+  expect(screen.queryByText(/of 41 releases/)).toBeNull();
   expect(screen.getByText("Cancelled.")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Run again" }));
   expect(await screen.findByText("Loading. The limit is 180 seconds.")).toBeTruthy();
   expect(screen.queryByText("Cancelled.")).toBeNull();
   second.resolve(success(2));
-  expect(await screen.findByText(/2 raw/)).toBeTruthy();
-  expect(screen.queryByText(/41 raw/)).toBeNull();
-  expect(screen.getByText("Scope evaluator_only")).toBeTruthy();
-  expect(screen.getByText("accepted")).toBeTruthy();
+  expect(await screen.findByText(/1 of 2 releases explained: 1 accepted/)).toBeTruthy();
+  expect(screen.queryByText(/of 41 releases/)).toBeNull();
+  expect(screen.getByText("Rank 1, score 4")).toBeTruthy();
   expect(isDisabled(explainButton())).toBe(false);
 });
 
@@ -160,19 +159,19 @@ it("shows a rejected report and ignores a late body after close", async () => {
   render(<AcquisitionExplanation target={{ context: "movie", media_id: MOVIE_ID }} />);
 
   fireEvent.click(explainButton());
-  expect(await screen.findByText("Rejected relevance. Score 4.")).toBeTruthy();
+  expect(await screen.findByText("The name does not match the title. Score 4.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Run again" }));
   expect(await screen.findByText("Loading. The limit is 180 seconds.")).toBeTruthy();
-  expect(screen.queryByText("Rejected relevance. Score 4.")).toBeNull();
+  expect(screen.queryByText("The name does not match the title. Score 4.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(isDisabled(explainButton())).toBe(false);
   await act(async () => {
     pending.resolve(success(9));
     await pending.promise;
   });
-  expect(screen.queryByText(/9 raw/)).toBeNull();
+  expect(screen.queryByText(/of 9 releases/)).toBeNull();
   expect(screen.queryByText("Loading. The limit is 180 seconds.")).toBeNull();
   expect(isDisabled(explainButton())).toBe(false);
 });

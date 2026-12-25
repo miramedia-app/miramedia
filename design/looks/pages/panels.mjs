@@ -38,11 +38,11 @@ const search = () => dialog({ title: 'Download a Movie', desc: 'Search and downl
     rows: RESULTS.map(([t, q, size, seed, score]) => ({ cells: [`The Great Train Robbery (1903) ${t}`, badge(q, 'line'), size, seed, score, 'Archive', btn('Download', { v: 'secondary', size: 'sm' })] })) }),
 ] });
 
-const STEPS = ['Event gate', 'Event quality', 'Event codec', 'Event accepted'];
-const diag = () => dialog({ title: 'Diagnose', desc: 'This report is this request. It is not the Search dialog. This action does not download.', w: 520, foot: btn('Run again', { v: 'outline' }), body: [
-  `<p>${badge('accepted', 'soft', 'circle-check')}</p>`,
-  facts([['Scope', 'evaluator_only'], ['Counts', '4 raw, 4 explained, 0 omitted.'], ['Freshness', '2026-10-01T18:00:00.000Z']]),
-  `<ul class="diag">${RESULTS.map(([t], i) => `<li><b>The Great Train Robbery (1903) ${t}</b>${i < 3 ? `<p class="tiny">Accepted rank ${i + 1}. Score ${[310, 220, 210][i]}.</p><p class="chips">${STEPS.map((s) => badge(s, 'line')).join('')}</p>` : '<p class="tiny">Rejected minimum_seeders. Score 0.</p>'}</li>`).join('')}</ul>`,
+const RULES = [['1080p (Full HD): +300', 'H.264: +10'], ['720p (HD): +200', 'H.265: +20'], ['720p (HD): +200', 'H.264: +10']];
+const diag = () => dialog({ title: 'Diagnose', desc: 'This report runs a new search, so it can differ from the results in the Search dialog. It does not download.', w: 520, foot: btn('Run again', { v: 'outline' }), body: [
+  '<p>4 of 4 releases explained: 3 accepted, 1 rejected.</p>',
+  `<ul class="diag">${RESULTS.map(([t], i) => `<li><p class="line"><b>The Great Train Robbery (1903) ${t}</b>${badge(i < 3 ? 'Accepted' : 'Rejected', i < 3 ? 'solid' : 'danger')}</p>${(i < 3 ? [`Rank ${i + 1}, score ${[310, 220, 210][i]}`, `Quality ${RULES[i][0]}`, `Codec ${RULES[i][1]}`] : ['Too few seeders. Score 0.', '1 seeders, limit 2']).map((x) => `<p class="tiny">${x}</p>`).join('')}</li>`).join('')}</ul>`,
+  '<p class="tiny">Created 10/1/2026, 6:00:00 PM. The report starts after the removal of duplicates and of releases for other seasons or episodes.</p>',
 ] });
 
 const EPS = [['S01E01', 'The Clutching Hand', 1], ['S01E02', 'The Twilight Sleep', 1], ['S01E03', 'The Vanishing Jewels', 1], ['S01E04', 'The Frozen Safe', 0], ['S01E05', 'The Poisoned Room', 0], ['S01E06', 'The Vampire', 0]];

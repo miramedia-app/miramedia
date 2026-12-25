@@ -1174,7 +1174,7 @@ class MovieRepository:
             await self.db.flush()
 
     async def set_auto_download_backoff(
-        self, movie_id: MovieId, until: datetime
+        self, movie_id: MovieId, until: datetime | None
     ) -> None:
         db_movie = await self.db.get(Movie, movie_id)
         if db_movie:

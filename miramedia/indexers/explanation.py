@@ -62,18 +62,21 @@ class ExplanationDisconnectedError(Exception):
 
 
 class AcquisitionExplanationRequest(BaseModel):
-    """Movie, show-season or show-episode explanation request.
+    """What to explain: a search, or one release that a search already found.
 
-    A show request names a season (1 or higher), and optionally one episode.
-    Specials (season 0) use a title search that the evaluator does not trace.
+    A show request names a season, and optionally one episode. ``query`` replaces
+    the automatic query. ``indexer_result_id`` sends no search: it evaluates the
+    stored release again with the rules of today.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     context: Literal["movie", "show"]
     media_id: UUID
-    season_number: StrictInt | None = Field(default=None, ge=1)
+    season_number: StrictInt | None = Field(default=None, ge=0)
     episode_number: StrictInt | None = Field(default=None, ge=1)
+    query: str | None = Field(default=None, min_length=1, max_length=500)
+    indexer_result_id: UUID | None = None
     max_candidates: StrictInt = Field(
         default=HARD_MAX_CANDIDATES, ge=1, le=HARD_MAX_CANDIDATES
     )
@@ -102,7 +105,6 @@ class OutsideScopeLabel(ResponseModel):
         "season_episode_filter",
         "special_title_overlap",
         "option_filter",
-        "custom_query",
         "streaming_search",
         "synthetic_preview",
     ]
@@ -110,7 +112,6 @@ class OutsideScopeLabel(ResponseModel):
         "before_evaluator",
         "side_effect",
         "not_on_this_path",
-        "rejected",
         "separate_tool",
     ]
     observed: Literal[False] = False
@@ -219,11 +220,10 @@ def outside_scope_labels() -> list[OutsideScopeLabel]:
     return [
         OutsideScopeLabel(stage="download_url_dedupe", relation="before_evaluator"),
         OutsideScopeLabel(stage="retrieval_cache_write", relation="side_effect"),
-        OutsideScopeLabel(stage="season_episode_filter", relation="not_on_this_path"),
-        OutsideScopeLabel(stage="special_title_overlap", relation="not_on_this_path"),
+        OutsideScopeLabel(stage="season_episode_filter", relation="before_evaluator"),
+        OutsideScopeLabel(stage="special_title_overlap", relation="before_evaluator"),
         OutsideScopeLabel(stage="option_filter", relation="not_on_this_path"),
-        OutsideScopeLabel(stage="custom_query", relation="rejected"),
-        OutsideScopeLabel(stage="streaming_search", relation="rejected"),
+        OutsideScopeLabel(stage="streaming_search", relation="not_on_this_path"),
         OutsideScopeLabel(stage="synthetic_preview", relation="separate_tool"),
     ]
 
@@ -276,8 +276,12 @@ def project_explanation(
     media_id: UUID,
     generated_at: datetime,
     elapsed_ms: int,
+    from_search: bool = True,
 ) -> AcquisitionExplanationResponse:
-    """Copy allowlisted report fields into the HTTP model."""
+    """Copy allowlisted report fields into the HTTP model.
+
+    ``from_search`` is false for stored release facts. Then no search wrote rows.
+    """
     candidates = [_project_candidate(row) for row in report.candidates]
     return AcquisitionExplanationResponse(
         version="1",
@@ -286,7 +290,7 @@ def project_explanation(
         media_id=media_id,
         generated_at=generated_at,
         elapsed_ms=elapsed_ms,
-        retrieval_cache_written=report.raw_count > 0,
+        retrieval_cache_written=from_search and report.raw_count > 0,
         counts_exclude_pre_evaluator_filters=True,
         raw_count=report.raw_count,
         explained_count=report.explained_count,

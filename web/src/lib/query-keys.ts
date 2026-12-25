@@ -68,6 +68,17 @@ export const qk = {
       ["encode", "list", tab, page, pageSize] as const,
     status: () => ["encode", "status"] as const,
   },
+  feeds: {
+    all: ["feeds"] as const,
+    overview: () => ["feeds", "overview"] as const,
+    items: (params: {
+      offset: number;
+      limit: number;
+      decision?: string;
+      source_id?: string;
+      q?: string;
+    }) => ["feeds", "items", params] as const,
+  },
   diagnostics: {
     encode: () => ["diagnostics", "encode"] as const,
     all: ["diagnostics"] as const,

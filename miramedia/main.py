@@ -550,11 +550,13 @@ from miramedia.observability.router import router as observability_router  # noq
 api_app.include_router(observability_router)
 from miramedia.diagnostics.router import router as diagnostics_router  # noqa: E402
 from miramedia.encode.router import router as encode_router  # noqa: E402
+from miramedia.feeds.router import router as feeds_router  # noqa: E402
 from miramedia.ops.router import router as ops_router  # noqa: E402
 
 api_app.include_router(ops_router)
 api_app.include_router(diagnostics_router)
 api_app.include_router(encode_router)
+api_app.include_router(feeds_router)
 
 # Sonarr/Radarr compatibility shim for Bazarr — always mounted (like requests);
 # auth returns 401 until subtitles.bazarr.shim_api_key is configured.

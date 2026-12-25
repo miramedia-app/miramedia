@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
@@ -219,12 +220,23 @@ def _title_movie_candidates(
     return _unique_catalog_movies(collected)
 
 
+def _looks_like_tv(envelope: FeedEnvelope) -> bool:
+    """True for a season or episode name, or a Newznab TV category (5000-5999)."""
+    result = envelope.result
+    return (
+        looks_like_episode(result.title)
+        or bool(result.season)
+        or any(re.fullmatch(r"5\d{3}", cat.strip()) for cat in envelope.categories)
+    )
+
+
 def bind_feed_envelope_indexed(
     envelope: FeedEnvelope,
     catalog: FeedBindCatalog,
 ) -> FeedBindResult:
     """First-hit bind order from design §3.2, using a poll-local catalog."""
     result = envelope.result
+    looks_tv = _looks_like_tv(envelope)
 
     if envelope.imdb_id:
         imdb = _normalize_imdb_id(envelope.imdb_id)
@@ -239,24 +251,20 @@ def bind_feed_envelope_indexed(
         if show_bucket:
             return _bind_from_show_bucket(show_bucket)
 
-    if envelope.tmdb_id:
-        movie_bucket = catalog.tmdb_movies.get(envelope.tmdb_id, ())
-        if movie_bucket:
-            bind = _bind_from_movie_bucket(movie_bucket)
-            if bind.media_type is not None:
-                return bind
-            if len(_unique_catalog_movies(list(movie_bucket))) > 1:
-                return FeedBindResult(None, None)
+    # TMDB numbers movies and shows separately, so the kind selects the range.
+    if envelope.tmdb_id and looks_tv:
         show_bucket = catalog.tmdb_shows.get(envelope.tmdb_id, ())
         if show_bucket:
             return _bind_from_show_bucket(show_bucket)
+    elif envelope.tmdb_id:
+        movie_bucket = catalog.tmdb_movies.get(envelope.tmdb_id, ())
+        if movie_bucket:
+            return _bind_from_movie_bucket(movie_bucket)
 
     if envelope.tvdb_id:
         show_bucket = catalog.tvdb_shows.get(envelope.tvdb_id, ())
         if show_bucket:
             return _bind_from_show_bucket(show_bucket)
-
-    looks_tv = looks_like_episode(result.title) or bool(result.season)
 
     if looks_tv and result.season:
         candidates = [

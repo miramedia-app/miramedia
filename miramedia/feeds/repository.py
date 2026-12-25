@@ -14,12 +14,19 @@ from uuid import UUID
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from miramedia.feeds.models import FeedItem, FeedSource
-from miramedia.feeds.schemas import FeedDecision, FeedEnvelope, FeedSourceKey
+from miramedia.feeds.schemas import (
+    FeedDecision,
+    FeedEnvelope,
+    FeedItemRead,
+    FeedSourceKey,
+)
+from miramedia.movies.models import Movie
+from miramedia.shows.models import Show
+from miramedia.torrents.models import TorrentHistory
 
 log = logging.getLogger(__name__)
 
@@ -134,6 +141,7 @@ class FeedRepository:
         backend: str,
         indexer_key: str,
         protocol: str,
+        name: str | None = None,
         enabled: bool = True,
     ) -> FeedSource:
         stmt = (
@@ -143,12 +151,14 @@ class FeedRepository:
                 backend=backend,
                 indexer_key=indexer_key,
                 protocol=protocol,
+                name=name[:128] if name else None,
                 enabled=enabled,
             )
             .on_conflict_do_update(
                 index_elements=["backend", "indexer_key"],
                 set_={
                     "protocol": protocol,
+                    "name": name[:128] if name else None,
                     "enabled": enabled,
                     "updated_at": func.now(),
                 },
@@ -254,6 +264,7 @@ class FeedRepository:
         lease_owner: str,
         watermark_pub_date: datetime | None,
         watermark_guid: str | None,
+        next_poll_in: timedelta,
     ) -> bool:
         result = cast(
             CursorResult,
@@ -268,7 +279,7 @@ class FeedRepository:
                     watermark_guid=watermark_guid,
                     consecutive_failures=0,
                     last_success_at=func.now(),
-                    next_poll_at=func.now(),
+                    next_poll_at=func.now() + next_poll_in,
                     last_error=None,
                     lease_owner=None,
                     lease_until=None,
@@ -307,30 +318,6 @@ class FeedRepository:
             ),
         )
         return (result.rowcount or 0) > 0
-
-    async def item_exists(
-        self,
-        source_id: UUID,
-        envelope: FeedEnvelope,
-        download_url_redacted: str,
-    ) -> bool:
-        if envelope.provider_guid:
-            stmt = select(FeedItem.id).where(
-                FeedItem.source_id == source_id,
-                FeedItem.provider_guid == envelope.provider_guid,
-            )
-            return (await self.db.execute(stmt)).first() is not None
-        if envelope.info_hash:
-            stmt = select(FeedItem.id).where(
-                FeedItem.source_id == source_id,
-                FeedItem.info_hash == envelope.info_hash,
-            )
-            return (await self.db.execute(stmt)).first() is not None
-        stmt = select(FeedItem.id).where(
-            FeedItem.source_id == source_id,
-            FeedItem.download_url_redacted == download_url_redacted,
-        )
-        return (await self.db.execute(stmt)).first() is not None
 
     async def lookup_existing_identities(
         self,
@@ -419,61 +406,11 @@ class FeedRepository:
                     FeedItem.download_url_redacted,
                 )
             )
-            try:
-                rows = (await self.db.execute(stmt)).all()
-            except IntegrityError:
-                await self.db.rollback()
-                continue
-            for row in rows:
+            for row in (await self.db.execute(stmt)).all():
                 identity = _identity_from_row(row[0], row[1], row[2])
                 if identity is not None:
                     inserted.add(identity)
         return inserted
-
-    async def insert_item(
-        self,
-        source_id: UUID,
-        envelope: FeedEnvelope,
-        *,
-        download_url_redacted: str,
-        bound_media_type: str | None,
-        bound_media_id: UUID | None,
-        decision: FeedDecision,
-        score: int | None,
-    ) -> bool:
-        """Insert observation row; return False if duplicate."""
-        result = envelope.result
-        values = {
-            "id": uuid.uuid4(),
-            "source_id": source_id,
-            "provider_guid": envelope.provider_guid,
-            "info_hash": envelope.info_hash,
-            "download_url_redacted": download_url_redacted,
-            "title": result.title,
-            "size": result.size,
-            "indexer": result.indexer,
-            "usenet": result.usenet,
-            "seeders": result.seeders,
-            "age": result.age,
-            "imdb_id": envelope.imdb_id,
-            "tmdb_id": envelope.tmdb_id,
-            "tvdb_id": envelope.tvdb_id,
-            "bound_media_type": bound_media_type,
-            "bound_media_id": bound_media_id,
-            "decision": decision.value,
-            "score": score,
-            "first_seen_at": func.now(),
-            "decided_at": func.now(),
-            "attempt_count": 1,
-        }
-        stmt = insert(FeedItem).values(**values).on_conflict_do_nothing()
-        try:
-            result_proxy = cast(CursorResult, await self.db.execute(stmt))
-        except IntegrityError:
-            await self.db.rollback()
-            return False
-        else:
-            return (result_proxy.rowcount or 0) > 0
 
     async def purge_stale_items(self, source_id: UUID | None = None) -> int:
         cutoff = datetime.now(UTC) - timedelta(days=_FEED_ITEM_RETENTION_DAYS)
@@ -536,6 +473,110 @@ class FeedRepository:
             FeedSource.indexer_key == key.indexer_key,
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def list_sources(self) -> Sequence[FeedSource]:
+        stmt = select(FeedSource).order_by(
+            FeedSource.enabled.desc(), FeedSource.backend, FeedSource.name
+        )
+        return (await self.db.execute(stmt)).scalars().all()
+
+    async def count_decisions(self) -> dict[str, int]:
+        stmt = select(FeedItem.decision, func.count()).group_by(FeedItem.decision)
+        return {row[0]: row[1] for row in await self.db.execute(stmt)}
+
+    async def accuracy(self) -> tuple[int, int, float | None]:
+        """Matched titles, those downloaded later, and the average lead in minutes."""
+        matched = (
+            select(
+                FeedItem.bound_media_type.label("media_type"),
+                FeedItem.bound_media_id.label("media_id"),
+                func.min(FeedItem.first_seen_at).label("matched_at"),
+            )
+            .where(FeedItem.decision == FeedDecision.would_grab.value)
+            .group_by(FeedItem.bound_media_type, FeedItem.bound_media_id)
+            .subquery()
+        )
+        downloaded_at = (
+            select(func.min(TorrentHistory.created_at))
+            .where(
+                TorrentHistory.media_type == matched.c.media_type,
+                TorrentHistory.media_id == matched.c.media_id,
+                TorrentHistory.created_at >= matched.c.matched_at,
+            )
+            .correlate(matched)
+            .scalar_subquery()
+        )
+        rows = select(matched.c.matched_at, downloaded_at.label("at")).subquery()
+        lead = func.extract("epoch", rows.c.at - rows.c.matched_at) / 60
+        titles, downloaded, average = (
+            await self.db.execute(
+                select(func.count(), func.count(rows.c.at), func.avg(lead)).select_from(
+                    rows
+                )
+            )
+        ).one()
+        return titles, downloaded, float(average) if average is not None else None
+
+    async def list_items(
+        self,
+        *,
+        decision: FeedDecision | None,
+        source_id: UUID | None,
+        query: str | None,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[FeedItemRead], int]:
+        """One page, the newest first, with the current names of the titles."""
+        filters: list[ColumnElement[bool]] = []
+        if decision is not None:
+            filters.append(FeedItem.decision == decision.value)
+        if source_id is not None:
+            filters.append(FeedItem.source_id == source_id)
+        if query:
+            filters.append(FeedItem.title.icontains(query, autoescape=True))
+        total = await self.db.scalar(
+            select(func.count()).select_from(FeedItem).where(*filters)
+        )
+        rows = await self.db.execute(
+            select(FeedItem, func.coalesce(Movie.name, Show.name))
+            .outerjoin(
+                Movie,
+                (FeedItem.bound_media_type == "movie")
+                & (Movie.id == FeedItem.bound_media_id),
+            )
+            .outerjoin(
+                Show,
+                (FeedItem.bound_media_type == "show")
+                & (Show.id == FeedItem.bound_media_id),
+            )
+            .where(*filters)
+            .order_by(FeedItem.first_seen_at.desc(), FeedItem.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        items = [
+            FeedItemRead(
+                id=item.id,
+                source_id=item.source_id,
+                title=item.title,
+                size=item.size,
+                indexer=item.indexer,
+                usenet=item.usenet,
+                seeders=item.seeders,
+                age=item.age,
+                media_type=cast(Literal["show", "movie"] | None, item.bound_media_type),
+                media_id=item.bound_media_id,
+                media_name=media_name,
+                decision=FeedDecision(item.decision),
+                score=item.score,
+                first_seen_at=item.first_seen_at,
+            )
+            for item, media_name in rows
+        ]
+        return items, total or 0
+
+    async def get_item(self, item_id: UUID) -> FeedItem | None:
+        return await self.db.get(FeedItem, item_id)
 
     @staticmethod
     def lease_owner_id() -> str:

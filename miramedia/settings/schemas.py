@@ -62,6 +62,7 @@ class MiscSettingsSchema(SettingsSectionSchema):
     release_feeds_enabled: bool | None = None
     release_feeds_poll_interval_minutes: int | None = None
     release_feeds_maxage_days: int | None = None
+    release_feeds_start_downloads: bool | None = None
     integrity_check_enabled: bool | None = None
     integrity_check_interval_hours: int | None = None
     auto_pick_confidence_threshold: float | None = None

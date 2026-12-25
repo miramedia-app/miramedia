@@ -7,6 +7,7 @@ from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx2
 import pytest
 import requests
 from requests.adapters import HTTPAdapter
@@ -17,6 +18,8 @@ from miramedia.feeds.envelope import FeedTorznabParser
 from miramedia.feeds.poller import FeedPoller, FeedPollResult
 from miramedia.feeds.redact import redact_download_url, redact_provider_guid
 from miramedia.indexers.models import IndexerSite
+from miramedia.indexers.schemas import IndexerSiteRead
+from miramedia.indexers.sites.eztv import EztvSite
 
 _TORZNAB_FEED_XML = """\
 <?xml version="1.0" encoding="UTF-8"?>
@@ -353,3 +356,83 @@ def test_prowlarr_indexer_list_does_not_send_key_to_another_origin(
 
     feed_server.answers = {_PROWLARR_LIST_URL: (200, {}, listing)}
     assert poller.prowlarr_feed_indexer_ids() == [(7, "idx")]
+
+
+def test_values_that_do_not_fit_their_columns_do_not_fail_the_page():
+    def item(guid: str, size: int, info_hash: str, tmdb_id: str) -> str:
+        return f"""<item><title>Alpha 2020 1080p</title><guid>{guid}</guid>
+        <size>{size}</size><prowlarrindexer>{"i" * 300}</prowlarrindexer>
+        <enclosure url="https://t.example/a" type="application/x-bittorrent"/>
+        <torznab:attr name="infohash" value="{info_hash}"/>
+        <torznab:attr name="tmdbid" value="{tmdb_id}"/></item>"""
+
+    xml = (
+        '<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>'
+        + item("g1", 1, "a" * 65, "9" * 33)
+        + item("g2", 2**63, "b" * 40, "1")
+        + "</channel></rss>"
+    )
+
+    (envelope,) = FeedTorznabParser().process_feed_search_result(xml)
+
+    assert envelope.provider_guid == "g1"
+    assert envelope.info_hash is None
+    assert envelope.tmdb_id is None
+    assert len(envelope.result.indexer or "") == 128
+
+
+def test_a_long_guid_becomes_a_stable_fingerprint():
+    guid = "g" * 513
+    assert redact_provider_guid(guid) == redact_provider_guid(guid)
+    assert redact_provider_guid(guid) != redact_provider_guid(guid + "h")
+    assert len(redact_provider_guid(guid)) <= 512
+    assert redact_provider_guid("g" * 512) == "g" * 512
+
+
+def test_a_built_in_site_becomes_a_page_of_the_feed(monkeypatch: pytest.MonkeyPatch):
+    info_hash = "0123456789abcdef0123456789abcdef01234567"
+    now = datetime.now(UTC)
+    row = {
+        "id": uuid4(),
+        "name": "eztv",
+        "site_type": "native",
+        "url": "https://eztv.example",
+        "supports_tv": True,
+        "supports_movies": False,
+        "categories_tv": "",
+        "categories_movies": "",
+        "cloudflare_protected": False,
+        "enabled": True,
+        "is_preloaded": True,
+        "created_at": now,
+        "updated_at": now,
+    }
+    site = IndexerSiteRead(**row)
+    payload = {
+        "torrents": [
+            {
+                "filename": "Alpha.S01E02.1080p.mkv",
+                "hash": info_hash,
+                "size_bytes": "5",
+                "date_released_unix": int(now.timestamp()) - 2 * 86_400,
+            }
+        ]
+    }
+    monkeypatch.setattr(EztvSite, "_fetch_json", lambda *_a, **_k: payload)
+
+    (envelope,) = FeedPoller().poll_native_site(site).envelopes
+
+    assert envelope.result.title == "Alpha.S01E02.1080p.mkv"
+    assert envelope.info_hash == info_hash
+    assert envelope.provider_guid is None
+    assert envelope.pub_date is not None
+    assert (now - envelope.pub_date).days in (1, 2)
+
+    def _down(*_a: object, **_k: object) -> dict:
+        msg = "https://eztv.example is down"
+        raise httpx2.ConnectError(msg)
+
+    monkeypatch.setattr(EztvSite, "_fetch_json", _down)
+    assert FeedPoller().poll_native_site(site) == FeedPollResult(
+        envelopes=[], http_error="ConnectError"
+    )

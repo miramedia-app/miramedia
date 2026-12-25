@@ -850,16 +850,9 @@ class ShowService(MediaService[Show, ShowId]):
         :param season_number: The number of the season.
         :param show_id: The ID of the show.
         :param search_query_override: Optional override for the search query.
-        :param observer: Evaluator trace for the plain search. A custom
-            query or a special (season 0) with an observer is rejected.
+        :param observer: Evaluator trace.
         :return: A list of indexer query results.
         """
-        if observer is not None and (
-            search_query_override is not None or season_number == 0
-        ):
-            msg = "An observer explains only the plain season or episode search"
-            raise ValueError(msg)
-
         from miramedia.database import release_session_before_external_io
 
         show = await self.show_repository.get_show_by_id(show_id=show_id)
@@ -877,6 +870,7 @@ class ShowService(MediaService[Show, ShowId]):
                 quality_allowed=quality_allowed,
                 codec_allowed=codec_allowed,
                 query_override=search_query_override,
+                observer=observer,
             )
 
         # Release the session BEFORE the slow indexer fan-out so the
@@ -918,15 +912,9 @@ class ShowService(MediaService[Show, ShowId]):
         :param episode_number: The number of the episode.
         :param show_id: The ID of the show.
         :param search_query_override: Optional override for the search query.
-        :param observer: Evaluator trace for the plain search. A custom
-            query or a special (season 0) with an observer is rejected.
+        :param observer: Evaluator trace.
         :return: A list of indexer query results.
         """
-        if observer is not None and (
-            search_query_override is not None or season_number == 0
-        ):
-            msg = "An observer explains only the plain season or episode search"
-            raise ValueError(msg)
         from miramedia.database import release_session_before_external_io
 
         show = await self.show_repository.get_show_by_id(show_id=show_id)
@@ -944,6 +932,7 @@ class ShowService(MediaService[Show, ShowId]):
                 quality_allowed=quality_allowed,
                 codec_allowed=codec_allowed,
                 query_override=search_query_override,
+                observer=observer,
             )
 
         # Specials (Season 0) are rarely named "S00E00" by release groups — they
@@ -951,7 +940,7 @@ class ShowService(MediaService[Show, ShowId]):
         # results on title overlap rather than the S/E parse.
         if season_number == 0:
             return await self._search_special_episode(
-                show=show, episode_number=episode_number
+                show=show, episode_number=episode_number, observer=observer
             )
 
         # Release session before slow indexer fan-out. See companion
@@ -977,7 +966,11 @@ class ShowService(MediaService[Show, ShowId]):
         )
 
     async def _search_special_episode(
-        self, show: Show, episode_number: int
+        self,
+        show: Show,
+        episode_number: int,
+        *,
+        observer: ScoringDecisionObserver | None = None,
     ) -> list[IndexerQueryResult]:
         """Search indexers for a Season 0 special by its episode title.
 
@@ -1029,6 +1022,7 @@ class ShowService(MediaService[Show, ShowId]):
             media=show,
             quality_allowed=quality_allowed,
             codec_allowed=codec_allowed,
+            observer=observer,
         )
 
     async def get_all_shows(self) -> list[Show]:

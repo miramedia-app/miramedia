@@ -12,6 +12,5 @@ export const OutsideScopeLabelRelation = {
   before_evaluator: 'before_evaluator',
   side_effect: 'side_effect',
   not_on_this_path: 'not_on_this_path',
-  rejected: 'rejected',
   separate_tool: 'separate_tool',
 } as const;

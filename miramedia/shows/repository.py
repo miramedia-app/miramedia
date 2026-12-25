@@ -1832,7 +1832,9 @@ class ShowRepository:
             db_show.metadata_failure_backoff_until = backoff_until
             await self.db.flush()
 
-    async def set_auto_download_backoff(self, show_id: ShowId, until: datetime) -> None:
+    async def set_auto_download_backoff(
+        self, show_id: ShowId, until: datetime | None
+    ) -> None:
         db_show = await self.db.get(Show, show_id)
         if db_show:
             db_show.auto_download_backoff_until = until

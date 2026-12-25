@@ -201,9 +201,10 @@ The keys `preferred_quality`, `preferred_codec`, `accepted_qualities`, and `acce
 | `log_retention_days` | integer | `30` | The nightly task deletes activity log rows that are older than this. `0` or less stops the deletion. | [system](domains/system.md) |
 | `indexer_query_result_retention_days` | integer | `7` | The nightly task deletes cached search rows that are older than this. `0` or less stops the deletion. | [indexers](domains/indexers.md) |
 | `import_sweep_interval_minutes` | integer | `5` | Schedule interval of the two import sweep tasks. The minimum is 1. | [background jobs](background-jobs.md) |
-| `release_feeds_enabled` | boolean | `false` | Turns on the observe-only release feed poll. | [feeds](domains/feeds.md) |
+| `release_feeds_enabled` | boolean | `false` | Turns on the release feeds. | [feeds](domains/feeds.md) |
+| `release_feeds_start_downloads` | boolean | `false` | A match of a feed starts the automatic search of the title. | [feeds](domains/feeds.md) |
 | `release_feeds_poll_interval_minutes` | integer | `15` | Schedule interval of the release feed poll. The minimum is 1. | [feeds](domains/feeds.md) |
-| `release_feeds_maxage_days` | integer | `2` | Drops dated feed items that are older than this. | [feeds](domains/feeds.md) |
+| `release_feeds_maxage_days` | integer | `2` | Drops dated feed items that are older than this. The minimum is 1. | [feeds](domains/feeds.md) |
 | `integrity_check_enabled` | boolean | `false` | Turns on the stored SHA1 values and the periodic audit of imported files. | [downloads](domains/downloads.md) |
 | `integrity_check_interval_hours` | integer | `168` | Schedule interval of the integrity audit. | [background jobs](background-jobs.md) |
 | `auto_pick_confidence_threshold` | float | `0.8` | Confidence at which the Imports page shows "Pick" as the primary action. Below it, the scan can also search providers. | [imports](domains/imports.md) |
@@ -1225,7 +1226,6 @@ These editable keys have no control on the page. Use the API, the file, or the e
 - `auth.allow_registration`, `auth.cookie_secure`
 - `misc.trusted_proxy_hosts`, `misc.metrics_public`, `misc.csp_enabled`, `misc.csp_enforce`
 - `misc.quality_upgrades`, `misc.upgrade_until_quality`
-- `misc.release_feeds_enabled`, `misc.release_feeds_poll_interval_minutes`, `misc.release_feeds_maxage_days`
 - `torrents.sabnzbd.verify_tls`, `torrents.native.listen_port_start`
 - `indexers.jackett.indexers`
 - `metadata.failure_backoff_hours`
@@ -1269,13 +1269,12 @@ See [security](security.md).
 ## Known gaps
 
 - The schema response has a description for few keys only. The settings page shows the text next to the field.
-- These keys have no field on the settings page. Change them in the file: `misc.trusted_proxy_hosts`, `misc.metrics_public`, `misc.csp_enforce`, the keys `misc.release_feeds_*`, `auth.cookie_secure`, `updates.request_timeout_seconds`, `metadata.failure_backoff_hours`, `indexers.jackett.indexers`, `viewing_sync.retention_min_rows`, and `viewing_sync.jellyfin.timeout_seconds`.
+- These keys have no field on the settings page. Change them in the file: `misc.trusted_proxy_hosts`, `misc.metrics_public`, `misc.csp_enforce`, `auth.cookie_secure`, `updates.request_timeout_seconds`, `metadata.failure_backoff_hours`, `indexers.jackett.indexers`, `viewing_sync.retention_min_rows`, and `viewing_sync.jellyfin.timeout_seconds`.
 
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-CFG-03 | Add controls and a list view for release feeds. | Planned | Plan 471 (local plan) |
 | FUT-CFG-11 | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | Plan 366 (local plan) |
 
 ### Open questions
