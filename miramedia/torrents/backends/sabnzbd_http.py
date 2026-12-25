@@ -72,7 +72,8 @@ class SabnzbdHttpClient:
             **params,
         }
         query = {k: v for k, v in query.items() if v is not None}
-        response = self._http.get(self._api_url, params=query)
+        # A form keeps the key and the release address out of the logs of a proxy.
+        response = self._http.post(self._api_url, data=query)
         if response.is_redirect:
             message = (
                 f"SABnzbd API returned a redirect ({response.status_code}) "

@@ -62,7 +62,7 @@ The 228 items form 14 themes. Each item belongs to exactly one theme. The order 
 
 | ID | Theme | Outcome | Member items | Dependencies | Owner decisions |
 |---|---|---|---|---|---|
-| FUT-ROAD-01 | Safe defaults, access, and secrets | An install has strict defaults, narrow access, and one rule for each stored secret. | [FUT-SEC-05](security.md#future-direction), [FUT-SEC-11](security.md#future-direction), [FUT-SEC-13](security.md#future-direction), [FUT-SEC-19](security.md#future-direction), [FUT-AUTH-06](domains/auth.md#future-direction), [FUT-AUTH-07](domains/auth.md#future-direction), [FUT-AUTH-09](domains/auth.md#future-direction), [FUT-CFG-07](configuration.md#future-direction), [FUT-CFG-08](configuration.md#future-direction), [FUT-DL-13](domains/downloads.md#future-direction), [FUT-DATA-09](data-model.md#future-direction) | None on other themes. | D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-18, D-19 |
+| FUT-ROAD-01 | Safe defaults, access, and secrets | An install has strict defaults, narrow access, and one rule for each stored secret. | [FUT-SEC-11](security.md#future-direction), [FUT-SEC-13](security.md#future-direction), [FUT-AUTH-06](domains/auth.md#future-direction), [FUT-AUTH-07](domains/auth.md#future-direction), [FUT-AUTH-09](domains/auth.md#future-direction), [FUT-CFG-08](configuration.md#future-direction), [FUT-DATA-09](data-model.md#future-direction) | None on other themes. | D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-18, D-19 |
 | FUT-ROAD-02 | API tokens and outside clients | A script or another program can do each task that its token scope names, and nothing else. | [FUT-API-01](api.md#future-direction), [FUT-API-02](api.md#future-direction), [FUT-API-04](api.md#future-direction), [FUT-AUTH-01](domains/auth.md#future-direction), [FUT-AUTH-02](domains/auth.md#future-direction), [FUT-AUTH-03](domains/auth.md#future-direction), [FUT-CFG-09](configuration.md#future-direction), [FUT-LIB-12](domains/library.md#future-direction), [FUT-PLAY-05](domains/streaming-and-playback.md#future-direction), [FUT-PROD-09](product.md#future-direction), [FUT-SEC-09](security.md#future-direction), [FUT-SEC-17](security.md#future-direction), [FUT-SUB-02](domains/subtitles.md#future-direction), [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction), [FUT-SYS-06](domains/system.md#future-direction) | None on other themes. | D-20, D-21, D-22 |
 | FUT-ROAD-03 | Safe jobs and imports across processes | A crash, a restart, or a second process never leaves an import, a scan, or a schedule in a wrong state. | [FUT-IMP-01](domains/imports.md#future-direction), [FUT-IMP-02](domains/imports.md#future-direction), [FUT-IMP-07](domains/imports.md#future-direction), [FUT-JOB-01](background-jobs.md#future-direction), [FUT-JOB-02](background-jobs.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction), [FUT-JOB-05](background-jobs.md#future-direction), [FUT-JOB-06](background-jobs.md#future-direction), [FUT-JOB-07](background-jobs.md#future-direction), [FUT-DATA-06](data-model.md#future-direction), [FUT-DATA-10](data-model.md#future-direction), [FUT-ARCH-08](architecture.md#future-direction), [FUT-ENC-04](domains/encode.md#future-direction), [FUT-PRUNE-02](domains/prune.md#future-direction) | None on other themes. | D-46, D-48, D-49, D-50, D-56, D-57 |
 | FUT-ROAD-04 | Clear and recoverable downloads | The user always knows why a download was refused, stopped, or lost, and can recover it. | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-DL-07](domains/downloads.md#future-direction), [FUT-DL-08](domains/downloads.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-11](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-DL-15](domains/downloads.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-FE-11](frontend.md#future-direction), [FUT-FE-18](frontend.md#future-direction), [FUT-SEC-16](security.md#future-direction), [FUT-PROD-11](product.md#future-direction) | None on other themes. | D-44, D-45, D-46, D-47 |
@@ -89,8 +89,8 @@ Theme FUT-ROAD-01. Owner decisions: D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-
 
 - The content security policy blocks by default. A later step uses hashes that match the static export and adds a report endpoint.
 - The code and the Docker example each set their own range of trusted proxies.
-- Connection tests and the webhook client share one set of address rules. Known self-hosted services can use LAN addresses ([FUT-SEC-05](security.md#future-direction)).
-- One rule covers connection targets and stored credentials in all integrations ([FUT-SEC-19](security.md#future-direction)).
+- Connection tests and the webhook client share one set of address rules. Known self-hosted services can use LAN addresses.
+- One rule covers connection targets and stored credentials in all integrations.
 - Logs identify users by user ID, and one redaction rule covers all log sources.
 - The docs site keeps the public copy of the API schema.
 
@@ -98,7 +98,6 @@ Theme FUT-ROAD-01. Owner decisions: D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-
 
 **Dependency order.**
 
-- [FUT-SEC-05](security.md#future-direction) needs the list of services that can use private addresses (D-17).
 
 **Risks.**
 
@@ -540,7 +539,6 @@ Each row needs an answer from the owner. The register makes no choice. The first
 | D-14 | Can a user link a provider identity to an existing account? | No page links a provider identity to an existing account. | A: add an account page. B: keep one account for each path. | A: new work that no future item contains today. | [auth](domains/auth.md) |
 | D-15 | Does the product get a second login factor and a session list? | Both are recorded ideas without a design. An earlier plan dropped the session list. | A: design both. B: rely on the identity provider for the second factor. | A: [FUT-SEC-13](security.md#future-direction). B: the item closes. | [auth](domains/auth.md), [security](security.md) |
 | D-16 | Which protection rules apply to stored values? | The security spec needs one recorded rule. | A: record the present rules. B: define new rules. | B: new work that no future item contains today. | [security](security.md), [auth](domains/auth.md) |
-| D-17 | Which services need private address access in the address rules for connection tests? | Self-hosted services run on the LAN, so the address rules need a list. | A: a fixed list of known services. B: an explicit switch for each integration. | Both: [FUT-SEC-05](security.md#future-direction) and [FUT-CFG-07](configuration.md#future-direction). | [security](security.md), [configuration](configuration.md) |
 | D-18 | Which container profile does the Synology compose file use? | The profile needs a test on a NAS. | A: test the default profile and use it. B: keep the present profile and state the reason. | A: one profile for all compose files. | [security](security.md), [architecture](architecture.md) |
 | D-20 | Which scopes do streams, indexer search, and the title override need? | A stream scope needs a security review. Search uses the scope `downloads:write` today. The title override needs a rule for tokens. | For streams. A: session only. B: a read scope after the review. For search. A: keep one scope. B: a separate scope. For the override. A: no tokens. B: tokens of superusers. | The search choice unblocks a part of [FUT-API-01](api.md#future-direction). The override choice unblocks [FUT-DL-07](domains/downloads.md#future-direction). The stream choice has no future item today. | [auth](domains/auth.md), [api](api.md), [streaming-and-playback](domains/streaming-and-playback.md), [downloads](domains/downloads.md) |
 | D-21 | Is `/api/v1` a stable contract for scripts, and which list shape is standard? | Token clients need stable routes. Lists use an array with a header or an object with `items`. | For the contract. A: stable for scripts. B: only for the web app of the same version. For lists. A: array with a header. B: object with `items`. | The contract choice sets the support promise of [FUT-API-02](api.md#future-direction). The list choice sets the shape of new lists. | [api](api.md) |
@@ -720,7 +718,6 @@ Hardening work, defects with a data-loss impact, and the unfinished changes of t
 
 | Work | Items |
 |---|---|
-| Safe defaults, access, and secrets | [FUT-SEC-19](security.md#future-direction), [FUT-DL-13](domains/downloads.md#future-direction), [FUT-SEC-05](security.md#future-direction), [FUT-CFG-07](configuration.md#future-direction) |
 | Reliable imports and downloads | [FUT-IMP-01](domains/imports.md#future-direction), [FUT-IMP-02](domains/imports.md#future-direction), [FUT-JOB-01](background-jobs.md#future-direction), [FUT-DATA-06](data-model.md#future-direction), [FUT-ARCH-08](architecture.md#future-direction) |
 | Prevent repeated encodes and lost settings | [FUT-ENC-05](domains/encode.md#future-direction) |
 
@@ -878,7 +875,6 @@ Spec: [configuration](configuration.md#future-direction). Items: 13.
 | [FUT-CFG-02](configuration.md#future-direction) | Add controls to the settings page for movie quality upgrades. | Planned | FUT-ROAD-05 |
 | [FUT-CFG-03](configuration.md#future-direction) | Add controls and a list view for release feeds. | Planned | FUT-ROAD-06 |
 | [FUT-CFG-04](configuration.md#future-direction) | Add a settings form and a read-only list for viewing sync, including the user map. | Planned | FUT-ROAD-07 |
-| [FUT-CFG-07](configuration.md#future-direction) | Apply the address rules of webhooks to integration tests. Permit LAN addresses for the known self-hosted services. | Candidate | FUT-ROAD-01 |
 | [FUT-CFG-08](configuration.md#future-direction) | Add a switch for open registration to the settings page. | Candidate | FUT-ROAD-01 |
 | [FUT-CFG-09](configuration.md#future-direction) | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | FUT-ROAD-02 |
 | [FUT-CFG-10](configuration.md#future-direction) | Add a configuration section for an outbound webhook provider, with a masked secret. | Planned | FUT-ROAD-09 |
@@ -892,7 +888,6 @@ Spec: [security](security.md#future-direction). Items: 20.
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-SEC-01](security.md#future-direction) | Give each notification an audience and a state for each user. | Candidate | FUT-ROAD-09 |
-| [FUT-SEC-05](security.md#future-direction) | Apply address rules to the Settings test buttons, and allow LAN addresses for known self-hosted services. | Candidate | FUT-ROAD-01 |
 | [FUT-SEC-09](security.md#future-direction) | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | FUT-ROAD-02 |
 | [FUT-SEC-10](security.md#future-direction) | Improve the session cache. | Candidate | FUT-ROAD-14 |
 | [FUT-SEC-11](security.md#future-direction) | Add a registration switch to the Settings page. | Candidate | FUT-ROAD-01 |
@@ -903,7 +898,6 @@ Spec: [security](security.md#future-direction). Items: 20.
 | [FUT-SEC-16](security.md#future-direction) | Let a superuser approve one release that the executable title check rejects. | Candidate | FUT-ROAD-04 |
 | [FUT-SEC-17](security.md#future-direction) | Let other clients use the Bazarr shim with a scoped token. | Candidate | FUT-ROAD-02 |
 | [FUT-SEC-18](security.md#future-direction) | Define a tag policy for the images in the compose files. | Candidate | FUT-ROAD-14 |
-| [FUT-SEC-19](security.md#future-direction) | Use one rule for connection targets and stored credentials in all integrations. | Proposal | FUT-ROAD-01 |
 
 ### frontend.md
 
@@ -1016,7 +1010,6 @@ Spec: [downloads](domains/downloads.md#future-direction). Items: 15.
 | [FUT-DL-10](domains/downloads.md#future-direction) | Search, sort, and a status filter in the list API, with a matching total. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-11](domains/downloads.md#future-direction) | A message in the dashboard when screening removes a download. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-12](domains/downloads.md#future-direction) | File selection in the client. The client downloads only the necessary files of a release. | Candidate | FUT-ROAD-04 |
-| [FUT-DL-13](domains/downloads.md#future-direction) | A request header for the SABnzbd key. This needs SABnzbd 3 or later. | Candidate | FUT-ROAD-01 |
 | [FUT-DL-14](domains/downloads.md#future-direction) | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-15](domains/downloads.md#future-direction) | Move the change to `finished` into one service function. | Proposal | FUT-ROAD-04 |
 

@@ -15,6 +15,7 @@ from miramedia.torrents.backends.sabnzbd import SabnzbdDownloadClient
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdApiError, SabnzbdHttpClient
 from miramedia.torrents.router import delete_torrent
 from miramedia.torrents.schemas import Quality, Torrent, TorrentStatus
+from tests.fakes.sabnzbd import form
 
 NZO_ID = "SABnzbd_nzo_x"
 API_URL = "http://localhost:8080/api"
@@ -58,7 +59,7 @@ def test_queue_hit_downloading() -> None:
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal history_called
-        mode = request.url.params["mode"]
+        mode = form(request)["mode"]
         if mode == "queue":
             return _json_response(
                 {
@@ -95,7 +96,7 @@ def test_queue_hit_downloading() -> None:
 
 def test_queue_hit_extracting() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        mode = request.url.params["mode"]
+        mode = form(request)["mode"]
         if mode == "queue":
             return _json_response(
                 {
@@ -123,11 +124,11 @@ def test_queue_hit_extracting() -> None:
 
 def test_queue_miss_history_completed() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        mode = request.url.params["mode"]
+        mode = form(request)["mode"]
         if mode == "queue":
             return _json_response({"queue": {"status": "Idle", "slots": []}})
         if mode == "history":
-            assert request.url.params["nzo_ids"] == NZO_ID
+            assert form(request)["nzo_ids"] == NZO_ID
             return _json_response(
                 {"history": {"slots": [{"nzo_id": NZO_ID, "status": "Completed"}]}}
             )
@@ -147,7 +148,7 @@ def test_queue_miss_history_completed() -> None:
 
 def test_queue_miss_history_failed() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        mode = request.url.params["mode"]
+        mode = form(request)["mode"]
         if mode == "queue":
             return _json_response({"queue": {"status": "Idle", "slots": []}})
         if mode == "history":
@@ -165,7 +166,7 @@ def test_queue_miss_history_failed() -> None:
 
 def test_both_miss_returns_unknown() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        mode = request.url.params["mode"]
+        mode = form(request)["mode"]
         if mode == "queue":
             return _json_response({"queue": {"status": "Idle", "slots": []}})
         if mode == "history":
@@ -183,7 +184,7 @@ def test_history_error_returns_unknown() -> None:
     connect_error = "connection refused"
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        mode = request.url.params["mode"]
+        mode = form(request)["mode"]
         if mode == "queue":
             return _json_response({"queue": {"status": "Idle", "slots": []}})
         if mode == "history":
@@ -212,7 +213,7 @@ class _FakeSabnzbd:
         self.added_names: list[str] = []
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
-        params = request.url.params
+        params = form(request)
         mode = params["mode"]
         if mode == "addurl":
             self.added_names.append(params["nzbname"])

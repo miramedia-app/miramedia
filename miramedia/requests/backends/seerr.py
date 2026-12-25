@@ -12,11 +12,17 @@ of the client should ``await client.aclose()`` (or use ``async with``).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import Self
 
 import httpx2
+
+from miramedia.notifications.destination_policy import (
+    UnsafeTargetError,
+    check_integration_target,
+)
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +79,7 @@ class SeerrClient:
         if not base:
             msg = "Seerr url is not configured"
             raise SeerrError(msg)
+        self._base = base
         self._client = httpx2.AsyncClient(
             base_url=f"{base}/api/v1",
             headers={"X-Api-Key": api_key, "Accept": "application/json"},
@@ -90,12 +97,21 @@ class SeerrClient:
 
     # ---- low level -----------------------------------------------------
 
+    async def _check_target(self) -> None:
+        try:
+            await asyncio.to_thread(check_integration_target, self._base)
+        except UnsafeTargetError as error:
+            # The callers keep the local change after a connection error.
+            raise httpx2.ConnectError(str(error)) from error
+
     async def _get(self, path: str, **params: object) -> dict:
+        await self._check_target()
         r = await self._client.get(path, params=params or None)
         r.raise_for_status()
         return r.json()
 
     async def _post(self, path: str, json: dict | None = None) -> dict:
+        await self._check_target()
         r = await self._client.post(path, json=json)
         r.raise_for_status()
         return r.json() if r.content else {}

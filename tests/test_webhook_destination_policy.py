@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import socket
+from collections.abc import Callable
 
 import pytest
 
 from miramedia.notifications.destination_policy import (
     DestinationDenyReason,
+    UnsafeTargetError,
+    check_integration_target,
     max_webhook_redirects,
     validate_redirect_chain,
     validate_resolved_address,
@@ -237,3 +240,49 @@ def test_internal_ipv6_address_needs_the_opt_in(
     default = validate_resolved_address(ip, allow_private_network=False)
     opt_in = validate_resolved_address(ip, allow_private_network=True)
     assert (default.allowed, opt_in.allowed) == (default_ok, opt_in_ok)
+
+
+def _answers(*addresses: str) -> Callable[..., list]:
+    return lambda *_args, **_kwargs: [(0, 0, 0, "", (a, 0)) for a in addresses]
+
+
+@pytest.mark.parametrize(
+    ("target", "addresses"),
+    [
+        ("http://seerr:5055", ["172.18.0.4"]),
+        ("http://user:secret@ntfy.lan/topic", ["192.168.1.5"]),
+        ("mail.example.com", ["93.184.215.14"]),
+        ("localhost", ["127.0.0.1", "::1"]),
+        # A local name can have a link-local IPv6 address next to a usable one.
+        ("http://nas.local", ["fe80::1", "192.168.1.5"]),
+    ],
+)
+def test_integration_target_permits_local_services(
+    target: str, addresses: list[str]
+) -> None:
+    check_integration_target(target, resolver=_answers(*addresses))
+
+
+@pytest.mark.parametrize(
+    ("target", "addresses"),
+    [
+        ("http://metadata", ["169.254.169.254"]),
+        ("http://metadata", ["::ffff:169.254.169.254"]),
+        ("mail.example.com", ["224.0.0.1"]),
+        ("http://any", ["::"]),
+        ("file:///etc/passwd", []),
+        ("gopher://seerr", ["192.168.1.5"]),
+    ],
+)
+def test_integration_target_refuses_reserved_addresses(
+    target: str, addresses: list[str]
+) -> None:
+    with pytest.raises(UnsafeTargetError):
+        check_integration_target(target, resolver=_answers(*addresses))
+
+
+def test_integration_target_leaves_an_unknown_name_to_the_connection() -> None:
+    def _fail(*_args: object, **_kwargs: object) -> list:
+        raise OSError
+
+    check_integration_target("http://typo.example", resolver=_fail)

@@ -1,6 +1,7 @@
 import requests
 
 from miramedia.config import MiraMediaConfig
+from miramedia.notifications.destination_policy import check_integration_target
 from miramedia.notifications.schemas import MessageNotification
 from miramedia.notifications.service_providers.abstract_notification_service_provider import (
     AbstractNotificationServiceProvider,
@@ -17,6 +18,7 @@ class NtfyNotificationServiceProvider(AbstractNotificationServiceProvider):
         self.config = MiraMediaConfig().notifications.ntfy
 
     def send_notification(self, message: MessageNotification) -> bool:
+        check_integration_target(self.config.url or "")
         response = requests.post(
             url=self.config.url,
             data=message.message.encode(encoding="utf-8"),

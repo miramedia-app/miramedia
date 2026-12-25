@@ -21,6 +21,8 @@ from joserfc import jwt
 from joserfc.errors import JoseError
 from joserfc.jwk import KeySet
 
+from miramedia.notifications.destination_policy import check_integration_target
+
 # Asymmetric only: an HS* token would be signed with the client secret, and
 # "none" is not signed at all.
 ID_TOKEN_ALGORITHMS = (
@@ -87,6 +89,7 @@ def generate_nonce() -> str:
 
 
 async def _fetch_discovery(url: str) -> httpx2.Response:
+    await asyncio.to_thread(check_integration_target, url)
     async with (
         asyncio.timeout(_DISCOVERY_DEADLINE_SECONDS),
         httpx2.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client,

@@ -7,6 +7,8 @@ import requests
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import Timeout
 
+from miramedia.notifications.destination_policy import check_integration_target
+
 log = logging.getLogger(__name__)
 
 # Inbound webhook payload shapes verified against Bazarr master (2026-07):
@@ -46,6 +48,7 @@ class BazarrClient:
 
     def _get(self, path: str) -> dict | None:
         try:
+            check_integration_target(self.base_url)
             resp = self.session.get(
                 f"{self.base_url}/api{path}", timeout=30, allow_redirects=False
             )
@@ -60,6 +63,7 @@ class BazarrClient:
 
     def _post(self, path: str, json: dict | None = None) -> bool:
         try:
+            check_integration_target(self.base_url)
             resp = self.session.post(
                 f"{self.base_url}/api{path}",
                 json=json or {},

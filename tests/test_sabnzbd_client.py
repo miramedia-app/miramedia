@@ -9,6 +9,7 @@ import httpx2
 import pytest
 
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdApiError, SabnzbdHttpClient
+from tests.fakes.sabnzbd import form
 
 API_URL = "http://localhost:8080/api"
 TEST_API_KEY = "test-api-key"
@@ -32,9 +33,9 @@ def _make_client(handler: httpx2.MockTransport) -> SabnzbdHttpClient:
 
 def test_version_success() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.params["mode"] == "version"
-        assert request.url.params["apikey"] == TEST_API_KEY
-        assert request.url.params["output"] == "json"
+        assert form(request)["mode"] == "version"
+        assert form(request)["apikey"] == TEST_API_KEY
+        assert form(request)["output"] == "json"
         return _json_response({"version": "4.2.2"})
 
     client = _make_client(httpx2.MockTransport(handler))
@@ -43,9 +44,9 @@ def test_version_success() -> None:
 
 def test_add_uri_success() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.params["mode"] == "addurl"
-        assert request.url.params["name"] == "https://example.test/nzb"
-        assert request.url.params["nzbname"] == "Example.Release"
+        assert form(request)["mode"] == "addurl"
+        assert form(request)["name"] == "https://example.test/nzb"
+        assert form(request)["nzbname"] == "Example.Release"
         return _json_response({"status": True, "nzo_ids": ["SABnzbd_nzo_test"]})
 
     client = _make_client(httpx2.MockTransport(handler))
@@ -56,9 +57,9 @@ def test_add_uri_success() -> None:
 
 def test_get_downloads_list_params_joined() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.params["mode"] == "queue"
-        assert request.url.params["nzo_ids"] == "a,b"
-        assert request.url.params["status"] == "Paused,Queued"
+        assert form(request)["mode"] == "queue"
+        assert form(request)["nzo_ids"] == "a,b"
+        assert form(request)["status"] == "Paused,Queued"
         return _json_response({"queue": {"status": "Downloading", "slots": []}})
 
     client = _make_client(httpx2.MockTransport(handler))
@@ -67,8 +68,8 @@ def test_get_downloads_list_params_joined() -> None:
 
 def test_history_list_params_joined() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.params["mode"] == "history"
-        assert request.url.params["nzo_ids"] == "a,b"
+        assert form(request)["mode"] == "history"
+        assert form(request)["nzo_ids"] == "a,b"
         return _json_response(
             {
                 "history": {
@@ -94,7 +95,7 @@ def test_history_list_params_joined() -> None:
 
 def test_get_downloads_omits_none_params() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        params = request.url.params
+        params = form(request)
         assert params["mode"] == "queue"
         assert params["nzo_ids"] == "x"
         assert "start" not in params

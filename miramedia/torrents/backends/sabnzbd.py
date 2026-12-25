@@ -3,6 +3,7 @@ from typing import Any
 
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.notifications.destination_policy import check_integration_target
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
 )
@@ -35,6 +36,7 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
 
     def __init__(self) -> None:
         self.config = MiraMediaConfig().torrents.sabnzbd
+        check_integration_target(self.config.host)
         self.client = SabnzbdHttpClient(
             host=self.config.host,
             port=self.config.port,

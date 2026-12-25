@@ -68,6 +68,14 @@ def _err(message: str, started: float | None = None) -> IntegrationTestResult:
     )
 
 
+def integration_target(config: BaseModel) -> str:
+    """The address that a test connects to, or "" for a fixed public service."""
+    for name in ("url", "configuration_endpoint", "host", "smtp_host"):
+        if value := getattr(config, name, None):
+            return str(value)
+    return ""
+
+
 def _format_config_errors(exc: ValidationError) -> str:
     parts: list[str] = []
     for err in exc.errors():

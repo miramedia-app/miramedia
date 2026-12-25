@@ -237,6 +237,7 @@ The client is in `miramedia/torrents/backends/sabnzbd.py`. The HTTP layer is in 
 | REQ-DL-042 | The client must use a connect timeout of 30 seconds, and read and write timeouts of 60 seconds. It must repeat a failed connection once. It must not repeat a request that fails after the connection. |
 | REQ-DL-043 | The client must refuse HTTP redirects, because the API key is in the request. |
 | REQ-DL-044 | The client must not put the request URL in an error. It must cut an error text from SABnzbd at 200 characters. |
+| REQ-DL-190 | The client must send each request as a form in a `POST`, so that the API key and the release address are not in the URL. SABnzbd has no request header for the key. |
 | REQ-DL-045 | The client must raise `RuntimeError` when SABnzbd accepts a URL but returns no job ID. |
 | REQ-DL-046 | The client must look for a job in the queue first, and then in the history. It must use only a row with the ID of the job. It must not show the status of another job. |
 | REQ-DL-047 | The client must map `Downloading`, `Queued`, `Paused`, `Extracting`, `Moving`, and `Running` to `downloading`, `Completed` to `finished`, `Failed` to `error`, and other values to `unknown`. |
@@ -792,7 +793,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-10 | Search, sort, and a status filter in the list API, with a matching total. The browser then does not load all rows. | Candidate | Plan 282 (local plan) |
 | FUT-DL-11 | A message in the dashboard when screening removes a download. The event `torrent.screened` exists already. | Candidate | Plan 537 (local plan) |
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
-| FUT-DL-13 | A request header for the SABnzbd key. This needs SABnzbd 3 or later. | Candidate | Plan 281 (local plan) |
 | FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |
 | FUT-DL-15 | Move the change to `finished` into one service function. | Proposal | The code of `miramedia/torrents/service.py` |
 

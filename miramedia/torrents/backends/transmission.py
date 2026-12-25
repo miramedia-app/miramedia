@@ -7,6 +7,7 @@ import transmission_rpc
 
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.notifications.destination_policy import check_integration_target
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
 )
@@ -41,6 +42,7 @@ class TransmissionDownloadClient(AbstractDownloadClient):
 
     def __init__(self) -> None:
         self.config = MiraMediaConfig().torrents.transmission
+        check_integration_target(self.config.host)
         self._client = transmission_rpc.Client(
             host=self.config.host,
             port=self.config.port,

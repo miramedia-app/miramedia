@@ -1317,7 +1317,6 @@ Conflicts between the docs and the code:
 | FUT-CFG-02 | Add controls to the settings page for movie quality upgrades. | Planned | Plan 469 (local plan) |
 | FUT-CFG-03 | Add controls and a list view for release feeds. | Planned | Plan 471 (local plan) |
 | FUT-CFG-04 | Add a settings form and a read-only list for viewing sync, including the user map. The section must become editable at run time. | Planned | Plan 472 (local plan) |
-| FUT-CFG-07 | Apply the address rules of webhooks to integration tests. Permit LAN addresses for the known self-hosted services. | Candidate | Plan 495 (local plan) |
 | FUT-CFG-08 | Add a switch for open registration to the settings page. | Candidate | Plan 515 (local plan) |
 | FUT-CFG-09 | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | Plan 516 (local plan) |
 | FUT-CFG-10 | Add a configuration section for an outbound webhook provider, with a masked secret. | Planned | Design 239 and Plan 360 (local plans) |

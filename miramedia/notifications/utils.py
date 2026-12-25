@@ -5,6 +5,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 from miramedia.config import MiraMediaConfig
+from miramedia.notifications.destination_policy import check_integration_target
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ def open_smtp(
 
     Without ``use_tls`` the connection is plain text.
     """
+    check_integration_target(host)
     if not use_tls:
         return smtplib.SMTP(host, port, timeout=timeout)
 

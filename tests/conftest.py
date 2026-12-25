@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import _socket
 import logging
+import re
+import socket
 from collections.abc import Callable, Generator
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -14,6 +18,22 @@ from tests.oauth_test_helpers import install_openid_client_factory
 @pytest.fixture(autouse=True)
 def _mock_oidc_openid_client_factory(monkeypatch: pytest.MonkeyPatch) -> None:
     install_openid_client_factory(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _no_name_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unit tests need no DNS server. A lookup of a ``.local`` name takes seconds."""
+    real = _socket.getaddrinfo
+
+    def _local_only(host: object, *args: Any, **kwargs: Any) -> list:
+        name = host.decode() if isinstance(host, bytes) else str(host or "")
+        if name in ("", "localhost") or re.fullmatch(
+            r"[\d.]+|[0-9a-fA-F:.%\w]*:.*", name
+        ):
+            return real(host, *args, **kwargs)
+        raise socket.gaierror(socket.EAI_NONAME, "no name lookups in unit tests")
+
+    monkeypatch.setattr(_socket, "getaddrinfo", _local_only)
 
 
 @pytest.fixture(autouse=True)
