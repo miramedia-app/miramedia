@@ -244,6 +244,13 @@ export const scenes = [
         .filter({ has: p.getByRole("heading", { name: "Preview", exact: true }) })
         .last(),
   }),
+  setting("replaced-files.png", "Libraries", "Replaced Files", 880, {
+    focus: (p) =>
+      p
+        .locator("section")
+        .filter({ has: p.getByRole("heading", { name: "Replaced Files", exact: true }) })
+        .last(),
+  }),
   setting("playback.png", "Playback", "Playback Settings", 615),
   setting("encode-profile.png", "Encodes", "Encode Settings", 950),
   setting("encode-preview.png", "Encodes", "Select two stored reports.", 1010, {

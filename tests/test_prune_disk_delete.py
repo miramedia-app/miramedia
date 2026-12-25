@@ -103,6 +103,7 @@ def test_native_prune_enumeration_failure_does_not_set_skipped(
     monkeypatch.setattr(Path, "iterdir", _iterdir)
 
     candidate = SimpleNamespace(
+        title="Film",
         kind="movie",
         media_id=media_id,
         file_ids=(file_id,),
@@ -179,6 +180,7 @@ def test_native_prune_propagates_strict_delete_failure_without_skipping(
     from miramedia.prune.config import PruneConfig
 
     candidate = SimpleNamespace(
+        title="Film",
         kind="movie",
         media_id=uuid4(),
         file_ids=(uuid4(),),

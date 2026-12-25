@@ -9014,6 +9014,96 @@
         }
       }
     },
+    "/api/v1/prune/replaced": {
+      "get": {
+        "tags": [
+          "prune"
+        ],
+        "summary": "List Replaced Files",
+        "description": "List the files that stay although a better file of the title exists.",
+        "operationId": "list_replaced_files_api_v1_prune_replaced_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReplacedFileRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Replaced Files Api V1 Prune Replaced Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/prune/replaced/delete": {
+      "post": {
+        "tags": [
+          "prune"
+        ],
+        "summary": "Delete Replaced Files",
+        "description": "Delete the selected replaced files, or move them to the recycle bin.",
+        "operationId": "delete_replaced_files_api_v1_prune_replaced_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteReplacedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteReplacedResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/prune/run": {
       "post": {
         "tags": [
@@ -15544,6 +15634,54 @@
           "imports_ambiguous"
         ],
         "title": "DashboardSummary"
+      },
+      "DeleteReplacedRequest": {
+        "properties": {
+          "file_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "File Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_ids"
+        ],
+        "title": "DeleteReplacedRequest"
+      },
+      "DeleteReplacedResult": {
+        "properties": {
+          "deleted_count": {
+            "type": "integer",
+            "title": "Deleted Count"
+          },
+          "freed_bytes": {
+            "type": "integer",
+            "title": "Freed Bytes"
+          },
+          "failed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted_count",
+          "freed_bytes",
+          "failed"
+        ],
+        "title": "DeleteReplacedResult"
       },
       "DiagnosticsDatabase": {
         "properties": {
@@ -23798,6 +23936,19 @@
             ],
             "title": "Recycle Days"
           },
+          "replaced_after_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced After Days"
+          },
           "keep_latest_episode": {
             "anyOf": [
               {
@@ -25138,6 +25289,62 @@
           "expires_at"
         ],
         "title": "RecycledTitle"
+      },
+      "ReplacedFileRead": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "title": "Kind"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Media Id"
+          },
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "File Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "kept": {
+            "type": "string",
+            "title": "Kept"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "replaced_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Replaced At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "media_id",
+          "file_id",
+          "title",
+          "file",
+          "kept",
+          "size_bytes",
+          "replaced_at"
+        ],
+        "title": "ReplacedFileRead",
+        "description": "A file that stays on the disk although a better file of the title exists."
       },
       "RequestSource": {
         "type": "string",

@@ -534,6 +534,16 @@ const data = {
     volumes: [],
   },
   "prune/runs": [],
+  "prune/replaced": [phantom, general].map((m, i) => ({
+    kind: "movie",
+    media_id: m.id,
+    file_id: id(1350 + i),
+    title: m.name + " (" + m.year + ")",
+    file: ["720p", "480p"][i],
+    kept: ["1080p", "1080p [h265]"][i],
+    size_bytes: [943718400, 524288000][i],
+    replaced_at: ago((i + 5) * 1440),
+  })),
   feeds: {
     enabled: true,
     start_downloads: false,

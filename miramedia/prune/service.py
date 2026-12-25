@@ -368,7 +368,8 @@ class PruneService:
             log.info("Restored %s to %s", entry.title, folder)
             db.add_all(file_rows)
             await db.flush()
-            await PruneRepository(db).set_skipped(entry, skipped=False)
+            if not entry.replaced:
+                await PruneRepository(db).set_skipped(entry, skipped=False)
 
         await mutate_media_files(db, found.kind, [found.media_id], restore)
         await self.delete_recycled(entry_id)

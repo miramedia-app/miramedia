@@ -1,10 +1,11 @@
 import asyncio
-from collections.abc import AsyncGenerator, Callable, Iterable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Callable, Collection, Iterable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import NoReturn
+from typing import Literal, NoReturn
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,15 +74,23 @@ RemoveFiles = Callable[[Path, Iterable[str]], None]
 
 
 @asynccontextmanager
-async def _file_remover(
-    db: AsyncSession, candidate: PruneCandidate, recycle_days: int
+async def file_remover(
+    db: AsyncSession,
+    *,
+    kind: Literal["movie", "episode"],
+    media_id: UUID,
+    title: str,
+    file_ids: Collection[UUID],
+    library_root: Path,
+    recycle_days: int,
+    replaced: bool = False,
 ) -> AsyncGenerator[RemoveFiles]:
     """Yield a function that deletes files, or moves them to the recycle bin."""
     if recycle_days <= 0:
         yield partial(delete_files_matching_stems, strict=True)
         return
-    model = MovieFile if candidate.kind == "movie" else EpisodeFile
-    found = await db.scalars(select(model).where(model.id.in_(candidate.file_ids)))
+    model = MovieFile if kind == "movie" else EpisodeFile
+    found = await db.scalars(select(model).where(model.id.in_(file_ids)))
     rows = [recycle.row_values(row) for row in found]
     entry_dir: Path | None = None
 
@@ -89,13 +98,14 @@ async def _file_remover(
         nonlocal entry_dir
         if entry_dir is None:
             _entry, entry_dir = recycle.create_entry(
-                Path(candidate.volume_path),
+                library_root,
                 directory,
-                kind=candidate.kind,
-                media_id=candidate.media_id,
-                title=candidate.title,
+                kind=kind,
+                media_id=media_id,
+                title=title,
                 rows=rows,
                 keep=timedelta(days=recycle_days),
+                replaced=replaced,
             )
         recycle.move_to_entry(directory, stems, entry_dir)
 
@@ -114,6 +124,19 @@ class NativePruneBackend(AbstractPruneBackend):
     @property
     def name(self) -> str:
         return "native"
+
+    def _remover(
+        self, db: AsyncSession, candidate: PruneCandidate
+    ) -> AbstractAsyncContextManager[RemoveFiles]:
+        return file_remover(
+            db,
+            kind=candidate.kind,
+            media_id=candidate.media_id,
+            title=candidate.title,
+            file_ids=candidate.file_ids,
+            library_root=Path(candidate.volume_path),
+            recycle_days=self.config.prune.recycle_days,
+        )
 
     async def apply(self, candidate: PruneCandidate) -> None:
         policy = self.config.prune
@@ -143,7 +166,7 @@ class NativePruneBackend(AbstractPruneBackend):
                     free_bytes,
                 )
                 movie = await service.get_movie_by_id(MovieId(current.media_id))
-                async with _file_remover(db, current, policy.recycle_days) as remove:
+                async with self._remover(db, current) as remove:
                     for file_id in current.file_ids:
                         await service.delete_movie_file(
                             movie, file_id, remove_files=remove
@@ -167,7 +190,7 @@ class NativePruneBackend(AbstractPruneBackend):
                     datetime.now(UTC),
                     free_bytes,
                 )
-                async with _file_remover(db, current, policy.recycle_days) as remove:
+                async with self._remover(db, current) as remove:
                     for file_id in current.file_ids:
                         await service.delete_episode_file(file_id, remove_files=remove)
                 await service.show_repository.update_episode_skipped(

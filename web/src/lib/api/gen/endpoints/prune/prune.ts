@@ -5,15 +5,38 @@
  * OpenAPI spec version: 1.2.0
  */
 import type {
+  DeleteReplacedRequest,
+  DeleteReplacedResult,
   ListPruneRunsParams,
   PreviewPruneParams,
   PrunePreview,
   PruneRunRead,
   QueuedResponse,
-  RecycledTitle
+  RecycledTitle,
+  ReplacedFileRead
 } from '../../models';
 
 import { apiFetch } from '../../../fetch';
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 export const getPreviewPruneUrl = (params?: PreviewPruneParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -142,6 +165,54 @@ export const deleteRecycledTitle = async (entryId: string, options?: Parameters<
     method: 'DELETE'
 
 
+  }
+);}
+
+
+export const getListReplacedFilesUrl = () => {
+
+
+
+
+  return `/api/v1/prune/replaced`
+}
+
+/**
+ * List the files that stay although a better file of the title exists.
+ * @summary List Replaced Files
+ */
+export const listReplacedFiles = async ( options?: Parameters<typeof apiFetch>[1]): Promise<ReplacedFileRead[]> => {
+
+  return apiFetch<ReplacedFileRead[]>(getListReplacedFilesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getDeleteReplacedFilesUrl = () => {
+
+
+
+
+  return `/api/v1/prune/replaced/delete`
+}
+
+/**
+ * Delete the selected replaced files, or move them to the recycle bin.
+ * @summary Delete Replaced Files
+ */
+export const deleteReplacedFiles = async (deleteReplacedRequest: DeleteReplacedRequest, options?: Parameters<typeof apiFetch>[1]): Promise<DeleteReplacedResult> => {
+
+  return apiFetch<DeleteReplacedResult>(getDeleteReplacedFilesUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(deleteReplacedRequest)
   }
 );}
 

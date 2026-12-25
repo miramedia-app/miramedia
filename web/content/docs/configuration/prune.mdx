@@ -105,6 +105,31 @@ a run with `space_enabled` deletes the oldest files in the recycle bin first.
 Then it selects more titles only when the disk is still below the minimum. A
 daily job deletes the titles whose time ended, also when prune is off.
 
+## Replaced files
+
+A [quality upgrade](/docs/configuration/quality-upgrades) keeps the old file, so
+a title can have two files. The **Replaced Files** section lists each file that
+has a better copy on the disk, with its size. A better copy has a higher
+resolution, or a better codec or HDR when `misc.quality_upgrades_codec_hdr` is on.
+
+![Replaced Files list with two old copies and their better files](../../screenshots/replaced-files.png)
+
+- **Delete** deletes one old file, and the button above the list deletes all of
+  them. The title stays in the library and is not skipped.
+- **Delete replaced files after (days)** (`replaced_after_days`) deletes these
+  files every night, after they waited for that number of days. It is off by
+  default. It also works when Automatic Prune is off. One night deletes at most
+  `max_deletes_per_run` files.
+
+Deleted files go to the recycle bin when it is on. MiraMedia looks at the disk
+again before each deletion, and it never deletes the last file or the better
+file. These files are not in the list:
+
+- a file of a title set to **Keep forever**;
+- a file that still has a download, or whose better copy still has one;
+- a file that somebody started and did not finish, because it holds the position;
+- a file with another variant, for example a different cut.
+
 ## Run results
 
 The **Preview** section shows the last run. It lists each title that failed or
@@ -132,6 +157,7 @@ subsections.
 | `target_free_gb` | `0` | Reclaim until this free-space amount is reached; must be at least `min_free_gb`. |
 | `max_deletes_per_run` | `50` | Maximum titles selected in one run. Expiry selects the oldest import first. |
 | `recycle_days` | `0` | Days to keep deleted files in the recycle bin, up to `365`; `0` deletes them at once. |
+| `replaced_after_days` | `0` | Days until a file with a better copy is deleted, up to `365`; `0` is off. |
 | `keep_latest_episode` | `true` | Protect the imported episode with the highest season and episode number in each show. |
 | `protect_watchlisted` | `true` | Protect titles on any user's custom watchlist. |
 | `notify` | `true` | Send a summary after a run selects titles. |
@@ -169,6 +195,7 @@ expiry_enabled = true
 space_enabled = false
 max_deletes_per_run = 50
 recycle_days = 0
+replaced_after_days = 0
 keep_latest_episode = true
 protect_watchlisted = true
 notify = true

@@ -668,6 +668,7 @@ min_free_gb = 0
 target_free_gb = 0
 max_deletes_per_run = 50
 recycle_days = 0                    # keep deleted files for this number of days; 0 deletes at once
+replaced_after_days = 0             # delete an old file this many days after a better file replaced it; 0 is off
 keep_latest_episode = true
 protect_watchlisted = true
 notify = true

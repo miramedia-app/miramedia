@@ -42,6 +42,8 @@ class RecycleEntry(BaseModel):
     expires_at: AwareDatetime
     # Folder of the files, relative to the library folder.
     folder: str
+    # A better file replaced these files, so the title itself is not deleted.
+    replaced: bool = False
     # Column values of the deleted file rows.
     rows: list[dict[str, Any]]
 
@@ -68,6 +70,7 @@ def create_entry(
     title: str,
     rows: list[dict[str, Any]],
     keep: timedelta,
+    replaced: bool = False,
 ) -> tuple[RecycleEntry, Path]:
     """Write the entry before its files move, so that a crash loses nothing."""
     now = datetime.now(UTC)
@@ -79,6 +82,7 @@ def create_entry(
         deleted_at=now,
         expires_at=now + keep,
         folder=str(folder.resolve().relative_to(library_root.resolve())),
+        replaced=replaced,
         rows=rows,
     )
     path = _entry_dir(library_root, entry.id)

@@ -917,6 +917,7 @@ The model refuses `apply` without `enabled`, without a trigger, or without a cri
 | `target_free_gb` | float | `0.0` | Free space at which a space run stops. | [prune](domains/prune.md) |
 | `max_deletes_per_run` | integer | `50` | Maximum number of titles in one run. The minimum is 1. | [prune](domains/prune.md) |
 | `keep_latest_episode` | boolean | `true` | Protects the latest imported episode of each show. | [prune](domains/prune.md) |
+| `replaced_after_days` | integer | `0` | Days until a file with a better copy is deleted, 0 to 365. `0` is off. | [prune](domains/prune.md) |
 | `protect_watchlisted` | boolean | `true` | Protects titles on a custom watchlist. | [prune](domains/prune.md) |
 | `notify` | boolean | `true` | Sends a summary after a run that selects titles. | [prune](domains/prune.md) |
 
