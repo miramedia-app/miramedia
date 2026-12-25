@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Shipped. Movie quality upgrades and the file integrity audit are off by default. |
+| Status | Shipped. Quality upgrades and the file integrity audit are off by default. |
 | Code | `miramedia/torrents/`, `web/src/app/(dashboard)/dashboard/torrents/`, `web/src/components/torrents/`, `web/src/components/download-dialogs/`, `web/src/components/acquisition/` |
 | API prefix | `/api/v1/torrents` |
 | Baseline | Version 1.2.0 |
@@ -27,7 +27,7 @@ This domain does not own these parts:
 
 | Part | Owner |
 |---|---|
-| Shows, movies, seasons, episodes, the file rows `episode_file` and `movie_file`, skip flags, and the code of automatic download in `miramedia/media_service.py` and `miramedia/movies/quality_upgrades.py` | [Library](library.md) |
+| Shows, movies, seasons, episodes, the file rows `episode_file` and `movie_file`, skip flags, and the code of automatic download in `miramedia/media_service.py` and `miramedia/quality_upgrades.py` | [Library](library.md) |
 | Indexer search, scoring, and the evaluator behind Diagnose | [Indexers](indexers.md) |
 | File import, retry rules per file, and the Imports page | [Imports](imports.md) |
 | Release feeds, which can start an automatic search | [Feeds](feeds.md) |
@@ -368,19 +368,23 @@ For a movie, the search stops for a future release date, a backoff, or a file ro
 
 ### Quality upgrades
 
-An upgrade is an automatic download for a movie that already has a file. It is off by default. The rules are in `miramedia/movies/quality_upgrades.py`. [Library](library.md) owns the movie fields.
+An upgrade is an automatic download for a movie or an episode that already has a file. It is off by default. The rules are in `miramedia/quality_upgrades.py`. [Library](library.md) owns the fields of the title.
 
-The ladder is `uhd`, `fullhd`, `hd`, `sd`. The code compares resolution only. It does not compare codec, HDR, or source.
+The ladder is `uhd`, `fullhd`, `hd`, `sd`. With `[misc] quality_upgrades_codec_hdr`, the code then compares HDR, and then the codec: H.265 and AV1 are better than all others. It does not compare the source.
 
 | ID | Requirement |
 |---|---|
-| REQ-DL-097 | The value `quality_upgrades` on the movie must win over `[misc] quality_upgrades`. A null value must use the global value. An imported file whose download is still in the client must not stop an upgrade. |
-| REQ-DL-098 | The cutoff must come from the first of these that maps to a quality: `upgrade_until_quality` on the movie, `[misc] upgrade_until_quality`, the first enabled quality option, `fullhd`. |
-| REQ-DL-099 | The search must compare a release with the best quality of the files on disk. |
+| REQ-DL-097 | The value `quality_upgrades` on the title must win over the global value, `[misc] quality_upgrades` for a movie and `[misc] episode_quality_upgrades` for a show. A null value must use the global value. An imported file whose download is still in the client must not stop an upgrade. |
+| REQ-DL-098 | The cutoff must come from the first of these that maps to a quality: `upgrade_until_quality` on the title, `[misc] upgrade_until_quality`, the first enabled quality option, `fullhd`. |
+| REQ-DL-099 | The search must compare a release with the best imported file. For a movie, the file must also be on the disk. |
 | REQ-DL-100 | The search must not run when the best quality on disk is `unknown`, or is at or above the cutoff. |
 | REQ-DL-101 | A release must be better than the best file and must not be above the cutoff. A release with `unknown` quality must be rejected. |
 | REQ-DL-102 | An upgrade must keep the old file. When a custom file template gives the old file and the new file the same name, the import must fail. See REQ-LIB-175 in [library](library.md). |
 | REQ-DL-103 | A started upgrade must send the notification "Quality upgrade started". |
+| REQ-DL-196 | An episode upgrade must accept only a release of exactly that one episode. A season pack must be no upgrade. Season 0 must get no upgrades. One season must need only one search. |
+| REQ-DL-197 | One run must count an episode upgrade in the limit of started downloads for the show. A missing episode must come before an upgrade. |
+| REQ-DL-198 | An HDR or codec upgrade must get a variant that no file of that quality has, for example `hdr-h265`. A file without a measured codec must count as HDR and as a new codec, so that it starts no HDR or codec upgrade. |
+| REQ-DL-199 | An upgrade search must run at most one time in 24 hours for each title. A change of the rule of the title must permit the next run to search again. |
 
 ### Screening
 
@@ -634,6 +638,8 @@ See [Configuration](../configuration.md) for the file format, environment variab
 | `[misc] auto_download_interval_hours` | `1` | Hours between two automatic searches |
 | `[misc] download_specials` | `false` | Controls the default for Season 0. See [Library](library.md). |
 | `[misc] quality_upgrades` | `false` | Global default for movie upgrades |
+| `[misc] episode_quality_upgrades` | `false` | Global default for episode upgrades |
+| `[misc] quality_upgrades_codec_hdr` | `false` | Also compare HDR and the codec at the same resolution |
 | `[misc] upgrade_until_quality` | not set | Global cutoff, as the name of a quality option |
 | `[misc] cleanup_after_import` | `true` | Removes the job and its data after a full import. The files of a completed Usenet job stay (REQ-DL-171). |
 | `[misc] import_sweep_interval_minutes` | `5` | Minutes between two import sweeps |
@@ -723,7 +729,7 @@ These rules must stay true:
 | Download flow and routes | `tests/test_torrent_router_orchestration.py`, `tests/test_reused_download_cleanup.py`, `tests/test_try_download_first_valid.py`, `tests/test_torrent_delete_commits.py`, `tests/test_torrent_cursor_validation.py`, `tests/test_torrent_live_status_session.py`, `tests/test_bulk_torrent_batch_lookups.py`, `tests/test_detail_torrents_batched_enrichment.py`, `tests/test_custom_torrent_search.py` |
 | Manual add | `tests/test_manual_parse_route.py`, `tests/test_import_candidate_matching.py` |
 | Diagnose | `tests/test_acquisition_explanation.py`, `tests/test_acquisition_explanation_contract.py` |
-| Automatic download and upgrades | `tests/test_auto_download.py`, `tests/test_auto_download_id_impl.py`, `tests/test_auto_download_overlap_guard.py`, `tests/test_auto_download_sweep_candidates.py`, `tests/test_movie_quality_upgrades.py` |
+| Automatic download and upgrades | `tests/test_auto_download.py`, `tests/test_auto_download_id_impl.py`, `tests/test_auto_download_overlap_guard.py`, `tests/test_auto_download_sweep_candidates.py`, `tests/test_movie_quality_upgrades.py`, `tests/test_episode_quality_upgrades.py` |
 | Screening and blocks | `tests/test_malware_release_screening.py`, `tests/test_torrent_inspection_meaningful_video.py`, `tests/test_torrent_suspicious_payload_files.py`, `tests/test_torrent_post_add_verifier.py`, `tests/test_torrent_completion_gate.py`, `tests/test_torrent_screened_notice.py`, `tests/test_block_and_remove.py`, `tests/test_source_torrent_blocking.py`, `tests/test_torrent_blocks_api.py`, `tests/test_torrent_block_normalize.py`, `tests/test_torrent_denylist_batch.py`, `tests/integration/test_torrent_block_repository.py` |
 | Paths and fetch | `tests/test_torrent_filepath.py`, `tests/test_torrent_path_containment.py`, `tests/test_torrent_paths_sanitize.py`, `tests/test_torrent_dir_cleanup.py`, `tests/test_torrent_source_files.py`, `tests/test_torrent_payload_fetch.py`, `tests/test_torrent_url_redaction.py`, `tests/test_torrent_parsing_bencode.py` |
 | Detector and retry rules | `tests/test_scheduler_torrents.py`, `tests/test_import_backoff.py` |
@@ -754,9 +760,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-DL-01 | Controls for quality upgrades. Add a global switch and a cutoff in Settings. Add an API and a control for the two fields on a movie. Today an operator edits `config.toml`, and the fields on a movie have no write path. | Planned | Design 309 and plan 469 (local plans) |
-| FUT-DL-02 | Quality upgrades for shows. An episode can get a better resolution. The old file stays. The feature is opt-in, with the same ladder and cutoff rules as movies. | Planned | Design 309 and plan 473 (local plans) |
-| FUT-DL-03 | A codec and HDR ladder for upgrades, in addition to resolution. | Candidate | Design 309 (local plan) |
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
 | FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |
 

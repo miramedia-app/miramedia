@@ -62,6 +62,13 @@ class Show(Base):
     continuous_download: Mapped[bool | None] = mapped_column(
         default=None, nullable=True
     )
+    quality_upgrades: Mapped[bool | None] = mapped_column(default=None, nullable=True)
+    upgrade_until_quality: Mapped[str | None] = mapped_column(
+        default=None, nullable=True
+    )
+    quality_upgrade_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None, nullable=True
+    )
     library: Mapped[str] = mapped_column(default="Default")
     # The folder on disk. It is stored when the first file is there, so that new
     # metadata or a new name template does not hide the files.

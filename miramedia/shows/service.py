@@ -1571,11 +1571,13 @@ class ShowService(MediaService[Show, ShowId]):
         show: Show,
         label: str,
         episode_target: tuple[int, int] | None = None,
+        variant: Callable[[IndexerQueryResult], str | None] | None = None,
     ) -> IndexerQueryResult | None:
         """See ``_download_first_valid``.
 
         *episode_target* pins linking to an explicit ``(season, episode)`` for
-        releases whose title can't be parsed (Season 0 specials).
+        releases whose title can't be parsed (Season 0 specials). *variant* gives
+        the variant of the new file. It is empty by default.
         """
         return await self._download_first_valid(
             results,
@@ -1584,6 +1586,7 @@ class ShowService(MediaService[Show, ShowId]):
                 public_indexer_result_id=candidate.id,
                 show_id=show.id,
                 episode_target=episode_target,
+                override_variant=(variant(candidate) or "") if variant else "",
             ),
         )
 

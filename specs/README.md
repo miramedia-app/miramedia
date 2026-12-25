@@ -12,14 +12,14 @@ This folder states what MiraMedia does now and where it goes next. A maintainer 
 
 - To learn the product, read [product](product.md), then [architecture](architecture.md).
 - To change a feature, read the domain spec that owns the module. The ownership tables below name the owner of each module.
-- To plan work, read [roadmap](roadmap.md). It groups all future items, lists the decisions that the owner must make, and gives the defect backlog.
+- To plan work, read [roadmap](roadmap.md). It groups all future items.
 
 ## Cross-cutting specs
 
 | File | ID prefix | Content |
 |---|---|---|
 | [product.md](product.md) | PROD | What MiraMedia is, users and roles, the capability map, the main user journeys, product principles, non-goals, release history, glossary |
-| [roadmap.md](roadmap.md) | ROAD | Themes, the status of each design plan, the owner decision register, the defect backlog, proposed horizons, the index of all future items |
+| [roadmap.md](roadmap.md) | ROAD | The themes and the list of all future items |
 | [architecture.md](architecture.md) | ARCH | Processes and containers, the module map, layering, the request lifecycle, owned work and cancellation, startup and shutdown, deployment |
 | [data-model.md](data-model.md) | DATA | The persistence stack, all 50 tables with keys, relations, and columns, entity relation diagrams, migrations |
 | [background-jobs.md](background-jobs.md) | JOB | The DBOS runtime, lanes, the catalog of all scheduled tasks, cron schedules, leadership, worker health, repeat-safety |
@@ -70,7 +70,7 @@ A future item has the ID `FUT-<PREFIX>-NN` and one of three status values.
 | Candidate | A design, a plan, or a recorded idea exists. No part of it is in the code. |
 | Proposal | No earlier record exists. A spec writer suggests the item because the code shows a gap. |
 
-No item has a priority, a date, or a version. The owner sets them. Two changes are owner decisions and not future items: deletion of files that a quality upgrade replaces, and a change of the opt-in defaults for encode and prune. The [roadmap](roadmap.md) holds the full decision register.
+No item has a priority, a date, or a version. The owner sets them. The [roadmap](roadmap.md) lists all items.
 
 ### Known gaps
 
@@ -105,7 +105,7 @@ The specs use Simplified Technical English: short sentences, active voice, one n
 
 The defect fixes of the baseline added 96 requirements, removed one, and changed others after these passes. The writer read the code and the tests for them. No second reader checked them.
 
-The set has 2,305 requirements and 228 future items in 25 specs, and 14 themes in the roadmap. Run the check to print the current counts.
+Run the check to print the current number of requirements and future items.
 
 ## How to keep the specs correct
 

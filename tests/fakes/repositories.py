@@ -288,6 +288,11 @@ class FakeShowRepository:
                 update={"auto_download_backoff_until": until}
             )
 
+    async def stamp_quality_upgrade_check(self, show_id: ShowId) -> None:
+        self.shows[show_id] = self.shows[show_id].model_copy(
+            update={"quality_upgrade_checked_at": datetime.now(UTC)}
+        )
+
     async def get_orphaned_failed_episode_files(self) -> list[EpisodeFile]:
         return [
             f
@@ -491,6 +496,11 @@ class FakeMovieRepository:
             self.movies[movie_id] = movie.model_copy(
                 update={"auto_download_backoff_until": until}
             )
+
+    async def stamp_quality_upgrade_check(self, movie_id: MovieId) -> None:
+        self.movies[movie_id] = self.movies[movie_id].model_copy(
+            update={"quality_upgrade_checked_at": datetime.now(UTC)}
+        )
 
     async def get_orphaned_failed_movie_files(self) -> list[MovieFile]:
         return [

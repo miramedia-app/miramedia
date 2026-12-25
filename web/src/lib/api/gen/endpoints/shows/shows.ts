@@ -19,6 +19,7 @@ import type {
   PreferredCodecBody,
   PreferredQualityBody,
   PublicShow,
+  QualityUpgradesBody,
   RichTorrent,
   SearchMetadataProvidersForAShowParams,
   SetShowContinuousDownloadParams,
@@ -550,6 +551,29 @@ export const setShowPreferredQuality = async (showId: string,
   {
     ...options,
     ...jsonRequestOptions('POST', preferredQualityBody, options?.headers)
+  }
+);}
+
+
+export const getSetShowQualityUpgradesUrl = (showId: string,) => {
+
+
+
+
+  return `/api/v1/shows/${showId}/quality-upgrades`
+}
+
+/**
+ * Set the quality upgrade rule of a show. ``None`` uses the global setting.
+ * @summary Set Show Quality Upgrades
+ */
+export const setShowQualityUpgrades = async (showId: string,
+    qualityUpgradesBody: QualityUpgradesBody, options?: Parameters<typeof apiFetch>[1]): Promise<PublicShow> => {
+
+  return apiFetch<PublicShow>(getSetShowQualityUpgradesUrl(showId),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', qualityUpgradesBody, options?.headers)
   }
 );}
 

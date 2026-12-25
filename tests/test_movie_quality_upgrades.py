@@ -9,19 +9,16 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from miramedia.config import MiraMediaConfig
 from miramedia.file_status import ImportOutcome
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.movies.quality_upgrades import (
-    best_on_disk_library_quality,
-    effective_quality_upgrades,
-    filter_upgrade_candidates,
-    is_strict_resolution_upgrade,
-    library_satisfied_for_cutoff,
+from miramedia.movies.schemas import MovieFile, MovieId
+from miramedia.quality_upgrades import (
+    UpgradeRule,
     quality_option_name_to_quality,
-    quality_ordinal,
     resolve_upgrade_cutoff_quality,
+    upgrade_rule,
 )
-from miramedia.movies.schemas import MovieFile
 from miramedia.torrents.schemas import Quality
 from tests.fakes import build_movie_service, run_async
 from tests.fakes.repositories import FakeMovieRepository, make_movie
@@ -40,22 +37,15 @@ def _indexer_result(title: str) -> IndexerQueryResult:
     )
 
 
-class TestQualityUpgradeComparator:
-    @pytest.mark.parametrize(
-        ("quality", "expected"),
-        [
-            (Quality.uhd, 4),
-            (Quality.fullhd, 3),
-            (Quality.hd, 2),
-            (Quality.sd, 1),
-            (Quality.unknown, 0),
-        ],
+def _file(quality: Quality, **values) -> MovieFile:
+    return MovieFile(
+        movie_id=MovieId(uuid.uuid4()), quality=quality, torrent_id=None, **values
     )
-    def test_quality_ordinal(self, quality: Quality, expected: int) -> None:
-        assert quality_ordinal(quality) == expected
 
+
+class TestQualityUpgradeRule:
     @pytest.mark.parametrize(
-        ("global_enabled", "movie_override", "expected"),
+        ("enabled", "override", "expected"),
         [
             (False, None, False),
             (False, True, True),
@@ -65,94 +55,69 @@ class TestQualityUpgradeComparator:
             (True, False, False),
         ],
     )
-    def test_effective_quality_upgrades(
-        self,
-        global_enabled: bool,
-        movie_override: bool | None,
-        expected: bool,
+    def test_the_value_of_the_title_wins(
+        self, enabled: bool, override: bool | None, expected: bool
     ) -> None:
-        assert (
-            effective_quality_upgrades(
-                global_enabled=global_enabled,
-                movie_override=movie_override,
+        movie = make_movie(quality_upgrades=override)
+        rule = upgrade_rule(movie, MiraMediaConfig(), enabled=enabled)
+        assert (rule is not None) is expected
+
+    def test_only_a_better_resolution_up_to_the_cutoff(self) -> None:
+        rule = UpgradeRule(cutoff=Quality.fullhd)
+        files = [_file(Quality.unknown), _file(Quality.hd), _file(Quality.sd)]
+        best = rule.best(files)
+        assert best is not None
+        assert not rule.satisfied(best)
+        releases = [
+            _indexer_result(title)
+            for title in (
+                "Movie.480p",
+                "Movie.720p.HDR.HEVC",
+                "Movie.1080p.BluRay",
+                "Movie.2160p.UHD",
+                "Movie.Unknown",
             )
-            is expected
-        )
-
-    def test_unknown_library_blocks_upgrade(self) -> None:
-        assert not is_strict_resolution_upgrade(
-            candidate=Quality.fullhd,
-            best_library=Quality.unknown,
-            cutoff=Quality.fullhd,
-        )
-
-    def test_unknown_candidate_blocks_upgrade(self) -> None:
-        assert not is_strict_resolution_upgrade(
-            candidate=Quality.unknown,
-            best_library=Quality.hd,
-            cutoff=Quality.fullhd,
-        )
-
-    def test_equal_ordinal_is_not_upgrade(self) -> None:
-        assert not is_strict_resolution_upgrade(
-            candidate=Quality.fullhd,
-            best_library=Quality.fullhd,
-            cutoff=Quality.uhd,
-        )
-
-    def test_downgrade_is_rejected(self) -> None:
-        assert not is_strict_resolution_upgrade(
-            candidate=Quality.hd,
-            best_library=Quality.fullhd,
-            cutoff=Quality.uhd,
-        )
-
-    def test_strictly_better_within_cutoff(self) -> None:
-        assert is_strict_resolution_upgrade(
-            candidate=Quality.fullhd,
-            best_library=Quality.hd,
-            cutoff=Quality.fullhd,
-        )
-
-    def test_above_cutoff_is_rejected(self) -> None:
-        assert not is_strict_resolution_upgrade(
-            candidate=Quality.uhd,
-            best_library=Quality.hd,
-            cutoff=Quality.fullhd,
-        )
-
-    def test_filter_upgrade_candidates_keeps_only_strict_upgrades(self) -> None:
-        results = [
-            _indexer_result("Movie.720p.HDTV"),
-            _indexer_result("Movie.1080p.BluRay"),
-            _indexer_result("Movie.2160p.UHD"),
         ]
-        filtered = filter_upgrade_candidates(
-            results,
-            best_library=Quality.hd,
-            cutoff=Quality.fullhd,
-        )
-        assert [result.title for result in filtered] == ["Movie.1080p.BluRay"]
+        better = rule.better(releases, best, files)
+        assert [r.title for r in better] == ["Movie.1080p.BluRay"]
+        assert rule.variant(better[0], files) == ""
+        full = rule.best([_file(Quality.fullhd)])
+        assert full is not None
+        assert rule.satisfied(full)
 
-    def test_best_on_disk_library_quality_skips_unknown(self) -> None:
-        assert best_on_disk_library_quality([Quality.unknown, Quality.hd]) == Quality.hd
-        assert best_on_disk_library_quality([Quality.unknown]) is None
+    def test_an_unknown_file_gives_no_grade(self) -> None:
+        assert UpgradeRule(cutoff=Quality.uhd).best([_file(Quality.unknown)]) is None
 
-    def test_library_satisfied_for_cutoff(self) -> None:
-        assert library_satisfied_for_cutoff(
-            best_library=Quality.fullhd,
-            cutoff=Quality.fullhd,
-        )
-        assert not library_satisfied_for_cutoff(
-            best_library=Quality.hd,
-            cutoff=Quality.fullhd,
+    @pytest.mark.parametrize(
+        ("file", "title", "variant"),
+        [
+            ({"codec": "h264"}, "Movie.1080p.x265", "h265"),
+            ({"codec": "h264"}, "Movie.1080p.DV.HEVC", "hdr-h265"),
+            ({"codec": "h265"}, "Movie.1080p.HDR10+.AV1", "hdr-av1"),
+            ({"codec": "h265", "hdr": True}, "Movie.1080p.HDR.HEVC", None),
+            ({"codec": "h265"}, "Movie.1080p.AV1", None),
+            ({"codec": "h264"}, "Movie.1080p.DVDRip.x264", None),
+            # Nobody examined the file, so its codec is unknown.
+            ({}, "Movie.1080p.HDR.HEVC", None),
+        ],
+    )
+    def test_codec_and_hdr_at_the_same_resolution(
+        self, file: dict, title: str, variant: str | None
+    ) -> None:
+        rule = UpgradeRule(cutoff=Quality.fullhd, codec_hdr=True)
+        files = [_file(Quality.fullhd, **file)]
+        best = rule.best(files)
+        assert best is not None
+        better = rule.better([_indexer_result(title)], best, files)
+        assert [rule.variant(r, files) for r in better] == (
+            [] if variant is None else [variant]
         )
 
     def test_resolve_cutoff_prefers_movie_override(self) -> None:
         from miramedia.indexers.config import QualityOption
 
         cutoff = resolve_upgrade_cutoff_quality(
-            movie_cutoff_name="720p (HD)",
+            title_cutoff_name="720p (HD)",
             global_cutoff_name="1080p (Full HD)",
             quality_options=[
                 QualityOption(name="4K (UHD)", keywords=["2160p"], enabled=True),
@@ -188,6 +153,7 @@ class TestMovieQualityUpgradeAutoDownload:
                         {
                             "quality_upgrades": quality_upgrades,
                             "upgrade_until_quality": None,
+                            "quality_upgrades_codec_hdr": False,
                             "auto_download_interval_hours": 1,
                         },
                     )(),
@@ -263,7 +229,7 @@ class TestMovieQualityUpgradeAutoDownload:
         svc, _, _ = build_movie_service(movie_repo=repo)
         candidates = [_indexer_result("Movie.1080p"), _indexer_result("Movie.2160p")]
 
-        async def download(*, public_indexer_result_id, movie):
+        async def download(*, public_indexer_result_id, movie, **_):
             result = next(r for r in candidates if r.id == public_indexer_result_id)
             await repo.add_movie_file(
                 MovieFile(movie_id=movie.id, quality=result.quality)
@@ -312,8 +278,8 @@ class TestMovieQualityUpgradeAutoDownload:
             patch.object(svc, "is_movie_downloaded", AsyncMock(return_value=True)),
             patch.object(
                 svc,
-                "get_on_disk_movie_file_qualities",
-                AsyncMock(return_value=[Quality.hd]),
+                "get_on_disk_movie_files",
+                AsyncMock(return_value=[_file(Quality.hd)]),
             ),
             patch.object(
                 svc,
@@ -360,8 +326,8 @@ class TestMovieQualityUpgradeAutoDownload:
             patch.object(svc, "is_movie_downloaded", AsyncMock(return_value=True)),
             patch.object(
                 svc,
-                "get_on_disk_movie_file_qualities",
-                AsyncMock(return_value=[Quality.fullhd]),
+                "get_on_disk_movie_files",
+                AsyncMock(return_value=[_file(Quality.fullhd)]),
             ),
             patch.object(svc, "get_all_available_torrents_for_movie", track),
         ):
@@ -389,8 +355,8 @@ class TestMovieQualityUpgradeAutoDownload:
             patch.object(svc, "is_movie_downloaded", AsyncMock(return_value=True)),
             patch.object(
                 svc,
-                "get_on_disk_movie_file_qualities",
-                AsyncMock(return_value=[Quality.unknown]),
+                "get_on_disk_movie_files",
+                AsyncMock(return_value=[_file(Quality.unknown)]),
             ),
             patch.object(svc, "get_all_available_torrents_for_movie", track),
         ):
@@ -478,8 +444,8 @@ class TestMovieQualityUpgradeAutoDownload:
             patch.object(svc, "is_movie_downloaded", AsyncMock(return_value=True)),
             patch.object(
                 svc,
-                "get_on_disk_movie_file_qualities",
-                AsyncMock(return_value=[Quality.hd]),
+                "get_on_disk_movie_files",
+                AsyncMock(return_value=[_file(Quality.hd)]),
             ),
             patch.object(
                 svc,

@@ -36,7 +36,7 @@ def test_try_download_first_valid_skips_unsafe_title_and_tries_next() -> None:
     safe = _result("Spider.Man.Brand.New.Day.2026.1080p")
     downloaded: list[str] = []
 
-    async def _download(*, public_indexer_result_id, movie):  # noqa: ARG001
+    async def _download(*, public_indexer_result_id, movie, **_):  # noqa: ARG001
         if public_indexer_result_id == unsafe.id:
             msg = "colon"
             raise UnsafeTorrentTitleError(msg)
@@ -57,7 +57,7 @@ def test_try_download_first_valid_still_skips_no_video() -> None:
     empty = _result("Empty.1080p")
     ok = _result("Real.1080p")
 
-    async def _download(*, public_indexer_result_id, movie):  # noqa: ARG001
+    async def _download(*, public_indexer_result_id, movie, **_):  # noqa: ARG001
         if public_indexer_result_id == empty.id:
             msg = "no video"
             raise NoVideoFilesError(msg)
@@ -79,6 +79,7 @@ def test_auto_download_first_valid_skips_unsafe_title() -> None:
         public_indexer_result_id,
         show_id,
         episode_target=None,  # noqa: ARG001
+        **_,
     ):
         assert show_id == show.id
         if public_indexer_result_id == unsafe.id:
@@ -98,7 +99,7 @@ def test_a_failed_start_tries_the_next_release_but_not_all_of_them() -> None:
     broken = {results[0].id}
     tried: list[object] = []
 
-    async def _download(*, public_indexer_result_id, movie):  # noqa: ARG001
+    async def _download(*, public_indexer_result_id, movie, **_):  # noqa: ARG001
         tried.append(public_indexer_result_id)
         if public_indexer_result_id in broken:
             raise ConnectionError
@@ -124,7 +125,7 @@ def test_a_release_without_a_client_is_skipped(no_client: set[bool]) -> None:
     by_id = {r.id: r for r in results}
     tried: list[str] = []
 
-    async def _download(*, public_indexer_result_id, movie):  # noqa: ARG001
+    async def _download(*, public_indexer_result_id, movie, **_):  # noqa: ARG001
         release = by_id[public_indexer_result_id]
         tried.append(release.title)
         if release.usenet in no_client:

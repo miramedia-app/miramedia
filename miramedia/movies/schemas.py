@@ -28,6 +28,7 @@ class Movie(ResponseModel):
     continuous_download: bool | None = None
     quality_upgrades: bool | None = None
     upgrade_until_quality: str | None = None
+    quality_upgrade_checked_at: datetime | None = None
     skipped: bool = False
     prune_exempt: bool = False
     library: str = "Default"

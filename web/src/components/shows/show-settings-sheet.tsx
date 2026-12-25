@@ -25,6 +25,7 @@ import { LanguageMultiCombobox } from "@/components/ui/language-multi-combobox";
 import { LibraryCombobox } from "@/components/library-combobox";
 import { MoveLibraryButton } from "@/components/move-library-button";
 import { PreferenceMultiSelect } from "@/components/preference-multi-select";
+import { QualityUpgradesFields } from "@/components/quality-upgrades-fields";
 import { useUser } from "@/components/providers/user-provider";
 import { AlternativeTitlesField } from "@/components/shows/alternative-titles-field";
 import { useMediaPreferences } from "@/hooks/use-media-preferences";
@@ -121,6 +122,14 @@ function ShowSettingsBody({ show }: { show: Show }) {
           <p className="text-xs text-muted-foreground">Auto-download new episodes as they air.</p>
         </div>
 
+        {prefs.loadError ? null : (
+          <QualityUpgradesFields
+            media={show}
+            mediaType="show"
+            qualityNames={prefs.enabledQualityNames}
+          />
+        )}
+
         <div className="flex items-center justify-between gap-3">
           <div>
             <Label>Skip this show</Label>
@@ -152,12 +161,6 @@ function ShowSettingsBody({ show }: { show: Show }) {
             )}
             {prefs.pruneExemptError && (
               <p role="alert" className="text-sm text-destructive">
-                {show.prune_exempt === undefined && (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    Keep forever status is unavailable. Update the backend before changing
-                    protection.
-                  </p>
-                )}
                 {prefs.pruneExemptError}
               </p>
             )}

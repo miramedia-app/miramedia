@@ -52,6 +52,8 @@ class MiscSettingsSchema(SettingsSectionSchema):
     naming: NamingSettingsSchema | None = None
     continuous_download: bool | None = None
     quality_upgrades: bool | None = None
+    episode_quality_upgrades: bool | None = None
+    quality_upgrades_codec_hdr: bool | None = None
     upgrade_until_quality: str | None = None
     download_specials: bool | None = None
     auto_download_interval_hours: int | None = None

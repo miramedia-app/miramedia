@@ -21,7 +21,7 @@ This domain owns:
 - Adding a title, refreshing its metadata, changing its preferences, and deleting it.
 - Library assignment, the move between libraries, and folder and file names.
 - The skipped, wanted, and downloaded status rules.
-- The continuous download sweep and the movie quality upgrade rules.
+- The continuous download sweep and the quality upgrade rules.
 - The file location index `media_file_inventory` and the per-title media mutation lock.
 - The query that selects upcoming episodes and movies.
 
@@ -110,8 +110,6 @@ The `imdb_id` column of `movie` has no index.
 | `release_date` | Optional date. A future date stops the continuous download search. |
 | `runtime` | Optional length in minutes. |
 | `downloaded` | The stored download state for the list. |
-| `quality_upgrades` | True, false, or null. Null uses the global setting. |
-| `upgrade_until_quality` | Optional quality option name. Null uses the global setting. |
 
 ### `episode_file` and `movie_file`
 
@@ -497,7 +495,7 @@ The release name must contain at least 60 percent of the title words that are no
 |---|---|
 | REQ-LIB-165 | The sweep must not search for a movie with a future release date. |
 | REQ-LIB-166 | The sweep must not search for a movie that has a file row with a torrent. |
-| REQ-LIB-167 | The sweep must not search for a downloaded movie when quality upgrades are off. |
+| REQ-LIB-167 | The sweep must not search for a downloaded title when quality upgrades are off for it. |
 | REQ-LIB-168 | The sweep must start a maximum of one download for one movie in one run. |
 | REQ-LIB-169 | The sweep must drop a candidate when the movie already has a file row of that quality without a variant. |
 
@@ -507,11 +505,11 @@ A quality upgrade search does not set a backoff.
 
 ### Quality upgrades
 
-Quality upgrades apply to movies only. They are off by default.
-`miramedia/movies/quality_upgrades.py` compares qualities in this order, from best to worst: UHD, Full HD, HD, SD, unknown.
+Quality upgrades apply to movies and to episodes. They are off by default, with one global switch for each.
+`miramedia/quality_upgrades.py` compares qualities in this order, from best to worst: UHD, Full HD, HD, SD, unknown. An option also compares HDR and the codec.
 The server finds the cutoff from the first value that exists:
 
-1. The `upgrade_until_quality` value of the movie.
+1. The `upgrade_until_quality` value of the title.
 2. The global `upgrade_until_quality` value.
 3. The first enabled quality option.
 4. Full HD.
@@ -520,7 +518,7 @@ The server finds the cutoff from the first value that exists:
 
 | ID | Requirement |
 |---|---|
-| REQ-LIB-170 | The `quality_upgrades` value of a movie must have priority over the global value. Only a superuser can change it. The API must reject a cutoff that is not an enabled quality option with status 400. |
+| REQ-LIB-170 | The `quality_upgrades` value of a title must have priority over the global value. Only a superuser can change it. The API must reject a cutoff that is not an enabled quality option with status 400. |
 | REQ-LIB-171 | The server must not search for an upgrade when no library file on the disk has a known quality. |
 | REQ-LIB-172 | The server must not search for an upgrade when the library file meets the cutoff. |
 | REQ-LIB-173 | An upgrade candidate must have a better quality than the best library file. |
@@ -615,6 +613,7 @@ The API returns status 404 for an unknown title, season, or episode, unless this
 | POST | `/api/v1/shows/{show_id}/metadata` | Superuser | Refresh the metadata now. |
 | POST | `/api/v1/shows/{show_id}/move-library` | Superuser | Move the files to another library. |
 | POST | `/api/v1/shows/{show_id}/preferred-codec` | Superuser | Set the codec preference. |
+| POST | `/api/v1/shows/{show_id}/quality-upgrades` | Superuser | Set the quality upgrade rule and its cutoff. |
 | POST | `/api/v1/shows/{show_id}/preferred-quality` | Superuser | Set the quality preference. |
 | POST | `/api/v1/shows/{show_id}/prune-exempt` | Superuser | Set the Keep forever flag. |
 | POST | `/api/v1/shows/{show_id}/skip` | Superuser | Set or clear the skip flag. |
@@ -697,6 +696,8 @@ See [Configuration](../configuration.md) for the load order.
 | `[misc] auto_download_interval_hours` | `1` | The time between two sweeps. |
 | `[misc] download_specials` | `false` | When false, the server skips season 0 of a new show. |
 | `[misc] quality_upgrades` | `false` | The global movie quality upgrade setting. |
+| `[misc] episode_quality_upgrades` | `false` | The global episode quality upgrade setting. |
+| `[misc] quality_upgrades_codec_hdr` | `false` | Also upgrade HDR and the codec at the same resolution. |
 | `[misc] upgrade_until_quality` | Not set | The global upgrade cutoff. |
 | `[metadata] check_interval_hours` | `24` | The minimum age of the last check before a scheduled refresh. |
 | `[metadata] failure_backoff_hours` | `6` | The wait after a failed scheduled refresh. |
@@ -722,7 +723,7 @@ See [Frontend](../frontend.md) for shared rules.
 - The grid has page sizes of 20, 50, 100, and 200. The default is 50.
 - The library filter shows only when there is more than one library.
 - The add page shows the add action only to superusers. Other users see a request action when requests are enabled.
-- The settings sheet of a title has quality, codec, subtitle languages, continuous download, skip, Keep forever, library, and metadata refresh. A movie also has quality upgrades. A show also has alternative titles.
+- The settings sheet of a title has quality, codec, subtitle languages, continuous download, quality upgrades, skip, Keep forever, library, and metadata refresh. A show also has alternative titles.
 - The library control saves at once. "Move files" is a separate action.
 - The season tree supports bulk actions for watched, unwatched, wanted, skipped, and delete.
 - An episode delete in the page skips the episode and then deletes its files.
@@ -769,7 +770,7 @@ This list comes from the test names. A full read of each test was not part of th
 | Files and import | `tests/test_import_orchestration.py`, `tests/test_movie_import_orchestration.py`, `tests/test_season_files_batch.py`, `tests/test_media_inventory.py` |
 | Delete | `tests/test_title_delete_session_lifetime.py`, `tests/test_prune_disk_delete.py`, `tests/test_source_torrent_blocking.py` |
 | Continuous download | `tests/test_auto_download.py`, `tests/test_auto_download_id_impl.py`, `tests/test_auto_download_overlap_guard.py`, `tests/test_auto_download_sweep_candidates.py`, `tests/test_request_season_scope.py`, `tests/test_sweep_session_release.py` |
-| Quality upgrades | `tests/test_movie_quality_upgrades.py` |
+| Quality upgrades | `tests/test_movie_quality_upgrades.py`, `tests/test_episode_quality_upgrades.py` |
 | Preferences and titles | `tests/test_preference_filter.py`, `tests/test_show_alternative_titles_router.py` |
 | Lock | `tests/test_media_mutation_lock.py` |
 | Upcoming | `tests/test_upcoming_library.py`, `tests/integration/test_upcoming_window_postgresql.py` |
@@ -792,14 +793,11 @@ Local plans are working files. A row with the status Planned has a design and ap
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-LIB-02 | Add quality upgrades for episodes. | Planned | Design 309 and Plan 473 (local plans) |
-| FUT-LIB-03 | Compare codec and HDR values in quality upgrades. | Candidate | Design 309 (local plan) |
 | FUT-LIB-04 | Add smart collections. A user saves a filter of 1 to 32 rules, and all rules must match. A user can have 50 collections. | Candidate | Design 313 and Plan 364 (local plans) |
 | FUT-LIB-05 | Search again for episodes with failed file rows or missing files. | Candidate | Plan 507 (local plan) |
 | FUT-LIB-08 | Split the show service into smaller modules. | Candidate | Plan 510 (local plan) |
 | FUT-LIB-09 | Use one import pipeline for shows and movies. | Candidate | Plan 511 (local plan) |
 | FUT-LIB-10 | Split the movie detail page into smaller components. | Candidate | Plan 501 (local plan) |
-| FUT-LIB-11 | Let the movie sweep ignore the torrent link of a file that is already imported. | Candidate | Plan 456 (local plan) |
 | FUT-LIB-13 | Limit library access for each user. | Candidate | Plan 513 (local plan) |
 
 [Watchlists](watchlists.md) covers the calendar subscription. [Requests](requests.md) covers the discovery page. [Roadmap](../roadmap.md) gives the order of work.

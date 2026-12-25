@@ -81,6 +81,11 @@ class PreferredQualityBody(BaseModel):
     preferred_quality: list[str] | None = None
 
 
+class QualityUpgradesBody(BaseModel):
+    quality_upgrades: bool | None = None
+    upgrade_until_quality: str | None = None
+
+
 class PreferredCodecBody(BaseModel):
     preferred_codec: list[str] | None = None
 
@@ -574,6 +579,30 @@ async def set_show_preferred_quality(
     )
     show = await show_service.set_show_preferred_quality(
         show=show, preferred_quality=body.preferred_quality
+    )
+    return await show_service.get_public_show_by_id(show=show)
+
+
+@router.post(
+    "/{show_id}/quality-upgrades",
+    dependencies=[Depends(current_superuser)],
+)
+@token_scope(SCOPE_LIBRARY_WRITE)
+async def set_show_quality_upgrades(
+    show: show_dep,
+    show_service: show_service_dep,
+    body: QualityUpgradesBody,
+) -> PublicShow:
+    """Set the quality upgrade rule of a show. ``None`` uses the global setting."""
+    _validate_option_names(
+        [body.upgrade_until_quality] if body.upgrade_until_quality else None,
+        {opt.name for opt in MiraMediaConfig().indexers.quality_options if opt.enabled},
+        "quality",
+    )
+    show = await show_service.set_quality_upgrades(
+        show,
+        quality_upgrades=body.quality_upgrades,
+        upgrade_until_quality=body.upgrade_until_quality or None,
     )
     return await show_service.get_public_show_by_id(show=show)
 

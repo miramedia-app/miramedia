@@ -197,7 +197,7 @@ export const scenes = [
   }),
   shot("indexers.png", "/dashboard/system/indexers", 1450, 577, "https://archive.example.org"),
   shot("logs.png", logs, 1540, 449, "feed_decision"),
-  logEntry("quality-upgrades.png", "skip_no_candidates", 610),
+  logEntry("quality-upgrades.png", "no better release", 610),
 
   panel("storage.png", "Storage", "The Circus", 1490, 1070),
   panel("database.png", "Database", "Database size", 1400, 735),

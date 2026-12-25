@@ -3,7 +3,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 // These routes immediately redirect to a page that has its own screenshot.
-const redirects = new Set(["/", "/dashboard/system", "/dashboard/shows/[showId]/[seasonId]"]);
+const redirects = new Set([
+  "/",
+  "/dashboard/calendar",
+  "/dashboard/system",
+  "/dashboard/shows/[showId]/[seasonId]",
+]);
 const sections = ["features", "user-guide", "configuration", "advanced-features"];
 
 export function appRoutes(files) {

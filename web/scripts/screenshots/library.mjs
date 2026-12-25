@@ -385,16 +385,12 @@ const logItems = [
   ],
   [
     "media_service",
-    "Quality upgrade: skip_satisfied movie_id=" +
-      circus.id +
-      " name=The Circus best=1080p cutoff=1080p",
+    "Auto-download: downloading The Circus (1928): The.Circus.1928.1080p.BluRay",
     {},
   ],
   [
     "media_service",
-    "Quality upgrade: skip_no_candidates movie_id=" +
-      train.id +
-      " name=The Great Train Robbery best=480p cutoff=1080p raw_count=0",
+    "Quality upgrade: no better release of The Great Train Robbery in 3 result(s)",
     {},
   ],
 ].map(([mod, message, extra], i) => ({

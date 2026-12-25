@@ -38,6 +38,8 @@ const MISC_KEY_TABS: Record<string, MiscTab> = {
   integrity_check_enabled: "torrents",
   integrity_check_interval_hours: "torrents",
   quality_upgrades: "torrents",
+  episode_quality_upgrades: "torrents",
+  quality_upgrades_codec_hdr: "torrents",
   upgrade_until_quality: "torrents",
   indexer_query_result_retention_days: "indexers",
   release_feeds_enabled: "indexers",

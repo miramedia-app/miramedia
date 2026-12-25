@@ -310,6 +310,9 @@ A TV show in the library.
 | `last_metadata_check` | timestamptz, null | Last metadata refresh |
 | `metadata_failure_backoff_until` | timestamptz, null | Metadata refresh skips the show until this time. |
 | `auto_download_backoff_until` | timestamptz, null | Automatic download skips the show until this time. |
+| `quality_upgrades` | boolean, null | Override for quality upgrades. NULL uses the global setting. |
+| `upgrade_until_quality` | varchar, null | Override for the quality at which upgrades stop |
+| `quality_upgrade_checked_at` | timestamptz, null | Time of the last upgrade search. A change of the rule clears it. |
 | `wanted_episode_count`, `downloaded_episode_count` | integer | Stored counts for the library list |
 | `list_progress_status` | varchar(16) | `none`, `partial`, `complete`, or `skipped`. Derived from the two counts. No check constraint. |
 
@@ -395,14 +398,12 @@ A movie in the library.
 - Unique: (`external_id`, `metadata_provider`).
 - Indexes: `imdb_id`, `skipped`, `downloaded`, (`library`, `name`), a trigram GIN index on `name`, and the same two partial backoff indexes as `show`.
 
-`movie` has the same meaning as `show` for these columns: `external_id`, `metadata_provider`, `imdb_id`, `name`, `overview`, `year`, `library`, `folder_name`, `original_language`, `continuous_download`, `preferred_quality`, `preferred_codec`, `subtitle_languages`, `skipped`, `prune_exempt`, `vote_average`, `content_rating`, `genres`, `cast`, `last_metadata_check`, `metadata_failure_backoff_until`, and `auto_download_backoff_until`. It has these other columns:
+`movie` has the same meaning as `show` for these columns: `external_id`, `metadata_provider`, `imdb_id`, `name`, `overview`, `year`, `library`, `folder_name`, `original_language`, `continuous_download`, `preferred_quality`, `preferred_codec`, `subtitle_languages`, `skipped`, `prune_exempt`, `vote_average`, `content_rating`, `genres`, `cast`, `last_metadata_check`, `metadata_failure_backoff_until`, `auto_download_backoff_until`, `quality_upgrades`, `upgrade_until_quality`, and `quality_upgrade_checked_at`. It has these other columns:
 
 | Column | Type | Meaning |
 |---|---|---|
 | `release_date` | date, null | Release date |
 | `runtime` | integer, null | Runtime from the provider |
-| `quality_upgrades` | boolean, null | Override for quality upgrades. NULL uses the global setting. |
-| `upgrade_until_quality` | varchar, null | Override for the quality at which upgrades stop |
 | `downloaded` | boolean | Stored flag. True when an imported file exists. |
 
 ### `movie_file`
@@ -1548,7 +1549,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 46 | `d73e4107fd34` | Notification inboxes | Schema and data | Creates `notification_receipt` and `notification_mute`. Adds `category`, `user_id`, and `event_key` to `notification` and moves its `read` flag to a receipt for each active superuser. Permits `webhook` in `notification_delivery_health`. |
 | 47 | `c54226fbf26d` | Several seasons of a request | Schema and data | Replaces `season_number` of `media_request` with the list `season_numbers`. The downgrade keeps one season, and it changes several seasons to the whole show. |
 | 48 | `7a2f0c91be64` | Indexes that match the queries | Schema | Removes the repeated indexes of `media_file_inventory` and `encode_preview_item`, adds `ix_movie_imdb_id`, and makes the rule on list positions deferrable. The downgrade reverses each step. |
-| 49 | `fcdb40fa3dbf` | Feed names and URLs | Schema and data | Adds `feed_source.name` and `uq_feed_item_source_url`. Deletes repeated `feed_item` rows without a GUID and an info-hash. Head. |
+| 49 | `fcdb40fa3dbf` | Feed names and URLs | Schema and data | Adds `feed_source.name` and `uq_feed_item_source_url`. Deletes repeated `feed_item` rows without a GUID and an info-hash. |
+| 50 | `3d9b6f0c8e17` | Quality upgrades for shows | Schema | Adds `quality_upgrades` and `upgrade_until_quality` to `show`, and `quality_upgrade_checked_at` to `show` and `movie`. Head. |
 
 ### Downgrade
 

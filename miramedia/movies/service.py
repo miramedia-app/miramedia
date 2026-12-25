@@ -874,8 +874,8 @@ class MovieService(MediaService[Movie, MovieId]):
 
         return await asyncio.to_thread(_check)
 
-    async def get_on_disk_movie_file_qualities(self, movie: Movie) -> list[Quality]:
-        """Return qualities for movie files with a matching video on disk."""
+    async def get_on_disk_movie_files(self, movie: Movie) -> list[MovieFile]:
+        """Return the rows of the movie that have a matching video on disk."""
         movie_files = await self.movie_repository.get_movie_files_by_movie_id(
             movie_id=movie.id
         )
@@ -883,10 +883,10 @@ class MovieService(MediaService[Movie, MovieId]):
             return []
         movie_root = await asyncio.to_thread(self.get_movie_root_path, movie=movie)
 
-        def _scan() -> list[Quality]:
+        def _scan() -> list[MovieFile]:
             if not movie_root.exists():
                 return []
-            qualities: list[Quality] = []
+            found: list[MovieFile] = []
             for movie_file in movie_files:
                 stems = movie_file_stem_candidates(
                     movie, movie_file.quality, NameParts.from_row(movie_file)
@@ -894,12 +894,12 @@ class MovieService(MediaService[Movie, MovieId]):
                 for stem in stems:
                     for path in files_matching_stem(movie_root, stem):
                         if is_video_file(path):
-                            qualities.append(movie_file.quality)
+                            found.append(movie_file)
                             break
                     else:
                         continue
                     break
-            return qualities
+            return found
 
         return await asyncio.to_thread(_scan)
 
@@ -938,12 +938,16 @@ class MovieService(MediaService[Movie, MovieId]):
         self,
         results: list[IndexerQueryResult],
         movie: Movie,
+        variant: Callable[[IndexerQueryResult], str | None] | None = None,
     ) -> IndexerQueryResult | None:
+        """``variant`` gives the variant of the new file. It is empty by default."""
         return await self._download_first_valid(
             results,
             f"{movie.name} ({movie.year})",
             lambda candidate: self.download_torrent(
-                public_indexer_result_id=candidate.id, movie=movie
+                public_indexer_result_id=candidate.id,
+                movie=movie,
+                override_variant=(variant(candidate) or "") if variant else "",
             ),
         )
 
@@ -1713,20 +1717,6 @@ class MovieService(MediaService[Movie, MovieId]):
         ``bg_movie_service``.
         """
         await _update_all_movies_metadata_impl()
-
-    async def set_movie_quality_upgrades(
-        self,
-        movie: Movie,
-        *,
-        quality_upgrades: bool | None,
-        upgrade_until_quality: str | None,
-    ) -> Movie:
-        movie, _ = await self.movie_repository.update_movie_attributes(
-            movie_id=movie.id,
-            quality_upgrades=quality_upgrades,
-            upgrade_until_quality=upgrade_until_quality,
-        )
-        return movie
 
     async def set_movie_preferred_quality(
         self, movie: Movie, preferred_quality: list[str] | None

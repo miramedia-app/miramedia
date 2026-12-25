@@ -264,6 +264,9 @@ export function AddTorrentDialog() {
       last_metadata_check: null,
       metadata_failure_backoff_until: null,
       auto_download_backoff_until: null,
+      quality_upgrades: null,
+      upgrade_until_quality: null,
+      quality_upgrade_checked_at: null,
     };
     if (c.media_type === "show") {
       return {
@@ -281,8 +284,6 @@ export function AddTorrentDialog() {
     return {
       ...base,
       release_date: null,
-      quality_upgrades: null,
-      upgrade_until_quality: null,
       runtime: null,
       downloaded: false,
     } satisfies Movie;

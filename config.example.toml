@@ -36,11 +36,13 @@ cleanup_after_import = true        # remove torrent from client after successful
 # Continuous download: keep searching for missing items after the first grab.
 # Better versions also need quality_upgrades. Global default; per-show / per-movie nullable override in the UI.
 continuous_download = true
-# Opt-in movie quality upgrades. Default off — when off, auto-download stops
-# once any on-disk movie file exists. When on, a strictly better resolution
-# may be grabbed; existing library files are kept (not replaced).
+# Opt-in quality upgrades of movies and of episodes. When off, the automatic
+# download stops when a file exists. The old file always stays.
 # Docs: /docs/configuration/quality-upgrades
 quality_upgrades = false
+episode_quality_upgrades = false
+# At the same resolution, also prefer HDR, and then H.265 or AV1.
+quality_upgrades_codec_hdr = false
 # upgrade_until_quality = "1080p (Full HD)"  # optional global cutoff name
 # Auto-download Season 0 specials. Off by default — when off, specials show as
 # "skipped" and are excluded from the auto-download sweep.

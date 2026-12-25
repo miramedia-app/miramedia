@@ -196,7 +196,40 @@ export function TorrentsTab({
                 onCheckedChange={(v) => setMiscPath(["quality_upgrades"], v)}
               />
             </div>
-            {m.quality_upgrades ? (
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label htmlFor="misc-episode-quality-upgrades">
+                  Episode quality upgrades
+                  <OverrideMarker path={["misc", "episode_quality_upgrades"]} />
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Search for a better single-episode release of an episode that has a file. The old
+                  file stays. A title can have its own rule.
+                </p>
+              </div>
+              <Switch
+                id="misc-episode-quality-upgrades"
+                checked={Boolean(m.episode_quality_upgrades)}
+                onCheckedChange={(v) => setMiscPath(["episode_quality_upgrades"], v)}
+              />
+            </div>
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label htmlFor="misc-quality-upgrades-codec-hdr">
+                  Upgrade codec and HDR
+                  <OverrideMarker path={["misc", "quality_upgrades_codec_hdr"]} />
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  At the same resolution, also prefer HDR and then H.265 or AV1.
+                </p>
+              </div>
+              <Switch
+                id="misc-quality-upgrades-codec-hdr"
+                checked={Boolean(m.quality_upgrades_codec_hdr)}
+                onCheckedChange={(v) => setMiscPath(["quality_upgrades_codec_hdr"], v)}
+              />
+            </div>
+            {m.quality_upgrades || m.episode_quality_upgrades ? (
               <div className="space-y-2">
                 <Label htmlFor="misc-upgrade-until">
                   Upgrade until
