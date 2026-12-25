@@ -18,6 +18,7 @@
 | Frontend lint + format check | `make frontend-lint` |
 | Frontend bootstrap | `make frontend-bootstrap` |
 | README and documentation screenshots | `make screenshots` (requires Playwright Chromium), `make screenshots-check` (no browser) |
+| Design lab (mockups of the current and future product; see `design/README.md`) | `make design-lab` (serves `http://127.0.0.1:8098/lab/`), `make design-check` (needs Playwright Chromium) |
 | Frontend generate (non-build paths only) | `make frontend-generate` (= `cd web && pnpm run generate`) |
 | OpenAPI regen | `make openapi` (backend must be importable; writes `web/public/openapi.json` and the Orval client in `web/src/lib/api/gen/`) |
 | Set app version | `make bump VERSION=X.Y.Z` (only way to change the version; see Release commits below and the developer guide's "Versions and releases") |
@@ -61,6 +62,10 @@ Config: TOML-based (`config.toml`), loaded via pydantic-settings (`miramedia/con
 - Document every new feature in the same change. Add an illustrated guide or update the relevant
   guide, including for features on existing screens. Use only the local public-domain demo library.
   Follow [the screenshot guide](web/content/docs/contributing-to-miramedia/documentation.mdx#screenshots).
+- All designs live in `design/`: mockups in `design/looks/`, written feature designs in `design/features/`
+  (ignored by Git except the published ones, because a design can describe an unfixed weakness).
+  Do not put designs in `plans/` or anywhere else. When a visible part of the product changes, change
+  the look `1-current` in the same way.
 - Never edit `config.toml` (the live instance config); use `config.example.toml` for examples.
 - Keep machine-specific dev CORS origins in the ignored `.env` as `MIRAMEDIA_CORS_URLS`; do not
   add personal LAN/Tailscale URLs directly to `docker-compose.dev.yaml`.

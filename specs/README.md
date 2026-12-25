@@ -81,7 +81,7 @@ The public specs do not list security weaknesses that are not fixed. The maintai
 ### Sources
 
 - A path in backticks is a file in this repository. The check fails when a cited path does not exist.
-- A design or a plan appears as plain text, for example "Design 319 (local plan)". The plan folders at the repository root (plans and .ai) are local, and Git ignores most of their files. Each spec states the content of the plan in full.
+- A design or a plan appears as plain text, for example "Design 319 (local plan)". The plans (plans and .ai) and most design documents in `design/features/` are local, and Git ignores them. Each spec states the content of the plan in full.
 - The specs do not cite line numbers, because line numbers change.
 
 ### Language

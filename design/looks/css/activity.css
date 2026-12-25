@@ -1,0 +1,54 @@
+/* Activity and system pages: requests, torrents, imports, encodes, notifications, account, users, indexers, logs.
+   Colours come from the tokens only. Touch rules use the same media query as lib.mjs. */
+.name { font-weight: 500; }
+.touch-only { display: none; }
+.line.between { justify-content: space-between; } .line.nowrap { flex-wrap: nowrap; } .line.nowrap > .input { flex: 1; }
+.lab { display: inline-flex; align-items: center; gap: 8px; }
+.or { display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--muted-foreground); } .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+
+/* Toolbar extras */
+.toolbar-sep { width: 1px; height: 24px; margin: 0 4px; background: var(--border); }
+.toolbar > .select { width: auto; gap: 6px; }
+.btn-ring { border-color: color-mix(in oklab, var(--destructive) 50%, transparent); }
+
+/* Rows */
+.is-self .check { visibility: hidden; } .tr.is-open { background: color-mix(in oklab, var(--muted) 40%, transparent); }
+.dest { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; padding: 2px 8px; border: 1px solid var(--input); border-radius: var(--r-ctl); background: var(--fill); font-size: 12px; text-align: left; } .dest > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dest.is-block { display: flex; justify-content: space-between; width: 100%; max-width: none; padding: 8px 12px; font-size: 14px; } .dest small { margin-left: 4px; font-size: 10px; letter-spacing: .025em; text-transform: uppercase; color: var(--muted-foreground); }
+.score { color: var(--ok); font-weight: 500; font-variant-numeric: tabular-nums; }
+.msg { display: flex; align-items: center; gap: 8px; min-width: 0; } .dot { flex: none; width: 8px; height: 8px; margin-right: 4px; border-radius: 99px; background: var(--foreground); } .msg.is-read .dot { visibility: hidden; } .msg.is-read b { font-weight: 400; color: var(--muted-foreground); }
+.slots { display: grid; grid-template-columns: 3.5rem auto; justify-content: start; gap: 8px; }
+.url { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 12px; color: var(--muted-foreground); } .url .btn { height: 20px; width: 20px; }
+.log-c { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; white-space: nowrap; }
+.pri { display: block; padding-right: 12px; text-align: right; }
+.log-msg { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-open { display: grid; gap: 12px; padding: 4px 0 4px 28px; font-size: 12px; } .log-open pre { background: var(--card); }
+
+/* Dialogs */
+.map { border: 1px solid var(--border); border-radius: var(--r-ctl); font-size: 12px; overflow: hidden; }
+.map-r { display: grid; grid-template-columns: minmax(220px, 2fr) 100px 150px minmax(220px, 2fr) 140px; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); } .map-r:last-child { border-bottom: 0; } .map-r > * { min-width: 0; }
+.map-h { background: color-mix(in oklab, var(--muted) 50%, transparent); color: var(--muted-foreground); font-weight: 600; }
+.map-f { display: flex; align-items: center; gap: 8px; } .map-f > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .map-f .i { width: 14px; height: 14px; color: var(--muted-foreground); }
+.map .input { font-size: 12px; }
+.scopes { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-ctl); }
+.scopes label { display: flex; align-items: flex-start; gap: 12px; } .scopes .check { margin-top: 2px; } .scopes label > span { display: grid; gap: 2px; min-width: 0; } .scopes code { justify-self: start; padding: 0; background: none; font-size: 12px; } .scopes small { color: var(--muted-foreground); font-size: 14px; line-height: 1.4; }
+.rowbox { padding: 0 16px; border: 1px solid var(--border); border-radius: var(--r-ctl); } .rowbox > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; } .rowbox > div + div { border-top: 1px solid var(--border); } .rowbox .hint { margin-top: 2px; }
+.mirror { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-ctl); }
+.mirror-move { display: flex; flex-direction: column; flex: none; }
+.mirror-url { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); } .mirror-url.is-active { color: var(--foreground); font-weight: 600; } .mirror.is-off .mirror-url { text-decoration: line-through; }
+@media (min-width: 1024px) and (not (pointer: coarse)) { .mirror-move .btn { width: 24px; height: 16px; } .mirror-move .btn .i { width: 12px; height: 12px; } }
+
+/* Account */
+.panels { display: grid; gap: calc(var(--gap) * 2); }
+.panel { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--border); border-radius: var(--r-card); } .panel-t { font-weight: 500; } .panel > :nth-child(n + 3) { margin-top: 12px; }
+
+@media (max-width: 1023.98px), (pointer: coarse) {
+  .wide-only, .toolbar-sep { display: none; } .touch-only { display: inline; }
+  .list:not(.is-scroll) .dest { max-width: none; padding: 0; border: 0; background: none; font-size: inherit; font-weight: 500; } .list:not(.is-scroll) .dest > span { white-space: normal; }
+  .list:not(.is-scroll) .score { margin-left: 6px; font-weight: 400; font-size: 12px; }
+  .list:not(.is-scroll) .msg.is-read .dot { display: none; } .list:not(.is-scroll) .msg b { font-weight: 500; }
+  .list:not(.is-scroll) [data-m="health"] { order: 4; }
+  .map-h { display: none; } .map-r { grid-template-columns: minmax(0, 1fr); } .map .input { font-size: 16px; }
+}
+
+/* Muted text keeps 4.5:1 on a picked row and on the grey of inline code. */

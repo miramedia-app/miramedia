@@ -15,7 +15,7 @@ FRONTEND_SVC ?= web
 .PHONY: help up up-all dev down logs ps restart app frontend openapi openapi-json bump \
 	lint format format-check ty test coverage integration-test migration-head-audit check check-ci audit vendored-check \
 	frontend-bootstrap frontend-generate screenshots screenshots-check \
-	tsc frontend-build frontend-test frontend-e2e frontend-smoke-real frontend-lint plans-link
+	tsc frontend-build frontend-test frontend-e2e frontend-smoke-real frontend-lint design-lab design-check plans-link
 
 help:
 	@echo "Usage:"
@@ -45,6 +45,8 @@ help:
 	@echo "  make frontend-build         # Generate prerequisites, then build the static export"
 	@echo "  make screenshots            # Build and capture the README and docs with Playwright Chromium"
 	@echo "  make screenshots-check      # Verify screenshot coverage and version without a browser"
+	@echo "  make design-lab             # Open the design lab (design/) on http://127.0.0.1:8098/lab/"
+	@echo "  make design-check           # Check every design page with Playwright Chromium"
 	@echo "  make tsc                    # Type-check the Next.js frontend"
 	@echo "  make frontend-test          # Run the frontend unit tests (vitest, no backend/browser)"
 	@echo "  make frontend-e2e           # Playwright browser smoke tests (install Chromium first; see developer guide)"
@@ -166,6 +168,13 @@ screenshots:
 
 screenshots-check:
 	@cd web && pnpm run screenshots:check
+
+# Design lab: mockups drawn from code. See design/README.md.
+design-lab:
+	@node design/lab/serve.mjs
+
+design-check:
+	@node design/lab/check.mjs $(ARGS)
 
 # Frontend unit tests: pure helpers in Node (vitest). No backend, browser or
 # generated artifacts required — safe on a bare `pnpm install`.

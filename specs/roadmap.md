@@ -22,7 +22,7 @@ A future item has one of three status values:
 The items come from these sources:
 
 - The "Future direction" section of each spec. It has 240 items in total.
-- Design documents and plans in local folders. Git ignores these folders, so this roadmap states the content and gives only the name, for example Design 319 (local plan).
+- Design documents and plans in local folders. Git ignores most of these files, so this roadmap states the content and gives only the name, for example Design 319 (local plan).
 - The "Known gaps" section of each spec, for the defects.
 
 Several specs can list the same work from their own point of view. The roadmap keeps each ID and groups the related IDs in one theme.
@@ -481,7 +481,7 @@ Theme FUT-ROAD-14. Owner decisions: D-39, D-50, D-58, D-60, D-61, D-62, D-63, D-
 
 ## Design plans and their status
 
-The status comes from a check of the code at the baseline. 16 designs are implemented, 12 are partly implemented, 11 are not started, and 2 are superseded. "n/a" means that the design has no number. All designs are local plans.
+The status comes from a check of the code at the baseline. 16 designs are implemented, 12 are partly implemented, 11 are not started, and 2 are superseded. "n/a" means that the design has no number. The design documents are in `design/features/`. Git ignores them, except the ones that the project publishes. Mockups of the planned screens are in the design lab (`design/README.md`).
 
 | Number | Title | Domain | Status | What remains | Future items |
 |---|---|---|---|---|---|

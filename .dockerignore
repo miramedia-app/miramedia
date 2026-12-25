@@ -17,6 +17,7 @@ plans
 # Agent / docs / dev metadata
 .agents
 .ai
+design
 .claude
 .aider*
 ONBOARDING.md
