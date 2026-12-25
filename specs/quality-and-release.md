@@ -512,7 +512,6 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-QA-01 | Review the eight open dependency update pull requests. See [Open dependency updates](#open-dependency-updates). | Candidate | Open pull requests, listed on 2026-12-24 |
 | FUT-QA-02 | Support Python 3.14 when `libtorrent` publishes wheels for it. Change `requires-python`, `UV_PYTHON`, the `uv` base image, and the `--python` arguments together. | Candidate | Comment in `pyproject.toml` |
 | FUT-QA-03 | Remove the timing risk from `tests/test_scheduler_container_recipe.py` and the HLS cancel tests in `tests/test_transcode.py`. The HLS tests wait in loops of 200 event loop turns. A wait for the event itself removes the limit. | Candidate | Review round 57 (local plan index) |
 | FUT-QA-04 | Replace `latest` tags in the compose files, so that an old installation can be built again with the same images. `docker-compose.yaml` and `docker-compose.synology.yaml` use `latest` for the application. The dev file uses it for the external tools. | Candidate | Plan 384 (local plan) |
