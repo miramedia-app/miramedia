@@ -117,6 +117,7 @@ docker-compose.override.yml
 .ai/
 .agents/
 .claude/
+.impeccable/
 .aider*
 skills-lock.json
 plans
