@@ -79,14 +79,3 @@ def test_reset_download_manager_closes_and_rebuilds() -> None:
 
     rebuilt = get_download_manager()
     assert rebuilt is not manager
-
-
-def test_check_connections_never_raises() -> None:
-    manager = get_download_manager()
-    fake = MagicMock()
-    fake.name = "broken"
-    fake.check_connection.side_effect = RuntimeError("down")
-    manager._torrent_client = fake
-
-    results = manager.check_connections()
-    assert results == {"broken": False}

@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from miramedia.exceptions import BadRequestError
+from miramedia.exceptions import BadRequestError, NotFoundError
 from miramedia.indexers.backends.native import invalidate_native_indexer
 from miramedia.indexers.mirror_state import (
     MirrorRuleError,
@@ -54,6 +54,9 @@ class IndexerRepository:
         self, result_id: IndexerQueryResultId
     ) -> IndexerQueryResultSchema:
         row = await self.db.get(IndexerQueryResult, result_id)
+        if row is None:
+            msg = "This search result is not stored any more. Search again."
+            raise NotFoundError(msg)
         return IndexerQueryResultSchema.model_validate(row)
 
     async def save_result(

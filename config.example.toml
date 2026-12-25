@@ -33,8 +33,8 @@ development = false
 
 cleanup_after_import = true        # remove torrent from client after successful import
 
-# Continuous download: keep searching for upgrades/missing items after the
-# first grab. Global default; per-show / per-movie nullable override in the UI.
+# Continuous download: keep searching for missing items after the first grab.
+# Better versions also need quality_upgrades. Global default; per-show / per-movie nullable override in the UI.
 continuous_download = true
 # Opt-in movie quality upgrades. Default off — when off, auto-download stops
 # once any on-disk movie file exists. When on, a strictly better resolution

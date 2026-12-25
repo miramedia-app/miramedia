@@ -185,12 +185,12 @@ The client stores resume data in `<[misc] torrent_directory>/.resume_data/<hash>
 
 | ID | Requirement |
 |---|---|
-| REQ-DL-013 | The native client must listen on the port in `[torrents.native] listen_port_start`. |
+| REQ-DL-013 | The native client must listen on the port in `[torrents.native] listen_port_start`. A change of the port or a rate limit must reach a session that runs. When another client becomes the torrent client, the native client must save its state and stop. |
 | REQ-DL-014 | The native client must apply a rate limit only when the configured value is above 0. The unit is 1024 bytes per second. |
 | REQ-DL-015 | The native client must not report `finished` before the data is in the completed directory. It does not check this when the incomplete root is not set, or when it cannot resolve the save paths of the title. |
 | REQ-DL-016 | The native client must wait at least 60 seconds before it repeats a move that did not land, and it must log a warning. It must not repeat a move while libtorrent still moves the data. |
 | REQ-DL-017 | After a move, the native client must remove the source directory only when that directory contains no file at any depth. It must also remove empty subdirectories. |
-| REQ-DL-018 | The native client must report `error` for a libtorrent error code only when the libtorrent state is not a download, metadata, check, allocate, finished, or seed state. |
+| REQ-DL-018 | The native client must report `error` when libtorrent gives an error code for a torrent that is not finished, and when the move to the completed directory failed 3 times. It must continue to try the move. |
 | REQ-DL-019 | The native client must report `downloading` while libtorrent checks files, allocates space, or gets metadata. |
 | REQ-DL-020 | A removal with data must leave the file delete to libtorrent, and then poll every 0.25 seconds for up to 10 seconds to remove the empty save directories. When the libtorrent session does not have the torrent, the client removes only empty directories, and the files stay. |
 | REQ-DL-021 | The native client must never delete a directory tree that still contains files. |
@@ -224,8 +224,8 @@ The client (`miramedia/torrents/backends/qbittorrent.py`) logs in and logs out f
 | REQ-DL-035 | The client must set the download directory to `<completed root>/<title>`. |
 | REQ-DL-036 | The client must map a pending check, a check, a pending download, and a download to `downloading`. |
 | REQ-DL-037 | The client must map a pending seed and a seed to `finished`. |
-| REQ-DL-038 | The client must map a stopped torrent to `unknown`. |
-| REQ-DL-039 | The client must report `error` when Transmission gives an error code, or when the status call fails. It must report `unknown` when Transmission does not know the info-hash. |
+| REQ-DL-038 | The client must map a stopped torrent to `finished` when the download is complete, and to `unknown` in other cases. |
+| REQ-DL-039 | The client must report `error` only for a local error of Transmission (code 3). A message of a tracker must not change the status. A failed status call must raise an error, so that the stored status stays. It must report `unknown` when Transmission does not know the info-hash. |
 
 ### SABnzbd client
 
@@ -259,7 +259,7 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 | REQ-DL-048 | `GET /api/v1/torrents/search` must search season 1 when the request for a show has no `season_number`, or has `season_number` 0 without an `episode_number`. A `query_override` replaces the season search. |
 | REQ-DL-049 | An episode search must need both `season_number` and `episode_number`. |
 | REQ-DL-050 | A `quality` or `codec` filter must keep a result when its title contains a keyword of at least one selected option, as a whole word. When the request has both filters, the title must match both. |
-| REQ-DL-051 | The stream must save a chunk before it sends it, so that the client can download any result that it shows. When the save fails, the stream logs the error and still sends the chunk. See "Known gaps". |
+| REQ-DL-051 | The stream must save a chunk before it sends it. When the save fails, the stream logs the error and still sends the chunk. The download of a result that is not stored must return 404. |
 | REQ-DL-052 | The stream must hold at most 50 queued chunks. It must drop the oldest chunk when the queue is full. |
 | REQ-DL-053 | The stream must cancel the search and drop later results when the client disconnects. An indexer request that already runs in a worker thread continues until its own time limit. |
 | REQ-DL-054 | A search response must not contain the download URL. |
@@ -308,7 +308,7 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 | REQ-DL-071 | A failed link must remove the client job only when this attempt created both the job and the row, and no other link exists. |
 | REQ-DL-072 | The service must remove a new client job when the database write of the `torrent` row fails. |
 | REQ-DL-073 | The service must publish `torrent.created` when it inserts a row. |
-| REQ-DL-074 | A request with `library` must set the library of the title before the download. It must not move files that exist. The value must be `Default` or a configured library name. Another value must get 400. |
+| REQ-DL-074 | A request with `library` must set the library of the title before the download. It must not move files that exist. The value must be `Default` or a configured library name. Another value must get 400 and must not use up the token. |
 | REQ-DL-075 | `quality_override` in a download request must set the quality of the file row at the link step. The import then replaces it with the quality from the video height. When the probe finds no height, the import uses the file name, and the result can be `unknown`. |
 
 ### Manual add
@@ -354,7 +354,7 @@ For a movie, the search stops for a future release date, a backoff, or a file ro
 | REQ-DL-086 | A movie with a file row that points at a torrent must not start a new download. |
 | REQ-DL-087 | The search must request a season pack only when the missing episodes are more than half of the season, and the season is not 0. |
 | REQ-DL-088 | The search must remove a release with a blocked info-hash in its magnet link, and a blocked Usenet release, before it selects one. A blocked release with a `.torrent` URL stays in the list, and the add rejects it. |
-| REQ-DL-089 | The search must try the next release when one fails with `NoVideoFilesError` or `UnsafeTorrentTitleError`. Another error must end the attempt. |
+| REQ-DL-089 | The search must try the next release when one fails. After 3 failures that are not a rejection, or when no client is configured, the attempt must end with the error. |
 | REQ-DL-090 | When a search finds only blocked releases or releases with an executable title, the title must go into backoff for the larger of 12 hours and two times `[misc] auto_download_interval_hours`. For a show, this applies only when no search of the run found a usable release. A quality upgrade search must not set the backoff. |
 | REQ-DL-091 | The backoff must clear for a show when a download starts, and for a movie when a usable release exists. |
 | REQ-DL-092 | A movie search must drop a release whose quality already has a file row with an empty variant. |
@@ -371,7 +371,7 @@ The ladder is `uhd`, `fullhd`, `hd`, `sd`. The code compares resolution only. It
 
 | ID | Requirement |
 |---|---|
-| REQ-DL-097 | The value `quality_upgrades` on the movie must win over `[misc] quality_upgrades`. A null value must use the global value. |
+| REQ-DL-097 | The value `quality_upgrades` on the movie must win over `[misc] quality_upgrades`. A null value must use the global value. An imported file whose download is still in the client must not stop an upgrade. |
 | REQ-DL-098 | The cutoff must come from the first of these that maps to a quality: `upgrade_until_quality` on the movie, `[misc] upgrade_until_quality`, the first enabled quality option, `fullhd`. |
 | REQ-DL-099 | The search must compare a release with the best quality of the files on disk. |
 | REQ-DL-100 | The search must not run when the best quality on disk is `unknown`, or is at or above the cutoff. |
@@ -411,7 +411,7 @@ The metric is `torrent_screening_rejections` with the label `gate`.
 | REQ-DL-188 | When the client gives no file list in 15 minutes after the add, the post-add verifier must pause the download, save the status `paused`, and send the notification "Download paused". It must not change a download that is paused, finished, or deleted. |
 | REQ-DL-189 | The completion gate must accept a Usenet job without a video when it holds an archive and no executable or script file. |
 | REQ-DL-115 | A rejection by the post-add verifier or the completion gate must block the release, delete the links, remove the job with its data, and delete the `torrent` row. A failure of one step must not stop the next steps. |
-| REQ-DL-116 | A rejection by the post-add verifier or the completion gate must publish `torrent.deleted` and `torrent.screened`, and send the notification "Download removed by screening" to the external notification providers. The in-app notification list does not get it. See "Known gaps". |
+| REQ-DL-116 | A rejection by the post-add verifier or the completion gate must publish `torrent.deleted` and `torrent.screened`, and send the notification "Download removed by screening". The Downloads page must show a message for `torrent.screened`. |
 
 ### Blocked releases and unblock
 
@@ -441,7 +441,7 @@ Each route with `{torrent_id}` in its path, except the delete route, loads the d
 | REQ-DL-123 | A refresh must not replace a known status with `unknown`. |
 | REQ-DL-179 | A refresh must not save the status `finished`. Only the detector saves it, after the completion gate. |
 | REQ-DL-124 | A refresh that saves the row must publish `torrent.updated`. The refresh of a list must not save rows. The detector saves `finished` without this event. |
-| REQ-DL-125 | The detector must not read rows with the status `paused`, `error`, or `finished`. |
+| REQ-DL-125 | The detector must not read rows with the status `paused` or `finished`. |
 | REQ-DL-126 | One status read of a list must read at most `MIRAMEDIA_TORRENT_RPC_CONCURRENCY` torrents from an external client at the same time. The default is 10 and the minimum is 1. Two list reads at the same time do not share the limit. |
 | REQ-DL-127 | The list route without `limit` must return all rows from the database, without client calls unless `live=true`. An `offset` must drop the first rows of the answer. |
 | REQ-DL-128 | The list route with `limit` must accept 1 to 500 rows, use live values unless `live=false`, and return `X-Total-Count`. It must return `X-Next-Cursor` when more rows exist. |
@@ -454,7 +454,7 @@ Each route with `{torrent_id}` in its path, except the delete route, loads the d
 |---|---|
 | REQ-DL-131 | A pause must save `paused` after the client accepted the call. |
 | REQ-DL-132 | A resume must save `downloading` and then read the live state. |
-| REQ-DL-133 | `POST /api/v1/torrents/{torrent_id}/retry` must pause and then resume the job in the client. It must not download the release again. |
+| REQ-DL-133 | `POST /api/v1/torrents/{torrent_id}/retry` must pause and then resume the job in the client, and end a pause of the user. It must not download the release again. |
 
 ### Hand-off to imports
 
@@ -466,7 +466,7 @@ The import sweep reads the rows with the status `finished`. [Imports](imports.md
 | REQ-DL-135 | A torrent with a failed import must wait `min(2^(attempts - 1), 120)` minutes. The service must use the highest attempt count of the files that can retry on their own. |
 | REQ-DL-136 | A file with the status `failed_no_match` must not start a retry on its own after 5 attempts. A file with another failure must continue to retry. A retry covers all files of the torrent, so another file can cause a new attempt for the stuck file. |
 | REQ-DL-137 | A torrent with a file that has no attempt yet must be due at once. |
-| REQ-DL-138 | A manual retry of an import must reset each linked file to pending and run the import at once. It must not reset the attempt count. |
+| REQ-DL-138 | A manual retry of an import must reset each linked file that is not imported to pending, set its attempt count to 0, and run the import at once. |
 | REQ-DL-139 | A bulk retry must accept 1 to 500 torrent IDs, process each ID once, and continue after a failure. |
 | REQ-DL-140 | A manual map must reject a source path that resolves outside the torrent directory. |
 | REQ-DL-141 | A manual map must count the mapped, skipped, and failed files, and return an error text for a failed file. It must continue after a failure. |
@@ -491,12 +491,12 @@ A delete removes the working copy of the client. Library files stay, because an 
 | ID | Requirement |
 |---|---|
 | REQ-DL-148 | `DELETE /api/v1/torrents/{torrent_id}` must return 204 when the row does not exist. |
-| REQ-DL-149 | A delete must remove the job and its data from the client. Exception: the files of a completed Usenet job stay on the disk (REQ-DL-171). A `RuntimeError` from the client does not stop the delete, so the row goes away and the job can remain. Each other client error must stop the delete and keep the row. |
+| REQ-DL-149 | A delete must remove the job and its data from the client, and then the row. Exception: the files of a completed Usenet job stay on the disk (REQ-DL-171). When the client does not remove the job, the delete must return 503 and keep the row. When no client is configured for the download, the delete must remove the row. The ignore action of the Imports page follows the same rule. |
 | REQ-DL-150 | A delete with `block_hash=true` must block the info-hash of a torrent, or the release key of a Usenet release, with the reason `user_blocked`. A value that is already blocked keeps its old reason. A failed block must not stop the delete. |
 | REQ-DL-151 | A delete must remove the links that are not imported. It must keep the imported links and set their torrent to null. |
 | REQ-DL-152 | A delete must set `removed_at` in `torrent_history` and publish `torrent.deleted`. |
 | REQ-DL-153 | When a user deletes the last file row of a torrent, the service must remove the job, its data, and its row. |
-| REQ-DL-154 | At startup, the application must delete each `torrent` row that has no link. |
+| REQ-DL-154 | Once a day, the application must delete each `torrent` row that has no link and is older than 1 hour, together with its job. When the client does not remove the job, the row must stay. |
 
 ### Integrity audit
 
@@ -735,48 +735,14 @@ Gaps in the tests:
 
 This list comes from a reading of the code. The defects were not reproduced in a running application.
 
-### Conflicts between the docs and the code
-
-- The guide `web/content/docs/configuration/download-clients.mdx` says to enable at most one torrent client. The code accepts several and uses the first one in the fixed order.
-- The comment in `config.example.toml` for `continuous_download` mentions upgrades. An upgrade also needs `quality_upgrades`.
-- The quality `sd` has the text `400p` in `miramedia/torrents/schemas.py` and the label `480p` in `miramedia/torrents/quality_naming.py`.
-
-### Defects in the status
-
-- The detector does not read rows with the status `error`. A download that recovers stays in `error` until a later status refresh. One failed status call to Transmission during a refresh, or directly after the add, is enough to save `error`.
-- The native client almost never reports `error`. `_status_from_handle` in `miramedia/torrents/backends/native.py` checks the error code only after all normal states. A download that stops on a disk error stays at `downloading`.
-- A finished Transmission torrent that is stopped before the detector reads it maps to `unknown`. The detector does not see it as finished while it is stopped. The mapping is in `miramedia/torrents/backends/transmission.py`.
-- The retry route on a paused torrent resumes the job but keeps the status `paused`, because a refresh keeps that status.
-- When the native client can never move the data, the torrent stays at `downloading` with 100 percent. The user gets no message.
-
-### Defects in the download flow
-
-- A wrong library name in a manual download uses up the token.
-- The search stream sends a chunk also when it cannot save it. A download of such a result returns 500, because `get_result` in `miramedia/indexers/repository.py` does not handle a missing row. The chunk code is `stream` in `miramedia/torrents/search_stream.py`.
-- `quality_override` in the body of `POST /api/v1/torrents/{torrent_id}/map` has no effect. The function is `map_torrent_files` in `miramedia/torrents/route_orchestration.py`.
-
-### Defects in automatic download
-
-- When `[misc] cleanup_after_import` is false, the file row of a movie keeps its torrent. The movie then never gets an upgrade, because the check does not look at the import status. The function is `_auto_download_for_movie_impl` in `miramedia/media_service.py`.
-- An episode with a file row is never searched again, also when its import failed or its file is gone.
-- An error other than a rejected release stops the attempt for a movie. The next release in the list is not tried.
-- After the approval of a movie request, a null value of continuous download on the movie does not use the global default. The search starts also when `[misc] continuous_download` is false. The same search for a show checks the global default. The function is `_auto_download_for_movie_impl` in `miramedia/media_service.py`.
-
-### Defects in delete, blocks, and clients
-
-- The native client is a process singleton, and a manager reset does not build it again. A change of its port or rate limits needs a restart of the application.
-- The delete route ignores a `RuntimeError` from a client. The row then goes away while the job can still run. Another error, for example a refused delete of SABnzbd or a connection error, returns 500 and keeps the row.
-- The code default `localhost` for the SABnzbd host fails its own check, because it has no scheme.
-- The daily cleanup of empty directories does not protect a known torrent when the path of a torrent root contains a symbolic link. `prune_empty_dirs_under_roots` in `miramedia/torrents/paths.py` compares a path that is not resolved with a resolved path. The task can then remove the empty directory of a known torrent after 24 hours.
-- The startup cleanup of rows without links does not remove the job from the client.
-- `torrent.screened` has no listener in `web/src/`. The dashboard shows no message. The screening notification also does not go to the in-app list, because `_announce_screened` in `miramedia/torrents/screening.py` calls the manager for external providers directly.
-- `check_connections` in `miramedia/torrents/manager.py` has no caller.
-
 ### Limits
 
 - MiraMedia uses one torrent client at a time.
 - The API has no search, sort, or status filter for the list.
 - A paused SABnzbd job shows as downloading.
+- When several torrent clients are on, the application uses the first of qBittorrent, Transmission, and the native client.
+- The approval of a movie request starts one search, also when `[misc] continuous_download` is false. Only the value "off" on the movie stops it.
+- An episode with a file row is not searched again when its import failed or when its file is gone from the disk. A disk that is not connected must not start many downloads.
 - Not verified: torrents that have only a version 2 info-hash.
 
 ## Future direction
@@ -792,7 +758,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-08 | Detection of a native move that always fails. The client reads the failure alert of libtorrent, or counts 5 failed attempts. The torrent gets the status `error`, and the user gets one notification and a way to try again. | Candidate | Design 541 (local plan) |
 | FUT-DL-09 | Replay of one chosen release in Diagnose. The same evaluator explains it. The replay never downloads. | Candidate | Design 577 (local plan) |
 | FUT-DL-10 | Search, sort, and a status filter in the list API, with a matching total. The browser then does not load all rows. | Candidate | Plan 282 (local plan) |
-| FUT-DL-11 | A message in the dashboard when screening removes a download. The event `torrent.screened` exists already. | Candidate | Plan 537 (local plan) |
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
 | FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |
 | FUT-DL-15 | Move the change to `finished` into one service function. | Proposal | The code of `miramedia/torrents/service.py` |

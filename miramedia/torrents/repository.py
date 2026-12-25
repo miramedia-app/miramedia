@@ -50,10 +50,16 @@ from miramedia.torrents.schemas import Torrent as TorrentSchema
 
 log = logging.getLogger(__name__)
 
-# Statuses the minute-level finished-download detector can still transition.
-ACTIVE_TORRENT_STATUSES = (TorrentStatus.downloading, TorrentStatus.unknown)
+# The finished-download detector reads these rows. A download can recover from
+# an error.
+ACTIVE_TORRENT_STATUSES = (
+    TorrentStatus.downloading,
+    TorrentStatus.unknown,
+    TorrentStatus.error,
+)
 
 MANUAL_PARSE_TOKEN_TTL_MINUTES = 30
+UNLINKED_TORRENT_GRACE = timedelta(hours=1)
 
 
 class TorrentRepository:
@@ -715,17 +721,17 @@ class TorrentRepository:
         await self.db.commit()
         return (result.rowcount or 0) > 0
 
-    async def delete_orphaned_torrents(self) -> int:
-        """Delete torrents not linked to any episode_file or movie_file."""
+    async def get_unlinked_torrents(self) -> list[TorrentSchema]:
+        """Return the torrents that no episode file and no movie file uses.
+
+        A new row gets its files a moment after it is stored.
+        """
         has_episode = exists().where(EpisodeFile.torrent_id == Torrent.id)
         has_movie = exists().where(MovieFile.torrent_id == Torrent.id)
-        stmt = select(Torrent.id).where(~has_episode & ~has_movie)
-        orphan_ids = (await self.db.execute(stmt)).scalars().all()
-        if orphan_ids:
-            await self.db.execute(delete(Torrent).where(Torrent.id.in_(orphan_ids)))
-            await self.db.commit()
-            log.info("Deleted %s orphaned torrents", len(orphan_ids))
-        return len(orphan_ids)
+        old = Torrent.created_at < func.now() - UNLINKED_TORRENT_GRACE
+        stmt = select(Torrent).where(~has_episode, ~has_movie, old)
+        rows = (await self.db.execute(stmt)).scalars().all()
+        return [TorrentSchema.model_validate(row) for row in rows]
 
     async def get_show_contexts_for_torrents(
         self, torrent_ids: list[TorrentId]

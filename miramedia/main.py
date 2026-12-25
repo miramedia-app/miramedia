@@ -123,14 +123,13 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator:
     )
 
     scheduler_ctx = SchedulerContext()
-    native_client = None
     try:
         configure_threadpool()
         await start_notification_delivery_health()
         await start_persistence()
         start_library_watcher()
         schedule_import_queue_warmup()
-        native_client = await start_native_torrent_client()
+        await start_native_torrent_client()
         warm_cloudflare_bypass()
 
         if is_scheduler_disabled():
@@ -157,7 +156,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator:
             start_scheduler_leadership_monitor(scheduler_ctx)
             yield
     finally:
-        await shutdown_startup(scheduler_ctx, native_client)
+        await shutdown_startup(scheduler_ctx)
 
 
 # Swagger UI / ReDoc are replaced by the embedded Scalar API reference in the

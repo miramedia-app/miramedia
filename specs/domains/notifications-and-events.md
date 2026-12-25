@@ -448,7 +448,7 @@ The email card shows **Allow self-signed certificate** while **Use TLS** is on.
 | `/dashboard/imports` | `import.updated`, `torrent.refresh`, `torrent.updated` | `web/src/hooks/use-imports-queue-observation.ts` |
 | `/dashboard/encodes` | `encode.updated` | `web/src/hooks/use-encode-queue.ts` |
 
-`useEventStream` uses `ready` to detect a reconnect. No page uses `torrent.screened` or `settings.revision.changed`.
+`useEventStream` uses `ready` to detect a reconnect. The Downloads page uses `torrent.screened`. No page uses `settings.revision.changed`.
 
 ## Failure handling and invariants
 

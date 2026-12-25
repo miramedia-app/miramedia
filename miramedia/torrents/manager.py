@@ -70,6 +70,9 @@ class DownloadManager:
             except Exception:
                 log.exception("Failed to initialize native torrent client")
 
+        if not isinstance(self._torrent_client, NativeDownloadClient):
+            NativeDownloadClient.stop()
+
         # Initialize SABnzbd client for usenet
         if self.config.sabnzbd.enabled:
             try:
@@ -90,20 +93,6 @@ class DownloadManager:
                     client.close()
                 except Exception:
                     log.exception("Failed to close download client %s", client.name)
-
-    def check_connections(self) -> dict[str, bool]:
-        """Probe each configured client; True = reachable. Never raises."""
-        results: dict[str, bool] = {}
-        for client in (self._torrent_client, self._usenet_client):
-            if client is None:
-                continue
-            try:
-                client.check_connection()
-                results[client.name] = True
-            except Exception:
-                log.exception("Connectivity check failed for %s", client.name)
-                results[client.name] = False
-        return results
 
     def _get_appropriate_client(
         self, indexer_result: IndexerQueryResult | Torrent

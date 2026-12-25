@@ -46,8 +46,7 @@ def _service() -> ImportsService:
     repository.db.scalar = AsyncMock(return_value=1)
     torrent_service = MagicMock()
     torrent_service.torrent_repository.get_torrent_by_id = AsyncMock()
-    torrent_service.cancel_download = AsyncMock()
-    torrent_service.delete_torrent = AsyncMock()
+    torrent_service.remove_download = AsyncMock()
     return ImportsService(
         repository=repository,
         torrent_service=torrent_service,
@@ -68,11 +67,8 @@ async def test_ignore_torrent_stops_client_and_prunes_queue(prune: AsyncMock) ->
     )
 
     assert result.ok
-    service.torrent_service.cancel_download.assert_awaited_once_with(
-        torrent=torrent, delete_files=True
-    )
-    service.torrent_service.delete_torrent.assert_awaited_once_with(
-        torrent_id=torrent_id
+    service.torrent_service.remove_download.assert_awaited_once_with(
+        torrent, delete_files=True
     )
     # Queue rows pruned in-request so the UI refetch doesn't see the stale row.
     prune.assert_awaited_once()
@@ -93,8 +89,7 @@ async def test_ignore_torrent_missing_row_still_prunes_queue(prune: AsyncMock) -
     )
 
     assert result.ok
-    service.torrent_service.cancel_download.assert_not_awaited()
-    service.torrent_service.delete_torrent.assert_not_awaited()
+    service.torrent_service.remove_download.assert_not_awaited()
     prune.assert_awaited_once()
     assert prune.await_args is not None
     assert prune.await_args.kwargs["ref_id"] == str(torrent_id)

@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+_LOCAL_ERROR = 3
+
 
 class TransmissionDownloadClient(AbstractDownloadClient):
     name = "transmission"
@@ -103,13 +105,17 @@ class TransmissionDownloadClient(AbstractDownloadClient):
             usenet=False,
         )
 
-        (
-            torrent.status,
-            torrent.progress,
-            torrent.num_peers,
-            torrent.num_seeds,
-            torrent.download_speed,
-        ) = self.get_torrent_status(torrent)
+        try:
+            (
+                torrent.status,
+                torrent.progress,
+                torrent.num_peers,
+                torrent.num_seeds,
+                torrent.download_speed,
+            ) = self.get_torrent_status(torrent)
+        except Exception:
+            # The torrent is in the client. The next status refresh reads it.
+            log.warning("No status yet for %s", torrent.title, exc_info=True)
 
         return TorrentClientAddResult(
             torrent=torrent, created_in_client=created_in_client
@@ -140,30 +146,30 @@ class TransmissionDownloadClient(AbstractDownloadClient):
         """
 
         try:
-            try:
-                transmission_torrent = self._client.get_torrent(torrent.hash)
-            except KeyError:
-                log.warning("Torrent not found in Transmission: %s", torrent.hash)
-                return TorrentStatus.unknown, 0.0, 0, 0, 0
+            transmission_torrent = self._client.get_torrent(torrent.hash)
+        except KeyError:
+            log.warning("Torrent not found in Transmission: %s", torrent.hash)
+            return TorrentStatus.unknown, 0.0, 0, 0, 0
 
-            status = self.STATUS_MAPPING.get(
-                transmission_torrent.status, TorrentStatus.unknown
+        status = self.STATUS_MAPPING.get(
+            transmission_torrent.status, TorrentStatus.unknown
+        )
+        progress = round(transmission_torrent.progress, 1)
+        num_peers = transmission_torrent.peers_connected
+        num_seeds = transmission_torrent.peers_sending_to_us
+        dl_speed = transmission_torrent.rate_download
+
+        if transmission_torrent.status == "stopped" and progress >= 100:
+            status = TorrentStatus.finished
+
+        # 1 and 2 are messages of a tracker. Only 3 stops the download.
+        if transmission_torrent.error == _LOCAL_ERROR:
+            status = TorrentStatus.error
+            log.warning(
+                "Torrent %s has error status: %s",
+                torrent.title,
+                transmission_torrent.error_string,
             )
-            progress = round(transmission_torrent.progress, 1)
-            num_peers = transmission_torrent.peers_connected
-            num_seeds = transmission_torrent.peers_sending_to_us
-            dl_speed = transmission_torrent.rate_download
-
-            if transmission_torrent.error != 0:
-                status = TorrentStatus.error
-                log.warning(
-                    "Torrent %s has error status: %s",
-                    torrent.title,
-                    transmission_torrent.error_string,
-                )
-        except Exception:
-            log.exception("Failed to get torrent status")
-            return TorrentStatus.error, 0.0, 0, 0, 0
 
         return status, progress, num_peers, num_seeds, dl_speed
 

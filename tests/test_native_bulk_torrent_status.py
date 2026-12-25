@@ -82,6 +82,7 @@ def native_client(tmp_path: Path, monkeypatch) -> NativeDownloadClient:
     client._moved_hashes = set()
     client._pending_move_cleanup = {}
     client._move_attempts = {}
+    client._move_counts = {}
 
     yield client
 
@@ -132,3 +133,16 @@ def test_bulk_status_unknown_hash_returns_not_found_shape(
     native_client._session.get_torrents.assert_called_once()
     assert result[known] == (TorrentStatus.finished, 100.0, 3, 2, 0)
     assert result[unknown] == (TorrentStatus.unknown, 0.0, 0, 0, 0)
+
+
+def test_a_disk_error_is_visible_while_the_state_is_downloading(
+    native_client: NativeDownloadClient,
+) -> None:
+    broken = _hash(1)
+    native_client._session.get_torrents.return_value = [
+        _make_handle(
+            broken, state=libtorrent.torrent_status.states.downloading, errc=28
+        )
+    ]
+    result = native_client.get_torrent_statuses_bulk([_make_torrent(broken)])
+    assert result[broken][0] is TorrentStatus.error

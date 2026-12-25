@@ -182,6 +182,7 @@ async def prune_empty_torrent_dirs() -> None:
 
     try:
         async with bg_torrent_service() as svc:
+            await svc.remove_unlinked_torrents()
             torrents = await svc.torrent_repository.get_all_torrents()
     except Exception:
         # Without the torrent list we cannot tell a leftover from a live

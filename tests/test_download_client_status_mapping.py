@@ -196,8 +196,7 @@ def test_transmission_get_torrent_status_missing_torrent_returns_unknown() -> No
 @pytest.mark.parametrize(
     ("mapped_status", "error_code"),
     [
-        ("downloading", 1),
-        ("seeding", 2),
+        ("downloading", 3),
         ("stopped", 3),
     ],
 )
@@ -216,6 +215,24 @@ def test_transmission_get_torrent_status_error_flag_overrides_mapped_status(
 
     assert result[0] == TorrentStatus.error
     assert result[1:] == (TR_PROGRESS_ROUNDED, TR_PEERS, TR_SEEDS, TR_DL_SPEED)
+
+
+def test_transmission_tracker_messages_do_not_stop_a_download() -> None:
+    rpc = MagicMock()
+    client = _make_transmission_client(rpc)
+    for status, code, expected in (
+        ("downloading", 1, TorrentStatus.downloading),
+        ("seeding", 2, TorrentStatus.finished),
+    ):
+        rpc.get_torrent.return_value = _transmission_stub(status=status, error=code)
+        assert client.get_torrent_status(_sample_torrent())[0] is expected
+
+
+def test_transmission_a_stopped_complete_torrent_is_finished() -> None:
+    rpc = MagicMock()
+    rpc.get_torrent.return_value = _transmission_stub(status="stopped", progress=100.0)
+    result = _make_transmission_client(rpc).get_torrent_status(_sample_torrent())
+    assert result[0] is TorrentStatus.finished
 
 
 def _make_sabnzbd_client(api: MagicMock) -> SabnzbdDownloadClient:

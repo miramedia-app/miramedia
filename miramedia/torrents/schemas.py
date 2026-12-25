@@ -36,14 +36,6 @@ class TorrentBlockRead(ResponseModel):
     blocked_at: datetime
 
 
-class QualityStrings(Enum):
-    uhd = "4K"
-    fullhd = "1080p"
-    hd = "720p"
-    sd = "400p"
-    unknown = "unknown"
-
-
 class TorrentStatus(Enum):
     finished = 1
     downloading = 2

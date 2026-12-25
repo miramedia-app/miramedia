@@ -1151,7 +1151,7 @@ def test_cancelled_api_shutdown_runs_later_cleanup_before_reraising(
         await writer.entered.wait()
 
         shutdown = asyncio.create_task(
-            startup.shutdown_startup(startup.SchedulerContext(), None)
+            startup.shutdown_startup(startup.SchedulerContext())
         )
         await asyncio.sleep(0)
         shutdown.cancel()

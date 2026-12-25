@@ -811,8 +811,6 @@ Gaps:
 - A refresh of an ended show removes an explicit "on" override for continuous download. Missing old episodes then get no search.
 - A manual refresh returns success when the provider returns no data, and it does not change the last check time.
 - A failed scheduled refresh also writes the last check time. The next attempt thus also waits for `check_interval_hours`, and a shorter `failure_backoff_hours` has no effect.
-- `miramedia/media_service.py` does not search for an episode with a failed file row or with a file that is gone from the disk.
-- The movie sweep treats each file row with a torrent as active, even after the import. Quality upgrades thus depend on `cleanup_after_import`.
 - `miramedia/upcoming/service.py` can cut the last date of a result. This occurs when each query returns fewer than 100 rows but the two together have more than 100 items.
 - The sweep uses the timezone of the operating system for "today", not `[misc] timezone`.
 - The API and the user interface cannot change `quality_upgrades` or `upgrade_until_quality` for one movie.

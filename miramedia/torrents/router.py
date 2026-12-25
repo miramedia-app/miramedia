@@ -864,12 +864,7 @@ async def delete_torrent(
             log.exception(
                 "Failed to add %s to deny-list during user delete", torrent.deny_key
             )
-    try:
-        await service.cancel_download(torrent=torrent, delete_files=True)
-    except RuntimeError:
-        pass
-
-    await service.delete_torrent(torrent_id=torrent.id)
+    await service.remove_download(torrent)
 
 
 @router.post(
@@ -881,8 +876,7 @@ async def retry_torrent_download(
     service: torrent_service_dep,
     torrent: torrent_dep,
 ) -> None:
-    await service.pause_download(torrent=torrent)
-    await service.resume_download(torrent=torrent)
+    await service.retry_download(torrent)
 
 
 @router.get(

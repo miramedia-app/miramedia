@@ -781,7 +781,7 @@ def test_api_shutdown_joins_supervisor() -> None:
         ctx.supervisor_task = asyncio.create_task(
             startup._supervise_scheduler_workers(ctx)
         )
-        await asyncio.wait_for(startup.shutdown_startup(ctx, None), timeout=2)
+        await asyncio.wait_for(startup.shutdown_startup(ctx), timeout=2)
         assert ctx.supervisor_task.done()
         assert not ctx.supervisor_task.cancelled()
         assert ctx._scheduler_workers_shutdown

@@ -12,7 +12,6 @@ from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import invalidate_disk_scan_cache, scan_rows_for_files
 from miramedia.exceptions import (
-    BadRequestError,
     NotFoundError,
 )
 from miramedia.file_status import ImportOutcome
@@ -922,8 +921,7 @@ class MovieService(MediaService[Movie, MovieId]):
 
     async def set_movie_library(self, movie: Movie, library: str) -> None:
         """Change only the library name. The files stay where they are."""
-        if library not in self._valid_library_names():
-            raise BadRequestError(self._unknown_library_message(library))
+        self.check_library_name(library)
         await self._set_media_library(movie.id, library)
 
     async def get_torrents_for_movie(self, movie: Movie) -> list[RichTorrent]:
@@ -947,27 +945,13 @@ class MovieService(MediaService[Movie, MovieId]):
         results: list[IndexerQueryResult],
         movie: Movie,
     ) -> IndexerQueryResult | None:
-        """Iterate ranked results, downloading the first one not rejected
-        by deny-list/no-video preflight. Returns the picked result or
-        ``None`` if every candidate was rejected."""
-        from miramedia.exceptions import NoVideoFilesError, UnsafeTorrentTitleError
-
-        for candidate in results:
-            log.info(
-                "Auto-download: downloading %s (%s): %s",
-                movie.name,
-                movie.year,
-                candidate.title,
-            )
-            try:
-                await self.download_torrent(
-                    public_indexer_result_id=candidate.id, movie=movie
-                )
-            except (NoVideoFilesError, UnsafeTorrentTitleError) as e:
-                log.info("Auto-download: skipping %s — %s", candidate.title, e)
-                continue
-            return candidate
-        return None
+        return await self._download_first_valid(
+            results,
+            f"{movie.name} ({movie.year})",
+            lambda candidate: self.download_torrent(
+                public_indexer_result_id=candidate.id, movie=movie
+            ),
+        )
 
     async def download_torrent(
         self,

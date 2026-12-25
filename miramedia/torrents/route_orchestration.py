@@ -97,6 +97,10 @@ async def execute_manual_download(
     movie_repository: MovieRepository,
 ) -> tuple[Torrent, str, Quality | None]:
     """Consume a manual-parse token, persist the result, and download/link."""
+    if body.library is not None:
+        # A wrong name must not use up the token.
+        service = show_service if body.media_type == MediaType.show else movie_service
+        service.check_library_name(body.library)
     payload = await torrent_service.pop_manual_parse_token(body.download_token)
     if payload is None:
         msg = "Download token not found or already used. Please re-parse."
