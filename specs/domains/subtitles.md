@@ -620,7 +620,6 @@ Test gaps:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-SUB-01 | Update the six vendored plugins: `embeddedsubtitles`, `isubtitles`, `my_subs`, `subf2m`, `subtitlecat`, and `tvsubtitles`. Upstream has newer versions than the recorded commit `57b93e6`. Review the changes, copy the files unchanged, and update `UPSTREAM_COMMIT`. | Candidate | GitHub issue 65, "Vendored subtitle plugins differ from upstream" |
 | FUT-SUB-03 | Test and document one more read-only client for the shim. The work starts only after one user request and one compatibility report for a current client version. | Candidate | Design 568 (local plan) |
 | FUT-SUB-04 | Add the queue, wanted, and calendar endpoints to the shim when a tested client needs them. Each endpoint must be read-only and must show real local data. The shim must not get write endpoints. | Candidate | Design 568 (local plan) |
 

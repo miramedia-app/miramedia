@@ -84,7 +84,7 @@ _SUBTITLE_SUFFIXES = (".srt", ".sub", ".ass", ".ssa", ".vtt")
 # variants of the languages below; otherwise e.g. a Brazilian-Portuguese
 # track would never match a plain ``por`` request.
 _COUNTRY_AWARE_PLUGINS = frozenset({"embeddedsubtitles", "my_subs", "tvsubtitles"})
-_COUNTRY_VARIANTS = {"por": "BR", "spa": "MX", "zho": "TW"}
+_COUNTRY_VARIANTS = {"por": ("BR",), "spa": ("MX",), "zho": ("TW", "HK")}
 # Plugins that never touch the network (nothing to bound).
 _OFFLINE_PLUGINS = frozenset({"embeddedsubtitles"})
 
@@ -584,9 +584,9 @@ class PluginProvider(Provider):
         lang_dicts = [_lang_to_dict(lang) for lang in languages]
         if self.provider_id in _COUNTRY_AWARE_PLUGINS:
             lang_dicts += [
-                {**entry, "country_alpha2": _COUNTRY_VARIANTS[entry["alpha3"]]}
+                {**entry, "country_alpha2": country}
                 for entry in lang_dicts
-                if entry["alpha3"] in _COUNTRY_VARIANTS
+                for country in _COUNTRY_VARIANTS.get(entry["alpha3"], ())
             ]
         video_dict = _video_to_dict(video)
         try:

@@ -17,7 +17,7 @@ Each spec owns the full text of its own future items. This file only groups them
 | FUT-ROAD-03 | Clear and recoverable downloads | [FUT-DL-12](domains/downloads.md#future-direction), [FUT-IMP-07](domains/imports.md#future-direction), [FUT-IMP-08](domains/imports.md#future-direction), [FUT-PROD-10](product.md#future-direction), [FUT-PROD-11](product.md#future-direction) |
 | FUT-ROAD-05 | Discovery, collections, and personal views | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) |
 | FUT-ROAD-08 | Encode | [FUT-ENC-03](domains/encode.md#future-direction) |
-| FUT-ROAD-09 | Maintenance and speed | [FUT-FE-05](frontend.md#future-direction), [FUT-FE-06](frontend.md#future-direction), [FUT-FE-07](frontend.md#future-direction), [FUT-SUB-01](domains/subtitles.md#future-direction) |
+| FUT-ROAD-09 | Maintenance and speed | [FUT-FE-05](frontend.md#future-direction), [FUT-FE-06](frontend.md#future-direction), [FUT-FE-07](frontend.md#future-direction) |
 | FUT-ROAD-10 | Release process | [FUT-ARCH-02](architecture.md#future-direction), [FUT-PROD-07](product.md#future-direction), [FUT-QA-02](quality-and-release.md#future-direction), [FUT-QA-07](quality-and-release.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction) |
 
 ## Known gaps
