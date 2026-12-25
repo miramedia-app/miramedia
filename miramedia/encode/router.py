@@ -161,6 +161,23 @@ async def list_encode_preview_items(
     return await service.list_items(user.id, preview_id, offset=offset, limit=limit)
 
 
+@router.get("/previews/{preview_id}/export", response_class=Response)
+@token_scope(SCOPE_OPS_READ)
+async def export_encode_preview(
+    preview_id: UUID,
+    user: SuperuserDep,
+    service: encode_preview_service_dep,
+) -> Response:
+    """The report as CSV. It has stored facts only, and no path."""
+    content = await service.export_csv(user.id, preview_id)
+    name = f"miramedia-encode-preview-{preview_id}.csv"
+    return Response(
+        content,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
 @router.post(
     "/previews/{preview_id}/cancel",
     status_code=status.HTTP_202_ACCEPTED,

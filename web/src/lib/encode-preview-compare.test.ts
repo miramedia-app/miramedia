@@ -125,6 +125,8 @@ const FIXTURES = {
       disposition: "matches",
       mismatch_reason: null,
       source_size_bytes: 100,
+      hardlink_count: 1,
+      embedded_subtitles: 0,
       probed: {
         video_codec: "h264",
         audio_codec: "aac",
@@ -143,6 +145,8 @@ const FIXTURES = {
       disposition: "matches",
       mismatch_reason: null,
       source_size_bytes: 100,
+      hardlink_count: 1,
+      embedded_subtitles: 0,
       probed: {
         video_codec: "h264",
         audio_codec: "aac",
@@ -161,6 +165,8 @@ const FIXTURES = {
       disposition: "matches",
       mismatch_reason: null,
       source_size_bytes: 100,
+      hardlink_count: 1,
+      embedded_subtitles: 0,
       probed: {
         video_codec: "h264",
         audio_codec: "aac",
@@ -179,6 +185,8 @@ const FIXTURES = {
       disposition: "would_encode",
       mismatch_reason: "codec",
       source_size_bytes: 100,
+      hardlink_count: 1,
+      embedded_subtitles: 0,
       probed: {
         video_codec: "hevc",
         audio_codec: "aac",
@@ -203,6 +211,8 @@ const FIXTURES = {
       disposition: "probe_failed",
       mismatch_reason: null,
       source_size_bytes: null,
+      hardlink_count: null,
+      embedded_subtitles: null,
       probed: null,
       track_changes: null,
       caveats: ["embedded_subtitles_unknown", "audio_channels_unknown", "hardlink_not_detected"],
@@ -214,6 +224,8 @@ const FIXTURES = {
       disposition: "matches",
       mismatch_reason: null,
       source_size_bytes: null,
+      hardlink_count: null,
+      embedded_subtitles: null,
       probed: null,
       track_changes: null,
       caveats: ["embedded_subtitles_unknown", "audio_channels_unknown", "hardlink_not_detected"],
@@ -225,6 +237,8 @@ const FIXTURES = {
       disposition: "matches",
       mismatch_reason: null,
       source_size_bytes: 100,
+      hardlink_count: 1,
+      embedded_subtitles: 0,
       probed: {
         video_codec: "h264",
         audio_codec: "aac",
@@ -243,6 +257,8 @@ const FIXTURES = {
       disposition: "matches",
       mismatch_reason: null,
       source_size_bytes: 100,
+      hardlink_count: 1,
+      embedded_subtitles: 0,
       probed: {
         video_codec: "h264",
         audio_codec: "aac",
@@ -933,6 +949,8 @@ const FIXTURES = {
                 left: null,
                 right: 100,
               },
+              { path: "hardlink_count", left: null, right: 1 },
+              { path: "embedded_subtitles", left: null, right: 0 },
               {
                 path: "probed",
                 left: null,
@@ -957,6 +975,8 @@ const FIXTURES = {
             class: "stored_facts_equal",
             field_diffs: [],
             matched_unknown_paths: [
+              "embedded_subtitles",
+              "hardlink_count",
               "mismatch_reason",
               "probed",
               "source_size_bytes",

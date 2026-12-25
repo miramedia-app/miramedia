@@ -13615,6 +13615,54 @@
         }
       }
     },
+    "/api/v1/encode/previews/{preview_id}/export": {
+      "get": {
+        "tags": [
+          "encode"
+        ],
+        "summary": "Export Encode Preview",
+        "description": "The report as CSV. It has stored facts only, and no path.",
+        "operationId": "export_encode_preview_api_v1_encode_previews__preview_id__export_get",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "preview_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Preview Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/encode/previews/{preview_id}/cancel": {
       "post": {
         "tags": [
@@ -23281,6 +23329,28 @@
             ],
             "title": "Source Size Bytes"
           },
+          "hardlink_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hardlink Count"
+          },
+          "embedded_subtitles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embedded Subtitles"
+          },
           "probed": {
             "anyOf": [
               {
@@ -23336,6 +23406,8 @@
           "disposition",
           "mismatch_reason",
           "source_size_bytes",
+          "hardlink_count",
+          "embedded_subtitles",
           "probed",
           "track_changes",
           "caveats",

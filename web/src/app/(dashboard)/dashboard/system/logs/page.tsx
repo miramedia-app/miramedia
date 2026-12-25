@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/drawer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
+import { downloadFile } from "@/lib/download-file";
 import {
   DataListSearchFilter,
   DataListSection,
@@ -451,28 +452,10 @@ function LogsPageInner() {
       if (moduleFilter) params.set("module", moduleFilter);
       if (search) params.set("search", search);
 
-      // Same base-URL rule as the typed client and SSE: a bare relative path
-      // hits the wrong origin in split-origin deploys.
-      const base = process.env.NEXT_PUBLIC_API_URL || "";
-      const response = await fetch(`${base}/api/v1/system/logs/export?${params.toString()}`, {
-        credentials: "include",
-      });
-      if (!response.ok) {
-        toast.error("Export failed");
-        return;
-      }
-
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download =
-        response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ??
-        "miramedia-logs.ndjson";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      await downloadFile(
+        `/api/v1/system/logs/export?${params.toString()}`,
+        "miramedia-logs.ndjson",
+      );
       toast.success("Logs exported");
     } catch {
       toast.error("Export failed");

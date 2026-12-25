@@ -147,6 +147,24 @@ function sourceSizeValue(size: number | null | undefined): string {
   return `${size} bytes`;
 }
 
+function hardlinkValue(count: number | null | undefined): string {
+  if (count == null) return "unknown";
+  if (count <= 1) return "1. The library name is the only name of this file.";
+  return `${count}. A replacement does not free this space while another name keeps the file.`;
+}
+
+function subtitleCountValue(count: number | null | undefined): string {
+  if (count == null) return "unknown";
+  return String(count);
+}
+
+function subtitleEffectSentence(count: number | null | undefined): string {
+  const effect = "An encode would not keep embedded subtitle streams.";
+  if (count == null) return `${effect} This does not mean those streams are absent.`;
+  if (count === 0) return "This file has no embedded subtitle streams to lose.";
+  return `${effect} This file would lose ${count}.`;
+}
+
 function dispositionSentence(disposition: PreflightItem["disposition"]): string {
   switch (disposition) {
     case "matches":
@@ -263,12 +281,14 @@ function ObservedSourceGroup({ item }: { item: PreflightItem }) {
         <Fact term="Kind" value={item.kind} />
         <Fact term="File id" value={item.file_id} breakAll />
         <Fact term="Source size" value={sourceSizeValue(item.source_size_bytes)} />
+        <Fact term="Hard links" value={hardlinkValue(item.hardlink_count)} />
         {probed == null ? <Fact term="Probe" value="not recorded" /> : null}
         <Fact term="Video codec" value={probeChildValue(probed, probed?.video_codec)} />
         <Fact term="Audio codec" value={probeChildValue(probed, probed?.audio_codec)} />
         <Fact term="Container" value={probeChildValue(probed, probed?.container)} />
         <Fact term="Height" value={probeChildValue(probed, probed?.height)} />
         <Fact term="HDR" value={hdrValue(probed)} />
+        <Fact term="Embedded subtitles" value={subtitleCountValue(item.embedded_subtitles)} />
         <Fact term="Probe source" value={probeSourceValue(probed)} />
         {item.caveats.length === 0 ? <Fact term="Caveats" value="none recorded" /> : null}
       </dl>
@@ -317,8 +337,7 @@ function ExpectedEffectsGroup({ item }: { item: PreflightItem }) {
           <p>{downscaleSentence(changes.downscale, item.probed?.height)}</p>
           <p>{audioEffectSentence(changes.audio)}</p>
           <p>
-            Embedded subtitles preserved: false. An encode would not keep embedded subtitle streams.
-            This does not mean those streams are absent.
+            Embedded subtitles preserved: false. {subtitleEffectSentence(item.embedded_subtitles)}
           </p>
         </>
       ) : null}

@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Eye } from "lucide-react";
+import { Download, Eye } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { statusVariant } from "@/components/ui/status-pill";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,9 @@ import {
   type EncodePreviewHeader,
   type EncodePreviewItemsPage,
 } from "@/hooks/use-encode-preview";
+import { getExportEncodePreviewUrl } from "@/lib/api/gen/endpoints/encode/encode";
 import type { PreflightPolicy } from "@/lib/api/gen/models";
+import { downloadFile } from "@/lib/download-file";
 
 function statusLabel(header: EncodePreviewHeader): string {
   if (header.wrapper_status === "expired") return "Expired";
@@ -305,6 +308,29 @@ function isCancellable(header: EncodePreviewHeader): boolean {
   return header.wrapper_status === "queued" || header.wrapper_status === "running";
 }
 
+function ExportButton({ previewId }: { previewId: string }) {
+  const [exporting, setExporting] = React.useState(false);
+  async function exportCsv() {
+    setExporting(true);
+    try {
+      await downloadFile(
+        getExportEncodePreviewUrl(previewId),
+        `miramedia-encode-preview-${previewId}.csv`,
+      );
+    } catch {
+      toast.error("Export failed");
+    } finally {
+      setExporting(false);
+    }
+  }
+  return (
+    <Button variant="outline" disabled={exporting} onClick={() => void exportCsv()}>
+      <Download />
+      Export CSV
+    </Button>
+  );
+}
+
 function PreviewItemsChrome({
   header,
   page,
@@ -369,6 +395,7 @@ function PreviewItemsChrome({
         >
           Next
         </Button>
+        {header.terminal && header.engine_status && <ExportButton previewId={header.preview_id} />}
       </div>
     </div>
   );

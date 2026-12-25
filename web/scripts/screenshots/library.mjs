@@ -429,6 +429,75 @@ const missingFile = {
   state: "missing",
 };
 const GB = 1073741824;
+const encodePreview = {
+  preview_id: id(2500),
+  owner_user_id: id(1),
+  kind: null,
+  limit_files: 2000,
+  time_budget_seconds: 1800,
+  created_at: ago(12),
+  queued_at: ago(12),
+  started_at: ago(12),
+  finished_at: ago(11),
+  retain_until: ago(-1429),
+  expired_at: null,
+  policy: {
+    target_video_codec: "hevc",
+    target_audio_codec: "aac",
+    target_container: "mkv",
+    max_height: 1080,
+    reencode_hdr: false,
+    max_concurrent: 1,
+    window_start: "",
+    window_end: "",
+    scan_interval_hours: 24,
+    replace_only_if_smaller: true,
+    crf: 20,
+    preset: "medium",
+  },
+  wrapper_status: null,
+  engine_status: "completed",
+  cancel_state: "none",
+  terminal: true,
+  processed_count: 2,
+  counts: { matches: 1, skipped_hdr: 0, would_encode: 1, probe_failed: 0, source_missing: 0 },
+  counts_complete: true,
+  truncated: false,
+  truncation_reason: null,
+  caveats: ["may_be_stale", "audio_channels_unknown", "embedded_subtitles_not_preserved"],
+  failure_reason: null,
+  failure_class: null,
+  schema_version: 1,
+};
+const encodePreviewItems = [
+  { file_id: id(2012), video_codec: "h264", hardlink_count: 2, embedded_subtitles: 3 },
+  { file_id: id(2013), video_codec: "hevc", hardlink_count: 1, embedded_subtitles: 0 },
+].map(({ video_codec, ...item }, i) => ({
+  ...item,
+  kind: "movie",
+  disposition: i ? "matches" : "would_encode",
+  mismatch_reason: i ? null : "codec",
+  source_size_bytes: (5 - i) * GB,
+  probed: {
+    video_codec,
+    audio_codec: "aac",
+    container: "mkv",
+    height: 1080,
+    hdr: false,
+    source: "mediainfo",
+  },
+  track_changes: i
+    ? null
+    : {
+        video_codec: "hevc",
+        downscale: false,
+        audio: "copy_all_mapped_audio",
+        container: "mkv",
+        embedded_subtitles_preserved: false,
+      },
+  caveats: ["audio_channels_unknown"],
+  error_class: null,
+}));
 
 function encodeRoutes() {
   const state = createEncodeMockState();
@@ -653,7 +722,15 @@ const data = {
     next_offset: null,
   },
   [`diagnostics/storage/files/movie/${missingFile.file_id}`]: missingFile,
-  "encode/previews": { items: [], total: 0, offset: 0, limit: 50 },
+  "encode/previews": { items: [encodePreview], total: 1, offset: 0, limit: 20 },
+  [`encode/previews/${encodePreview.preview_id}`]: encodePreview,
+  [`encode/previews/${encodePreview.preview_id}/items`]: {
+    preview_id: encodePreview.preview_id,
+    items: encodePreviewItems,
+    total: encodePreviewItems.length,
+    offset: 0,
+    limit: 50,
+  },
   "indexers/sites": ["Archive", "Serials", "Silent cinema", "Short films"].map((name, i) => ({
     id: id(3000 + i),
     name,

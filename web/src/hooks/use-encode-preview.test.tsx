@@ -136,6 +136,8 @@ function previewItem(fileId: string): PreviewItem {
     disposition: "would_encode",
     mismatch_reason: null,
     source_size_bytes: null,
+    hardlink_count: null,
+    embedded_subtitles: null,
     probed: null,
     track_changes: null,
     error_class: null,

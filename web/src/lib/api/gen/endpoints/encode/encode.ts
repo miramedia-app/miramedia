@@ -316,6 +316,30 @@ export const listEncodePreviewItems = async (previewId: string,
 );}
 
 
+export const getExportEncodePreviewUrl = (previewId: string,) => {
+
+
+
+
+  return `/api/v1/encode/previews/${previewId}/export`
+}
+
+/**
+ * The report as CSV. It has stored facts only, and no path.
+ * @summary Export Encode Preview
+ */
+export const exportEncodePreview = async (previewId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getExportEncodePreviewUrl(previewId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
 export const getCancelEncodePreviewUrl = (previewId: string,) => {
 
 

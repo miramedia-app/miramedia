@@ -632,7 +632,6 @@ Status values: **Planned** means that a design exists and work started. **Candid
 | FUT-FE-06 | Accessibility review. Check the focus and `aria-hidden` warnings that shared drawers caused in October 2026, then test the main flows with a screen reader. The warnings are not reproduced since then. | Candidate | Mobile UI report (local report) |
 | FUT-FE-07 | One generated docs page per API endpoint. The present reference is one interactive page. Open decision: whether to add the pages at all. | Candidate | Scalar API docs plan (local plan) |
 | FUT-FE-12 | Private calendar subscriptions. A user creates, rotates, and revokes a calendar link for the upcoming list. The app shows the full link one time. [Watchlists](domains/watchlists.md) owns the rules. Open decision: place the controls in Account settings or on the Upcoming page. | Candidate | Design 320 (local plan) |
-| FUT-FE-16 | CSV export of the encode preflight result. [Encode](domains/encode.md) owns the content. Open decision: whether the slice is worth the extra file reads. | Planned | Design 578 (local plan) |
 | FUT-FE-19 | Frontend package update. One open pull request updates 11 npm packages, including TypeScript 7.1 and Next.js 16.5.3. Read the Next.js guide before the update. | Candidate | Pull request 64 |
 
 ### Open questions

@@ -62,6 +62,8 @@ class MediaFileInfo:
     audio_codec: str | None = None
     container: str | None = None
     hdr: bool = False
+    # Streams inside the file. None when no probe read the file.
+    subtitle_streams: int | None = None
     source: str = "unknown"  # "mediainfo" (ffprobe) | "filename" | "unknown"
     extra: dict = field(default_factory=dict)
 
@@ -282,6 +284,7 @@ def _parse_with_ffprobe(path: Path) -> MediaFileInfo | None:
         audio_codec=_codec_name(audio, _AUDIO_CODEC_NAMES),
         container=_container_name(fmt, path),
         hdr=_is_hdr(video) if video else False,
+        subtitle_streams=sum(s.get("codec_type") == "subtitle" for s in streams),
         source="mediainfo",
     )
 

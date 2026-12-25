@@ -116,6 +116,8 @@ function movie(fileId: string): ComparePreviewItem {
     disposition: "matches",
     mismatch_reason: null,
     source_size_bytes: 100,
+    hardlink_count: 1,
+    embedded_subtitles: 0,
     probed: {
       video_codec: "h264",
       audio_codec: "aac",

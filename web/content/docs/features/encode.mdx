@@ -44,7 +44,16 @@ not replace library files. Compare stored reports when you change the profile
 and want to see the difference. Turn on **Native Encodes** only after the
 preview lists the files you want to convert.
 
-![Preview encodes button and selectors for two stored reports](../../screenshots/encode-preview.png)
+**Show decision details** gives the facts of one file. **Hard links** is the
+number of names that the file has on the disk. When the number is more than 1,
+for example because a torrent still seeds the file, an encode does not free that
+space. **Embedded subtitles** is the number of subtitle streams that an encode
+would drop. **Export CSV** saves the evaluated files of a finished report. The
+file has the stored facts and the file ids, but no paths.
+
+![Finished preview report with the hard links, the embedded subtitles, and the Export CSV button](../../screenshots/encode-preview.png)
+
+![Selectors for two stored reports](../../screenshots/encode-preview-compare.png)
 
 <Callout type="info">
 

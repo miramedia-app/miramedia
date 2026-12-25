@@ -581,6 +581,14 @@ function comparePair(
   pushFact(diffs, unknowns, "disposition", left.disposition, right.disposition);
   pushFact(diffs, unknowns, "mismatch_reason", left.mismatch_reason, right.mismatch_reason);
   pushFact(diffs, unknowns, "source_size_bytes", left.source_size_bytes, right.source_size_bytes);
+  pushFact(diffs, unknowns, "hardlink_count", left.hardlink_count, right.hardlink_count);
+  pushFact(
+    diffs,
+    unknowns,
+    "embedded_subtitles",
+    left.embedded_subtitles,
+    right.embedded_subtitles,
+  );
   compareParent(diffs, unknowns, "probed", PROBE_CHILDREN, left.probed, right.probed);
   compareParent(
     diffs,
