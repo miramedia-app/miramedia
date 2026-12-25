@@ -632,7 +632,6 @@ Status values: **Planned** means that a design exists and work started. **Candid
 | FUT-FE-05 | Virtual scrolling for long lists. Lists now use pages and `content-visibility`. Build this item only if a measurement shows that they are not sufficient. | Candidate | Unified list design (local plan) |
 | FUT-FE-06 | Accessibility review. Check the focus and `aria-hidden` warnings that shared drawers caused in October 2026, then test the main flows with a screen reader. The warnings are not reproduced since then. | Candidate | Mobile UI report (local report) |
 | FUT-FE-07 | One generated docs page per API endpoint. The present reference is one interactive page. Open decision: whether to add the pages at all. | Candidate | Scalar API docs plan (local plan) |
-| FUT-FE-19 | Frontend package update. One open pull request updates 11 npm packages, including TypeScript 7.1 and Next.js 16.5.3. Read the Next.js guide before the update. | Candidate | Pull request 64 |
 
 ### Open questions
 
