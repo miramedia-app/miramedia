@@ -328,7 +328,9 @@ The move does these steps:
 | REQ-LIB-071 | The move must do nothing and report a reason when the stored library name of the title is the same as the target library name. |
 | REQ-LIB-072 | The move must reject source and target directories that are the same directory or that contain one another. |
 | REQ-LIB-073 | The move must change only the library name when the source directory does not exist. |
-| REQ-LIB-074 | The move must keep the source files and the library name when one file fails. |
+| REQ-LIB-074 | The move must keep the source files and the library name when one file fails. The files that it linked stay in the target directory. |
+| REQ-LIB-198 | A second move after a failure must accept the files of the first move and complete the rest. It must need free space only for files that it copies. |
+| REQ-LIB-199 | The move must report an error for a target file that has the same name and another size. It must not replace that file. |
 | REQ-LIB-075 | The move must report a source delete error and keep the new library name. |
 | REQ-LIB-076 | The move must not hold a database session during the file work. |
 
@@ -796,7 +798,6 @@ Gaps:
 - `miramedia/shows/router.py` and `miramedia/movies/router.py` accept any library name on the library route.
 - A refresh that changes the name, year, or IMDb id changes the expected folder name. The server does not rename the old folder and can fail to find it.
 - A change from one custom template to another has the same effect. The read fallback covers only the default and legacy names.
-- `miramedia/media_service.py` leaves linked files in the target directory after a failed move.
 - `miramedia/naming.py` does not catch `TypeError` or `AttributeError` from a template. For example, `{year:04d}` raises an exception for a title without a year. An import then fails, and each page that reads the folder name fails.
 
 ### Delete
@@ -842,7 +843,6 @@ Local plans are working files. A row with the status Planned has a design and ap
 | FUT-LIB-03 | Compare codec and HDR values in quality upgrades. | Candidate | Design 309 (local plan) |
 | FUT-LIB-04 | Add smart collections. A user saves a filter of 1 to 32 rules, and all rules must match. A user can have 50 collections. | Candidate | Design 313 and Plan 364 (local plans) |
 | FUT-LIB-05 | Search again for episodes with failed file rows or missing files. | Candidate | Plan 507 (local plan) |
-| FUT-LIB-06 | Define the cleanup of the target directory after a failed move. | Candidate | Plan 214 (local plan) |
 | FUT-LIB-07 | Add an index for `last_metadata_check`. | Candidate | Plan 489 (local plan) |
 | FUT-LIB-08 | Split the show service into smaller modules. | Candidate | Plan 510 (local plan) |
 | FUT-LIB-09 | Use one import pipeline for shows and movies. | Candidate | Plan 511 (local plan) |

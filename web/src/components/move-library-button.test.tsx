@@ -161,7 +161,7 @@ describe("MoveLibraryButton", () => {
     moveHandler = expectMove("show", "show-1", () => {
       server.library = "Kids";
       server.revision += 1;
-      return { body: { moved: 3, errors: [] } };
+      return { body: { moved: 3, library_changed: true, errors: [] } };
     });
 
     renderMove("show", "show-1");
@@ -182,7 +182,7 @@ describe("MoveLibraryButton", () => {
     moveHandler = expectMove("movie", "movie-1", () => {
       server.library = "Kids";
       server.revision += 1;
-      return { body: { moved: 4, errors: [] } };
+      return { body: { moved: 4, library_changed: true, errors: [] } };
     });
 
     renderMove("movie", "movie-1");
@@ -217,10 +217,10 @@ describe("MoveLibraryButton", () => {
     });
   });
 
-  it("shows the parsed partial-error count, closes the dialog, and refreshes the title", async () => {
+  it("shows the first error of a move that is not complete, and refreshes the title", async () => {
     moveHandler = expectMove("show", "show-1", () => {
       server.revision += 1;
-      return { body: { moved: 2, errors: ["disk full"] } };
+      return { body: { moved: 2, library_changed: false, errors: ["disk full"] } };
     });
 
     renderMove("show", "show-1");
@@ -229,7 +229,7 @@ describe("MoveLibraryButton", () => {
     await moveToKids();
 
     await waitFor(() => {
-      expect(screen.getByText("Moved 2 file(s), 1 error(s)")).toBeTruthy();
+      expect(screen.getByText("Move not complete: disk full")).toBeTruthy();
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(screen.getByText("Library Archive")).toBeTruthy();
       expect(screen.getByText("Revision 2")).toBeTruthy();
@@ -242,7 +242,7 @@ describe("MoveLibraryButton", () => {
       expectMove("show", "show-1", () => {
         server.library = "Kids";
         server.revision += 1;
-        return { body: { moved: 1, errors: [] } };
+        return { body: { moved: 1, library_changed: true, errors: [] } };
       }),
     );
 
@@ -277,7 +277,7 @@ describe("MoveLibraryButton", () => {
       expectMove("movie", "movie-1", () => {
         server.library = "Kids";
         server.revision += 1;
-        return { body: { moved: 5, errors: [] } };
+        return { body: { moved: 5, library_changed: true, errors: [] } };
       }),
     );
 

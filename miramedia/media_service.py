@@ -67,7 +67,6 @@ from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
     DiskSpaceError,
     ImportConflictError,
-    ensure_free_space,
     import_file,
 )
 from miramedia.indexers.schemas import IndexerQueryResultId
@@ -652,6 +651,11 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
 
     @staticmethod
     def _link_tree(src_root: Path, dst_root: Path) -> tuple[int, list[str]]:
+        """Link or copy each file. A second run accepts the files of the first run.
+
+        A file with the same name and another size belongs to somebody else, so
+        it is an error and not replaced.
+        """
         local_moved = 0
         local_errors: list[str] = []
         for source in src_root.rglob("*"):
@@ -659,10 +663,9 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                 continue
             rel = source.relative_to(src_root)
             target = dst_root / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
             try:
-                ensure_free_space(target.parent, source.stat().st_size)
-                import_file(target_file=target, source_file=source)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                import_file(target_file=target, source_file=source, overwrite=False)
                 local_moved += 1
             except (DiskSpaceError, ImportConflictError, OSError) as exc:
                 local_errors.append(f"{rel}: {exc}")

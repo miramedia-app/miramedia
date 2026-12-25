@@ -147,4 +147,7 @@ links it to the one you choose (with an optional library override).
   and retry them in one action.
 - **Move library** — relink an existing show or movie into a different
   [library](/docs/configuration/libraries) root after the fact; files move
-  and records are repointed.
+  and records are repointed. If a file fails, the title stays in its old library
+  and keeps all its files. Correct the problem and move it again. The second
+  move continues with the files that are already there. A move never replaces
+  another file in the new folder.

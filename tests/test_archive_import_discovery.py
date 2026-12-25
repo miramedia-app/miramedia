@@ -412,19 +412,18 @@ def test_discovery_boundary_preserves_root_alias(
     assert rel_published.resolve().is_relative_to(rel_root.resolve())
 
 
-def test_discovery_boundary_preserves_container_precedence(tmp_path: Path) -> None:
+def test_discovery_lists_loose_files_next_to_a_container(tmp_path: Path) -> None:
     archive = tmp_path / "release.zip"
     _write_zip(archive, {"movie.mkv": b"video"})
     extract_archive_to_directory(archive, tmp_path)
     archive.unlink(missing_ok=True)
 
-    attacker = tmp_path / "attacker.mkv"
-    attacker.write_bytes(b"evil")
+    loose = tmp_path / "loose.mkv"
+    loose.write_bytes(b"loose")
     published = payload_file(tmp_path, "movie.mkv")
 
     mixed = list_importable_files(tmp_path)
-    assert published in mixed
-    assert attacker not in mixed
+    assert sorted(mixed) == sorted([loose, published])
     _assert_paths_within_root(mixed, tmp_path)
 
     container = container_paths(tmp_path)[0]
@@ -432,13 +431,11 @@ def test_discovery_boundary_preserves_container_precedence(tmp_path: Path) -> No
         container.name.removeprefix(ARCHIVE_CONTAINER_PREFIX),
     )
     marker.unlink()
-    attacker.unlink()
     keeper = tmp_path / "keeper.mkv"
     keeper.write_bytes(b"keeper")
 
     invalid_only = list_importable_files(tmp_path)
     assert keeper in invalid_only
-    assert attacker not in invalid_only
     assert published not in invalid_only
 
 
@@ -501,17 +498,16 @@ def test_get_files_for_import_discovers_only_verified_payload(tmp_path: Path) ->
     published_video = payload_file(tmp_path, "movie.mkv")
     assert published_video in all_files
     assert video_files == [published_video]
-    assert all("payload" in path.parts for path in all_files)
+    assert all("payload" in path.parts or path == archive for path in all_files)
 
 
-def test_get_files_for_import_ignores_internal_debris_and_root_attacker(
+def test_get_files_for_import_ignores_internal_debris(
     tmp_path: Path,
 ) -> None:
     archive = tmp_path / "release.zip"
     _write_zip(archive, {"movie.mkv": b"video"})
     extract_archive_to_directory(archive, tmp_path)
 
-    (tmp_path / "attacker.mkv").write_bytes(b"evil")
     (tmp_path / f"{STAGING_DIR_PREFIX}leftover").mkdir()
     (tmp_path / f"{PRIVATE_BUILD_PREFIX}leftover").mkdir()
     (tmp_path / f"{QUARANTINE_PREFIX}leftover").mkdir()
@@ -522,7 +518,6 @@ def test_get_files_for_import_ignores_internal_debris_and_root_attacker(
     _video_files, _subtitle_files, all_files = get_files_for_import(tmp_path)
 
     assert payload_file(tmp_path, "movie.mkv") in all_files
-    assert tmp_path / "attacker.mkv" not in all_files
     assert not any("leftover" in str(path) for path in all_files)
     assert not any(malformed.name in str(path) for path in all_files)
 
@@ -554,3 +549,39 @@ def test_get_files_for_import_preserves_ordinary_flat_media(tmp_path: Path) -> N
 
     assert existing in all_files
     assert _video_files == [existing]
+
+
+def test_video_next_to_a_subtitle_archive_is_imported(tmp_path: Path) -> None:
+    video = tmp_path / "Movie.2024.mkv"
+    video.write_bytes(b"video")
+    _write_zip(tmp_path / "subs.zip", {"Movie.2024.srt": b"subtitle"})
+
+    videos, subtitles, _all_files = get_files_for_import(tmp_path)
+
+    assert videos == [video]
+    assert [path.name for path in subtitles] == ["Movie.2024.srt"]
+
+
+def test_file_that_is_loose_and_in_an_archive_is_listed_once(tmp_path: Path) -> None:
+    video = tmp_path / "Movie.2024.mkv"
+    video.write_bytes(b"video")
+    _write_zip(tmp_path / "movie.zip", {"Movie.2024.mkv": b"video"})
+
+    videos, _subtitles, _all_files = get_files_for_import(tmp_path)
+
+    assert videos == [video]
+
+
+def test_second_import_does_not_extract_the_archive_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each import sweep reads the folder, and an archive can have 50 GiB."""
+    _write_zip(tmp_path / "movie.zip", {"Movie.2024.mkv": b"video"})
+    first = get_files_for_import(tmp_path)
+    monkeypatch.setattr(
+        "miramedia.imports.files.extract_archive_to_directory",
+        lambda *_a, **_k: pytest.fail("extracted again"),
+    )
+
+    assert get_files_for_import(tmp_path) == first
+    assert len(first[0]) == 1
