@@ -63,7 +63,7 @@ The 228 items form 14 themes. Each item belongs to exactly one theme. The order 
 | ID | Theme | Outcome | Member items | Dependencies | Owner decisions |
 |---|---|---|---|---|---|
 | FUT-ROAD-01 | Safe defaults, access, and secrets | An install has strict defaults, narrow access, and one rule for each stored secret. | [FUT-SEC-13](security.md#future-direction), [FUT-AUTH-07](domains/auth.md#future-direction), [FUT-AUTH-09](domains/auth.md#future-direction), [FUT-DATA-09](data-model.md#future-direction) | None on other themes. | D-10, D-12, D-13, D-14, D-15, D-16, D-17, D-18, D-19 |
-| FUT-ROAD-02 | API tokens and outside clients | A script or another program can do each task that its token scope names, and nothing else. | [FUT-API-01](api.md#future-direction), [FUT-API-02](api.md#future-direction), [FUT-API-04](api.md#future-direction), [FUT-AUTH-01](domains/auth.md#future-direction), [FUT-AUTH-02](domains/auth.md#future-direction), [FUT-AUTH-03](domains/auth.md#future-direction), [FUT-CFG-09](configuration.md#future-direction), [FUT-LIB-12](domains/library.md#future-direction), [FUT-PLAY-05](domains/streaming-and-playback.md#future-direction), [FUT-PROD-09](product.md#future-direction), [FUT-SEC-09](security.md#future-direction), [FUT-SEC-17](security.md#future-direction), [FUT-SUB-02](domains/subtitles.md#future-direction), [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction), [FUT-SYS-06](domains/system.md#future-direction) | None on other themes. | D-20, D-21, D-22 |
+| FUT-ROAD-02 | API tokens and outside clients | A script or another program can do each task that its token scope names, and nothing else. | [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction) | None on other themes. | D-20, D-21, D-22 |
 | FUT-ROAD-03 | Safe jobs and imports across processes | A crash, a restart, or a second process never leaves an import, a scan, or a schedule in a wrong state. | [FUT-IMP-07](domains/imports.md#future-direction), [FUT-JOB-02](background-jobs.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction), [FUT-DATA-10](data-model.md#future-direction), [FUT-ENC-04](domains/encode.md#future-direction), [FUT-PRUNE-02](domains/prune.md#future-direction) | None on other themes. | D-46, D-48, D-49, D-50, D-56, D-57 |
 | FUT-ROAD-04 | Clear and recoverable downloads | The user always knows why a download was refused, stopped, or lost, and can recover it. | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-DL-07](domains/downloads.md#future-direction), [FUT-DL-08](domains/downloads.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-DL-15](domains/downloads.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-FE-11](frontend.md#future-direction), [FUT-FE-18](frontend.md#future-direction), [FUT-SEC-16](security.md#future-direction), [FUT-PROD-11](product.md#future-direction) | None on other themes. | D-44, D-45, D-46, D-47 |
 | FUT-ROAD-05 | Quality upgrades | The user can turn on better copies for movies and shows in the web app, without a loss of the old file. | [FUT-DL-01](domains/downloads.md#future-direction), [FUT-DL-02](domains/downloads.md#future-direction), [FUT-DL-03](domains/downloads.md#future-direction), [FUT-LIB-02](domains/library.md#future-direction), [FUT-LIB-03](domains/library.md#future-direction), [FUT-PROD-02](product.md#future-direction), [FUT-PROD-10](product.md#future-direction) | FUT-ROAD-04 for the active torrent rule (FUT-LIB-11). | D-03, D-05, D-08 |
@@ -72,7 +72,7 @@ The 228 items form 14 themes. Each item belongs to exactly one theme. The order 
 | FUT-ROAD-08 | Search sources and metadata | A failing site, indexer, or provider removes only its own results, and the user can see why. | [FUT-IDX-07](domains/indexers.md#future-direction), [FUT-IDX-08](domains/indexers.md#future-direction), [FUT-DL-09](domains/downloads.md#future-direction), [FUT-META-02](domains/metadata.md#future-direction) | None on other themes. | D-52, D-54, D-55 |
 | FUT-ROAD-10 | Discovery, collections, and personal views | Each user finds, saves, and follows titles in one place, on any device. | [FUT-FE-01](frontend.md#future-direction), [FUT-FE-02](frontend.md#future-direction), [FUT-FE-04](frontend.md#future-direction), [FUT-FE-12](frontend.md#future-direction), [FUT-FE-20](frontend.md#future-direction), [FUT-RQ-01](domains/requests.md#future-direction), [FUT-META-03](domains/metadata.md#future-direction), [FUT-LIB-04](domains/library.md#future-direction), [FUT-DATA-01](data-model.md#future-direction), [FUT-DATA-03](data-model.md#future-direction), [FUT-WL-01](domains/watchlists.md#future-direction), [FUT-WL-02](domains/watchlists.md#future-direction), [FUT-WL-04](domains/watchlists.md#future-direction), [FUT-API-08](api.md#future-direction), [FUT-SEC-15](security.md#future-direction), [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) | None on other themes. | D-11, D-24, D-25, D-26, D-27, D-30, D-32, D-34, D-60 |
 | FUT-ROAD-11 | Playback and subtitles | Each library file can be downloaded, played, and read with the correct subtitles. | [FUT-SUB-01](domains/subtitles.md#future-direction) | None on other themes. | D-33, D-59 |
-| FUT-ROAD-12 | Library access for each user | The operator can limit which users see and play which titles. | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction), [FUT-SEC-12](security.md#future-direction), [FUT-SUB-05](domains/subtitles.md#future-direction) | FUT-ROAD-02 for the shim access rules (FUT-SUB-02). | D-23 |
+| FUT-ROAD-12 | Library access for each user | The operator can limit which users see and play which titles. | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction), [FUT-SEC-12](security.md#future-direction), [FUT-SUB-05](domains/subtitles.md#future-direction) | None. | D-23 |
 | FUT-ROAD-13 | Disk, storage health, and recovery | The operator can see, repair, reduce, and restore the library with a preview and a record of each change. | [FUT-SYS-01](domains/system.md#future-direction), [FUT-SYS-02](domains/system.md#future-direction), [FUT-SYS-03](domains/system.md#future-direction), [FUT-SYS-04](domains/system.md#future-direction), [FUT-FE-16](frontend.md#future-direction), [FUT-FE-17](frontend.md#future-direction), [FUT-ENC-01](domains/encode.md#future-direction), [FUT-ENC-02](domains/encode.md#future-direction), [FUT-ENC-03](domains/encode.md#future-direction), [FUT-ARCH-01](architecture.md#future-direction), [FUT-CFG-11](configuration.md#future-direction), [FUT-DATA-05](data-model.md#future-direction) | FUT-ROAD-03 for disk deadlines (FUT-JOB-02). | D-04, D-33, D-37, D-38, D-39, D-40, D-41, D-42, D-43 |
 | FUT-ROAD-14 | Maintenance, speed, and release process | A change stays small, tested, and fast, and an operator can rebuild an install. | [FUT-API-07](api.md#future-direction), [FUT-ARCH-02](architecture.md#future-direction), [FUT-ARCH-03](architecture.md#future-direction), [FUT-ARCH-05](architecture.md#future-direction), [FUT-DATA-07](data-model.md#future-direction), [FUT-DATA-08](data-model.md#future-direction), [FUT-FE-03](frontend.md#future-direction), [FUT-FE-05](frontend.md#future-direction), [FUT-FE-06](frontend.md#future-direction), [FUT-FE-07](frontend.md#future-direction), [FUT-FE-19](frontend.md#future-direction), [FUT-IDX-06](domains/indexers.md#future-direction), [FUT-IMP-05](domains/imports.md#future-direction), [FUT-IMP-06](domains/imports.md#future-direction), [FUT-IMP-08](domains/imports.md#future-direction), [FUT-LIB-08](domains/library.md#future-direction), [FUT-LIB-09](domains/library.md#future-direction), [FUT-LIB-10](domains/library.md#future-direction), [FUT-PROD-07](product.md#future-direction), [FUT-PROD-08](product.md#future-direction), [FUT-QA-01](quality-and-release.md#future-direction), [FUT-QA-02](quality-and-release.md#future-direction), [FUT-QA-03](quality-and-release.md#future-direction), [FUT-QA-04](quality-and-release.md#future-direction), [FUT-QA-05](quality-and-release.md#future-direction), [FUT-QA-06](quality-and-release.md#future-direction), [FUT-QA-07](quality-and-release.md#future-direction), [FUT-QA-08](quality-and-release.md#future-direction), [FUT-SEC-18](security.md#future-direction), [FUT-WL-03](domains/watchlists.md#future-direction), [FUT-SEC-10](security.md#future-direction), [FUT-AUTH-05](domains/auth.md#future-direction) | None on other themes. | D-39, D-50, D-58, D-60, D-61, D-62, D-63, D-64, D-65 |
 
@@ -110,18 +110,16 @@ Theme FUT-ROAD-02. Owner decisions: D-20, D-21, D-22.
 
 **Designed target.**
 
-- Each route that a scope name promises declares that scope: shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates ([FUT-API-01](api.md#future-direction)).
+- Each route that a scope name promises declares that scope: shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates.
 - Token creation, streams, and user administration accept a browser session only.
-- A small command-line client covers health, search, download, and scan. It reads the token from a file descriptor, an environment variable, or the system keychain ([FUT-API-02](api.md#future-direction)).
-- The read-only Sonarr and Radarr compatible routes accept a personal token with `library:read` in the `X-Api-Key` header only ([FUT-SUB-02](domains/subtitles.md#future-direction)). One more client follows after a user request and a compatibility test ([FUT-SUB-03](domains/subtitles.md#future-direction)).
+- A small command-line client covers health, search, download, and scan. It reads the token from a file descriptor, an environment variable, or the system keychain.
+- The read-only Sonarr and Radarr compatible routes accept a personal token with `library:read` in the `X-Api-Key` header only. One more client follows after a user request and a compatibility test ([FUT-SUB-03](domains/subtitles.md#future-direction)).
 
 **Constraints.** A route that needs a user and has no scope mark returns 403 to a valid API token (REQ-PROD-080). A scope never gives more than the role of its owner. The shim stays read-only.
 
 **Dependency order.**
 
-- The scope marks ([FUT-API-01](api.md#future-direction)) come before the command-line client ([FUT-API-02](api.md#future-direction)), because the client can only call routes that accept a token.
-- [FUT-SUB-02](domains/subtitles.md#future-direction) comes before [FUT-SUB-03](domains/subtitles.md#future-direction), and [FUT-SUB-03](domains/subtitles.md#future-direction) comes before [FUT-SUB-04](domains/subtitles.md#future-direction). Design 568 sets this order.
-- Until [FUT-API-01](api.md#future-direction) is complete, the docs and the token dialog must not promise more access than the code gives.
+- The scope marks come before the command-line client, because the client can only call routes that accept a token.
 
 **Risks.**
 
@@ -430,13 +428,12 @@ The status comes from a check of the code at the baseline. 16 designs are implem
 | 385 | Release-driven acquisition feeds | Feeds | Partly implemented | Accuracy metric, page, more sources. Downloads need D-01. | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction) |
 | 386 | External viewing-state sync | Viewing sync | Partly implemented | The webhook, Trakt, and two-way sync are open. | [FUT-VS-04](domains/viewing-sync.md#future-direction), [FUT-VS-05](domains/viewing-sync.md#future-direction), [FUT-VS-06](domains/viewing-sync.md#future-direction) |
 | 387 | Storage health center | System | Partly implemented | Check for missing files, repairs, move of integrity rows | [FUT-SYS-01](domains/system.md#future-direction), [FUT-SYS-02](domains/system.md#future-direction), [FUT-SYS-03](domains/system.md#future-direction) |
-| 388 | Scoped tokens and command line | Auth | Partly implemented | Scope marks on most routes, command-line client | [FUT-AUTH-01](domains/auth.md#future-direction), [FUT-AUTH-02](domains/auth.md#future-direction) |
 | 513 | Library and stream access control | Playback | Not started | The design document, then the full build | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction) |
 | 520-568 | Execution workflow | Architecture | Implemented | None. It is a process record. | None |
 | 536 | Title-gate override | Downloads | Not started | Request field, error code, audit log, confirmation | [FUT-DL-07](domains/downloads.md#future-direction), [FUT-FE-11](frontend.md#future-direction) |
 | 541 | Native move-to-completed failure | Downloads | Not started | Detection, error state, one notification, a way to try again | [FUT-DL-08](domains/downloads.md#future-direction) |
 | 553 | Per-mirror health and operator view | Indexers | Implemented | None | None |
-| 568 | Arr-compatible surface | Subtitles | Not started | Personal token, one more tested client | [FUT-SUB-02](domains/subtitles.md#future-direction), [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction) |
+| 568 | Arr-compatible surface | Subtitles | Not started | Personal token, one more tested client | [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction) |
 | 577 | Media-aware acquisition explanations | Indexers | Partly implemented | Replay of one release, explanation of feed decisions | [FUT-DL-09](domains/downloads.md#future-direction), [FUT-IDX-07](domains/indexers.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction) |
 | 578 | Read-only encode preflight | Encode | Partly implemented | Hard links, embedded subtitles, CSV export | [FUT-ENC-01](domains/encode.md#future-direction), [FUT-ENC-02](domains/encode.md#future-direction) |
 | 579 | Offline Arr migration assessment | Imports | Superseded | None. The design decided not to build. | None. [FUT-IMP-08](domains/imports.md#future-direction) keeps the idea on record. |
@@ -477,8 +474,8 @@ Each row needs an answer from the owner. The register makes no choice. The first
 | D-15 | Does the product get a second login factor and a session list? | Both are recorded ideas without a design. An earlier plan dropped the session list. | A: design both. B: rely on the identity provider for the second factor. | A: [FUT-SEC-13](security.md#future-direction). B: the item closes. | [auth](domains/auth.md), [security](security.md) |
 | D-16 | Which protection rules apply to stored values? | The security spec needs one recorded rule. | A: record the present rules. B: define new rules. | B: new work that no future item contains today. | [security](security.md), [auth](domains/auth.md) |
 | D-18 | Which container profile does the Synology compose file use? | The profile needs a test on a NAS. | A: test the default profile and use it. B: keep the present profile and state the reason. | A: one profile for all compose files. | [security](security.md), [architecture](architecture.md) |
-| D-20 | Which scopes do streams, indexer search, and the title override need? | A stream scope needs a security review. Search uses the scope `downloads:write` today. The title override needs a rule for tokens. | For streams. A: session only. B: a read scope after the review. For search. A: keep one scope. B: a separate scope. For the override. A: no tokens. B: tokens of superusers. | The search choice unblocks a part of [FUT-API-01](api.md#future-direction). The override choice unblocks [FUT-DL-07](domains/downloads.md#future-direction). The stream choice has no future item today. | [auth](domains/auth.md), [api](api.md), [streaming-and-playback](domains/streaming-and-playback.md), [downloads](domains/downloads.md) |
-| D-21 | Is `/api/v1` a stable contract for scripts, and which list shape is standard? | Token clients need stable routes. Lists use an array with a header or an object with `items`. | For the contract. A: stable for scripts. B: only for the web app of the same version. For lists. A: array with a header. B: object with `items`. | The contract choice sets the support promise of [FUT-API-02](api.md#future-direction). The list choice sets the shape of new lists. | [api](api.md) |
+| D-20 | Which scopes do streams, indexer search, and the title override need? | A stream scope needs a security review. Search uses the scope `downloads:write` today. The title override needs a rule for tokens. | For streams. A: session only. B: a read scope after the review. For search. A: keep one scope. B: a separate scope. For the override. A: no tokens. B: tokens of superusers. | Decided: streams stay session only and search uses `downloads:write`. The override choice unblocks [FUT-DL-07](domains/downloads.md#future-direction). The stream choice has no future item today. | [auth](domains/auth.md), [api](api.md), [streaming-and-playback](domains/streaming-and-playback.md), [downloads](domains/downloads.md) |
+| D-21 | Is `/api/v1` a stable contract for scripts, and which list shape is standard? | Token clients need stable routes. Lists use an array with a header or an object with `items`. | For the contract. A: stable for scripts. B: only for the web app of the same version. For lists. A: array with a header. B: object with `items`. | The contract choice sets the support promise of the command-line client. The list choice sets the shape of new lists. | [api](api.md) |
 | D-22 | Which client follows Bazarr on the shim, and which switch turns the shim on? | The design names no client. The docs say that `[subtitles.bazarr] enabled` is necessary, but the shim needs only its key. | Name one client after a user request. Then measure if an unpaged library list is acceptable. For the switch. A: obey `enabled`. B: correct the docs. | The client choice unblocks [FUT-SUB-03](domains/subtitles.md#future-direction) and [FUT-SUB-04](domains/subtitles.md#future-direction). | [subtitles](domains/subtitles.md) |
 | D-23 | What is the rule for library access for each user? | The design needs these choices first. | For the unit. A: library. B: title. For the default with open registration. A: allow. B: deny. Also decide if a hidden title leaves search, watchlists, and requests. | All three choices unblock [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction), [FUT-SEC-12](security.md#future-direction), and [FUT-SUB-05](domains/subtitles.md#future-direction). | [streaming-and-playback](domains/streaming-and-playback.md), [library](domains/library.md), [security](security.md), [data-model](data-model.md) |
 | D-24 | Which domain owns smart collections, and what follows the first version? | The rules work on library lists, but the watchlist hub is the natural place for the cards. | For the owner. A: library. B: watchlists. For later versions: quality rules, OR groups, sharing, or none of them. | The owner choice unblocks [FUT-WL-01](domains/watchlists.md#future-direction) and [FUT-DATA-01](data-model.md#future-direction). The other choice does not block the first version. | [watchlists](domains/watchlists.md), [library](domains/library.md), [data-model](data-model.md) |
@@ -622,7 +619,6 @@ Work that finishes a staged or partly built feature.
 | Quality upgrades | [FUT-DL-01](domains/downloads.md#future-direction), [FUT-DL-02](domains/downloads.md#future-direction), [FUT-LIB-02](domains/library.md#future-direction), [FUT-PROD-02](product.md#future-direction), [FUT-DL-03](domains/downloads.md#future-direction), [FUT-LIB-03](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction) |
 | Release feeds, observe only | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction), [FUT-FEED-06](domains/feeds.md#future-direction), [FUT-CFG-03](configuration.md#future-direction), [FUT-FE-09](frontend.md#future-direction), [FUT-PROD-03](product.md#future-direction) |
 | Viewing sync | [FUT-VS-07](domains/viewing-sync.md#future-direction), [FUT-PROD-04](product.md#future-direction) |
-| Token scopes and the command-line client | [FUT-API-01](api.md#future-direction), [FUT-AUTH-01](domains/auth.md#future-direction), [FUT-SEC-09](security.md#future-direction), [FUT-CFG-09](configuration.md#future-direction), [FUT-LIB-12](domains/library.md#future-direction), [FUT-PLAY-05](domains/streaming-and-playback.md#future-direction), [FUT-PROD-09](product.md#future-direction), [FUT-SYS-06](domains/system.md#future-direction), [FUT-API-02](api.md#future-direction), [FUT-AUTH-02](domains/auth.md#future-direction) |
 | Storage health slices | [FUT-SYS-01](domains/system.md#future-direction), [FUT-SYS-02](domains/system.md#future-direction), [FUT-SYS-03](domains/system.md#future-direction), [FUT-FE-17](frontend.md#future-direction) |
 | Encode preview facts | [FUT-ENC-01](domains/encode.md#future-direction), [FUT-ENC-02](domains/encode.md#future-direction), [FUT-FE-16](frontend.md#future-direction) |
 | Usenet clarity | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-FE-18](frontend.md#future-direction) |
@@ -639,7 +635,7 @@ New features that have a design and no code.
 | Private calendar | [FUT-WL-02](domains/watchlists.md#future-direction), [FUT-API-08](api.md#future-direction), [FUT-DATA-03](data-model.md#future-direction), [FUT-FE-12](frontend.md#future-direction), [FUT-SEC-15](security.md#future-direction) |
 | Title override and failed moves | [FUT-DL-07](domains/downloads.md#future-direction), [FUT-FE-11](frontend.md#future-direction), [FUT-SEC-16](security.md#future-direction), [FUT-DL-08](domains/downloads.md#future-direction) |
 | Disaster recovery | [FUT-SYS-04](domains/system.md#future-direction), [FUT-ARCH-01](architecture.md#future-direction), [FUT-CFG-11](configuration.md#future-direction), [FUT-DATA-05](data-model.md#future-direction) |
-| Personal token on the shim | [FUT-API-04](api.md#future-direction), [FUT-AUTH-03](domains/auth.md#future-direction), [FUT-SEC-17](security.md#future-direction), [FUT-SUB-02](domains/subtitles.md#future-direction), [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction) |
+| Personal token on the shim | [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction) |
 
 ### Not placed: owner decision first
 
@@ -686,7 +682,6 @@ Spec: [product](product.md#future-direction). Items: 11.
 | [FUT-PROD-04](product.md#future-direction) | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | FUT-ROAD-07 |
 | [FUT-PROD-07](product.md#future-direction) | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | FUT-ROAD-14 |
 | [FUT-PROD-08](product.md#future-direction) | Reduce the validation cost of long show and movie lists. | Candidate | FUT-ROAD-14 |
-| [FUT-PROD-09](product.md#future-direction) | Declare API token scopes on more routes, so that each scope has a use. | Planned | FUT-ROAD-02 |
 | [FUT-PROD-10](product.md#future-direction) | Move a pilot to the Settings page when the owner accepts it as a full feature. | Proposal | FUT-ROAD-05 |
 | [FUT-PROD-11](product.md#future-direction) | Extend the checks for fake releases and stuck imports. | Proposal | FUT-ROAD-04 |
 
@@ -731,9 +726,6 @@ Spec: [api](api.md#future-direction). Items: 9.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-API-01](api.md#future-direction) | Declare token scopes on the routes that the scope names promise: shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates. | Planned | FUT-ROAD-02 |
-| [FUT-API-02](api.md#future-direction) | Add a small command-line client for health, search, download, and scan. | Candidate | FUT-ROAD-02 |
-| [FUT-API-04](api.md#future-direction) | Accept a personal API token in the `X-Api-Key` header of the shim, only with `library:read`. | Candidate | FUT-ROAD-02 |
 | [FUT-API-05](api.md#future-direction) | Add search, sort, and state filters to `/api/v1/torrents` with a matching total. | Candidate | FUT-ROAD-04 |
 | [FUT-API-06](api.md#future-direction) | Remove the full torrent list for requests without `limit`. All callers must page first. | Candidate | FUT-ROAD-04 |
 | [FUT-API-07](api.md#future-direction) | Move HTTP errors out of services and raise domain errors. | Candidate | FUT-ROAD-14 |
@@ -746,7 +738,6 @@ Spec: [configuration](configuration.md#future-direction). Items: 13.
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-CFG-03](configuration.md#future-direction) | Add controls and a list view for release feeds. | Planned | FUT-ROAD-06 |
-| [FUT-CFG-09](configuration.md#future-direction) | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | FUT-ROAD-02 |
 | [FUT-CFG-11](configuration.md#future-direction) | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | FUT-ROAD-13 |
 
 ### security.md
@@ -755,13 +746,11 @@ Spec: [security](security.md#future-direction). Items: 20.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-SEC-09](security.md#future-direction) | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | FUT-ROAD-02 |
 | [FUT-SEC-10](security.md#future-direction) | Improve the session cache. | Candidate | FUT-ROAD-14 |
 | [FUT-SEC-12](security.md#future-direction) | Add an optional access limit for libraries and streams for each user. | Candidate | FUT-ROAD-12 |
 | [FUT-SEC-13](security.md#future-direction) | Add a second login factor and a list of active sessions. | Candidate | FUT-ROAD-01 |
 | [FUT-SEC-15](security.md#future-direction) | Add private calendar subscriptions with a separate token for each user. | Candidate | FUT-ROAD-10 |
 | [FUT-SEC-16](security.md#future-direction) | Let a superuser approve one release that the executable title check rejects. | Candidate | FUT-ROAD-04 |
-| [FUT-SEC-17](security.md#future-direction) | Let other clients use the Bazarr shim with a scoped token. | Candidate | FUT-ROAD-02 |
 | [FUT-SEC-18](security.md#future-direction) | Define a tag policy for the images in the compose files. | Candidate | FUT-ROAD-14 |
 
 ### frontend.md
@@ -815,7 +804,6 @@ Spec: [library](domains/library.md#future-direction). Items: 13.
 | [FUT-LIB-09](domains/library.md#future-direction) | Use one import pipeline for shows and movies. | Candidate | FUT-ROAD-14 |
 | [FUT-LIB-10](domains/library.md#future-direction) | Split the movie detail page into smaller components. | Candidate | FUT-ROAD-14 |
 | [FUT-LIB-11](domains/library.md#future-direction) | Let the movie sweep ignore the torrent link of a file that is already imported. | Candidate | FUT-ROAD-04 |
-| [FUT-LIB-12](domains/library.md#future-direction) | Accept API tokens on more library read routes. | Planned | FUT-ROAD-02 |
 | [FUT-LIB-13](domains/library.md#future-direction) | Limit library access for each user. | Candidate | FUT-ROAD-12 |
 
 ### metadata.md
@@ -888,7 +876,6 @@ Spec: [streaming-and-playback](domains/streaming-and-playback.md#future-directio
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction) | Optional access control for streams and downloads. A rule limits which users can stream or download which titles. | Candidate | FUT-ROAD-12 |
-| [FUT-PLAY-05](domains/streaming-and-playback.md#future-direction) | Open playback routes to tokens with the scope `playback:write`. Streams stay session only. | Planned | FUT-ROAD-02 |
 | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) | Watch Next additions that the design deferred: a percent-watched badge for each show, shows that the user never started, and absolute episode order for anime. | Candidate | FUT-ROAD-10 |
 
 ### subtitles.md
@@ -898,7 +885,6 @@ Spec: [subtitles](domains/subtitles.md#future-direction). Items: 7.
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-SUB-01](domains/subtitles.md#future-direction) | Update the six vendored plugins: `embeddedsubtitles`, `isubtitles`, `my_subs`, `subf2m`, `subtitlecat`, and `tvsubtitles`. | Candidate | FUT-ROAD-11 |
-| [FUT-SUB-02](domains/subtitles.md#future-direction) | Accept a personal API token on the shim. The token must come only in the `X-Api-Key` header and must have the `library:read` scope. | Candidate | FUT-ROAD-02 |
 | [FUT-SUB-03](domains/subtitles.md#future-direction) | Test and document one more read-only client for the shim. The work starts only after one user request and one compatibility report for a current client version. | Candidate | FUT-ROAD-02 |
 | [FUT-SUB-04](domains/subtitles.md#future-direction) | Add the queue, wanted, and calendar endpoints to the shim when a tested client needs them. | Candidate | FUT-ROAD-02 |
 | [FUT-SUB-05](domains/subtitles.md#future-direction) | Apply an optional access rule for library titles to the subtitle routes. | Candidate | FUT-ROAD-12 |
@@ -965,9 +951,6 @@ Spec: [auth](domains/auth.md#future-direction). Items: 8.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-AUTH-01](domains/auth.md#future-direction) | Add scope marks to the routes that the six names promise. These are shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates. | Planned | FUT-ROAD-02 |
-| [FUT-AUTH-02](domains/auth.md#future-direction) | Add a small command-line client for health, search, download, and scan. | Candidate | FUT-ROAD-02 |
-| [FUT-AUTH-03](domains/auth.md#future-direction) | Accept a personal API token with `library:read` in the `X-Api-Key` header of the read-only Sonarr and Radarr compatible routes. | Candidate | FUT-ROAD-02 |
 | [FUT-AUTH-05](domains/auth.md#future-direction) | Improve the session cache. | Candidate | FUT-ROAD-14 |
 | [FUT-AUTH-07](domains/auth.md#future-direction) | Remove the `admin_emails` startup code after a deprecation period. | Candidate | FUT-ROAD-01 |
 | [FUT-AUTH-09](domains/auth.md#future-direction) | Correct the frontend addresses of the reset link, the approval link, and the step after a provider login. | Proposal | FUT-ROAD-01 |
@@ -982,7 +965,6 @@ Spec: [system](domains/system.md#future-direction). Items: 7.
 | [FUT-SYS-02](domains/system.md#future-direction) | Repair one file at a time from the storage detail. Each repair checks the file again, asks for a confirmation, and writes an audit record. | Planned | FUT-ROAD-13 |
 | [FUT-SYS-03](domains/system.md#future-direction) | Move the integrity rows from the Imports page to the Status page. | Planned | FUT-ROAD-13 |
 | [FUT-SYS-04](domains/system.md#future-direction) | Document and test disaster recovery: stop, dump, and restore into empty volumes. | Candidate | FUT-ROAD-13 |
-| [FUT-SYS-06](domains/system.md#future-direction) | Let an API token with the `ops:read` scope read logs, update state, metrics, and health reports. | Planned | FUT-ROAD-02 |
 
 ## Known gaps
 

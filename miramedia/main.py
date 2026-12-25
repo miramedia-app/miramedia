@@ -19,6 +19,7 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from prometheus_fastapi_instrumentator import Instrumentator
 from starlette.datastructures import Headers
@@ -57,7 +58,12 @@ from miramedia.auth.runtime import (
     password_accounts_enabled,
     password_login_enabled,
 )
-from miramedia.auth.token_scopes import BindRequestMiddleware
+from miramedia.auth.token_scopes import (
+    SCOPE_OPS_READ,
+    TOKEN_SCOPE_PUBLIC,
+    BindRequestMiddleware,
+    token_scope,
+)
 from miramedia.auth.users import (
     bearer_auth_backend,
     cookie_auth_backend,
@@ -174,6 +180,7 @@ app.add_middleware(OAuthRuntimeMiddleware)
     include_in_schema=False,
     dependencies=[Depends(current_active_user)],
 )
+@token_scope(TOKEN_SCOPE_PUBLIC)  # each token may read the schema
 def openapi_schema(request: Request) -> JSONResponse:
     schema = app.openapi()
     root_path = request.scope.get("root_path", "").rstrip("/")
@@ -586,6 +593,10 @@ Instrumentator(
     include_in_schema=False,
     dependencies=[Depends(require_metrics_access)],
 )
+# The library makes the route, so the mark comes after it.
+for _route in app.routes:
+    if isinstance(_route, APIRoute) and _route.path == "/api/v1/metrics":
+        token_scope(SCOPE_OPS_READ)(_route.endpoint)
 
 app.include_router(api_app)
 

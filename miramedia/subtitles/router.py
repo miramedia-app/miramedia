@@ -5,6 +5,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
+from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_READ,
+    SCOPE_LIBRARY_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import current_active_user, current_superuser
 from miramedia.movies.schemas import MovieId
 from miramedia.shows.schemas import EpisodeId, ShowId
@@ -30,6 +35,7 @@ router = APIRouter(
 
 
 @router.get("/shows/{show_id}/status")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_show_subtitle_status(
     show_id: ShowId,
     subtitle_service: subtitle_service_dep,
@@ -45,6 +51,7 @@ async def get_show_subtitle_status(
 
 
 @router.get("/shows/{show_id}/files")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_show_subtitle_files(
     show_id: ShowId,
     subtitle_service: subtitle_service_dep,
@@ -60,6 +67,7 @@ async def get_show_subtitle_files(
 
 
 @router.get("/episodes/{episode_id}/status")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_episode_subtitle_status(
     episode_id: EpisodeId,
     subtitle_service: subtitle_service_dep,
@@ -69,6 +77,7 @@ async def get_episode_subtitle_status(
 
 
 @router.get("/episodes/{episode_id}/files")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_episode_subtitle_files(
     episode_id: EpisodeId,
     subtitle_service: subtitle_service_dep,
@@ -82,6 +91,7 @@ async def get_episode_subtitle_files(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_episode_subtitle_file(
     episode_id: EpisodeId,
     file_name: Annotated[str, Query()],
@@ -97,6 +107,7 @@ async def delete_episode_subtitle_file(
     "/episodes/{episode_id}/search",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def search_episode_subtitles(
     episode_id: EpisodeId,
     subtitle_service: subtitle_service_dep,
@@ -110,6 +121,7 @@ async def search_episode_subtitles(
 
 
 @router.get("/movies/{movie_id}/status")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_movie_subtitle_status(
     movie_id: MovieId,
     subtitle_service: subtitle_service_dep,
@@ -119,6 +131,7 @@ async def get_movie_subtitle_status(
 
 
 @router.get("/movies/{movie_id}/files")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_movie_subtitle_files(
     movie_id: MovieId,
     subtitle_service: subtitle_service_dep,
@@ -132,6 +145,7 @@ async def get_movie_subtitle_files(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_movie_subtitle_file(
     movie_id: MovieId,
     file_name: Annotated[str, Query()],
@@ -147,6 +161,7 @@ async def delete_movie_subtitle_file(
     "/movies/{movie_id}/search",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def search_movie_subtitles(
     movie_id: MovieId,
     subtitle_service: subtitle_service_dep,
@@ -164,6 +179,7 @@ async def search_movie_subtitles(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_202_ACCEPTED,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def scan_all_subtitles() -> SubtitleScanResult:
     """Queue the scan for missing subtitles. It is the same job as the scheduled scan."""
     from miramedia.scheduler import scan_missing_subtitles_task

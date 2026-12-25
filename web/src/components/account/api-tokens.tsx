@@ -43,12 +43,25 @@ const REVOKE_REFRESH_FAILURE =
   "The token was revoked, but the list did not refresh. Use Retry to load the list again.";
 
 const API_TOKEN_SCOPE_OPTIONS: { value: string; label: string }[] = [
-  { value: "library:read", label: "Library read — catalog, queue, notifications" },
-  { value: "library:write", label: "Library write — add, skip, watchlists, requests" },
-  { value: "downloads:write", label: "Downloads write — search and start torrents" },
+  {
+    value: "library:read",
+    label: "Library read — catalog, queue, requests, watchlists, notifications, own progress",
+  },
+  {
+    value: "library:write",
+    label: "Library write — add, change, and delete titles; watchlists; requests; subtitles",
+  },
+  {
+    value: "downloads:write",
+    label: "Downloads write — search, start and control torrents, imports",
+  },
   { value: "playback:write", label: "Playback write — own progress and watched state" },
-  { value: "ops:read", label: "Ops read — health details, logs, updates" },
-  { value: "settings:write", label: "Settings write — config and indexer CRUD" },
+  { value: "ops:read", label: "Ops read — health details, logs, updates, metrics, job history" },
+  {
+    value: "settings:write",
+    label:
+      "Settings write — read and change all settings and indexers (full control of the server)",
+  },
 ];
 
 function formatDate(value: string | null | undefined): string {

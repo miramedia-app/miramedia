@@ -112,14 +112,7 @@ Requests to someone else's object can answer 404 instead of 403. The domain spec
 
 A handler declares its scope with the `token_scope` decorator. A token needs the scope and its owner must pass the access level.
 
-| Scope | Handlers | Routes |
-|---|---|---|
-| `library:read` | 1 | `GET /api/v1/movies` |
-| `library:write` | 8 | `POST /api/v1/encode/scan`, `POST /api/v1/encode/queue/pause`, `POST /api/v1/encode/queue/resume`, `POST /api/v1/encode/jobs/{job_id}/cancel`, `POST /api/v1/encode/jobs/{job_id}/retry`, `POST /api/v1/encode/previews`, `POST /api/v1/encode/previews/{preview_id}/cancel`, `POST /api/v1/prune/run` |
-| `downloads:write` | 3 | `POST /api/v1/torrents/download`, `DELETE /api/v1/torrents/blocks/{info_hash}`, `DELETE /api/v1/imports/ignored/{ignored_id}` |
-| `ops:read` | 8 | `GET /api/v1/encode/jobs`, `GET /api/v1/encode/jobs/{job_id}`, `GET /api/v1/encode/status`, `GET /api/v1/encode/previews`, `GET /api/v1/encode/previews/{preview_id}`, `GET /api/v1/encode/previews/{preview_id}/items`, `GET /api/v1/prune/preview`, `GET /api/v1/prune/runs` |
-| `playback:write` | 0 | None |
-| `settings:write` | 0 | None |
+The table "API token scopes" in [auth](domains/auth.md) shows the routes of each scope.
 
 | ID | Requirement |
 |---|---|
@@ -127,7 +120,7 @@ A handler declares its scope with the `token_scope` decorator. A token needs the
 | REQ-API-021 | A token without the declared scope must get HTTP 403 with the detail "Missing required scope". |
 | REQ-API-022 | An unknown scope that is stored on a token must grant nothing. |
 | REQ-API-023 | A session credential must skip the scope check. |
-| REQ-API-024 | A new route must declare a scope before API tokens can use it. |
+| REQ-API-024 | Each handler that needs a user must declare a scope or the mark `session`. A test checks it. |
 
 ## Error model
 
@@ -474,10 +467,6 @@ The jobs are `types-drift` and `openapi-sync` in `.github/workflows/ci.yml`. `ma
 
 ## Known gaps
 
-Conflicts between the docs and the code:
-
-- `web/content/docs/configuration/authentication.mdx` says that six scopes give access to wide areas. Only some handlers declare one of these scopes. No route uses `playback:write` or `settings:write`.
-
 Limits:
 
 - `/api/v1/health` reports HTTP 200 also when the database is down. A probe must read the `ok` flags to see this state.
@@ -490,9 +479,6 @@ Limits:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-API-01 | Declare token scopes on the routes that the scope names promise: shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates. Token management, streams, and user administration stay limited to sessions. Until then, correct the docs. Open decisions: a scope for stream reads after a security review, and a separate scope for indexer search. | Planned | Design 388 (local plan). The scope check and 20 marks exist. |
-| FUT-API-02 | Add a small command-line client for health, search, download, and scan. It reads the token from a file descriptor, an environment variable, or the system keychain. | Candidate | Design 388 (local plan) |
-| FUT-API-04 | Accept a personal API token in the `X-Api-Key` header of the shim, only with `library:read`. The shim stays read-only. Add another client only after a compatibility test with a real client. | Candidate | Design 568 (local plan) |
 | FUT-API-05 | Add search, sort, and state filters to `/api/v1/torrents` with a matching total. The browser now loads the full list to search. | Candidate | Plan 282 (local plan) |
 | FUT-API-06 | Remove the full torrent list for requests without `limit`. All callers must page first. | Candidate | Code comment in `miramedia/torrents/router.py` |
 | FUT-API-07 | Move HTTP errors out of services and raise domain errors. | Candidate | Plans 415 and 552 (local plans) |

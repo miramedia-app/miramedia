@@ -66,7 +66,7 @@ dev = [
 
 [tool.setuptools.packages.find]
 include = ["miramedia*"]
-exclude = ["web*", "Writerside*", "metadata_relay*", "tests*"]
+exclude = ["web*", "tests*"]
 
 [tool.ruff]
 # Vendored third-party subtitle plugins (LavX/bazarr-provider-catalog) are kept
@@ -79,7 +79,7 @@ exclude = [
     "*.md",
     "*.mdx",
 ]
-namespace-packages = ["alembic", "metadata_relay"]
+namespace-packages = ["alembic"]
 
 [tool.ruff.format]
 line-ending = "lf"
@@ -147,6 +147,7 @@ markers = [
 
 [tool.ruff.lint.per-file-ignores]
 "scripts/migration_head_audit.py" = ["INP001"]
+"scripts/miramedia_cli.py" = ["T201"]
 "tests/integration/**" = ["S607", "TRY300"]
 # Indexer sites and the generic metadata backend implement a shared abstract
 # interface; some sites/backends legitimately ignore interface parameters

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import uuid
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -12,12 +13,20 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import APIRouter
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+import miramedia
 from miramedia.auth.api_tokens import generate_token
 from miramedia.auth.token_scopes import (
     SCOPE_DOWNLOADS_WRITE,
     SCOPE_LIBRARY_READ,
+    SCOPE_LIBRARY_WRITE,
+    SCOPE_OPS_READ,
+    SCOPE_PLAYBACK_WRITE,
+    SCOPE_SETTINGS_WRITE,
+    SCOPE_VOCABULARY,
     attach_api_token_state,
     enforce_api_token_scopes,
     get_current_request,
@@ -260,19 +269,90 @@ def test_superuser_token_downloads_write_post_download(
         assert response.status_code == 200
 
 
-def test_token_unscoped_settings_denied(
+@pytest.mark.parametrize(
+    ("method", "path", "needed"),
+    [
+        ("GET", SETTINGS_PATH, SCOPE_SETTINGS_WRITE),
+        ("GET", "/api/v1/indexers/sites", SCOPE_SETTINGS_WRITE),
+        ("GET", "/api/v1/system/logs", SCOPE_OPS_READ),
+        ("GET", "/api/v1/metrics", SCOPE_OPS_READ),
+        ("GET", "/api/v1/health/details", SCOPE_OPS_READ),
+        ("PUT", "/api/v1/playback/watched", SCOPE_PLAYBACK_WRITE),
+        ("POST", "/api/v1/watchlists", SCOPE_LIBRARY_WRITE),
+        ("GET", "/api/v1/torrents/search", SCOPE_DOWNLOADS_WRITE),
+    ],
+)
+def test_a_token_needs_the_scope_of_the_route(
+    monkeypatch: pytest.MonkeyPatch, method: str, path: str, needed: str
+) -> None:
+    others = sorted(SCOPE_VOCABULARY - {needed})
+    with _api_token_client(monkeypatch, scopes=others, superuser=True) as (
+        client,
+        plaintext,
+        _user,
+    ):
+        response = client.request(
+            method, path, headers={"Authorization": f"Bearer {plaintext}"}
+        )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Missing required scope"
+
+
+@pytest.mark.parametrize("path", [SETTINGS_PATH, "/api/v1/system/logs"])
+def test_a_scope_does_not_replace_the_role(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    with _api_token_client(monkeypatch, scopes=sorted(SCOPE_VOCABULARY)) as (
+        client,
+        plaintext,
+        _user,
+    ):
+        response = client.get(path, headers={"Authorization": f"Bearer {plaintext}"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Forbidden"
+
+
+def test_a_token_can_read_the_metrics_and_the_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with _api_token_client(
-        monkeypatch,
-        scopes=[SCOPE_LIBRARY_READ, SCOPE_DOWNLOADS_WRITE],
-    ) as (client, plaintext, _user):
-        response = client.get(
-            SETTINGS_PATH,
-            headers={"Authorization": f"Bearer {plaintext}"},
-        )
-        assert response.status_code == 403
-        assert response.json()["detail"] == "This route does not accept API tokens"
+    with _api_token_client(monkeypatch, scopes=[SCOPE_OPS_READ], superuser=True) as (
+        client,
+        plaintext,
+        _user,
+    ):
+        headers = {"Authorization": f"Bearer {plaintext}"}
+        assert client.get("/api/v1/metrics", headers=headers).status_code == 200
+        assert client.get("/openapi.json", headers=headers).status_code == 200
+
+
+# Handlers that need no user. Each other handler must name its scope.
+_PUBLIC_HANDLERS = {
+    "get_auth_metadata",
+    "get_features",
+    "get_performance_budgets",
+    "hello_world",
+    "report_csp_violation",
+    "report_vital",
+    "serve_image",
+}
+# This handler reads no API token at all.
+_INTERACTIVE_HANDLERS = {"create_my_token"}
+
+
+def test_each_handler_names_its_scope() -> None:
+    missing = set()
+    for source in Path(miramedia.__file__).parent.glob("*/router.py"):
+        module = importlib.import_module(f"miramedia.{source.parent.name}.router")
+        for router in vars(module).values():
+            if not isinstance(router, APIRouter):
+                continue
+            missing |= {
+                route.endpoint.__name__
+                for route in router.routes
+                if isinstance(route, APIRoute)
+                and not hasattr(route.endpoint, "token_scope")
+            }
+    assert missing == _PUBLIC_HANDLERS | _INTERACTIVE_HANDLERS
 
 
 def test_token_list_tokens_session_only(

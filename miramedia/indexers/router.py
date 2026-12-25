@@ -9,6 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
+from miramedia.auth.token_scopes import (
+    SCOPE_SETTINGS_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import current_superuser
 from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency, release_session_before_external_io
@@ -41,6 +45,7 @@ router = APIRouter(
 
 
 @router.get("/sites")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def list_indexer_sites(
     repo: indexer_repository_dep,
 ) -> list[IndexerSiteRead]:
@@ -50,6 +55,7 @@ async def list_indexer_sites(
 
 
 @router.post("/sites", status_code=status.HTTP_201_CREATED)
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def create_indexer_site(
     data: IndexerSiteCreate,
     repo: indexer_repository_dep,
@@ -62,6 +68,7 @@ async def create_indexer_site(
 
 
 @router.get("/sites/{site_id}")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def get_indexer_site(
     site_id: IndexerSiteId,
     repo: indexer_repository_dep,
@@ -76,6 +83,7 @@ async def get_indexer_site(
 
 
 @router.put("/sites/{site_id}")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def update_indexer_site(
     site_id: IndexerSiteId,
     data: IndexerSiteUpdate,
@@ -97,6 +105,7 @@ async def update_indexer_site(
 
 
 @router.get("/sites/{site_id}/mirrors/health")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def get_mirror_health(
     site_id: IndexerSiteId,
     repo: indexer_repository_dep,
@@ -124,6 +133,7 @@ async def get_mirror_health(
 
 
 @router.delete("/sites/{site_id}", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def delete_indexer_site(
     site_id: IndexerSiteId,
     repo: indexer_repository_dep,
@@ -164,6 +174,7 @@ class ScoringPreviewResponse(ResponseModel):
 
 
 @router.post("/scoring/preview")
+@token_scope(SCOPE_SETTINGS_WRITE)
 def scoring_preview(body: ScoringPreviewRequest) -> ScoringPreviewResponse:
     """Walk every configured scoring rule against a synthetic torrent and report deltas.
 
@@ -184,6 +195,7 @@ def scoring_preview(body: ScoringPreviewRequest) -> ScoringPreviewResponse:
 
 
 @router.get("/sites/{site_id}/test/stream")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def test_indexer_site_stream(
     site_id: IndexerSiteId, db: DbSessionDependency
 ) -> EventSourceResponse:

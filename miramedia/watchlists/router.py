@@ -6,6 +6,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
+from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_READ,
+    SCOPE_LIBRARY_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import CurrentUserDep, current_active_user
 from miramedia.upcoming.dependencies import upcoming_service_dep
 from miramedia.upcoming.schemas import UpcomingResponse
@@ -43,6 +48,7 @@ _CUSTOM_LISTS = [Depends(require_custom_lists_enabled)]
 
 
 @router.get("", dependencies=_CUSTOM_LISTS)
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_watchlists(
     watchlist_service: watchlist_service_dep,
     user: CurrentUserDep,
@@ -51,6 +57,7 @@ async def list_watchlists(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, dependencies=_CUSTOM_LISTS)
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def create_watchlist(
     data: WatchlistCreate,
     watchlist_service: watchlist_service_dep,
@@ -63,6 +70,7 @@ async def create_watchlist(
 
 
 @router.get("/upcoming", dependencies=[Depends(require_upcoming_enabled)])
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_watchlists_upcoming(
     upcoming_service: upcoming_service_dep,
     start: Annotated[
@@ -82,6 +90,7 @@ async def get_watchlists_upcoming(
 
 
 @router.get("/{watchlist_id}", dependencies=_CUSTOM_LISTS)
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_watchlist(
     watchlist_id: UUID,
     watchlist_service: watchlist_service_dep,
@@ -100,6 +109,7 @@ async def get_watchlist(
 
 
 @router.patch("/{watchlist_id}", dependencies=_CUSTOM_LISTS)
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def update_watchlist(
     watchlist_id: UUID,
     data: WatchlistUpdate,
@@ -124,6 +134,7 @@ async def update_watchlist(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=_CUSTOM_LISTS,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_watchlist(
     watchlist_id: UUID,
     watchlist_service: watchlist_service_dep,
@@ -150,6 +161,7 @@ async def delete_watchlist(
         status.HTTP_201_CREATED: {"model": WatchlistItemView},
     },
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def add_watchlist_item(
     watchlist_id: UUID,
     data: WatchlistItemCreate,
@@ -167,6 +179,7 @@ async def add_watchlist_item(
 
 
 @router.put("/{watchlist_id}/items/order", dependencies=_CUSTOM_LISTS)
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def reorder_watchlist_items(
     watchlist_id: UUID,
     data: WatchlistReorder,
@@ -185,6 +198,7 @@ async def reorder_watchlist_items(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=_CUSTOM_LISTS,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def remove_watchlist_item(
     watchlist_id: UUID,
     item_id: UUID,

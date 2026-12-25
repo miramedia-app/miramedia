@@ -521,7 +521,6 @@ Not verified:
 | FUT-SYS-02 | Repair one file at a time from the storage detail. Each repair checks the file again, asks for a confirmation, and writes an audit record. Bulk repair is out of scope. | Planned | Design 387 (local plan), slice C |
 | FUT-SYS-03 | Move the integrity rows from the Imports page to the Status page. | Planned | Design 387 (local plan), slice D |
 | FUT-SYS-04 | Document and test disaster recovery: stop, dump, and restore into empty volumes. Add a recovery report without secrets and with the command text. A restore must stop when the database revision does not match the application. Media files are not part of the backup. A settings export is not a backup. | Candidate | Design 321 (local plan), plan 366 |
-| FUT-SYS-06 | Let an API token with the `ops:read` scope read logs, update state, metrics, and health reports. The routes need the scope declaration. See [auth](auth.md). | Planned | Design 388 (local plan) |
 
 Open questions:
 

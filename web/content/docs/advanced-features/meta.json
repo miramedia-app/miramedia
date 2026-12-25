@@ -1,4 +1,4 @@
 {
   "title": "Advanced Features",
-  "pages": ["environment-variables", "performance", "url-prefix", "qbittorrent-category"]
+  "pages": ["environment-variables", "command-line", "performance", "url-prefix", "qbittorrent-category"]
 }

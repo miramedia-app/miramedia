@@ -8,6 +8,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from starlette import status
 
+from miramedia.auth.token_scopes import (
+    SCOPE_OPS_READ,
+    token_scope,
+)
 from miramedia.auth.users import current_superuser
 from miramedia.database import DbSessionDependency
 from miramedia.diagnostics.database import get_database_diagnostics
@@ -45,6 +49,7 @@ router = APIRouter(
 
 
 @router.get("/storage", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_OPS_READ)
 async def get_diagnostics_storage(
     service: storage_health_service_dep,
 ) -> StorageHealthSummary:
@@ -52,6 +57,7 @@ async def get_diagnostics_storage(
 
 
 @router.get("/storage/files", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_OPS_READ)
 async def list_diagnostics_storage_files(
     service: storage_health_service_dep,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -75,6 +81,7 @@ async def list_diagnostics_storage_files(
     "/storage/files/{media_type}/{file_id}",
     status_code=status.HTTP_200_OK,
 )
+@token_scope(SCOPE_OPS_READ)
 async def get_diagnostics_storage_file(
     media_type: Literal["show", "movie"],
     file_id: UUID,
@@ -87,6 +94,7 @@ async def get_diagnostics_storage_file(
 
 
 @router.get("/database", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_OPS_READ)
 async def get_diagnostics_database(
     db: DbSessionDependency,
 ) -> DiagnosticsDatabase:
@@ -94,6 +102,7 @@ async def get_diagnostics_database(
 
 
 @router.get("/scheduler", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_OPS_READ)
 async def get_diagnostics_scheduler(
     db: DbSessionDependency,
 ) -> DiagnosticsScheduler:
@@ -101,6 +110,7 @@ async def get_diagnostics_scheduler(
 
 
 @router.get("/notifications", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_OPS_READ)
 async def get_diagnostics_notifications(
     factory: Annotated[SessionFactory | None, Depends(background_session_factory)],
 ) -> DiagnosticsNotificationDelivery:
@@ -108,5 +118,6 @@ async def get_diagnostics_notifications(
 
 
 @router.get("/encode", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_OPS_READ)
 async def get_diagnostics_encode(db: DbSessionDependency) -> EncodeStatus:
     return await EncodeService(db).status()

@@ -14,6 +14,10 @@ from collections.abc import AsyncGenerator
 from fastapi import APIRouter, Depends
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
+from miramedia.auth.token_scopes import (
+    TOKEN_SCOPE_SESSION,
+    token_scope,
+)
 from miramedia.auth.users import CurrentUserDep, current_active_user
 from miramedia.database import DbSessionDependency, release_session_before_external_io
 from miramedia.events.bus import get_event_bus
@@ -38,6 +42,7 @@ router = APIRouter(
 
 
 @router.get("/stream")
+@token_scope(TOKEN_SCOPE_SESSION)
 async def event_stream(
     db: DbSessionDependency, user: CurrentUserDep
 ) -> EventSourceResponse:
