@@ -14,6 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, text
 from starlette.responses import FileResponse
 
+from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_READ,
+    SCOPE_OPS_READ,
+    token_scope,
+)
 from miramedia.auth.users import CurrentUserDep, current_superuser
 from miramedia.config import MiraMediaConfig
 from miramedia.core.schemas import (
@@ -223,6 +228,7 @@ async def hello_world() -> HealthSummary:
     # A section only carries the keys that apply to its state.
     response_model_exclude_unset=True,
 )
+@token_scope(SCOPE_OPS_READ)
 async def health_details() -> HealthDetails:
     """Full health diagnostics for operators (superuser only)."""
     return HealthDetails.model_validate(await _detailed_health())
@@ -275,6 +281,7 @@ class DashboardSummary(ResponseModel):
 
 
 @router.get("/dashboard/summary")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_dashboard_summary(
     db: DbSessionDependency, user: CurrentUserDep
 ) -> DashboardSummary:

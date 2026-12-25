@@ -7,6 +7,10 @@ import logging
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
 
+from miramedia.auth.token_scopes import (
+    SCOPE_OPS_READ,
+    token_scope,
+)
 from miramedia.auth.users import current_superuser
 from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency
@@ -24,6 +28,7 @@ class OpsSummary(ResponseModel):
     "/summary",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_OPS_READ)
 async def ops_summary(db: DbSessionDependency) -> OpsSummary:
     """Lightweight snapshot from pg_stat_statements + pool stats."""
     slow: list[dict] = []

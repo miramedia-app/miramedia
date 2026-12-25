@@ -4,6 +4,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
+from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_READ,
+    SCOPE_LIBRARY_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import (
     CurrentUserDep,
     SuperuserDep,
@@ -58,6 +63,7 @@ router = APIRouter(
         }
     },
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_requests(
     request_service: request_service_dep,
     user: CurrentUserDep,
@@ -99,6 +105,7 @@ async def list_requests(
 
 
 @router.get("/count")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_pending_count(
     request_service: request_service_dep,
     user: CurrentUserDep,
@@ -125,6 +132,7 @@ async def _start_fulfillment() -> None:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def create_request(
     data: MediaRequestCreate,
     request_service: request_service_dep,
@@ -160,6 +168,7 @@ async def _authorize_owner(
 
 
 @router.get("/{request_id}")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_request(
     request_id: MediaRequestId,
     request_service: request_service_dep,
@@ -169,6 +178,7 @@ async def get_request(
 
 
 @router.put("/{request_id}")
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def update_request(
     request_id: MediaRequestId,
     data: MediaRequestUpdate,
@@ -183,6 +193,7 @@ async def update_request(
     "/{request_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_request(
     request_id: MediaRequestId,
     request_service: request_service_dep,
@@ -198,6 +209,7 @@ async def delete_request(
 
 
 @router.patch("/{request_id}/approve")
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def approve_request(
     request_id: MediaRequestId,
     request_service: request_service_dep,
@@ -209,6 +221,7 @@ async def approve_request(
 
 
 @router.patch("/{request_id}/reject")
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def reject_request(
     request_id: MediaRequestId,
     request_service: request_service_dep,

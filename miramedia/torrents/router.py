@@ -24,6 +24,8 @@ from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
 from miramedia.auth.token_scopes import (
     SCOPE_DOWNLOADS_WRITE,
+    SCOPE_LIBRARY_READ,
+    SCOPE_LIBRARY_WRITE,
     TOKEN_SCOPE_SESSION,
     token_scope,
 )
@@ -137,6 +139,7 @@ MAX_TORRENT_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MiB
         }
     },
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def search_torrents_stream(
     request: Request,  # noqa: ARG001 — required by route signature
     indexer_service: indexer_service_dep,
@@ -212,6 +215,7 @@ async def search_torrents_stream(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def search_torrents(
     show_service: show_service_dep,
     movie_service: movie_service_dep,
@@ -432,6 +436,7 @@ async def download_torrent_unified(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def manual_parse(
     show_service: show_service_dep,
     movie_service: movie_service_dep,
@@ -542,6 +547,7 @@ async def manual_parse(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def manual_download(
     body: ManualDownloadRequest,
     torrent_service: torrent_service_dep,
@@ -590,6 +596,7 @@ async def manual_download(
 
 
 @router.get("", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_all_torrents(
     service: torrent_service_dep,
     response: Response,
@@ -626,6 +633,7 @@ async def get_all_torrents(
 
 
 @router.get("/count", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_torrent_count(repo: torrent_repository_dep) -> int:
     """Get the count of active (non-imported) torrents."""
     return await repo.get_active_torrent_count()
@@ -636,6 +644,7 @@ async def get_torrent_count(repo: torrent_repository_dep) -> int:
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_integrity_mismatches(
     service: torrent_service_dep,
     show_service: show_service_dep,
@@ -659,6 +668,7 @@ async def list_integrity_mismatches(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def rebaseline_integrity_file(
     media_type: MediaType,
     file_id: uuid.UUID,
@@ -685,6 +695,7 @@ async def rebaseline_integrity_file(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def dismiss_integrity_mismatch(
     media_type: MediaType,
     file_id: uuid.UUID,
@@ -711,6 +722,7 @@ async def dismiss_integrity_mismatch(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def bulk_retry_import(
     body: BulkRetryImportRequest,
     service: torrent_service_dep,
@@ -782,6 +794,7 @@ async def bulk_retry_import(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def pause_torrent_download(
     service: torrent_service_dep,
     torrent: torrent_dep,
@@ -794,6 +807,7 @@ async def pause_torrent_download(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def resume_torrent_download(
     service: torrent_service_dep,
     torrent: torrent_dep,
@@ -805,6 +819,7 @@ async def resume_torrent_download(
     "/blocks",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_torrent_blocks(repo: torrent_repository_dep) -> list[TorrentBlockRead]:
     return [
         TorrentBlockRead.model_validate(row) for row in await repo.list_blocked_hashes()
@@ -826,6 +841,7 @@ async def unblock_torrent_hash(
 
 
 @router.get("/{torrent_id}", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_torrent(service: torrent_service_dep, torrent: torrent_dep) -> Torrent:
     return await service.get_torrent_by_id(torrent_id=torrent.id)
 
@@ -835,6 +851,7 @@ async def get_torrent(service: torrent_service_dep, torrent: torrent_dep) -> Tor
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def delete_torrent(
     service: torrent_service_dep,
     repo: torrent_repository_dep,
@@ -873,6 +890,7 @@ async def delete_torrent(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def retry_torrent_download(
     service: torrent_service_dep,
     torrent: torrent_dep,
@@ -885,6 +903,7 @@ async def retry_torrent_download(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_torrent_files(
     service: torrent_service_dep,
     torrent: torrent_dep,
@@ -930,6 +949,7 @@ async def list_torrent_files(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def map_torrent_files(
     body: ManualMapRequest,
     service: torrent_service_dep,  # noqa: ARG001 — required by route signature
@@ -955,6 +975,7 @@ async def map_torrent_files(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def retry_torrent_import(
     service: torrent_service_dep,
     torrent: torrent_dep,
@@ -989,6 +1010,7 @@ async def retry_torrent_import(
     # OpenAPI to keep the generated frontend client lean.
     include_in_schema=False,
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def import_torrent_dry_run(
     service: torrent_service_dep,
     torrent: torrent_dep,
@@ -1088,6 +1110,7 @@ async def import_torrent_dry_run(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def update_torrent_status(
     rep: torrent_repository_dep,
     torrent: torrent_dep,

@@ -103,8 +103,9 @@ the [API](/docs/api-reference).
 
 <Callout type="warn">
 
-Tokens are **default-deny**. If you select no scopes, scoped routes return
-**403**. Grant only the scopes the script needs.
+Tokens are **default-deny**. A token without the necessary scope gets **403**.
+Grant only the scopes the script needs. A scope never gives a right that its owner
+does not have: the token of a regular user cannot use an administrator route.
 
 </Callout>
 
@@ -114,12 +115,16 @@ These are the six supported scope strings:
 
 | Scope | Access |
 | --- | --- |
-| `library:read` | Library read (catalog, queue, notifications) |
-| `library:write` | Library write (add, skip, watchlists, requests) |
-| `downloads:write` | Downloads write (search, start/control torrents, imports) |
-| `playback:write` | Playback write (own progress and watched state) |
-| `ops:read` | Ops read (health details, logs, updates, metrics) |
-| `settings:write` | Settings write (config and indexer CRUD) |
+| `library:read` | Read the catalog, the queue, imports, requests, watchlists, notifications, and the own watch progress |
+| `library:write` | Add, change, and delete titles and their files; watchlists; requests; notifications; subtitles; start prune, encode, and viewing sync jobs |
+| `downloads:write` | Search indexers, start and control torrents, resolve imports, start a library scan |
+| `playback:write` | Change the own progress and watched state |
+| `ops:read` | Read health details, diagnostics, logs, updates, metrics, and the history of prune, encode, and viewing sync jobs |
+| `settings:write` | Read and change all settings and indexer sites. This is full control of the server |
+
+These routes never accept a token: login, users, tokens, the event stream, media
+streams, the explanation of a selection, the deletion of all logs, and the manual
+update check.
 
 ### Expiry and revocation
 
@@ -128,10 +133,7 @@ time from **My Account**. Expired and revoked tokens are rejected.
 
 ### Session-only credential management
 
-Mint, list, and revoke live at `/users/me/tokens` and are **session-only**
-(`TOKEN_SCOPE_SESSION`). An API token cannot mint replacement tokens or
-revoke other credentials — use the logged-in UI (or a session cookie / JWT)
-for those routes.
+An API token cannot create, list, or revoke tokens. Do this on **My Account**.
 
 ### Example
 

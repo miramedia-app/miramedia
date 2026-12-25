@@ -6,7 +6,11 @@ from cachetools import TTLCache
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from miramedia.auth.token_scopes import SCOPE_LIBRARY_READ, token_scope
+from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_READ,
+    SCOPE_LIBRARY_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import (
     current_active_user,
     current_superuser,
@@ -96,6 +100,7 @@ def _validate_option_names(
 
 
 @router.get("/search")
+@token_scope(SCOPE_LIBRARY_READ)
 async def search_for_movie(
     query: Annotated[str, Query()],
     movie_service: movie_service_dep,
@@ -107,6 +112,7 @@ async def search_for_movie(
 
 
 @router.get("/lookup/{imdb_id}")
+@token_scope(SCOPE_LIBRARY_READ)
 async def lookup_movie_by_imdb(
     imdb_id: str,
     metadata_provider: metadata_provider_dep,
@@ -123,6 +129,7 @@ async def lookup_movie_by_imdb(
 
 
 @router.get("/recommended")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_popular_movies(
     response: Response,
     movie_service: movie_service_dep,
@@ -193,6 +200,7 @@ async def get_all_movies(
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_can_add_media)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def add_a_movie(
     movie_service: movie_service_dep,
     metadata_provider: metadata_provider_dep,
@@ -225,6 +233,7 @@ async def add_a_movie(
 
 
 @router.get("/libraries")
+@token_scope(SCOPE_LIBRARY_READ)
 def get_movie_libraries() -> list[MediaLibrary]:
     """
     Get the names of the configured movie libraries. The settings API has the paths.
@@ -236,6 +245,7 @@ def get_movie_libraries() -> list[MediaLibrary]:
 
 
 @router.get("/facets")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_movie_facets(movie_repository: movie_repository_dep) -> MediaFacetOptions:
     cached = _FACETS_CACHE.get("all")
     if cached is None:
@@ -245,6 +255,7 @@ async def get_movie_facets(movie_repository: movie_repository_dep) -> MediaFacet
 
 
 @router.get("/{movie_id}/detail-bundle")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_movie_detail_bundle(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -263,6 +274,7 @@ async def get_movie_detail_bundle(
 
 
 @router.get("/{movie_id}")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_movie_by_id(
     movie_service: movie_service_dep, movie: movie_dep
 ) -> PublicMovie:
@@ -277,6 +289,7 @@ async def get_movie_by_id(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_a_movie(
     movie_service: movie_service_dep,
     movie: movie_dep,
@@ -302,6 +315,7 @@ async def delete_a_movie(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_movie_library(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -323,6 +337,7 @@ async def set_movie_library(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_200_OK,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def move_movie_library(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -350,6 +365,7 @@ async def move_movie_library(
     "/{movie_id}/preferred-quality",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_movie_preferred_quality(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -378,6 +394,7 @@ async def set_movie_preferred_quality(
     "/{movie_id}/quality-upgrades",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_movie_quality_upgrades(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -401,6 +418,7 @@ async def set_movie_quality_upgrades(
     "/{movie_id}/preferred-codec",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_movie_preferred_codec(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -422,6 +440,7 @@ async def set_movie_preferred_codec(
     "/{movie_id}/subtitle-languages",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_movie_subtitle_languages(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -440,6 +459,7 @@ async def set_movie_subtitle_languages(
     "/{movie_id}/continuous-download",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_movie_continuous_download(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -459,6 +479,7 @@ async def set_movie_continuous_download(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_movie_skipped(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -474,6 +495,7 @@ async def set_movie_skipped(
     "/{movie_id}/metadata",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def update_movie_metadata(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -488,6 +510,7 @@ async def update_movie_metadata(
 
 
 @router.get("/{movie_id}/files")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_movie_files_by_movie_id(
     movie_service: movie_service_dep, movie: movie_dep
 ) -> list[PublicMovieFile]:
@@ -498,6 +521,7 @@ async def get_movie_files_by_movie_id(
 
 
 @router.get("/{movie_id}/torrents")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_a_movies_torrents(
     movie: movie_dep, movie_service: movie_service_dep
 ) -> list[RichTorrent]:
@@ -512,6 +536,7 @@ async def get_a_movies_torrents(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_movie_file(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -540,6 +565,7 @@ async def delete_movie_file(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_movie_prune_exempt(
     movie: movie_dep,
     movie_service: movie_service_dep,

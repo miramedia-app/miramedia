@@ -805,7 +805,6 @@ Local plans are working files. A row with the status Planned has a design and ap
 | FUT-LIB-09 | Use one import pipeline for shows and movies. | Candidate | Plan 511 (local plan) |
 | FUT-LIB-10 | Split the movie detail page into smaller components. | Candidate | Plan 501 (local plan) |
 | FUT-LIB-11 | Let the movie sweep ignore the torrent link of a file that is already imported. | Candidate | Plan 456 (local plan) |
-| FUT-LIB-12 | Accept API tokens on more library read routes. | Planned | Plans 470 and 516 (local plans) |
 | FUT-LIB-13 | Limit library access for each user. | Candidate | Plan 513 (local plan) |
 
 [Watchlists](watchlists.md) covers the calendar subscription. [Requests](requests.md) covers the discovery page. [Roadmap](../roadmap.md) gives the order of work.

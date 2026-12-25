@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import uuid
 from typing import Any
 from unittest.mock import MagicMock
 from urllib.parse import urlparse
@@ -10,6 +11,7 @@ from urllib.parse import urlparse
 import pytest
 from fastapi.testclient import TestClient
 
+from miramedia.rate_limit import SlidingWindowLimiter
 from miramedia.subtitles.config import BazarrConfig, SubtitleConfig
 
 
@@ -226,3 +228,44 @@ def test_quality_profile_returns_one_profile(shim_client: TestClient) -> None:
         body = response.json()
         assert body
         assert body[0]["id"] == 1
+
+
+@pytest.mark.parametrize(
+    ("scopes", "superuser", "where", "expected"),
+    [
+        (["library:read"], True, "header", 200),
+        (["downloads:write"], True, "header", 401),
+        (["library:read"], False, "header", 401),
+        # A log can contain the query, so a personal token is refused there.
+        (["library:read"], True, "query", 401),
+    ],
+)
+def test_shim_accepts_a_personal_token_with_library_read(
+    shim_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    scopes: list[str],
+    superuser: bool,
+    where: str,
+    expected: int,
+) -> None:
+    from miramedia.auth.api_tokens import ApiTokenMatch
+    from miramedia.subtitles.arr_shim import auth as shim_auth
+
+    async def find(token: str | None) -> ApiTokenMatch | None:
+        assert token == "mm_personal"
+        user = MagicMock(is_verified=True, is_superuser=superuser)
+        return ApiTokenMatch(user, uuid.uuid4(), scopes, "abcd")
+
+    monkeypatch.setattr(shim_auth, "find_api_token", find)
+    monkeypatch.setattr(
+        shim_auth,
+        "_failed_auth_limiter",
+        SlidingWindowLimiter(max_requests=30, window_seconds=60.0),
+    )
+    sent = (
+        {"headers": {"X-Api-Key": "mm_personal"}}
+        if where == "header"
+        else {"params": {"apikey": "mm_personal"}}
+    )
+    response = shim_client.get("/sonarr/api/v3/system/status", **sent)
+    assert response.status_code == expected, response.text

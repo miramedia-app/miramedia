@@ -116,6 +116,13 @@ next periodic sync.
    key, so import webhooks can reach Bazarr.
 5. Configure subtitle providers and language profiles in Bazarr as usual.
 
+A read-only program that knows the Sonarr or Radarr API can use the same
+addresses. It can send the [API token](/docs/configuration/authentication#api-tokens)
+of an administrator with the scope
+`library:read` in the header `X-Api-Key`, also when no `shim_api_key` is set.
+MiraMedia refuses a personal token in the address (`?apikey=`), because log files
+can contain it.
+
 Use the **Test** button in MiraMedia Settings → Subtitles to verify outbound
 connectivity to Bazarr.
 

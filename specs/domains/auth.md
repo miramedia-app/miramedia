@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Shipped. OpenID Connect, open registration, and emailed password resets are off by default. API token scopes are partial, because most routes have no scope mark. |
+| Status | Shipped. OpenID Connect, open registration, and emailed password resets are off by default. Each route names the token scope that it needs. |
 | Code | `miramedia/auth/`, `web/src/app/(login)/`, `web/src/components/auth/`, `web/src/components/account/`, `web/src/app/(dashboard)/dashboard/system/users/`, `web/src/lib/auth.ts`, `web/src/lib/auth-generation.ts` |
 | API prefix | `/api/v1/auth`, `/api/v1/users` |
 | Baseline | Version 1.2.0 |
@@ -512,25 +512,25 @@ A route without a mark, or with the `session` mark, returns 403 with "This route
 
 ### API token scopes
 
-This table lists every route that accepts a scope. The marks are `@token_scope(...)` decorators in the encode, imports, movies, prune, and torrents routers.
+Each handler with a user dependency has a `@token_scope(...)` mark. This table shows the routes of each scope.
 
-| Scope | Routes that accept it | Role that the owner also needs |
-|---|---|---|
-| `library:read` | `GET /api/v1/movies` | Verified user |
-| `library:write` | `POST /api/v1/encode/scan`<br>`POST /api/v1/encode/queue/pause`<br>`POST /api/v1/encode/queue/resume`<br>`POST /api/v1/encode/jobs/{job_id}/cancel`<br>`POST /api/v1/encode/jobs/{job_id}/retry`<br>`POST /api/v1/encode/previews`<br>`POST /api/v1/encode/previews/{preview_id}/cancel`<br>`POST /api/v1/prune/run` | Superuser |
-| `downloads:write` | `POST /api/v1/torrents/download`<br>`DELETE /api/v1/torrents/blocks/{info_hash}`<br>`DELETE /api/v1/imports/ignored/{ignored_id}` | Superuser |
-| `playback:write` | None. | Not applicable |
-| `ops:read` | `GET /api/v1/encode/jobs`<br>`GET /api/v1/encode/jobs/{job_id}`<br>`GET /api/v1/encode/status`<br>`GET /api/v1/encode/previews`<br>`GET /api/v1/encode/previews/{preview_id}`<br>`GET /api/v1/encode/previews/{preview_id}/items`<br>`GET /api/v1/prune/preview`<br>`GET /api/v1/prune/runs` | Superuser |
-| `settings:write` | None. | Not applicable |
+| Scope | Routes that accept it |
+|---|---|
+| `library:read` | Each GET route of shows, seasons, episodes, movies, subtitles, torrents (without the search), imports, requests, watchlists, notifications, and playback, `GET /api/v1/dashboard/summary`, and `POST /api/v1/seasons/files/batch`. The Sonarr and Radarr compatible routes accept it in the header `X-Api-Key` when the owner is a superuser. |
+| `library:write` | Each other route of shows, seasons, episodes, movies, subtitles, requests, watchlists, and notifications, the two integrity actions, and the actions of encode, prune, and viewing sync. |
+| `downloads:write` | The indexer search, each other change route of torrents, and each change route of imports. |
+| `playback:write` | Each change route of playback. |
+| `ops:read` | Health details, ops summary, diagnostics, logs, version, updates, metrics, and the GET routes of encode, prune, and viewing sync. |
+| `settings:write` | Each route of settings and indexers, also the GET routes. |
 
-Three routes have the `session` mark: `GET /api/v1/users/me/tokens`, `DELETE /api/v1/users/me/tokens/{token_id}`, and `POST /api/v1/torrents/acquisition-explanations`. No route uses the `public` mark. A public route has no user dependency, so it ignores the token.
-
-The checks confirm the research notes: 20 routes have a scope, two scopes open no route, and `library:read` covers only the movie list.
+These routes have the mark `session` and refuse each API token: users, API tokens, the event stream, the media streams, the acquisition explanation, the deletion of the logs, and the manual update check. `GET /openapi.json` has the mark `public`, so each valid token can read it.
 
 | ID | Requirement |
 |---|---|
 | REQ-AUTH-170 | The scope vocabulary must contain exactly `library:read`, `library:write`, `downloads:write`, `playback:write`, `ops:read`, and `settings:write`. |
 | REQ-AUTH-171 | A scope must not replace the user or superuser check of a route. |
+| REQ-AUTH-172 | Each handler in a `router.py` file must have a scope mark, except the handlers that need no user. `tests/test_api_token_scopes.py` has the list of the exceptions. |
+| REQ-AUTH-173 | The docs and the token dialog must say that `settings:write` gives full control of the server, because a setting can change the login provider and the mail server. |
 
 ### Access dependencies
 
@@ -768,17 +768,12 @@ These items come from a code review. They were not fixed.
 
 | Docs | Code |
 |---|---|
-| `web/content/docs/configuration/authentication.mdx` gives broad access for all six scopes. The token dialog uses similar labels. | Only 20 routes accept a scope. `playback:write` and `settings:write` open none. |
 | The users page describes **Verified** as "Email address confirmed." | An administrator sets the flag as approval. No email check exists. |
-| The docstring in `miramedia/auth/api_tokens.py` says that every route accepts API tokens. | A route needs a scope mark. |
 
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-AUTH-01 | Add scope marks to the routes that the six names promise. These are shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates. Token creation, streams, and user administration stay session only. Each scope keeps the role check of its owner. Until this work is done, the docs and the token dialog must not promise more access. | Planned | Design 388 (local plan), plans 470 and 516. The first slice shipped. |
-| FUT-AUTH-02 | Add a small command-line client for health, search, download, and scan. It reads an API token from a file descriptor, an environment variable, or the system keychain. | Candidate | Design 388 (local plan) |
-| FUT-AUTH-03 | Accept a personal API token with `library:read` in the `X-Api-Key` header of the read-only Sonarr and Radarr compatible routes. Test one real client other than Bazarr first. Add no write routes. See [subtitles](subtitles.md). | Candidate | Design 568 (local plan) |
 | FUT-AUTH-05 | Improve the session cache. | Candidate | Plan 697 (local plan) |
 | FUT-AUTH-07 | Remove the `admin_emails` startup code after a deprecation period. | Candidate | Recorded technical debt |
 

@@ -5,6 +5,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
+from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_READ,
+    SCOPE_PLAYBACK_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import CurrentUserDep, current_active_user
 from miramedia.config import MiraMediaConfig
 from miramedia.playback.dependencies import (
@@ -36,6 +41,7 @@ def _user_id(user: CurrentUserDep) -> UUID:
 
 
 @router.get("/progress")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_progress(
     file_id: Annotated[UUID, Query()],
     playback_service: playback_service_dep,
@@ -50,6 +56,7 @@ async def get_progress(
 
 
 @router.put("/progress")
+@token_scope(SCOPE_PLAYBACK_WRITE)
 async def upsert_progress(
     data: PlaybackProgressUpsert,
     playback_service: playback_service_dep,
@@ -62,6 +69,7 @@ async def upsert_progress(
 
 
 @router.delete("/progress/all", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_PLAYBACK_WRITE)
 async def delete_all_progress(
     playback_service: playback_service_dep,
     user: CurrentUserDep,
@@ -70,6 +78,7 @@ async def delete_all_progress(
 
 
 @router.delete("/progress", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_PLAYBACK_WRITE)
 async def delete_progress(
     file_id: Annotated[UUID, Query()],
     playback_service: playback_service_dep,
@@ -79,6 +88,7 @@ async def delete_progress(
 
 
 @router.get("/continue", dependencies=[Depends(require_continue_watching_enabled)])
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_continue(
     playback_service: playback_service_dep,
     user: CurrentUserDep,
@@ -88,6 +98,7 @@ async def list_continue(
 
 
 @router.get("/watch-next", dependencies=[Depends(require_watch_next_enabled)])
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_watch_next(
     playback_service: playback_service_dep,
     user: CurrentUserDep,
@@ -107,6 +118,7 @@ async def list_watch_next(
 
 
 @router.get("/watched")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_watched(
     media_kind: Annotated[MediaKind, Query()],
     media_id: Annotated[UUID, Query()],
@@ -121,6 +133,7 @@ async def get_watched(
 
 
 @router.put("/watched")
+@token_scope(SCOPE_PLAYBACK_WRITE)
 async def set_watched(
     data: WatchStateUpdate,
     playback_service: playback_service_dep,
@@ -130,6 +143,7 @@ async def set_watched(
 
 
 @router.delete("/watched")
+@token_scope(SCOPE_PLAYBACK_WRITE)
 async def clear_watched_override(
     media_kind: Annotated[MediaKind, Query()],
     media_id: Annotated[UUID, Query()],
@@ -144,6 +158,7 @@ async def clear_watched_override(
 
 
 @router.put("/watched/season", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_PLAYBACK_WRITE)
 async def set_season_watched(
     data: SeasonWatchStateUpdate,
     playback_service: playback_service_dep,
@@ -153,6 +168,7 @@ async def set_season_watched(
 
 
 @router.put("/watched/show", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_PLAYBACK_WRITE)
 async def set_show_watched(
     data: ShowWatchStateUpdate,
     playback_service: playback_service_dep,
@@ -162,6 +178,7 @@ async def set_show_watched(
 
 
 @router.delete("/viewing-state", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_PLAYBACK_WRITE)
 async def delete_viewing_state(
     playback_service: playback_service_dep,
     user: CurrentUserDep,

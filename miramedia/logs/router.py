@@ -10,6 +10,11 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from starlette import status
 
+from miramedia.auth.token_scopes import (
+    SCOPE_OPS_READ,
+    TOKEN_SCOPE_SESSION,
+    token_scope,
+)
 from miramedia.auth.users import current_superuser
 from miramedia.logs.dependencies import log_repository_dep
 from miramedia.logs.schemas import ActivityLogRead, PaginatedResponse
@@ -24,6 +29,7 @@ router = APIRouter(
 
 
 @router.get("/logs")
+@token_scope(SCOPE_OPS_READ)
 async def get_logs(
     repo: log_repository_dep,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -52,6 +58,7 @@ async def get_logs(
 
 
 @router.get("/logs/export")
+@token_scope(SCOPE_OPS_READ)
 async def export_logs(
     repo: log_repository_dep,
     level: Annotated[str | None, Query()] = None,
@@ -81,6 +88,7 @@ async def export_logs(
 
 
 @router.delete("/logs", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(TOKEN_SCOPE_SESSION)
 async def clear_all_logs(repo: log_repository_dep) -> None:
     """Delete all activity logs."""
     # Drain the handler's in-memory queue first so pending entries

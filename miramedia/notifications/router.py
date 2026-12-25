@@ -4,6 +4,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
+from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_READ,
+    SCOPE_LIBRARY_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import CurrentUserDep, current_active_user
 from miramedia.notifications.dependencies import notification_service_dep
 from miramedia.notifications.schemas import (
@@ -25,6 +30,7 @@ _NOT_FOUND: dict[int | str, dict[str, Any]] = {
 
 
 @router.get("")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_all_notifications(
     notification_service: notification_service_dep,
     user: CurrentUserDep,
@@ -42,6 +48,7 @@ async def get_all_notifications(
 
 
 @router.get("/unread-count")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_unread_count(
     notification_service: notification_service_dep, user: CurrentUserDep
 ) -> UnreadCount:
@@ -49,6 +56,7 @@ async def get_unread_count(
 
 
 @router.get("/preferences")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_notification_preferences(
     notification_service: notification_service_dep, user: CurrentUserDep
 ) -> NotificationPreferences:
@@ -56,6 +64,7 @@ async def get_notification_preferences(
 
 
 @router.put("/preferences")
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_notification_preferences(
     preferences: NotificationPreferences,
     notification_service: notification_service_dep,
@@ -66,6 +75,7 @@ async def set_notification_preferences(
 
 
 @router.post("/read-all", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def mark_all_notifications_as_read(
     notification_service: notification_service_dep, user: CurrentUserDep
 ) -> None:
@@ -73,6 +83,7 @@ async def mark_all_notifications_as_read(
 
 
 @router.get("/{notification_id}", responses=_NOT_FOUND)
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_notification(
     notification_id: NotificationId,
     notification_service: notification_service_dep,
@@ -86,6 +97,7 @@ async def get_notification(
     status_code=status.HTTP_204_NO_CONTENT,
     responses=_NOT_FOUND,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def mark_notification_as_read(
     notification_id: NotificationId,
     notification_service: notification_service_dep,
@@ -99,6 +111,7 @@ async def mark_notification_as_read(
     status_code=status.HTTP_204_NO_CONTENT,
     responses=_NOT_FOUND,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def mark_notification_as_unread(
     notification_id: NotificationId,
     notification_service: notification_service_dep,
@@ -112,6 +125,7 @@ async def mark_notification_as_unread(
     status_code=status.HTTP_204_NO_CONTENT,
     responses=_NOT_FOUND,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_notification(
     notification_id: NotificationId,
     notification_service: notification_service_dep,

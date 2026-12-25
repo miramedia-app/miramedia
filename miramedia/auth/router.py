@@ -74,6 +74,7 @@ def get_openid_router() -> APIRouter:
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def get_all_users(db: DbSessionDependency) -> list[UserRead]:
     stmt = select(User)
     result = (await db.execute(stmt)).scalars().unique()
@@ -238,6 +239,7 @@ async def revoke_my_token(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def admin_trigger_password_reset(user_id: uuid.UUID) -> None:
     """Send a password reset email to the targeted user.
 
@@ -290,6 +292,7 @@ class BulkUserUpdateResult(ResponseModel):
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def admin_bulk_user_update(
     body: BulkUserUpdate,
     db: DbSessionDependency,
@@ -346,6 +349,7 @@ class InviteUserResponse(ResponseModel):
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def admin_invite_user(body: InviteUserRequest) -> InviteUserResponse:
     """Create a pending user with a random password and email them a reset link.
 
@@ -419,6 +423,7 @@ class CreateUserRequest(BaseModel):
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def admin_create_user(body: CreateUserRequest) -> User:
     """Create a user honoring the active/verified/superuser flags.
 

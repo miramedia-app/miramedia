@@ -9,7 +9,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from miramedia.auth.token_scopes import SCOPE_DOWNLOADS_WRITE, token_scope
+from miramedia.auth.token_scopes import (
+    SCOPE_DOWNLOADS_WRITE,
+    SCOPE_LIBRARY_READ,
+    token_scope,
+)
 from miramedia.auth.users import (
     CurrentUserDep,
     current_active_user,
@@ -43,6 +47,7 @@ router = APIRouter(prefix="/imports", tags=["imports"])
     # The rows contain server folder paths.
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_imports(
     service: imports_service_dep,
     tab: Annotated[ImportTab, Query()] = ImportTab.review,
@@ -65,6 +70,7 @@ async def list_imports(
     "/counts",
     status_code=status.HTTP_200_OK,
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_counts(
     service: imports_service_dep, user: CurrentUserDep
 ) -> ImportCounts:
@@ -76,6 +82,7 @@ async def get_counts(
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def resolve_item(
     body: ResolveRequest,
     repository: imports_repository_dep,
@@ -134,6 +141,7 @@ async def resolve_item(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def ignore_item(
     body: IgnoreRequest, service: imports_service_dep
 ) -> ResolveResult:
@@ -145,6 +153,7 @@ async def ignore_item(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def list_ignored_paths(
     repository: imports_repository_dep,
 ) -> list[IgnoredImportPathRead]:
@@ -176,6 +185,7 @@ async def unignore_path(
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def trigger_scan(service: imports_service_dep) -> ScanTriggerResult:
     return await service.trigger_scan()
 
@@ -185,6 +195,7 @@ async def trigger_scan(service: imports_service_dep) -> ScanTriggerResult:
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_active_user)],
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_scan_status(service: imports_service_dep) -> ScanRunStatus:
     return await service.get_scan_status()
 
@@ -194,6 +205,7 @@ async def get_scan_status(service: imports_service_dep) -> ScanRunStatus:
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_DOWNLOADS_WRITE)
 async def clear_scan_cache(repository: imports_repository_dep) -> ResolveResult:
     """Wipe the persisted ``scan_result_cache`` table.
 

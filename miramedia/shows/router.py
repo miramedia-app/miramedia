@@ -5,6 +5,11 @@ from cachetools import TTLCache
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, StringConstraints
 
+from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_READ,
+    SCOPE_LIBRARY_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import (
     current_active_user,
     current_superuser,
@@ -123,6 +128,7 @@ def _validate_option_names(
 
 
 @router.get("/search")
+@token_scope(SCOPE_LIBRARY_READ)
 async def search_metadata_providers_for_a_show(
     show_service: show_service_dep,
     query: Annotated[str, Query()],
@@ -134,6 +140,7 @@ async def search_metadata_providers_for_a_show(
 
 
 @router.get("/recommended")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_recommended_shows(
     response: Response,
     show_service: show_service_dep,
@@ -161,6 +168,7 @@ async def get_recommended_shows(
 
 
 @router.get("")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_all_shows(
     show_service: show_service_dep,
     response: Response,
@@ -210,6 +218,7 @@ async def get_all_shows(
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_can_add_media)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def add_a_show(
     show_service: show_service_dep,
     metadata_provider: metadata_provider_dep,
@@ -244,6 +253,7 @@ async def add_a_show(
 
 
 @router.get("/libraries")
+@token_scope(SCOPE_LIBRARY_READ)
 def get_show_libraries() -> list[MediaLibrary]:
     """
     Get the names of the configured show libraries. The settings API has the paths.
@@ -255,6 +265,7 @@ def get_show_libraries() -> list[MediaLibrary]:
 
 
 @router.get("/facets")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_show_facets(show_repository: show_repository_dep) -> MediaFacetOptions:
     cached = _FACETS_CACHE.get("all")
     if cached is None:
@@ -264,6 +275,7 @@ async def get_show_facets(show_repository: show_repository_dep) -> MediaFacetOpt
 
 
 @router.get("/{show_id}/detail-bundle")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_show_detail_bundle(
     show: show_dep,
     show_service: show_service_dep,
@@ -282,6 +294,7 @@ async def get_show_detail_bundle(
 
 
 @router.get("/{show_id}")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_a_show(show: show_dep, show_service: show_service_dep) -> PublicShow:
     """
     Get details for a specific show.
@@ -294,6 +307,7 @@ async def get_a_show(show: show_dep, show_service: show_service_dep) -> PublicSh
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_a_show(
     show_service: show_service_dep,
     show: show_dep,
@@ -318,6 +332,7 @@ async def delete_a_show(
     "/{show_id}/metadata",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def update_shows_metadata(
     show: show_dep, show_service: show_service_dep
 ) -> PublicShow:
@@ -334,6 +349,7 @@ async def update_shows_metadata(
     "/{show_id}/continuous-download",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_show_continuous_download(
     show: show_dep,
     show_service: show_service_dep,
@@ -353,6 +369,7 @@ async def set_show_continuous_download(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_show_skipped(
     show: show_dep,
     show_service: show_service_dep,
@@ -369,6 +386,7 @@ async def set_show_skipped(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_season_skipped(
     season_id: SeasonId,
     show_service: show_service_dep,
@@ -388,6 +406,7 @@ async def set_season_skipped(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_episode_skipped(
     episode_id: EpisodeId,
     show_service: show_service_dep,
@@ -407,6 +426,7 @@ async def set_episode_skipped(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_episode_file(
     file_id: UUID,
     show_service: show_service_dep,
@@ -436,6 +456,7 @@ async def delete_episode_file(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_show_prune_exempt(
     show: show_dep,
     show_service: show_service_dep,
@@ -449,6 +470,7 @@ async def set_show_prune_exempt(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def delete_season(
     season: season_dep,
     show_service: show_service_dep,
@@ -477,6 +499,7 @@ async def delete_season(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_show_library(
     show: show_dep,
     show_service: show_service_dep,
@@ -498,6 +521,7 @@ async def set_show_library(
     dependencies=[Depends(current_superuser)],
     status_code=status.HTTP_200_OK,
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def move_show_library(
     show: show_dep,
     show_service: show_service_dep,
@@ -529,6 +553,7 @@ async def move_show_library(
     "/{show_id}/preferred-quality",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_show_preferred_quality(
     show: show_dep,
     show_service: show_service_dep,
@@ -557,6 +582,7 @@ async def set_show_preferred_quality(
     "/{show_id}/preferred-codec",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_show_preferred_codec(
     show: show_dep,
     show_service: show_service_dep,
@@ -578,6 +604,7 @@ async def set_show_preferred_codec(
     "/{show_id}/alternative-titles",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_alternative_titles(
     show: show_dep,
     show_service: show_service_dep,
@@ -613,6 +640,7 @@ async def set_alternative_titles(
     "/{show_id}/subtitle-languages",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_LIBRARY_WRITE)
 async def set_show_subtitle_languages(
     show: show_dep,
     show_service: show_service_dep,
@@ -628,6 +656,7 @@ async def set_show_subtitle_languages(
 
 
 @router.get("/{show_id}/torrents")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_a_shows_torrents(
     show: show_dep, show_service: show_service_dep
 ) -> list[RichTorrent]:
@@ -643,6 +672,7 @@ async def get_a_shows_torrents(
 
 
 @seasons_router.get("/{season_id}")
+@token_scope(SCOPE_LIBRARY_READ)
 def get_season(season: season_dep) -> Season:
     """
     Get details for a specific season.
@@ -651,6 +681,7 @@ def get_season(season: season_dep) -> Season:
 
 
 @seasons_router.post("/files/batch", status_code=status.HTTP_200_OK)
+@token_scope(SCOPE_LIBRARY_READ)
 async def batch_get_episode_files(
     body: SeasonFilesBatchRequest,
     show_service: show_service_dep,
@@ -667,6 +698,7 @@ async def batch_get_episode_files(
 
 
 @seasons_router.get("/{season_id}/files")
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_episode_files(
     season: season_dep, show_service: show_service_dep
 ) -> list[PublicEpisodeFile]:
@@ -686,6 +718,7 @@ async def get_episode_files(
     status_code=status.HTTP_200_OK,
     description="Total number of episodes downloaded",
 )
+@token_scope(SCOPE_LIBRARY_READ)
 async def get_total_count_of_downloaded_episodes(
     show_service: show_service_dep,
 ) -> int:

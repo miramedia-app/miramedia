@@ -373,9 +373,9 @@ A list response reads the whole library. It has no pagination. A file appears on
 
 | ID | Requirement |
 |---|---|
-| REQ-SUB-130 | Every route in the shim routers must require the shim key. |
-| REQ-SUB-131 | The shim must accept the key from the `apikey` query parameter or from the `X-Api-Key` header. The query parameter wins when it is not empty. |
-| REQ-SUB-132 | The shim must return HTTP 401 for each request when no shim key is configured. |
+| REQ-SUB-130 | Every route in the shim routers must require the shim key or a personal API token of a superuser with the scope `library:read`. The answers contain absolute file paths, which the normal API shows to nobody. |
+| REQ-SUB-131 | The shim must accept the shim key from the `apikey` query parameter or from the `X-Api-Key` header. The query parameter wins when it is not empty. A personal API token must work only in the header, because a log can contain the query. |
+| REQ-SUB-132 | The shim must return HTTP 401 for each request without a valid shim key or token. No shim key is valid when none is configured. |
 | REQ-SUB-133 | The shim must compare the key as UTF-8 bytes in constant time. |
 | REQ-SUB-134 | The shim must limit failed key checks to 30 in 60 seconds for each client address. The number is divided between the worker processes. More failures return HTTP 429. Requests do not count when no shim key is configured. |
 | REQ-SUB-135 | An arr ID must stay the same for the same entity. |
@@ -568,7 +568,7 @@ Log records of subliminal go to the `miramedia.subtitles.subliminal` logger. `mi
 
 ## Security
 
-- **Authorization.** Reads need an active user. Search, scan, and delete need a superuser. The shim uses only the shim key and gives full read access to the library, with absolute file paths.
+- **Authorization.** Reads need an active user. Search, scan, and delete need a superuser. The shim uses the shim key or a token of a superuser and gives full read access to the library, with absolute file paths.
 - **Path safety.** The delete accepts only a file name from the current file list and refuses symbolic links. See the delete requirements above.
 - **Downloaded content.** The ZIP decoder rejects an archive or a member above its limits. See "Decoder limits". Archive members never reach the disk under their own names.
 - **Plugins.** A vendored plugin runs in the MiraMedia process. The project reviews each update and checks for drift each week.
@@ -621,8 +621,7 @@ Test gaps:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-SUB-01 | Update the six vendored plugins: `embeddedsubtitles`, `isubtitles`, `my_subs`, `subf2m`, `subtitlecat`, and `tvsubtitles`. Upstream has newer versions than the recorded commit `57b93e6`. Review the changes, copy the files unchanged, and update `UPSTREAM_COMMIT`. | Candidate | GitHub issue 65, "Vendored subtitle plugins differ from upstream" |
-| FUT-SUB-02 | Accept a personal API token on the shim. The token must come only in the `X-Api-Key` header and must have the `library:read` scope. A token in the query string must be refused. The shared key for Bazarr must keep its current contract. Token expiry, revocation, and the default-deny scope check must apply. | Candidate | Design 568 (local plan) |
-| FUT-SUB-03 | Test and document one more read-only client for the shim. The work starts only after one user request and one compatibility report for a current client version. FUT-SUB-02 must be complete first. | Candidate | Design 568 (local plan) |
+| FUT-SUB-03 | Test and document one more read-only client for the shim. The work starts only after one user request and one compatibility report for a current client version. | Candidate | Design 568 (local plan) |
 | FUT-SUB-04 | Add the queue, wanted, and calendar endpoints to the shim when a tested client needs them. Each endpoint must be read-only and must show real local data. The shim must not get write endpoints. | Candidate | Design 568 (local plan) |
 | FUT-SUB-05 | Apply an optional access rule for library titles to the subtitle routes. The default stays shared access for the household. The rule must cover direct access by ID and must not break the shim. The plan asks for a design first. | Candidate | Plan 513 (local plan) |
 

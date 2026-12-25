@@ -1276,7 +1276,6 @@ See [security](security.md).
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-CFG-03 | Add controls and a list view for release feeds. | Planned | Plan 471 (local plan) |
-| FUT-CFG-09 | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | Plan 516 (local plan) |
 | FUT-CFG-11 | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | Plan 366 (local plan) |
 
 ### Open questions

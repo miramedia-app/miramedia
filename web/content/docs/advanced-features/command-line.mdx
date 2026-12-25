@@ -1,0 +1,99 @@
+---
+title: Command Line
+description: "Use a small command-line client to check the server, search, download, and scan from a script."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`miramedia_cli.py` is a small client for scripts and scheduled jobs. It is one
+Python file (Python 3.11 or later) and needs no other packages. It talks to the
+HTTP API, so it can run on another computer.
+
+## Install
+
+Download the file from the
+[latest release](https://github.com/miramedia-app/miramedia/releases/latest):
+
+```bash
+curl -fLo miramedia https://github.com/miramedia-app/miramedia/releases/latest/download/miramedia_cli.py
+chmod +x miramedia
+```
+
+Set the address of your server. The default is `http://localhost:8000`.
+
+```bash
+export MIRAMEDIA_URL=https://miramedia.example.com
+```
+
+Add the path when you use a [URL prefix](/docs/advanced-features/url-prefix), for
+example `https://example.com/media`.
+
+## Token
+
+1. Open **My Account** and create a token. Select only the scopes that your
+   commands need. See
+   [API tokens](/docs/configuration/authentication#api-tokens).
+2. Give the token to the client in one of these ways. The first one that has a
+   token wins:
+
+| Way | Use it for |
+| --- | --- |
+| `--token-fd 3` | Services and jobs. The client reads the token from the open file descriptor. |
+| `MIRAMEDIA_TOKEN` | Containers. Set it from an environment file that only you can read. |
+| Keychain | Your own computer. Run `./miramedia login` one time and paste the token. macOS uses the program `security`, Linux uses `secret-tool`. |
+
+<Callout type="warn">
+
+Do not write the token in a command. Your shell keeps a history, and other users
+of the computer can see the arguments of a process. Thus the client has no option
+for the token value.
+
+</Callout>
+
+## Commands
+
+| Command | Result | Scope |
+| --- | --- | --- |
+| `health` | State of the server | None |
+| `health --details` | Database, migrations, and caches | `ops:read` |
+| `search "metropolis"` | Titles in your library with their IDs | `library:read` |
+| `releases movie <id>` | Releases from the indexers with their IDs | `downloads:write` |
+| `releases show <id> --season 1 --episode 2` | Releases for an episode. Without a season, the client searches season 1 | `downloads:write` |
+| `download movie <id> <release id>` | Starts the download of a release | `downloads:write` |
+| `scan` | Starts a library scan for new files | `downloads:write` |
+
+The owner of the token must be an administrator for `releases`, `download`,
+`scan`, and `health --details`.
+
+This example finds a movie and downloads a release:
+
+```bash
+./miramedia search "metropolis"
+./miramedia releases movie 6b1f8d1e-0c57-4e0f-9a51-4d2f6f1a2b3c
+./miramedia download movie 6b1f8d1e-0c57-4e0f-9a51-4d2f6f1a2b3c 0f0e9b8a-1111-4a5b-8c7d-2b3c4d5e6f70
+```
+
+This one gives the token through a file descriptor:
+
+```bash
+./miramedia --token-fd 3 scan 3< /run/secrets/miramedia_token
+```
+
+## Use in scripts
+
+The commands print one line for each item, with tabs between the columns. Put
+`--json` before the command to get the full answer of the API:
+
+```bash
+./miramedia --json search "metropolis" | jq -r '.[].id'
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 2 | Wrong arguments |
+| 3 | The token is missing, not valid, or has no permission |
+| 4 | The server gave an error or did not answer |
+
+The client does not follow a redirect, because a redirect could send your token to
+another server. Use the final address of your server.

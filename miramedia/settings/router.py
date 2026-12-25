@@ -15,6 +15,10 @@ from miramedia.auth.runtime import (
     AuthRuntimeGeneration,
     prepare_auth_runtime_for_overrides,
 )
+from miramedia.auth.token_scopes import (
+    SCOPE_SETTINGS_WRITE,
+    token_scope,
+)
 from miramedia.auth.users import SuperuserDep, current_superuser
 from miramedia.config import MiraMediaConfig
 from miramedia.core.schemas import ResponseModel
@@ -190,6 +194,7 @@ class SettingsSchemaEntry(ResponseModel):
 
 
 @router.get("/settings/schema")
+@token_scope(SCOPE_SETTINGS_WRITE)
 def get_settings_schema_endpoint() -> list[SettingsSchemaEntry]:
     """Flat searchable index of every settings leaf field (label, description, type, path)."""
     return [SettingsSchemaEntry(**entry) for entry in get_settings_schema()]
@@ -213,6 +218,7 @@ def _build_settings_read(
 
 
 @router.get("/settings")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def get_system_settings(
     repo: settings_repository_dep,
 ) -> SystemSettingsRead:
@@ -249,6 +255,7 @@ def _refuse_credential_for_new_target(paths: list[tuple[str, ...]]) -> None:
 
 
 @router.put("/settings")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def update_system_settings(
     data: SystemSettingsUpdate,
     repo: settings_repository_dep,
@@ -304,6 +311,7 @@ async def update_system_settings(
 
 
 @router.delete("/settings", status_code=204)
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def reset_system_settings(
     repo: settings_repository_dep,
 ) -> None:
@@ -349,6 +357,7 @@ class SettingsImportRequest(BaseModel):
 
 
 @router.get("/settings/export")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def export_settings(repo: settings_repository_dep) -> SettingsExport:
     """Download every DB override as JSON for backup or transfer."""
     return SettingsExport(
@@ -358,6 +367,7 @@ async def export_settings(repo: settings_repository_dep) -> SettingsExport:
 
 
 @router.post("/settings/import")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def import_settings(
     body: SettingsImportRequest,
     repo: settings_repository_dep,
@@ -431,6 +441,7 @@ class ClearOverridePathRequest(BaseModel):
 
 
 @router.post("/settings/override/clear")
+@token_scope(SCOPE_SETTINGS_WRITE)
 async def clear_override_path(
     body: ClearOverridePathRequest,
     repo: settings_repository_dep,
@@ -494,6 +505,7 @@ def _integration_effective_section(integration: str) -> dict:
 
 
 @router.post("/settings/integrations/{integration}/test")
+@token_scope(SCOPE_SETTINGS_WRITE)
 def test_integration(
     integration: str,
     body: IntegrationTestRequest,

@@ -17,6 +17,10 @@ from fastapi.responses import FileResponse
 from pydantic import StringConstraints
 from starlette.responses import Response
 
+from miramedia.auth.token_scopes import (
+    TOKEN_SCOPE_SESSION,
+    token_scope,
+)
 from miramedia.auth.users import current_active_user
 from miramedia.config import MiraMediaConfig
 from miramedia.core.schemas import ResponseModel
@@ -272,6 +276,7 @@ async def _probe_response(
 @router.get(
     "/movies/{movie_id}/probe", dependencies=[Depends(require_streaming_enabled)]
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def probe_movie_stream(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -302,6 +307,7 @@ async def probe_movie_stream(
 @router.get(
     "/episodes/{episode_id}/probe", dependencies=[Depends(require_streaming_enabled)]
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def probe_episode_stream(
     episode_id: EpisodeId,
     show_service: show_service_dep,
@@ -515,6 +521,7 @@ async def _serve_hls_segment(
     "/episodes/{episode_id}/hls/index.m3u8",
     dependencies=[Depends(require_streaming_enabled)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def episode_hls_playlist(
     episode_id: EpisodeId,
     show_service: show_service_dep,
@@ -536,6 +543,7 @@ async def episode_hls_playlist(
     "/episodes/{episode_id}/hls/{segment_name}",
     dependencies=[Depends(require_streaming_enabled)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def episode_hls_segment(
     episode_id: EpisodeId,
     show_service: show_service_dep,
@@ -558,6 +566,7 @@ async def episode_hls_segment(
     "/movies/{movie_id}/hls/index.m3u8",
     dependencies=[Depends(require_streaming_enabled)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def movie_hls_playlist(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -580,6 +589,7 @@ async def movie_hls_playlist(
     "/movies/{movie_id}/hls/{segment_name}",
     dependencies=[Depends(require_streaming_enabled)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def movie_hls_segment(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -600,6 +610,7 @@ async def movie_hls_segment(
 
 
 @router.get("/movies/{movie_id}")
+@token_scope(TOKEN_SCOPE_SESSION)
 async def stream_movie(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -631,6 +642,7 @@ async def stream_movie(
 
 
 @router.get("/episodes/{episode_id}")
+@token_scope(TOKEN_SCOPE_SESSION)
 async def stream_episode(
     episode_id: EpisodeId,
     show_service: show_service_dep,
@@ -709,6 +721,7 @@ async def _serve_subtitle(
     "/subtitles/movies/{movie_id}/{language}",
     dependencies=[Depends(require_stream_or_download_access)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def stream_movie_subtitle(
     movie: movie_dep,
     movie_service: movie_service_dep,
@@ -730,6 +743,7 @@ async def stream_movie_subtitle(
     "/subtitles/episodes/{episode_id}/{language}",
     dependencies=[Depends(require_stream_or_download_access)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def stream_episode_subtitle(
     episode_id: EpisodeId,
     show_service: show_service_dep,

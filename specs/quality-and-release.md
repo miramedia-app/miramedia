@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | Shipped. |
-| Code | `Makefile`, `tests/`, `.github/`, `miramedia/version.py`, `scripts/check_vendored_plugins.py`, the `[tool.*]` sections of `pyproject.toml` |
+| Code | `Makefile`, `tests/`, `.github/`, `miramedia/version.py`, `scripts/check_vendored_plugins.py`, `scripts/miramedia_cli.py`, the `[tool.*]` sections of `pyproject.toml` |
 | ID prefix | QA |
 | Baseline | Version 1.2.0 |
 
@@ -406,7 +406,7 @@ The image tags have no `v` prefix.
 | REQ-QA-071 | A tag must not publish an image when it differs from `pyproject.toml` or `web/package.json`. | Enforced |
 | REQ-QA-072 | All image builds of one release must bundle the same set of screenshots. | Enforced by the shared artifact |
 | REQ-QA-073 | Each published image tag must support `linux/amd64` and `linux/arm64`. | Applied in the workflow file |
-| REQ-QA-074 | The release workflow must attach `docker-compose.yaml` and `config.example.toml` to each release that it creates. The workflow in the tag `v1.2.0` and in older tags does not have this step. | Applied in the workflow file |
+| REQ-QA-074 | The release workflow must attach `docker-compose.yaml`, `config.example.toml`, and `scripts/miramedia_cli.py` to each release. A release must not be public before it has these files. A second run for the same tag must succeed. | Applied in the workflow file |
 | REQ-QA-075 | A release commit must have the subject, the groups, and the last line that this section states. | Policy |
 
 ## Documentation and screenshots
@@ -501,8 +501,6 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 
 - Only one job, in `.github/workflows/vendored-plugins.yml`, has a time limit in its workflow file.
 - The release gates do not include the browser suites, the real smoke test, or the dependency audit.
-- The release job runs `gh release create` with no check for an existing release. A new attempt after a failed asset upload can stop at the create step.
-- The release job creates the release before it uploads the assets. A failed upload leaves a public release without `docker-compose.yaml` and `config.example.toml`.
 - `README.md` and the installation guides download both files from the latest release. The upload step is newer than the tag `v1.2.0`. The links work before the next release only if a person attached the files by hand. (Not verified.)
 - 38 test files in `tests/` set `app.dependency_overrides` by hand, for example `tests/test_settings_routes.py` and `tests/test_rate_limit.py`. This breaks REQ-QA-012.
 - The schema parity test does not see a missing index, a wrong column type, or a wrong server default (`tests/integration/test_model_migration_parity.py`).

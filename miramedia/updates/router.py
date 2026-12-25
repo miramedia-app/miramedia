@@ -7,6 +7,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from starlette import status
 
+from miramedia.auth.token_scopes import (
+    SCOPE_OPS_READ,
+    TOKEN_SCOPE_SESSION,
+    token_scope,
+)
 from miramedia.auth.users import current_active_user, current_superuser
 from miramedia.updates.dependencies import update_service_dep
 from miramedia.updates.schemas import UpdateInfo, VersionInfo
@@ -20,6 +25,7 @@ router = APIRouter(prefix="/system", tags=["system"])
     "/version",
     dependencies=[Depends(current_active_user)],
 )
+@token_scope(SCOPE_OPS_READ)
 async def get_version(svc: update_service_dep) -> VersionInfo:
     """Lightweight version probe — any logged-in user can read."""
     return svc.get_version_info()
@@ -29,6 +35,7 @@ async def get_version(svc: update_service_dep) -> VersionInfo:
     "/updates",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(SCOPE_OPS_READ)
 async def get_updates(
     svc: update_service_dep,
     force: Annotated[bool, Query()] = False,
@@ -47,6 +54,7 @@ async def get_updates(
     "/updates/check",
     dependencies=[Depends(current_superuser)],
 )
+@token_scope(TOKEN_SCOPE_SESSION)
 async def trigger_check(svc: update_service_dep) -> UpdateInfo:
     try:
         svc.invalidate_cache()

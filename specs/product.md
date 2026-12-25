@@ -517,7 +517,6 @@ All specs use these names. The names follow the UI and the docs.
 | FUT-PROD-04 | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | Stated in the repository: `miramedia/viewing_sync/config.py` |
 | FUT-PROD-07 | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | Stated in the repository: `pyproject.toml` |
 | FUT-PROD-08 | Reduce the validation cost of long show and movie lists. | Candidate | Stated in the repository: `PERF TODO` in `miramedia/shows/service.py` and `miramedia/movies/service.py` |
-| FUT-PROD-09 | Declare API token scopes on more routes, so that each scope has a use. | Planned | Inferred from the trend: `miramedia/auth/token_scopes.py` |
 | FUT-PROD-10 | Move a pilot to the Settings page when the owner accepts it as a full feature. | Proposal | Inferred from the trend: `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` |
 | FUT-PROD-11 | Extend the checks for fake releases and stuck imports. | Proposal | Inferred from the trend: `miramedia/torrents/inspection.py`, `miramedia/file_status.py` |
 

@@ -7,7 +7,8 @@ unused/stale tokens.
 
 ``DatabaseTokenStrategy`` resolves the bearer token via DB lookup. The
 ``current_active_user`` and ``current_superuser`` dependencies try it after the
-session backends, so every route accepts these tokens with no per-route changes.
+session backends. A route accepts a token only when its handler has a
+``token_scope`` mark and the token has that scope.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import hashlib
 import logging
 import secrets
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Optional
 
@@ -90,6 +92,76 @@ def generate_token() -> tuple[str, str, str]:
     return plaintext, hash_token(plaintext), plaintext[-4:]
 
 
+@dataclass(frozen=True)
+class ApiTokenMatch:
+    user: User
+    token_id: uuid.UUID
+    scopes: list[str]
+    preview: str
+
+
+async def find_api_token(token: str | None) -> ApiTokenMatch | None:
+    """The owner and the scopes of a valid personal token, or ``None``."""
+    if not token or not token.startswith(TOKEN_PREFIX):
+        return None
+
+    from sqlalchemy import select as sa_select
+    from sqlalchemy import update as sa_update
+
+    from miramedia.auth.db import User as UserModel
+    from miramedia.database import SessionLocal
+
+    if SessionLocal is None:
+        log.error("An API token was used before init_engine()")
+        return None
+
+    token_hash = hash_token(token)
+    now = datetime.now(UTC)
+    async with SessionLocal() as db:
+        row = (
+            (
+                await db.execute(
+                    sa_select(
+                        UserModel,
+                        UserApiToken.id,
+                        UserApiToken.expires_at,
+                        UserApiToken.last_used_at,
+                        UserApiToken.scopes,
+                        UserApiToken.preview,
+                    )
+                    .join(UserModel, UserApiToken.user_id == UserModel.id)
+                    .where(
+                        UserApiToken.token_hash == token_hash,
+                        UserModel.__table__.c.is_active.is_(True),
+                    )
+                )
+            )
+            .unique()
+            .first()
+        )
+        if row is None:
+            return None
+        user, token_id, expires_at, last_used_at, scopes, preview = row
+        if expires_at is not None and expires_at < now:
+            return None
+        stale = (
+            last_used_at is None
+            or (now - last_used_at).total_seconds() >= _LAST_USED_WRITE_INTERVAL_S
+        )
+        if stale:
+            await db.execute(
+                sa_update(UserApiToken)
+                .where(UserApiToken.id == token_id)
+                .values(last_used_at=now)
+            )
+            await db.commit()
+        # Detach so callers don't trip lazy-load on a closed session.
+        # The User row is plain SQLAlchemy mapped data; ``oauth_accounts``
+        # uses ``lazy="joined"`` so it's already loaded.
+        db.expunge(user)
+    return ApiTokenMatch(user, token_id, list(scopes or []), preview)
+
+
 class DatabaseTokenStrategy:
     """Token strategy that resolves opaque API tokens via DB lookup.
 
@@ -102,73 +174,19 @@ class DatabaseTokenStrategy:
         token: str | None,
         user_manager: UserManager,  # noqa: ARG002 -- same interface as the JWT strategy
     ) -> User | None:
-        if not token or not token.startswith(TOKEN_PREFIX):
+        match = await find_api_token(token)
+        if match is None:
             return None
-
-        from sqlalchemy import select as sa_select
-        from sqlalchemy import update as sa_update
-
-        from miramedia.auth.db import User as UserModel
-        from miramedia.database import SessionLocal
-
-        if SessionLocal is None:
-            log.error("DatabaseTokenStrategy used before init_engine()")
-            return None
-
-        token_hash = hash_token(token)
-        now = datetime.now(UTC)
-        async with SessionLocal() as db:
-            row = (
-                (
-                    await db.execute(
-                        sa_select(
-                            UserModel,
-                            UserApiToken.id,
-                            UserApiToken.expires_at,
-                            UserApiToken.last_used_at,
-                            UserApiToken.scopes,
-                            UserApiToken.preview,
-                        )
-                        .join(UserModel, UserApiToken.user_id == UserModel.id)
-                        .where(
-                            UserApiToken.token_hash == token_hash,
-                            UserModel.__table__.c.is_active.is_(True),
-                        )
-                    )
-                )
-                .unique()
-                .first()
+        request = get_current_request()
+        if request is not None:
+            attach_api_token_state(
+                request,
+                token_id=match.token_id,
+                scopes=match.scopes,
+                preview=match.preview,
             )
-            if row is None:
-                return None
-            user, token_id, expires_at, last_used_at, scopes, preview = row
-            if expires_at is not None and expires_at < now:
-                return None
-            stale = (
-                last_used_at is None
-                or (now - last_used_at).total_seconds() >= _LAST_USED_WRITE_INTERVAL_S
-            )
-            if stale:
-                await db.execute(
-                    sa_update(UserApiToken)
-                    .where(UserApiToken.id == token_id)
-                    .values(last_used_at=now)
-                )
-                await db.commit()
-            request = get_current_request()
-            if request is not None:
-                attach_api_token_state(
-                    request,
-                    token_id=token_id,
-                    scopes=list(scopes or []),
-                    preview=preview,
-                )
-                await enforce_api_token_scopes(request)
-            # Detach so callers don't trip lazy-load on a closed session.
-            # The User row is plain SQLAlchemy mapped data; ``oauth_accounts``
-            # uses ``lazy="joined"`` so it's already loaded.
-            db.expunge(user)
-            return user
+            await enforce_api_token_scopes(request)
+        return match.user
 
     async def write_token(self, user: User) -> str:  # type: ignore[override]  # noqa: ARG002, RUF100
         msg = "API tokens are issued via /users/me/tokens, not the auth login flow."
