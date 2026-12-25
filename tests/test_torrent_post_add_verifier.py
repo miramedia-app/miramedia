@@ -7,11 +7,16 @@ touching production code or requiring Postgres.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
+from miramedia.exceptions import NotFoundError
 from miramedia.torrents.inspection import TorrentFile
+from miramedia.torrents.schemas import TorrentStatus
 from miramedia.torrents.service import TorrentService
 from tests.fakes.repositories import FakeTorrentRepository, make_torrent
 
@@ -113,19 +118,62 @@ def test_default_metadata_window_outlives_magnet_resolution() -> None:
     assert defaults["timeout_seconds"].default >= 600.0
 
 
-def test_metadata_timeout_fails_open() -> None:
-    """Fail-open is deliberate — reject_decoy_downloads re-checks at finish."""
-    svc = _make_service(_AlwaysNoneDownloadManager())
-    block_mock = AsyncMock()
-    with patch.object(TorrentService, "_block_and_remove", block_mock):
+class _PausingDownloadManager(_AlwaysNoneDownloadManager):
+    def __init__(self) -> None:
+        self.paused: list[object] = []
+
+    def pause_torrent(self, torrent: object) -> None:
+        self.paused.append(torrent)
+
+
+@asynccontextmanager
+async def _fake_session():
+    yield AsyncMock()
+
+
+def _time_out(status: TorrentStatus | None) -> tuple[int, list[Any], int]:
+    """Let the verifier time out. Return the pauses, the saved rows, the messages."""
+    manager = _PausingDownloadManager()
+    repository = AsyncMock()
+    torrent = make_torrent()
+    if status is None:
+        repository.get_torrent_by_id.side_effect = NotFoundError("gone")
+    else:
+        repository.get_torrent_by_id.return_value = torrent.model_copy(
+            update={"status": status}
+        )
+    with (
+        patch("miramedia.database.SessionLocalBackground", _fake_session),
+        patch("miramedia.torrents.screening.TorrentRepository", lambda _db: repository),
+        patch(
+            "miramedia.notifications.manager.notification_manager.send_notification"
+        ) as notify,
+    ):
         asyncio.run(
-            svc._verify_torrent_has_video_files(
-                make_torrent(),
-                timeout_seconds=0.2,
-                poll_interval_seconds=0.01,
+            _make_service(manager)._verify_torrent_has_video_files(
+                torrent, timeout_seconds=0.02, poll_interval_seconds=0.01
             )
         )
-    block_mock.assert_not_called()
+    saved = [
+        call.kwargs.get("torrent") or call.args[0]
+        for call in repository.save_torrent.await_args_list
+    ]
+    return len(manager.paused), saved, notify.call_count
+
+
+def test_download_without_a_file_list_is_paused_and_reported() -> None:
+    pauses, saved, messages = _time_out(TorrentStatus.downloading)
+
+    assert pauses == 1
+    assert [row.status for row in saved] == [TorrentStatus.paused]
+    assert messages == 1
+
+
+@pytest.mark.parametrize("status", [TorrentStatus.paused, TorrentStatus.finished, None])
+def test_timeout_leaves_a_paused_finished_or_deleted_download(
+    status: TorrentStatus | None,
+) -> None:
+    assert _time_out(status) == (0, [], 0)
 
 
 def test_client_error_then_recovery_keeps_torrent() -> None:

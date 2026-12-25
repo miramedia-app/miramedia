@@ -11,6 +11,7 @@ from miramedia.torrents.backends.sabnzbd_http import (
     SabnzbdHttpClient,
     SabnzbdNoJobError,
 )
+from miramedia.torrents.parsing import usenet_release_key
 from miramedia.torrents.paths import torrent_title_path_component
 from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
@@ -83,6 +84,9 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
                 quality=indexer_result.quality,
                 hash=nzo_id,
                 usenet=True,
+                release_key=usenet_release_key(
+                    indexer_result.title, indexer_result.size
+                ),
             )
 
             # Get initial status from SABnzbd

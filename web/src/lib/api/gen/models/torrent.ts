@@ -18,4 +18,5 @@ export interface Torrent {
   quality: Quality;
   hash: string;
   usenet: boolean;
+  release_key: string | null;
 }

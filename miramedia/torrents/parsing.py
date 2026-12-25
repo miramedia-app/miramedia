@@ -7,6 +7,7 @@ pipeline, manual mapping, and library scanner.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass, field
@@ -521,5 +522,24 @@ def is_malware_release_title(title: str) -> bool:
     return bool(_MALWARE_TITLE_RE.search(title))
 
 
+_ARCHIVE_NAME = re.compile(
+    r"\.(rar|r\d{2,3}|zip|z\d{2}|7z|tar|txz|tgz|gz|xz|bz2|\d{3})$", re.IGNORECASE
+)
+
+
+def is_archive_file(path: Path) -> bool:
+    return _ARCHIVE_NAME.search(path.name) is not None
+
+
 def is_subtitle_file(path: Path) -> bool:
     return path.suffix.lower() in _SUBTITLE_EXTS
+
+
+def usenet_release_key(title: str, size: int) -> str:
+    """Return the deny-list key of a Usenet release, in the form of an info-hash.
+
+    Each indexer gives another ID and URL to the same post, so only the title and
+    the size identify it.
+    """
+    words = " ".join(re.findall(r"[^\W_]+", title.casefold()))
+    return hashlib.sha256(f"{words}:{size}".encode()).hexdigest()[:40]

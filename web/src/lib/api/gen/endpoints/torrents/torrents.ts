@@ -570,8 +570,7 @@ export const getDeleteTorrentUrl = (torrentId: string,
  *
  * The download client's working copy is always wiped — library files are
  * hardlinks to separate inodes so they survive. When ``block_hash`` is
- * true the torrent's info-hash is added to the deny-list so the same
- * release can't be re-queued.
+ * true the release is added to the deny-list so it can't be re-queued.
  * @summary Delete Torrent
  */
 export const deleteTorrent = async (torrentId: string,

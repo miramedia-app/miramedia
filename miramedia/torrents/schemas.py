@@ -82,6 +82,13 @@ class Torrent(ResponseModel):
     # Client job identity: BitTorrent info-hash (40 hex) or SABnzbd nzo_id (opaque).
     hash: str
     usenet: bool = False
+    # Deny-list key of a Usenet release, from its title and size.
+    release_key: str | None = None
+
+    @property
+    def deny_key(self) -> str | None:
+        """The value that identifies this release in the deny-list."""
+        return self.release_key if self.usenet else self.hash
 
     @model_validator(mode="after")
     def _validate_client_identity(self) -> Self:

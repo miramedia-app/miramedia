@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from miramedia.torrents.inspection import TorrentFile
 from miramedia.torrents.service import TorrentService
@@ -140,3 +143,49 @@ def test_gate_is_per_torrent() -> None:
     assert [t.title for t in kept] == [good.title]
     assert block_mock.await_count == 1
     assert block_mock.await_args.args[0] is bad
+
+
+def _finish_usenet(tmp_path: Path, files: dict[str, int]) -> tuple[list[Any], Any]:
+    torrent = make_torrent(title="Movie.2024.1080p").model_copy(
+        update={"usenet": True, "hash": "SABnzbd_nzo_1", "release_key": "b" * 40}
+    )
+    for name, size in files.items():
+        path = tmp_path / torrent.title / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("wb") as handle:
+            handle.truncate(size)
+    config = SimpleNamespace(misc=SimpleNamespace(effective_completed_path=tmp_path))
+    with patch("miramedia.torrents.paths.MiraMediaConfig", lambda: config):
+        return _run_gate(_make_service(_StubDownloadManager(None)), [torrent])
+
+
+@pytest.mark.parametrize(
+    ("files", "kept"),
+    [
+        ({"movie.mkv": _MIN_MEANINGFUL_BYTES + 1}, True),
+        ({"movie.exe": 900_000_000}, False),
+        ({"movie.mkv": 1_000, "movie.exe": 900_000_000}, False),
+        ({"movie.rar": 900_000_000, "movie.r00": 900_000_000}, True),
+        ({"movie.rar": 900_000_000, "setup.exe": 5_000_000}, False),
+        ({}, True),
+    ],
+)
+def test_usenet_job_is_checked_on_the_disk(
+    tmp_path: Path, files: dict[str, int], kept: bool
+) -> None:
+    result, block_mock = _finish_usenet(tmp_path, files)
+
+    assert bool(result) is kept
+    assert block_mock.await_count == (0 if kept else 1)
+
+
+def test_disk_check_ignores_the_folder_of_a_similar_title(tmp_path: Path) -> None:
+    """A rejection deletes the download, so a fuzzy match is not enough."""
+    other = tmp_path / "Movie.2024.1080p-GROUP"
+    other.mkdir()
+    (other / "setup.exe").write_bytes(b"x")
+
+    result, block_mock = _finish_usenet(tmp_path, {})
+
+    assert len(result) == 1
+    block_mock.assert_not_called()

@@ -324,7 +324,9 @@ pause/resume, cancel, and retry actions.
 
 Releases on this list are refused when downloaded and skipped by automatic
 acquisition. Reasons include **Blocked by user**, **No real video in
-payload**, and **No video files**. **Unblock** makes the release eligible
+payload**, and **No video files**. A torrent is identified by its info-hash. A
+Usenet release is identified by its title and size, so the block works for each
+indexer. **Unblock** makes the release eligible
 again. It does not start a search or a download. Search: **"Search blocked
 releases…"**. Empty: **"No blocked releases."**
 

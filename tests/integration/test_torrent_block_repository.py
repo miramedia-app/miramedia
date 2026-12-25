@@ -4,6 +4,7 @@ import pytest
 
 from miramedia.torrents.models import TorrentBlock
 from miramedia.torrents.repository import TorrentRepository
+from miramedia.torrents.schemas import Quality, Torrent, TorrentStatus
 
 pytestmark = pytest.mark.integration
 
@@ -98,5 +99,27 @@ def test_legacy_uppercase_row_can_be_unblocked_and_is_not_duplicated(
         assert len(await repo.list_blocked_hashes()) == 1
         assert await repo.remove_blocked_hash(LOWER)
         assert not await repo.is_hash_blocked(LOWER)
+
+    run_async(_run())
+
+
+def test_status_save_keeps_the_release_key(db, run_async) -> None:
+    async def _run() -> None:
+        repo = TorrentRepository(db)
+        saved = await repo.save_torrent(
+            Torrent(
+                status=TorrentStatus.downloading,
+                title="Usenet",
+                quality=Quality.hd,
+                hash="SABnzbd_nzo_key",
+                usenet=True,
+                release_key=LOWER,
+            )
+        )
+        assert saved.deny_key == LOWER
+        again = await repo.save_torrent(
+            saved.model_copy(update={"status": TorrentStatus.finished})
+        )
+        assert (again.status, again.deny_key) == (TorrentStatus.finished, LOWER)
 
     run_async(_run())

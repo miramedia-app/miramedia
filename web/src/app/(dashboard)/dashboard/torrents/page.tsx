@@ -641,8 +641,7 @@ export default function TorrentsPage() {
                 Add to deny-list
               </Label>
               <p className="text-xs text-muted-foreground">
-                Prevents this release (by info-hash) from being re-queued by auto-download or manual
-                search.
+                Prevents a new download of this release, by auto-download or manual search.
               </p>
             </div>
           </div>
@@ -696,7 +695,7 @@ export default function TorrentsPage() {
                 Add to deny-list
               </Label>
               <p className="text-xs text-muted-foreground">
-                Prevents these releases (by info-hash) from being re-queued.
+                Prevents a new download of these releases.
               </p>
             </div>
           </div>
