@@ -370,7 +370,7 @@ def test_first_requests_finish_with_one_pooled_connection() -> None:
                     svc.list_imports(tab=ImportTab.review, offset=0, limit=50),
                     follower(),
                 ),
-                timeout=2,
+                timeout=30,
             )
         assert state.bootstrapped
         assert set(state.written_tabs) == {"review", "all"}

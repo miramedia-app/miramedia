@@ -87,10 +87,6 @@ def test_remove_blocked_hash(db, run_async) -> None:
     run_async(_run())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="writes and deletes match the stored hash exactly, unlike case-insensitive readers",
-)
 def test_legacy_uppercase_row_can_be_unblocked_and_is_not_duplicated(
     db, run_async
 ) -> None:

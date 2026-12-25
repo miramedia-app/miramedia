@@ -73,7 +73,7 @@ def test_emails_every_active_administrator(sent: list[dict[str, Any]]) -> None:
     ]
     html = sent[0]["html"]
     assert "new@example.com" in html
-    assert "https://media.example.com/web/dashboard/system/users" in html
+    assert "https://media.example.com/dashboard/system/users" in html
     assert sent[0]["subject"] == "MiraMedia - Account waiting for approval"
 
 

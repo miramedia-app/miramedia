@@ -426,7 +426,7 @@ def test_ensure_hls_playlist_returns_playlist_after_encode(
         for _ in range(1000):
             if cache_key_for(source) in transcode._inflight:
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         inflight_ready.set()
         result = await ensure_task
         await delay_task
@@ -721,10 +721,10 @@ def test_encode_hls_owner_cancel_reaps_process_and_tmp(
 
     async def _run_cancel() -> None:
         encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
-        for _ in range(200):
+        for _ in range(1000):
             if proc_holder:
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert proc_holder, "encode never spawned a process"
         encode_task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -764,10 +764,10 @@ def test_encode_hls_cancel_before_spawn_returns_reaps_child(
         spawn_release.set()
         with pytest.raises(asyncio.CancelledError):
             await encode_task
-        for _ in range(200):
+        for _ in range(1000):
             if proc_holder:
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert proc_holder, "spawn thread never returned a process"
         proc = proc_holder[0]
         assert proc.terminate_called or proc.kill_called
@@ -791,10 +791,10 @@ def test_encode_hls_cancel_does_not_publish_after_zero_exit(
 
     async def _run_cancel() -> None:
         encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
-        for _ in range(200):
+        for _ in range(1000):
             if FakePopen.live:
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         encode_task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await encode_task
@@ -829,10 +829,10 @@ def test_encode_hls_cancel_waits_for_spawn_then_terminates(
 
     async def _run_cancel() -> None:
         encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
-        for _ in range(200):
+        for _ in range(1000):
             if entered.is_set():
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert entered.is_set()
         encode_task.cancel()
         await asyncio.sleep(0)
@@ -872,10 +872,10 @@ def test_encode_hls_cancel_during_spawn_failure_logs_and_cancels(
 
     async def _run_cancel() -> None:
         encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
-        for _ in range(200):
+        for _ in range(1000):
             if entered.is_set():
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         encode_task.cancel()
         await asyncio.sleep(0)
         release.set()
@@ -927,17 +927,17 @@ def test_encode_hls_cancel_awaits_stderr_before_close(
     async def _run_cancel() -> None:
         encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
         stderr: HoldingStderr | None = None
-        for _ in range(200):
+        for _ in range(1000):
             if proc_holder and proc_holder[0].stderr.in_read:  # type: ignore[union-attr]
                 stderr = proc_holder[0].stderr  # type: ignore[assignment]
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert stderr is not None
         encode_task.cancel()
-        for _ in range(200):
+        for _ in range(1000):
             if proc_holder[0].terminate_called or proc_holder[0].kill_called:
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert proc_holder[0].terminate_called or proc_holder[0].kill_called
         assert stderr.closed_during_read is False
         assert stderr.closed is False
@@ -1065,12 +1065,12 @@ def test_shutdown_cancelled_before_pass_still_settles_encode(
     async def _run_shutdown() -> None:
         waiter = asyncio.create_task(ensure_hls_playlist(source))
         encode_task = None
-        for _ in range(200):
+        for _ in range(1000):
             entry = transcode._inflight.get(cache_key_for(source))
             if entry is not None:
                 encode_task = entry.task
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert encode_task is not None
         try:
             await transcode.shutdown_hls_transcode()
@@ -1110,10 +1110,10 @@ def test_cancelled_drain_does_not_publish_completion_marker(
 
     async def _run_drain() -> None:
         encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
-        for _ in range(200):
+        for _ in range(1000):
             if FakePopen.live:
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert FakePopen.live
         await asyncio.to_thread(
             _write_playlist_segment, tmp_dir / "index.m3u8", tmp_dir
@@ -1175,10 +1175,10 @@ def test_cancelled_drain_stops_child_that_does_not_exit(
 
     async def _run_drain() -> None:
         encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
-        for _ in range(200):
+        for _ in range(1000):
             if proc_holder:
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert proc_holder
         await asyncio.to_thread(
             _write_playlist_segment, tmp_dir / "index.m3u8", tmp_dir

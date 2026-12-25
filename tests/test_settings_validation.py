@@ -158,11 +158,11 @@ def test_validate_incoming_rejects_unknown_misc_nested_field() -> None:
 def test_join_frontend_path_normalizes_slashes() -> None:
     from miramedia.auth.runtime import join_frontend_path
 
-    assert join_frontend_path("http://localhost:8080/", "web/dashboard") == (
-        "http://localhost:8080/web/dashboard"
+    assert join_frontend_path("http://localhost:8080/", "dashboard") == (
+        "http://localhost:8080/dashboard"
     )
-    assert join_frontend_path("https://app.example.com", "/web/dashboard") == (
-        "https://app.example.com/web/dashboard"
+    assert join_frontend_path("https://app.example.com", "/dashboard") == (
+        "https://app.example.com/dashboard"
     )
 
 

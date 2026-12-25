@@ -687,9 +687,11 @@ class TorrentRepository:
         normalized = self._normalize_hash(info_hash)
         existing = (
             await self.db.execute(
-                select(TorrentBlock).where(TorrentBlock.info_hash == normalized)
+                select(TorrentBlock.info_hash).where(
+                    func.lower(TorrentBlock.info_hash) == normalized
+                )
             )
-        ).scalar_one_or_none()
+        ).first()
         if existing is not None:
             return
         self.db.add(
@@ -707,7 +709,7 @@ class TorrentRepository:
 
     async def remove_blocked_hash(self, info_hash: str) -> bool:
         stmt = delete(TorrentBlock).where(
-            TorrentBlock.info_hash == self._normalize_hash(info_hash)
+            func.lower(TorrentBlock.info_hash) == self._normalize_hash(info_hash)
         )
         result = await self.db.execute(stmt)
         await self.db.commit()

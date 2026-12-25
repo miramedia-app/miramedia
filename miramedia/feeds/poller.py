@@ -157,7 +157,8 @@ def jackett_feed_indexer_keys() -> list[str]:
     return [key for key in indexers if key and key.lower() != "all"]
 
 
-def prowlarr_feed_indexer_ids() -> list[tuple[int, str]]:
+def prowlarr_feed_indexer_ids() -> list[tuple[int, str]] | None:
+    """Return the Prowlarr indexers, or ``None`` when Prowlarr did not answer."""
     cfg = MiraMediaConfig().indexers.prowlarr
     url = f"{cfg.url.rstrip('/')}/api/v1/indexer"
     headers = {"X-Api-Key": cfg.api_key}
@@ -166,13 +167,13 @@ def prowlarr_feed_indexer_ids() -> list[tuple[int, str]]:
         status, body = _fetch(url, headers=headers, timeout=timeout)
         if status != 200:
             log.warning("Prowlarr indexer list failed: HTTP %s", status)
-            return []
+            return None
         indexers = json.loads(body)
         return [(int(i["id"]), i.get("name", str(i["id"]))) for i in indexers]
     except Exception as exc:
         # The message or traceback can hold the configured URL with its userinfo.
         log.warning("Prowlarr indexer list failed: %s", type(exc).__name__)
-        return []
+        return None
 
 
 async def list_native_torznab_sites(db: AsyncSession) -> list[IndexerSite]:

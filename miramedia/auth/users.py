@@ -492,7 +492,7 @@ class UserManager:
         link = html_escape(
             join_frontend_path(
                 str(MiraMediaConfig().misc.frontend_url),
-                f"web/login/reset-password?token={token}",
+                f"login/reset-password?token={token}",
             )
         )
         subject = "MiraMedia - Password Reset Request"
@@ -566,7 +566,7 @@ class UserManager:
             return
         _approval_requests_sent[user.id] = True
         link = join_frontend_path(
-            str(MiraMediaConfig().misc.frontend_url), "web/dashboard/system/users"
+            str(MiraMediaConfig().misc.frontend_url), "dashboard/system/users"
         )
         email = html_escape(user.email)
         subject = "MiraMedia - Account waiting for approval"
@@ -907,7 +907,7 @@ class GenerationScopedRedirectingCookieTransport(CookieTransport):
 
     async def get_login_response(self, token: str) -> Response:
         generation = current_oauth_runtime_generation()
-        redirect = join_frontend_path(generation.frontend_url, "web/dashboard")
+        redirect = join_frontend_path(generation.frontend_url, "dashboard")
         response = RedirectResponse(redirect, status_code=status.HTTP_302_FOUND)
         return self._set_login_cookie(response, token)
 

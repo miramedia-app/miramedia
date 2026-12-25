@@ -346,7 +346,7 @@ def test_password_reset_email_link_and_content(monkeypatch, frontend_url):
     asyncio.run(manager.on_after_forgot_password(user, "link-token"))
 
     (mail,) = sent
-    link = "https://example.com/media/web/login/reset-password?token=link-token"
+    link = "https://example.com/media/login/reset-password?token=link-token"
     assert f'href="{link}"' in mail["html"]
     assert mail["html"].count(link) == 2
     assert "<b>" not in mail["html"]

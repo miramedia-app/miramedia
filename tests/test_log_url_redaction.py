@@ -145,7 +145,7 @@ def test_http_client_log_without_query_is_unchanged(log_outputs: _LogOutputs) ->
 
 @pytest.mark.parametrize(
     "path",
-    ["/web/login/reset-password", "/api/v1/auth/oidc/callback"],
+    ["/login/reset-password", "/api/v1/auth/oidc/callback"],
 )
 def test_access_log_keeps_path_and_status(log_outputs: _LogOutputs, path: str) -> None:
     logging.getLogger("uvicorn.access").info(
