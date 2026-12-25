@@ -836,6 +836,21 @@ const data = {
     "/shows/serials/Extras",
     "/movies/silent/Outtakes",
   ].map((path, i) => ({ id: id(3010 + i), path, created_at: ago(730 + i * 180) })),
+  "diagnostics/recovery": {
+    generated_at: "2026-10-01T18:00:00Z",
+    app_version: "1.2.0",
+    database_revision: "c4e7a19d5b62",
+    app_revision: "c4e7a19d5b62",
+    components: [
+      { name: "Database", path: "db/miramedia", need: "required" },
+      { name: "Configuration", path: "/app/config/config.toml", need: "required" },
+      { name: "Shows", path: "/data/shows", need: "own_backup" },
+      { name: "Movies", path: "/data/movies", need: "own_backup" },
+      { name: "Downloads that are not finished", path: "/data/torrents", need: "optional" },
+      { name: "Pictures", path: "/data/images", need: "optional" },
+    ],
+    secrets: ["auth.token_secret"],
+  },
   "diagnostics/notifications": {
     status: "ok",
     native_inbox_records_external_delivery: false,

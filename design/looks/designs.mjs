@@ -24,7 +24,7 @@ export const GROUPS = [
     ['account', 'My account'], ['api-token', 'Create an API token'], ['users', 'Users'], ['edit-user', 'Edit a user'], ['invite-user', 'Invite a user'], ['indexers', 'Indexers'], ['mirrors', 'Mirrors of an indexer'], ['logs', 'Logs'], ['log-entry', 'A log entry'], ['mirror-health', 'Health of the mirrors'],
   ] },
   { key: 'status', label: 'Status', pages: [
-    ['storage', 'Storage'], ['storage-repair', 'Repair one file'], ['database', 'Database'], ['tasks', 'Scheduled tasks'], ['notification-delivery', 'Notifications'], ['encode-status', 'Encodes'], ['release-feeds', 'Release feeds'], ['blocked-releases', 'Blocked releases'], ['ignored-imports', 'Ignored imports'],
+    ['storage', 'Storage'], ['storage-repair', 'Repair one file'], ['database', 'Database'], ['tasks', 'Scheduled tasks'], ['notification-delivery', 'Notifications'], ['encode-status', 'Encodes'], ['release-feeds', 'Release feeds'], ['blocked-releases', 'Blocked releases'], ['ignored-imports', 'Ignored imports'], ['recovery', 'Recovery'],
   ] },
   { key: 'settings', label: 'Settings', pages: [
     ['set-general', 'General'], ['set-updates', 'Updates'], ['set-metadata', 'Metadata'], ['set-torrents', 'Torrents'], ['set-indexers', 'Indexers'], ['set-scores', 'Scores'], ['set-subtitles', 'Subtitles'], ['set-imports', 'Imports'], ['set-libraries', 'Libraries'],
@@ -35,9 +35,6 @@ export const GROUPS = [
   ] },
   { key: 'states', label: 'States', pages: [
     ['loading', 'Loading'], ['empty-library', 'Empty library'], ['no-results', 'No results'], ['page-error', 'A page failed'], ['no-access', 'Admin access required'], ['not-found', 'Page not found'],
-  ] },
-  { key: 'planned', label: 'Planned pages', pages: [
-    ['recovery', 'Backup and recovery (FUT-ARCH-01)'],
   ] },
   { key: 'mail', label: 'Emails', pages: [
     ['mail-reset', 'Password reset'], ['mail-approval', 'Account waiting for approval'], ['mail-invite', 'Invitation'], ['mail-ready', 'Ready to watch'], ['mail-request', 'Request approved'], ['mail-failed', 'Import needs attention'], ['mail-update', 'New version'], ['mail-digest', 'Weekly summary'], ['mail-test', 'Test message'],

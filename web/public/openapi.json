@@ -14116,6 +14116,39 @@
         ]
       }
     },
+    "/api/v1/diagnostics/recovery": {
+      "get": {
+        "tags": [
+          "diagnostics"
+        ],
+        "summary": "Get Diagnostics Recovery",
+        "description": "What a backup needs, and which versions fit together. It makes no backup.",
+        "operationId": "get_diagnostics_recovery_api_v1_diagnostics_recovery_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryReport"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/diagnostics/encode": {
       "get": {
         "tags": [
@@ -26752,6 +26785,94 @@
           "recovery_codes"
         ],
         "title": "RecoveryCodes"
+      },
+      "RecoveryComponent": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "need": {
+            "type": "string",
+            "enum": [
+              "required",
+              "own_backup",
+              "optional"
+            ],
+            "title": "Need"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "need"
+        ],
+        "title": "RecoveryComponent"
+      },
+      "RecoveryReport": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "app_version": {
+            "type": "string",
+            "title": "App Version"
+          },
+          "database_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Revision"
+          },
+          "app_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Revision"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryComponent"
+            },
+            "type": "array",
+            "title": "Components"
+          },
+          "secrets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Secrets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "app_version",
+          "database_revision",
+          "app_revision",
+          "components",
+          "secrets"
+        ],
+        "title": "RecoveryReport",
+        "description": "The state that a restore must match. It has names of secrets, not values."
       },
       "RecycledTitle": {
         "properties": {

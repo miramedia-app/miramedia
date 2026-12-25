@@ -140,3 +140,21 @@ class DiagnosticsNotificationDelivery(ResponseModel):
     reader_aligned: bool | None
     providers: list[DiagnosticsNotificationProvider] | None
     suppression: DiagnosticsNotificationSuppression | None
+
+
+class RecoveryComponent(ResponseModel):
+    name: str
+    path: str
+    # "own_backup": necessary, but MiraMedia does not include it in its steps.
+    need: Literal["required", "own_backup", "optional"]
+
+
+class RecoveryReport(ResponseModel):
+    """The state that a restore must match. It has names of secrets, not values."""
+
+    generated_at: datetime
+    app_version: str
+    database_revision: str | None
+    app_revision: str | None
+    components: list[RecoveryComponent]
+    secrets: list[str]

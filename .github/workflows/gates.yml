@@ -86,6 +86,9 @@ jobs:
         run: |
           uv run --python 3.13 pytest -m integration tests/integration
           uv run --python 3.13 pytest -m postgresql tests/
+        env:
+          # The recovery test runs pg_dump and pg_restore in this container.
+          MIRAMEDIA_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
 
   frontend:
     runs-on: ubuntu-latest

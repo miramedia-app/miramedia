@@ -13,6 +13,7 @@ import {
   resetSystemSettings,
   updateSystemSettings,
 } from "@/lib/api/gen/endpoints/system/system";
+import { saveBlob } from "@/lib/download-file";
 import { qk } from "@/lib/query-keys";
 import type { SystemSettingsUpdate } from "@/lib/api/gen/models";
 type SettingsUpdate = SystemSettingsUpdate;
@@ -641,15 +642,8 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
         return;
       }
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
       const ts = new Date().toISOString().replace(/[:.]/g, "-");
-      a.download = `miramedia-settings-${ts}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, `miramedia-settings-${ts}.json`);
       toast.success("Settings exported");
     } finally {
       setExporting(false);

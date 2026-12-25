@@ -504,11 +504,5 @@ Limits:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-ARCH-01 | Add a disaster recovery workflow: stop, dump, and restore to empty volumes, a recovery report without secrets, command templates, and a restore test on a disposable database. A revision mismatch stops the restore. Media files are not included. | Candidate | Design 321 (local plan) |
 | FUT-ARCH-02 | Support a Python version after 3.13 when libtorrent publishes wheels for it and CI tests it. | Candidate | `pyproject.toml` |
 | FUT-ARCH-03 | Pin the image tags for reproducible installations. | Candidate | Plan 384 (local plan) |
-
-Open questions:
-
-- Does disaster recovery need a command, or is a tested guide sufficient?
-- Must the recovery guide include file system snapshots?

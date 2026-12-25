@@ -11,8 +11,9 @@ Start with the logs. **System → Logs** in the dashboard shows filterable
 backend logs without shell access; `docker compose logs -f api`
 shows the console stream. Set `MIRAMEDIA_LOG_LEVEL=DEBUG` for detail. See
 [Logging](configuration/logging). **System → Status** shows storage, the
-database, scheduled tasks, notification delivery, and encodes. Those tabs do
-not repair, fix, backup, or restore. **Blocked Releases** and **Ignored
+database, scheduled tasks, notification delivery, and encodes. **Recovery**
+shows [how to make a backup and restore it](/docs/advanced-features/backup-and-restore).
+**Blocked Releases** and **Ignored
 Imports** can unblock a hash or stop ignoring a folder. See
 [Admin Tasks](/docs/user-guide/admin-tasks#system--status).
 

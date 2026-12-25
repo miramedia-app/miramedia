@@ -5,11 +5,16 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
   const base = process.env.NEXT_PUBLIC_API_URL || "";
   const response = await fetch(`${base}${path}`, { credentials: "include" });
   if (!response.ok) throw new Error(`Download failed (${response.status})`);
-  const url = URL.createObjectURL(await response.blob());
+  const name = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1];
+  saveBlob(await response.blob(), name ?? fallbackName);
+}
+
+/** Save data that the page already has as a file. */
+export function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download =
-    response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? fallbackName;
+  anchor.download = name;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

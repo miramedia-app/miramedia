@@ -194,7 +194,7 @@ def health_engine(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     monkeypatch.setattr("miramedia.database.healthcheck_engine", engine)
     monkeypatch.setattr("miramedia.database.background_engine", None)
     monkeypatch.setattr("miramedia.database.get_engine", lambda: None)
-    monkeypatch.setattr(core_router, "_get_expected_alembic_head", lambda: "head")
+    monkeypatch.setattr(core_router, "expected_alembic_head", lambda: "head")
     return engine
 
 

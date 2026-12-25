@@ -1,7 +1,7 @@
-// Status: storage, database, scheduled tasks, notification delivery, encodes, blocked releases, ignored imports.
-import { badge, btn, card, code, facts, list, pager, progress, section, sheet, sideTabs, stat, stats, toolbar } from '../parts.mjs';
+// Status: storage, database, scheduled tasks, notification delivery, encodes, blocked releases, ignored imports, recovery.
+import { badge, btn, card, code, facts, list, note, pager, progress, section, sheet, sideTabs, stat, stats, toolbar, two } from '../parts.mjs';
 
-const TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Release Feeds', 'release-feeds'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports']];
+const TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Release Feeds', 'release-feeds'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports'], ['Recovery', 'recovery']];
 const tab = (name, body) => () => ({ title: 'Status', nav: 'storage', crumbs: [['Dashboard', 'dashboard'], ['System', 'users'], ['Status']], body: sideTabs(TABS, name, body(), 'Status') });
 const grid = (items, n) => stats(items).replace('class="stats"', `class="stats stats-n" style="--n:${n}"`);
 const lines = (...text) => `<div class="status-text">${text.map((t) => `<p class="tiny">${t}</p>`).join('')}</div>`;
@@ -18,6 +18,12 @@ const blocked = [['The General (1926) 480p', 'Blocked by user', '9/30/2026, 12:0
 const ignored = [['/movies/silent/Trailers', '10/1/2026, 5:50:00 AM'], ['/shows/serials/Extras', '10/1/2026, 2:50:00 AM'], ['/movies/silent/Outtakes', '9/30/2026, 11:50:00 PM']];
 const DECISIONS = { would_grab: ['Match', 'solid'], already_have: ['Have it', 'soft'], drop_score: ['Rejected', 'soft'], unmatched: ['Not in library', 'soft'] };
 const releases = [['The Phantom of the Opera 1925 1080p H.264', 'The Phantom of the Opera', 'would_grab', 310, '512 MB', '10/1/2026, 5:56:00 PM'], ['The Great Train Robbery 1903 720p H.264', 'The Great Train Robbery', 'already_have', 210, '266 MB', '10/1/2026, 5:41:00 PM'], ['The Circus 1928 480p', 'The Circus', 'drop_score', -40, '72 MB', '10/1/2026, 5:26:00 PM'], ['Public Domain Shorts Volume 4 720p', '', 'unmatched', '—', '390 MB', '10/1/2026, 5:11:00 PM']];
+
+const step = ([title, cmd]) => `<li><div class="pl-step-h"><b>${title}</b>${btn(`Copy the command: ${title}`, { v: 'ghost', icon: 'copy', only: true, size: 'sm' })}</div><pre>${cmd}</pre></li>`;
+const BACKUP = [['Stop MiraMedia. The database continues.', 'docker compose stop api'], ['Write the database to a file', 'mkdir -p backup\ndocker compose exec -T db sh -c \'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc\' > backup/miramedia.dump'], ['Copy the configuration and the Compose file', 'cp -R config docker-compose.yaml backup/'], ['Write the checksums', '(cd backup && sha256sum miramedia.dump config/config.toml > sha256sums)'], ['Start MiraMedia', 'docker compose start api']];
+const RESTORE = [['Examine the files of the backup', '(cd backup && sha256sum -c sha256sums)'], ['Stop everything, and keep the old database folder', 'docker compose down\nmv postgres postgres-old'], ['Start an empty database', 'docker compose up -d --wait db'], ['Restore the database', 'docker compose exec -T db sh -c \'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --single-transaction\' < backup/miramedia.dump'], ['Put the configuration back and start MiraMedia', 'cp -R backup/config .\ndocker compose up -d']];
+const NEED = { required: ['Necessary', 'solid'], own: ['Your own backup', 'danger'], optional: ['Optional', 'soft'] };
+const COMPONENTS = [['Database', 'db/miramedia', 'required'], ['Configuration', '/app/config/config.toml', 'required'], ['Shows', '/data/shows', 'own'], ['Movies', '/data/movies', 'own'], ['Downloads that are not finished', '/data/torrents', 'optional'], ['Pictures', '/data/images', 'optional']];
 
 const storage = tab('Storage', () => [
   lines('Integrity audit on · interval 168h'),
@@ -77,5 +83,14 @@ export default {
   'ignored-imports': tab('Ignored Imports', () => [
     '<p class="muted">Folders on this list are skipped by every library scan. After you stop ignoring a folder, it appears on the Imports page again after the next library scan. This action does not start a scan or import.</p>', search('Search ignored imports…'),
     `<div class="status-act">${list({ label: 'Ignored imports', select: false, actionsW: '120px', cols: [{ label: 'Path', w: 'minmax(0,2fr)', m: 'title' }, { label: 'Ignored', w: '200px', m: 'subtitle' }], rows: ignored.map(([p, d]) => ({ cells: [`<span class="mono">${p}</span>`, d], actions: [btn('Stop ignoring', { v: 'outline', size: 'sm' })] })) })}</div>`,
+  ]),
+  recovery: tab('Recovery', () => [
+    note('It tells you what to copy and gives you the commands. The database file does not contain your shows and movies. Make a backup of these folders with your own tool.', { title: 'MiraMedia makes no backup' }),
+    card({ title: 'Recovery report', desc: 'It contains no secret values. Keep it together with your backup.', action: `${btn('Copy', { v: 'outline', icon: 'copy', size: 'sm' })}${btn('Download', { v: 'outline', icon: 'download', size: 'sm' })}`, body: [
+      facts([['Version', '1.2.0'], ['Database revision', '<span class="mono">c4e7a19d5b62</span>'], ['Secrets in use', 'auth.token_secret, indexers.prowlarr.api_key']]),
+      list({ label: 'Parts of a backup', select: false, cols: [{ label: 'Part', w: 'minmax(0,2fr)', m: 'title' }, { label: 'Needed', w: '150px', m: 'status' }], rows: COMPONENTS.map(([name, path, need]) => ({ cells: [two(name, path), badge(...NEED[need])] })) }),
+    ] }),
+    card({ title: 'Back up', desc: 'Run these commands in the folder with your docker-compose.yaml file.', body: [`<ol class="pl-steps">${BACKUP.map(step).join('')}</ol>`] }),
+    card({ title: 'Restore', desc: 'Use the same version of MiraMedia as the backup, or a newer one.', body: [`<ol class="pl-steps">${RESTORE.map(step).join('')}</ol>`] }),
   ]),
 };

@@ -12,6 +12,7 @@ import type {
   ListDiagnosticsStorageFilesParams,
   PaginatedStorageHealthFiles,
   QueuedResponse,
+  RecoveryReport,
   StorageHealthFile,
   StorageHealthSummary,
   StorageRepairRequest
@@ -228,6 +229,30 @@ export const getGetDiagnosticsNotificationsUrl = () => {
 export const getDiagnosticsNotifications = async ( options?: Parameters<typeof apiFetch>[1]): Promise<DiagnosticsNotificationDelivery> => {
 
   return apiFetch<DiagnosticsNotificationDelivery>(getGetDiagnosticsNotificationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getGetDiagnosticsRecoveryUrl = () => {
+
+
+
+
+  return `/api/v1/diagnostics/recovery`
+}
+
+/**
+ * What a backup needs, and which versions fit together. It makes no backup.
+ * @summary Get Diagnostics Recovery
+ */
+export const getDiagnosticsRecovery = async ( options?: Parameters<typeof apiFetch>[1]): Promise<RecoveryReport> => {
+
+  return apiFetch<RecoveryReport>(getGetDiagnosticsRecoveryUrl(),
   {
     ...options,
     method: 'GET'

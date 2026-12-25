@@ -294,6 +294,50 @@ def test_non_superuser_scheduler_forbidden(
     assert r.status_code == 403
 
 
+def test_the_recovery_report_names_secrets_but_never_shows_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from miramedia.config import LibraryItem, MiraMediaConfig
+
+    config = MiraMediaConfig()
+    monkeypatch.setattr(config.metadata.tmdb, "api_key", "tmdb-value")
+    monkeypatch.setattr(config.auth, "token_secret", "token-value" * 4)
+    monkeypatch.setattr(config.database, "password", "database-value")
+    monkeypatch.setattr(
+        config.misc, "movie_libraries", [LibraryItem(name="Kids", path="/data/kids")]
+    )
+
+    class _Db(FakeDb):
+        async def scalar(self, *_a: object, **_k: object) -> str:
+            return "abc123"
+
+    with diagnostics_client(db=_Db(), tmp_path=tmp_path, monkeypatch=monkeypatch) as (
+        client,
+        _s,
+        _m,
+    ):
+        answer = client.get(f"{PREFIX}/recovery")
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["database_revision"] == "abc123"
+    assert {"auth.token_secret", "metadata.tmdb.api_key"} <= set(body["secrets"])
+    assert "-value" not in answer.text
+    assert {
+        "name": "Movie library: Kids",
+        "path": "/data/kids",
+        "need": "own_backup",
+    } in body["components"]
+
+
+def test_only_a_superuser_gets_the_recovery_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with diagnostics_client(
+        superuser=False, tmp_path=tmp_path, monkeypatch=monkeypatch
+    ) as (client, _s, _m):
+        assert client.get(f"{PREFIX}/recovery").status_code == 403
+
+
 def test_diagnostics_router_changes_only_storage_records() -> None:
     changes = set()
     for route in diagnostics_router.routes:

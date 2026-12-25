@@ -29,6 +29,7 @@ from miramedia.core.schemas import (
     ResponseModel,
 )
 from miramedia.database import DbSessionDependency
+from miramedia.database.revision import expected_alembic_head
 from miramedia.version import APP_VERSION
 
 log = logging.getLogger(__name__)
@@ -42,20 +43,6 @@ _VARIANT_WIDTHS = (200, 300, 400, 600, 800)
 _variant_locks: WeakValueDictionary[tuple[str, int], asyncio.Lock] = (
     WeakValueDictionary()
 )
-
-_EXPECTED_ALEMBIC_HEAD: str | None = None
-
-
-def _get_expected_alembic_head() -> str | None:
-    global _EXPECTED_ALEMBIC_HEAD
-    if _EXPECTED_ALEMBIC_HEAD is None:
-        from alembic.config import Config
-        from alembic.script import ScriptDirectory
-
-        cfg = Config("alembic.ini")
-        _EXPECTED_ALEMBIC_HEAD = ScriptDirectory.from_config(cfg).get_current_head()
-    return _EXPECTED_ALEMBIC_HEAD
-
 
 HEALTH_DB_TIMEOUT_SECONDS = 2.0
 # Anonymous callers share one probe result, so they cannot multiply DB connections.
@@ -145,7 +132,7 @@ async def _detailed_health() -> dict:
         try:
             from miramedia.database import healthcheck_engine as _hc
 
-            expected = _get_expected_alembic_head()
+            expected = expected_alembic_head()
             result = await _run_health_db_query(
                 _hc, "SELECT version_num FROM alembic_version"
             )
