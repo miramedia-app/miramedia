@@ -291,7 +291,7 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 
 | ID | Requirement | Evidence |
 |---|---|---|
-| REQ-PROD-060 | A quality upgrade must keep the old file. This is true with the default file name template. A template without `{suffix}` or `{quality}` can give both files the same name, and the import then replaces the old file. See [Product gaps](#product-gaps). | `miramedia/quality_upgrades.py`, `web/content/docs/configuration/quality-upgrades.mdx` |
+| REQ-PROD-060 | A quality upgrade must keep the old file. Only a superuser, or the option `[prune] replaced_after_days`, can delete it. | `miramedia/quality_upgrades.py`, `miramedia/prune/replaced.py` |
 | REQ-PROD-061 | **Keep forever** on a title must protect its files from prune. | `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx`, [prune](domains/prune.md) |
 
 ### Do not guess
@@ -440,7 +440,7 @@ All specs use these names. The names follow the UI and the docs.
 | Preview | A report of what an action would do. |
 | Prune | The optional deletion of old or watched library files. |
 | Quality option | A named resolution tier with keywords and a score. |
-| Quality upgrade | A download of a better resolution for a movie that already has a file. |
+| Quality upgrade | A download of a better file for a movie or an episode that already has a file. |
 | Release | One downloadable version of a title. In update text, a version of MiraMedia. |
 | Request | A user asks for a title. A superuser or a setting approves it. |
 | Review, Retry, Done | The three groups of the **Imports** page. |

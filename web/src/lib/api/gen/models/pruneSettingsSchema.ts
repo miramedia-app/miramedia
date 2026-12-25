@@ -23,6 +23,7 @@ export interface PruneSettingsSchema {
   target_free_gb?: number | null;
   max_deletes_per_run?: number | null;
   recycle_days?: number | null;
+  replaced_after_days?: number | null;
   keep_latest_episode?: boolean | null;
   protect_watchlisted?: boolean | null;
   notify?: boolean | null;

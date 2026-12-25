@@ -34,6 +34,8 @@ _CODEC_TITLE = re.compile(
     re.IGNORECASE,
 )
 _NEW_CODECS = frozenset({"h265", "av1"})
+# Each variant that ``UpgradeRule.variant`` can give. Others are different cuts.
+UPGRADE_VARIANTS = frozenset({"", "hdr", "h265", "av1", "hdr-h265", "hdr-av1"})
 
 
 class Grade(NamedTuple):

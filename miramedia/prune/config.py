@@ -23,6 +23,9 @@ class PruneConfig(SettingsSection):
     max_deletes_per_run: int = Field(default=50, ge=1)
     # Days in the recycle bin. 0 deletes the files at once.
     recycle_days: int = Field(default=0, ge=0, le=365)
+    # Delete a file this many days after a better file replaced it. 0 is off.
+    # Works also when ``enabled`` is off.
+    replaced_after_days: int = Field(default=0, ge=0, le=365)
     keep_latest_episode: bool = True
     protect_watchlisted: bool = True
     notify: bool = True

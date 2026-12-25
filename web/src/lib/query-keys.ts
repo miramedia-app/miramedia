@@ -51,6 +51,7 @@ export const qk = {
     preview: () => ["prune", "preview"] as const,
     runs: () => ["prune", "runs"] as const,
     recycleBin: () => ["prune", "recycle-bin"] as const,
+    replaced: () => ["prune", "replaced"] as const,
   },
   viewingSync: {
     all: ["viewing-sync"] as const,

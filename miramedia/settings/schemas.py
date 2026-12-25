@@ -588,6 +588,7 @@ class PruneSettingsSchema(SettingsSectionSchema):
     target_free_gb: float | None = Field(default=None, ge=0)
     max_deletes_per_run: int | None = Field(default=None, ge=1)
     recycle_days: int | None = Field(default=None, ge=0, le=365)
+    replaced_after_days: int | None = Field(default=None, ge=0, le=365)
     keep_latest_episode: bool | None = None
     protect_watchlisted: bool | None = None
     notify: bool | None = None

@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import type { AnyObj, SetPath } from "../_shared";
 import { PolicyField, PolicySection, PolicySwitchRow } from "./policy-fields";
 import { PruneRecycleBin } from "./prune-recycle-bin";
+import { PruneReplacedFiles } from "./prune-replaced-files";
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
@@ -262,6 +263,10 @@ export function PruneSettings({
                 description:
                   "0 deletes files at once. Recycled files use disk space until the time ends or a disk is below the minimum free space.",
               })}
+              {field("replaced_after_days", "Delete replaced files after (days)", 0, {
+                description:
+                  "Every night, delete an old file when a better copy exists for this number of days. 0 is off. Works also when Automatic Prune is off.",
+              })}
             </div>
           </PolicySection>
 
@@ -351,6 +356,7 @@ export function PruneSettings({
               </p>
             )}
           </PolicySection>
+          <PruneReplacedFiles active={active} recycles={recycles} />
           <PruneRecycleBin active={active} enabled={recycles} />
         </CardContent>
       </Card>

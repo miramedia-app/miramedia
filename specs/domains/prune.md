@@ -17,6 +17,7 @@ This domain owns:
 
 - The expiry policy, the protections, candidate selection, and the preview.
 - The run, its history in `prune_run`, the native prune backend, and the recycle bin.
+- The list and the deletion of files that a better file replaced (`miramedia/prune/replaced.py`).
 
 This domain does not own:
 
@@ -248,6 +249,19 @@ Each title deletion runs in its own task. `wait_owned` from `miramedia/owned_tas
 | REQ-PRUNE-075 | When the history write fails, the run must try one more time and add `history write failed: <exception class>` to the error. A cancelled run must not try again. |
 | REQ-PRUNE-076 | A cancellation that first arrives during the history write must not add the `cancelled` marker. |
 
+### Replaced files
+
+A quality upgrade keeps the old file. A replaced file is an imported file that is worse than another imported file of the same movie or episode. [Downloads](downloads.md) owns the order of the grades.
+
+| ID | Requirement |
+|---|---|
+| REQ-PRUNE-109 | A replaced file must have a known quality and a variant that a quality upgrade can give, and both files must be on the disk with different paths. |
+| REQ-PRUNE-110 | These files must not be replaced files: a file of a title with `prune_exempt`, a file with a linked download or whose better file has one, and a file with an unfinished playback position. |
+| REQ-PRUNE-111 | A deletion must hold the lock of the title and must check these rules again. It must refuse a file name that also matches the better file. |
+| REQ-PRUNE-112 | A deletion must not change the skipped state of the title. A restore from the recycle bin must not change it for a replaced file. |
+| REQ-PRUNE-113 | `replaced_after_days` must be 0 by default, and 0 must be off. Above 0, the daily prune job must delete the replaced files that waited so long since the later of the two imports, at most `max_deletes_per_run` in one run. `enabled` must not be necessary. |
+| REQ-PRUNE-114 | One failed file must not stop the deletion of the other files. |
+
 ## API
 
 All routes of the prune router need an active superuser (`current_superuser`). An API token also needs the scope in the table.
@@ -256,6 +270,8 @@ All routes of the prune router need an active superuser (`current_superuser`). A
 |---|---|---|---|
 | GET | `/api/v1/prune/preview` | superuser, API token (`ops:read`) | Show what the next run selects. Query: `limit` (1 to 500, default 50). |
 | GET | `/api/v1/prune/runs` | superuser, API token (`ops:read`) | List runs, newest first. Query: `limit` (1 to 100, default 10). |
+| GET | `/api/v1/prune/replaced` | superuser, API token (`ops:read`) | List the replaced files, largest first. |
+| POST | `/api/v1/prune/replaced/delete` | superuser, API token (`library:write`) | Delete 1 to 500 selected files. Returns the count, the bytes, and the cause for each file that stays. |
 | GET | `/api/v1/prune/recycle-bin` | superuser, API token (`ops:read`) | List the recycled titles, newest first. |
 | POST | `/api/v1/prune/recycle-bin/{entry_id}/restore` | superuser, API token (`library:write`) | Put a title back. Returns 204. |
 | DELETE | `/api/v1/prune/recycle-bin/{entry_id}` | superuser, API token (`library:write`) | Delete the files of one entry now. Returns 204. |
@@ -294,6 +310,7 @@ The [library](library.md) spec owns the two Keep forever routes: `/api/v1/movies
 | `[prune] target_free_gb` | `0` | Stop at this free space, in GiB. |
 | `[prune] max_deletes_per_run` | `50` | Maximum titles for each run. |
 | `[prune] recycle_days` | `0` | Days in the recycle bin, up to 365. 0 deletes files at once. |
+| `[prune] replaced_after_days` | `0` | Days until a replaced file is deleted, up to 365. 0 is off. |
 | `[prune] keep_latest_episode` | `true` | Protect the latest imported episode of each show. |
 | `[prune] protect_watchlisted` | `true` | Protect titles on custom watchlists. |
 | `[prune] notify` | `true` | Send a summary after a run that selected titles. |
@@ -316,6 +333,7 @@ The Prune Settings card is on System, Settings, Libraries (`web/src/app/(dashboa
 | Deletion Triggers | Expiry, free space, and the two thresholds. |
 | Protections | Latest episode, custom lists, the limit for each run, and the days in the recycle bin. |
 | Preview | The selected titles, the last run with the titles that failed or were skipped, and "Run now". |
+| Replaced Files | The files with a better copy, with a deletion of one file or of all files. |
 | Recycle Bin | The recycled titles with "Restore" and "Delete now". Hidden while the bin is off and empty. |
 
 - "Delete files" needs `enabled` and a confirmation. Turning `enabled` off also turns `apply` off.
@@ -352,6 +370,7 @@ See [security](../security.md).
 | Fresh check before deletion, volume probe | `tests/test_prune_backend_safety.py` |
 | Strict deletion | `tests/test_prune_disk_delete.py` |
 | Recycle bin, results of a run | `tests/integration/test_prune_recycle.py` |
+| Replaced files | `tests/integration/test_prune_replaced.py` |
 | Runs, cancellation, history writes | `tests/test_prune_service.py` |
 | Routes and sessions | `tests/test_prune_router.py`, `tests/test_prune_session_factory.py` |
 | Title lock | `tests/test_media_mutation_lock.py` |
