@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from cachetools import TTLCache
 from fastapi import APIRouter, HTTPException, Request, status
 from prometheus_client import REGISTRY, Histogram
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/analytics", tags=["analytics"], include_in_schema=False)
@@ -126,6 +128,45 @@ async def report_vital(vital: WebVital, request: Request) -> None:
         vital.navigationType or "n/a",
         vital.id,
     )
+
+
+class CspViolation(BaseModel):
+    directive: Annotated[
+        str, Field(alias="violated-directive", max_length=200, pattern=r"^[\w' -]+$")
+    ]
+    blocked: Annotated[str, Field(alias="blocked-uri", max_length=2000)] = ""
+
+
+class CspReport(BaseModel):
+    report: Annotated[CspViolation, Field(alias="csp-report")]
+
+
+# Anonymous clients can send reports, so each violation gives one log line, and
+# the number of lines has a limit.
+_logged_violations: TTLCache[tuple[str, str], bool] = TTLCache(maxsize=100, ttl=86400)
+
+
+@router.post("/csp", status_code=204)
+async def report_csp_violation(request: Request) -> None:
+    """Log what the Content Security Policy stopped in the browser."""
+    _check_rate(request)
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > 16_384:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE)
+    try:
+        violation = CspReport.model_validate_json(body).report
+    except ValidationError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT) from error
+    # Only the origin: the path and the query can contain private data.
+    source = urlsplit(violation.blocked)
+    origin = f"{source.scheme}://{source.hostname}" if source.hostname else "inline"
+    key = (violation.directive, re.sub(r"[^\w.:/-]", "", origin)[:200])
+    if key in _logged_violations or len(_logged_violations) >= 100:
+        return
+    _logged_violations[key] = True
+    log.warning("The browser blocked a resource: %s from %s", *key)
 
 
 @router.get("/budgets")

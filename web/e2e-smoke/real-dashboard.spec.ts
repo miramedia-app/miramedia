@@ -66,3 +66,49 @@ test("real stack: login, session cookie, and dashboard summary from FastAPI", as
   await expect(page.getByRole("link", { name: "Shows", exact: true })).toBeVisible();
   await expect(page.getByText("Total tracked shows")).toBeVisible();
 });
+
+test("real stack: no page breaks the content security policy", async ({ page }) => {
+  test.setTimeout(120_000);
+  const violations: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("Content Security Policy")) violations.push(message.text());
+  });
+
+  const credentials = loadSmokeCredentials();
+  const login = await page.request.post("/api/v1/auth/cookie/login", {
+    form: { username: credentials.email, password: credentials.password },
+  });
+  expect(login.ok()).toBeTruthy();
+
+  for (const path of [
+    "/dashboard/",
+    "/dashboard/shows/",
+    "/dashboard/shows/add-show/",
+    "/dashboard/movies/",
+    "/dashboard/imports/",
+    "/dashboard/torrents/",
+    "/dashboard/watchlists/",
+    "/dashboard/system/settings/",
+    "/dashboard/system/logs/",
+    "/docs/",
+    "/docs/user-guide/admin-tasks/",
+    "/docs/api-reference/",
+  ]) {
+    const response = await page.goto(path, { waitUntil: "networkidle" });
+    expect(response?.headers()["content-security-policy"], path).toContain("'sha256-");
+    // React replaced the static page, so its scripts ran.
+    await expect(page.locator("body")).not.toBeEmpty();
+  }
+  await expect(page.getByText("Authentication").first()).toBeVisible();
+
+  expect(violations).toEqual([]);
+
+  const injected = await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "window.injected = true";
+    document.body.append(script);
+    return "injected" in window;
+  });
+  expect(injected).toBe(false);
+  await expect.poll(() => violations.length).toBe(1);
+});

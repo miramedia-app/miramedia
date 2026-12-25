@@ -9,8 +9,55 @@ from typing import override
 
 from pythonjsonlogger.json import JsonFormatter
 
+_REDACTED = "[redacted]"
+_URL = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s\"'<>\\]+")
+_USERINFO = re.compile(r"(?<=://)[^/?#]*@")
+_URL_QUERY = re.compile(r"\?.*")
+# A key in a path has letters and digits in one long word. Names have hyphens.
+_KEY_SEGMENT = re.compile(r"(?<=/)(?=\w*\d)(?=\w*[a-zA-Z])\w{20,}(?=[/?#]|$)")
+_MAGNET = re.compile(r"\bmagnet:\?[^\s\"'<>\\]+")
+_CREDENTIAL = re.compile(
+    r"(?i)((?<![a-z])(?:pass|api[_-]?|auth|rss)?key|token|secret|password|passwd)"
+    r"(=)[^&\s\"'\\,;)]+"
+)
+_BEARER = re.compile(r"(?i)\b(bearer )[\w.~+/=-]{8,}")
+_EMAIL = re.compile(r"[\w.+-]+@(?:[\w-]+\.)+[a-zA-Z]{2,}")
+
+
+def _redact_url(match: re.Match[str]) -> str:
+    url = _USERINFO.sub("", match.group())
+    url = _KEY_SEGMENT.sub(_REDACTED, url)
+    return _URL_QUERY.sub(f"?{_REDACTED}", url)
+
+
+def redact_log_text(text: str) -> str:
+    """Remove credentials and email addresses from one finished log entry.
+
+    The formatters call it last, so it also covers tracebacks and the lines of
+    libraries. No match contains a quote or a backslash, so JSON stays valid.
+    """
+    if "://" in text:
+        text = _URL.sub(_redact_url, text)
+    if "magnet:" in text:
+        text = _MAGNET.sub(f"magnet:?{_REDACTED}", text)
+    if "=" in text:
+        text = _CREDENTIAL.sub(rf"\1\2{_REDACTED}", text)
+    if "@" in text:
+        text = _EMAIL.sub("[email]", text)
+    return _BEARER.sub(rf"\1{_REDACTED}", text)
+
+
+class RedactingFormatter(logging.Formatter):
+    @override
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_log_text(super().format(record))
+
 
 class ISOJsonFormatter(JsonFormatter):
+    @override
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_log_text(super().format(record))
+
     @override
     def formatTime(self, record: logging.LogRecord, datefmt: str | None = None) -> str:
         dt = datetime.fromtimestamp(record.created, tz=UTC)
@@ -19,6 +66,8 @@ class ISOJsonFormatter(JsonFormatter):
 
 class UrlRedactionFilter(logging.Filter):
     """Remove URL queries and user information from client and access log records.
+
+    An access line has a path without a host, which the formatter cannot find.
 
     The whole query goes, because secrets also sit under ordinary names: SABnzbd
     gets the NZB link in ``name``, and login callbacks get ``code``.
@@ -67,7 +116,8 @@ LOGGING_CONFIG = {
     },
     "formatters": {
         "default": {
-            "format": "%(asctime)s - [%(correlation_id)s] %(levelname)s - %(name)s - %(funcName)s(): %(message)s"
+            "()": RedactingFormatter,
+            "format": "%(asctime)s - [%(correlation_id)s] %(levelname)s - %(name)s - %(funcName)s(): %(message)s",
         },
         "json": {
             "()": ISOJsonFormatter,
@@ -276,6 +326,7 @@ def attach_db_handler() -> None:
 
     level = logging.DEBUG if MiraMediaConfig().misc.development else logging.INFO
     handler = DatabaseLogHandler(level=level)
+    handler.setFormatter(RedactingFormatter())
     _install_rewrite_on_handler(handler)
     handler.addFilter(logging.Filter("miramedia"))
     root_logger.addHandler(handler)

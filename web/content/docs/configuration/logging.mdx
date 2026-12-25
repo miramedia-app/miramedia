@@ -25,7 +25,7 @@ docker compose logs -f api   # stream the console log
 The console handler uses a human-readable line format; the file handler writes
 structured JSON (with an ISO-8601 timestamp and correlation ID per line).
 
-### Secrets in URLs
+### Secrets and personal data
 
 Log lines for outgoing HTTP requests and for requests to MiraMedia keep the host
 (outgoing requests only), the path, and the status. MiraMedia replaces the query
@@ -35,6 +35,15 @@ because these parts can contain API keys, password reset tokens, and login codes
 ```text
 HTTP Request: GET http://sabnzbd:8080/api?[redacted] "HTTP/1.1 200 OK"
 ```
+
+The same rule applies to each log line and each traceback, in the console, the
+file, and the database:
+
+- A long key in the path of a URL becomes `[redacted]`.
+- A magnet link becomes `magnet:?[redacted]`.
+- The value after `apikey=`, `token=`, `password=`, or a similar name becomes
+  `[redacted]`.
+- An email address becomes `[email]`. MiraMedia names an account by its user ID.
 
 This applies at every log level. You cannot turn it off.
 

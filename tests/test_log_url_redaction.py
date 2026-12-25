@@ -237,3 +237,47 @@ def test_activity_log_gets_no_client_or_access_lines(
     log_outputs.wait_for_activity("application line")
     messages = {row["message"] for row in log_outputs.activity_rows}
     assert messages.isdisjoint({"client line", "access line"})
+
+
+def test_all_outputs_redact_paths_tracebacks_and_addresses(
+    log_outputs: _LogOutputs,
+) -> None:
+    key = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+    try:
+        httpx2.Response(
+            500,
+            request=httpx2.Request(
+                "GET",
+                f"https://user:{_SECRET}@tracker.example/{key}/get/12?r={_SECRET}",
+            ),
+        ).raise_for_status()
+    except httpx2.HTTPStatusError:
+        logging.getLogger("miramedia.sample").exception(
+            "Failed for jane.doe@example.com with apikey=%s", _SECRET
+        )
+    log_outputs.wait_for_activity("Failed for [email] with apikey=[redacted]")
+    log_outputs.assert_logged_without_secret("Failed for [email]")
+    entry = json.loads(log_outputs.log_file.read_text().splitlines()[-1])
+    for text in (
+        log_outputs.console(),
+        entry["exc_info"],
+        str(log_outputs.activity_rows),
+    ):
+        assert "https://tracker.example/[redacted]/get/12?[redacted]" in text
+        assert key not in text
+        assert _SECRET not in text
+        assert "jane.doe" not in text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Imported /data/shows/The.Show.2024.S01E02.1080p.WEB.H264-GRP.mkv",
+        "Moved torrent 0f1e2d3c4b5a69788796a5b4c3d2e1f0a1b2c3d4 to the library",
+        "HTTP Request: GET https://api.tvmaze.com/shows/82/episodes",
+        "Provider page https://site.example/the-great-movie-2024-1080p-web-dl/",
+        "keyboard=1 monkey=2 max_tokens: 5",
+    ],
+)
+def test_ordinary_text_stays(text: str) -> None:
+    assert mm_logging.redact_log_text(text) == text

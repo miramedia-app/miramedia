@@ -158,7 +158,7 @@ A new container works without an external service because the example file turns
 | `notifications.pushover.api_key`, `.user` | not set | `""` |
 | `viewing_sync.jellyfin.url` | `""` | `http://jellyfin:8096` |
 
-All other keys in the example file have the code default. Many optional keys are in the example file as comments only, for example `misc.timezone`, `misc.csp_enforce`, and `auth.allow_registration`.
+`misc.trusted_proxy_hosts` also has the private networks in the example file. All other keys in the example file have the code default. Many optional keys are in the example file as comments only, for example `misc.timezone`, `misc.csp_enforce`, and `auth.allow_registration`.
 
 The keys that follow are not in the example file: `notifications.subject_prefix`, `[notifications.native]`, `metadata.desired_languages`, `metadata.check_interval_hours`, `indexers.minimum_seeders`, `indexers.maximum_seeders`, `indexers.preferred_languages`, `indexers.rejected_languages`, `indexers.recency_bonus`, `indexers.recency_decay_days`, `auth.admin_emails`, `[metadata.native.tvmaze]`, `[metadata.native.cinemeta]`, and six subtitle providers.
 
@@ -188,7 +188,7 @@ The keys `preferred_quality`, `preferred_codec`, `accepted_qualities`, and `acce
 | `incomplete_torrent_path` | string | `"/data/torrents/incomplete"` | Folder where the native client writes a download before it moves to the completed folder. An empty value means no split. | [downloads](domains/downloads.md) |
 | `frontend_url` | URL | `"http://localhost:8000/"` | Public URL of the app. Used for links in email, for the OpenID Connect redirect, and for the automatic `cookie_secure` value. | [auth](domains/auth.md) |
 | `cors_urls` | list of strings | `[]` | Origins that the CORS middleware allows. Read at import of `miramedia/main.py` only. | [security](security.md) |
-| `trusted_proxy_hosts` | list of strings or string | `["127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]` | Hosts and networks that can set `X-Forwarded-*` headers. `"*"` trusts all. Read at import of `miramedia/main.py` only. | [security](security.md) |
+| `trusted_proxy_hosts` | list of strings or string | `["127.0.0.1", "::1"]` | Hosts and networks that can set `X-Forwarded-*` headers. `"*"` trusts all. Read at import of `miramedia/main.py` only. | [security](security.md) |
 | `development` | boolean | `false` | Forces the DEBUG log level at startup and stops the report of available updates. | [system](domains/system.md) |
 | `timezone` | string | `""` | IANA zone for air dates and the upcoming window. An empty value uses the process zone (`TZ`). | [library](domains/library.md) |
 | `continuous_download` | boolean | `true` | Global default for automatic download. A show or a movie can override it. | [downloads](domains/downloads.md) |
@@ -208,7 +208,7 @@ The keys `preferred_quality`, `preferred_codec`, `accepted_qualities`, and `acce
 | `auto_pick_confidence_threshold` | float | `0.8` | Confidence at which the Imports page shows "Pick" as the primary action. Below it, the scan can also search providers. | [imports](domains/imports.md) |
 | `metrics_public` | boolean | `false` | Lets `/api/v1/metrics` answer without a superuser login. Read at import of `miramedia/main.py` only. | [system](domains/system.md) |
 | `csp_enabled` | boolean | `true` | Sends the Content Security Policy header. | [security](security.md) |
-| `csp_enforce` | boolean | `false` | Sends the policy as an enforcing header. | [security](security.md) |
+| `csp_enforce` | boolean | `true` | Sends the policy as an enforcing header. | [security](security.md) |
 
 ### `[[misc.show_libraries]]`
 
@@ -1317,8 +1317,6 @@ Conflicts between the docs and the code:
 | FUT-CFG-02 | Add controls to the settings page for movie quality upgrades. | Planned | Plan 469 (local plan) |
 | FUT-CFG-03 | Add controls and a list view for release feeds. | Planned | Plan 471 (local plan) |
 | FUT-CFG-04 | Add a settings form and a read-only list for viewing sync, including the user map. The section must become editable at run time. | Planned | Plan 472 (local plan) |
-| FUT-CFG-05 | Enforce the Content Security Policy by default. | Planned | Plan 479 (local plan) |
-| FUT-CFG-06 | Trust only the local host as a proxy by default. Set the wider range in the Docker example. | Candidate | Plan 480 (local plan) |
 | FUT-CFG-07 | Apply the address rules of webhooks to integration tests. Permit LAN addresses for the known self-hosted services. | Candidate | Plan 495 (local plan) |
 | FUT-CFG-08 | Add a switch for open registration to the settings page. | Candidate | Plan 515 (local plan) |
 | FUT-CFG-09 | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | Plan 516 (local plan) |

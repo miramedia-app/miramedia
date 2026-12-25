@@ -119,6 +119,7 @@ The reverse proxy is optional. The compose file publishes the app directly on po
 | REQ-SEC-009 | While requests are enabled, a regular user gets 403 from the direct add routes. | `require_can_add_media` in `miramedia/auth/users.py` |
 | REQ-SEC-010 | The Bazarr shim must compare its key in constant time and must answer 401 when no shim key is configured. | `miramedia/subtitles/arr_shim/auth.py` |
 | REQ-SEC-011 | The metrics endpoint `/api/v1/metrics` must need a superuser unless `[misc] metrics_public` is true. | `miramedia/main.py` |
+| REQ-SEC-130 | The API schema at `/openapi.json` must need a login. | `openapi_schema` in `miramedia/main.py` |
 | REQ-SEC-126 | The library routes for ordinary users must return only the names of the libraries. The import list must need a superuser, because its rows contain folder paths of the server. | `miramedia/shows/router.py`, `miramedia/movies/router.py`, `miramedia/imports/router.py` |
 
 FastAPI does not add an access dependency by itself.
@@ -141,7 +142,7 @@ These routes accept a request without a credential.
 | OpenID Connect authorize and callback | They create a session | `miramedia/auth/oauth_router.py` |
 | `POST /api/v1/analytics/vitals` | Browser performance reports, hidden from the schema | `miramedia/observability/router.py` |
 | `GET /api/v1/analytics/budgets` | Fixed performance limits, hidden from the schema | `miramedia/observability/router.py` |
-| `/openapi.json` | API schema | `miramedia/main.py` |
+| `/api/v1/analytics/csp` | Reports of blocked browser resources | `miramedia/observability/router.py` |
 | Static app files | The app shell and the documentation pages | `miramedia/main.py` |
 
 ### Ownership checks
@@ -356,20 +357,25 @@ The CSP has these directives.
 | Directive | Allowed sources |
 |---|---|
 | `default-src` | `'self'` |
-| `script-src` | `'self'` and the sources that the static export needs |
+| `script-src` | `'self'`, and the SHA-256 hash of each inline script of the page |
 | `style-src` | `'self'`, `'unsafe-inline'` |
-| `img-src` | `'self'`, `data:`, `blob:` |
+| `img-src` | `'self'`, `data:`, `blob:`, `https:` (posters in search results) |
 | `media-src` | `'self'`, `blob:` |
+| `worker-src` | `'self'`, `blob:` |
+| `form-action` | `'self'` |
 | `connect-src` | `'self'` |
 | `frame-ancestors` | `'none'` |
 | `object-src` | `'none'` |
 | `base-uri` | `'self'` |
+| `report-uri` | `/api/v1/analytics/csp` |
 
 | ID | Requirement | Source |
 |---|---|---|
 | REQ-SEC-081 | Every HTTP response that passes through the middleware, and the 500 answer to an unhandled error, must have the first five headers in the table above. | `miramedia/core/security_headers.py`, `unhandled_error_handler` in `miramedia/main.py` |
 | REQ-SEC-082 | The app must send HSTS only when session cookies use the secure flag. | `miramedia/core/security_headers.py` |
-| REQ-SEC-083 | The app must send the CSP when `[misc] csp_enabled` is true, and must send it in enforcement mode when `[misc] csp_enforce` is also true. | `miramedia/core/security_headers.py`, `miramedia/config.py` |
+| REQ-SEC-083 | The app must send the CSP when `[misc] csp_enabled` is true, and must send it in enforcement mode when `[misc] csp_enforce` is also true. Both are true by default. | `miramedia/core/security_headers.py`, `miramedia/config.py` |
+| REQ-SEC-128 | The policy of a page must have the hash of each inline script of that page, and must not permit other inline scripts. A 304 answer must have no policy, because it would replace the stored one. | `page_headers` in `miramedia/core/security_headers.py`, `miramedia/main.py` |
+| REQ-SEC-129 | The report route must accept at most 16 KiB, must log only the directive and the origin, and must log each pair one time a day, with a maximum of 100 pairs. | `miramedia/observability/router.py` |
 
 ### Cookies and cross-site requests
 
@@ -429,7 +435,7 @@ The limiter stores its counts in process memory.
 
 | ID | Requirement | Source |
 |---|---|---|
-| REQ-SEC-093 | The app must read a forwarded client address only from a peer in `[misc] trusted_proxy_hosts`. In the container, the web server must run with `--no-proxy-headers`, so that `FORWARDED_ALLOW_IPS` has no effect. | `miramedia/main.py`, `miramedia/config.py`, `scripts/startup.sh` |
+| REQ-SEC-093 | The app must read a forwarded client address only from a peer in `[misc] trusted_proxy_hosts`. The default list has only the local host. The example file adds the private networks for containers. In the container, the web server must run with `--no-proxy-headers`, so that `FORWARDED_ALLOW_IPS` has no effect. | `miramedia/main.py`, `miramedia/config.py`, `scripts/startup.sh` |
 
 The default trusted list is `127.0.0.1`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`.
 The value `*` trusts every peer. An operator must use it only when the app port is not reachable by clients.
@@ -463,6 +469,7 @@ An operator must protect a database backup and a copy of `config.toml` as secret
 | REQ-SEC-123 | An HLS segment, a playlist of a running encode, and a subtitle answer must carry `no-store`. | `miramedia/streams/router.py` |
 | REQ-SEC-100 | Before the app stores or logs the download URL of a feed item, it must reduce the URL to the scheme, the host, and a fingerprint. A GUID that is a URL must become a fingerprint. | `miramedia/feeds/redact.py`, `miramedia/feeds/service.py` |
 | REQ-SEC-101 | The torrent fetch code must log only the scheme, the host, the port, and the type of an error. An error that it raises must not contain the URL. | `_redact_torrent_url` in `miramedia/torrents/fetch.py` |
+| REQ-SEC-131 | Each log output must apply one redaction rule to the finished entry, including the traceback. It must remove the user information, the query, and long keys of a URL, magnet links, values of credential names, bearer tokens, and email addresses. | `redact_log_text` in `miramedia/logging.py` |
 | REQ-SEC-102 | Viewing sync must remove the configured API key and the credentials that it finds in an error text or a traceback before it stores or logs the text. | `miramedia/viewing_sync/redact.py`, `miramedia/viewing_sync/jellyfin/client.py`, `miramedia/viewing_sync/service.py`, `miramedia/scheduler_tasks/` |
 
 REQ-SYS-116 in [system](domains/system.md) gives the rule for URLs in the log lines of the HTTP clients and the web server.
@@ -577,12 +584,7 @@ No entry.
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-SEC-01 | Give each notification an audience and a state for each user. See FUT-NOTIF-02 in [notifications and events](domains/notifications-and-events.md#future-direction). | Candidate | Design 311 (local plan) |
-| FUT-SEC-02 | Make CSP enforcement the default. | Planned | Plan 479 (local plan) |
-| FUT-SEC-03 | Use script hashes that match the static export in the CSP, and add an endpoint for violation reports. | Candidate | Plan 287 follow-up (local plan) |
-| FUT-SEC-04 | Trust forwarded headers only from the local host by default, and set the wider range in the Docker example. | Candidate | Plan 480 (local plan) |
 | FUT-SEC-05 | Apply address rules to the Settings test buttons, and allow LAN addresses for known self-hosted services. | Candidate | Plan 495 (local plan) |
-| FUT-SEC-06 | Identify users in logs by user ID. | Planned | Plan 476 (local plan) |
-| FUT-SEC-07 | Need a login for the live API schema, and keep a public copy on the documentation site. | Candidate | Plan 481 (local plan) |
 | FUT-SEC-09 | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | Plans 470 and 516, Design 388 (local plans) |
 | FUT-SEC-10 | Improve the session cache. | Candidate | Plan 697 follow-up (local plan) |
 | FUT-SEC-11 | Add a registration switch to the Settings page. | Candidate | Plan 515 (local plan) |
@@ -594,7 +596,6 @@ No entry.
 | FUT-SEC-17 | Let other clients use the Bazarr shim with a scoped token. | Candidate | Plan 568 (local plan) |
 | FUT-SEC-18 | Define a tag policy for the images in the compose files. | Candidate | Plan 384 (local plan) |
 | FUT-SEC-19 | Use one rule for connection targets and stored credentials in all integrations. | Proposal | This spec |
-| FUT-SEC-21 | Use one redaction rule for all log sources. | Proposal | This spec |
 
 [Roadmap](roadmap.md) gives the order of work across domains.
 
