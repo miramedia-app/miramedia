@@ -296,8 +296,9 @@ Files get mode 0644, folders get mode 0755, and the container gets mode 0750.
 | REQ-IMP-030 | Publication must use one atomic rename that does not replace an existing entry. Linux uses `renameat2` and macOS uses `renameatx_np`. |
 | REQ-IMP-031 | On a platform without that rename or without descriptor-relative file calls, extraction must fail. It must not use a weaker method. |
 | REQ-IMP-151 | The cleanup after a failed extraction must remove its empty `.mm-quarantine-<hex>` folder. |
-| REQ-IMP-032 | A repeated extraction of the same content must use the existing complete container. |
-| REQ-IMP-033 | Discovery must ignore a container without a valid completion marker and must log a warning. When a complete container is at the top level of the source folder, discovery does not examine the other containers there and logs no warning. |
+| REQ-IMP-032 | A repeated extraction of the same content must use the existing complete container. An import must not extract the archives of a folder that has a complete container. |
+| REQ-IMP-033 | Discovery must ignore a container without a valid completion marker and must log a warning. |
+| REQ-IMP-153 | Discovery must return the loose files and the files of each complete container. It must return a file with the same name and size one time, as the loose file. |
 | REQ-IMP-034 | Discovery must ignore staging, build, and quarantine folders. |
 | REQ-IMP-035 | When a complete container is at the top level of the source folder, discovery must return only files from container payloads. |
 
@@ -837,7 +838,7 @@ The shared rules are in [security](../security.md).
 | Disk cache and watcher | `tests/test_disk_scan_helpers.py`, `tests/test_library_watcher.py` |
 | Web | `web/src/hooks/use-imports-queue.test.ts`, `web/src/hooks/use-imports-queue.test.tsx`, `web/src/hooks/use-imports-search.test.tsx`, `web/e2e/imports-recovery.spec.ts` |
 
-The topic of each file comes from its name and test names. This spec does not claim that every requirement has a test. I found no test name for these cases: a release with a video next to an archive of subtitles, and a restart during a manual scan import.
+The topic of each file comes from its name and test names. This spec does not claim that every requirement has a test. I found no test name for this case: a restart during a manual scan import.
 
 ## Known gaps
 
@@ -866,7 +867,6 @@ The topic of each file comes from its name and test names. This spec does not cl
 - `miramedia/imports/repository.py`: a job that runs again after a crash finds its own start time and stops as a duplicate. The row shows "Importing" for up to 6 hours.
 - A process that stops during an automatic import leaves the scan row `queued` until the reclaim after 6 hours.
 - `miramedia/imports/queue/sync.py`: a rebuild collects its items before it takes the advisory lock. An old result can replace a newer row and bring back a finished item. `miramedia/imports/queue/refresh.py` has the same order.
-- `miramedia/imports/archive_publication.py`: `list_importable_files` ignores loose files when one complete container exists. A test pins this rule. A release with a loose video and an archive of subtitles loses its video.
 - `miramedia/movies/service.py`: the movie import runs file discovery on the event loop. The show import uses a thread. The early exits of both imports, for example when no video exists, skip the history row.
 - `miramedia/torrents/service.py`: `reset_import_status` also resets imported file rows. It keeps `attempt_count`, so the next automatic delay stays long.
 - `miramedia/torrents/integrity.py`: the audit has a shorter list of video extensions than the import. It never checks `.flv`, `.mpg`, `.mpeg`, `.m2ts`, `.vob`, and `.iso` files.
@@ -900,7 +900,6 @@ The topic of each file comes from its name and test names. This spec does not cl
 | FUT-IMP-06 | Move the rules of the resolve route into the service and use domain errors. | Candidate | Plan 552 (local plan) |
 | FUT-IMP-07 | Start an import when a download client reports a finished download. An earlier review dropped this idea and chose faster polling. | Candidate | Import system notes (local plan) |
 | FUT-IMP-08 | Compare a Sonarr or Radarr library with MiraMedia offline and show a report. The tool must only compare. It must not write to a library. It needs a fixed JSON export format and real sample exports. The current decision is not to build it. | Candidate | Design 579 (local plan) |
-| FUT-IMP-10 | Keep loose files when a release also has an extracted archive, or limit the container rule to archives that contain a video. | Proposal | Defect in this spec |
 
 The server-side import search of design 662 is complete. REQ-IMP-122 to REQ-IMP-126 describe it.
 

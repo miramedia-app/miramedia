@@ -240,8 +240,7 @@ def test_move_media_library_link_failure_keeps_source_intact(
         result = run_async(move_fn(media, "Secondary"))
 
     dest_path = _secondary_library_path(config) / source_root.name
-    # Pins today's behavior: partial copy is left stranded under the destination
-    # (no rollback) pending a product decision on rollback vs resumable retry.
+    # The linked files stay, so a second move continues with them.
     dest_snapshot = {
         "Season 01/episode1.mkv": source_snapshot["Season 01/episode1.mkv"],
     }
@@ -250,6 +249,36 @@ def test_move_media_library_link_failure_keeps_source_intact(
     assert result.errors
     assert _file_tree(source_root) == source_snapshot
     assert _file_tree(dest_path) == dest_snapshot
+    set_library.assert_not_awaited()
+
+    monkeypatch.setattr("miramedia.media_service.import_file", real_import_file)
+    # Links need no space, so a full disk does not stop the second move.
+    monkeypatch.setattr(
+        "miramedia.imports.files.shutil.disk_usage", lambda _p: SimpleNamespace(free=0)
+    )
+    with patch.object(svc, "_set_media_library", set_library):
+        second = run_async(move_fn(media, "Secondary"))
+
+    assert second.library_changed is True
+    assert second.errors == []
+    assert _file_tree(dest_path) == source_snapshot
+    assert not source_root.exists()
+
+
+def test_move_media_library_never_replaces_another_file(move_env) -> None:
+    _kind, svc, media, config, move_fn, _unknown = move_env
+    source_root = _build_media_tree(svc, media, {"a.mkv": "source", "b.mkv": "b"})
+    dest = _secondary_library_path(config) / source_root.name
+    dest.mkdir(parents=True)
+    (dest / "a.mkv").write_text("a file of another title")
+
+    with patch.object(svc, "_set_media_library", AsyncMock()) as set_library:
+        result = run_async(move_fn(media, "Secondary"))
+
+    assert result.library_changed is False
+    assert [error.split(":")[0] for error in result.errors] == ["a.mkv"]
+    assert (dest / "a.mkv").read_text() == "a file of another title"
+    assert (source_root / "a.mkv").read_text() == "source"
     set_library.assert_not_awaited()
 
 

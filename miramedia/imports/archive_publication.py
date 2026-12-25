@@ -183,31 +183,36 @@ def is_complete_archive_container(container: Path) -> bool:
 
 
 def list_importable_files(root: Path) -> list[Path]:
-    """List importable files under ``root``, honoring archive container policy."""
+    """List the loose files and the files of each complete archive container.
+
+    A file that is loose and also in an archive is listed once.
+    """
     try:
         resolved_root = root.resolve(strict=True)
     except OSError as exc:
         log.warning("Failed to list import directory %s: %s", root, exc)
         return []
-    try:
-        entries = list(root.iterdir())
-    except OSError as exc:
-        log.warning("Failed to list import directory %s: %s", root, exc)
-        return []
-    complete_containers = [
-        entry
-        for entry in entries
-        if is_complete_archive_container(entry)
-        and _safe_import_descendant(entry, resolved_root)
-    ]
-    if complete_containers:
-        results: list[Path] = []
-        for container in sorted(complete_containers, key=lambda entry: entry.name):
-            _collect_container_payload(container, results, resolved_root=resolved_root)
-        return results
     results: list[Path] = []
     _collect_importable_files(root, results, resolved_root=resolved_root)
-    return results
+    loose = {_name_and_size(path) for path in results if not _is_extracted(path, root)}
+    return [
+        path
+        for path in results
+        if not _is_extracted(path, root) or _name_and_size(path) not in loose
+    ]
+
+
+def _is_extracted(path: Path, root: Path) -> bool:
+    return any(
+        looks_like_archive_container_name(part) for part in path.relative_to(root).parts
+    )
+
+
+def _name_and_size(path: Path) -> tuple[str, int | None]:
+    try:
+        return path.name, path.stat().st_size
+    except OSError:
+        return path.name, None
 
 
 def _import_entry_within_root(entry: Path, resolved_root: Path) -> bool:

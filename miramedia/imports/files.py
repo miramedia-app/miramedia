@@ -23,7 +23,10 @@ from miramedia.imports.archive_extraction import (
     classify_archive,
     extract_archive_to_directory,
 )
-from miramedia.imports.archive_publication import list_importable_files
+from miramedia.imports.archive_publication import (
+    is_complete_archive_container,
+    list_importable_files,
+)
 from miramedia.torrents.inspection import MIN_MEANINGFUL_VIDEO_BYTES
 from miramedia.torrents.parsing import (
     SubtitleInfo,
@@ -486,6 +489,18 @@ def _is_sample_or_extra_for_import(file: Path, directory: Path) -> bool:
         return True
 
 
+def _archives_to_extract(files: list[Path]) -> list[Path]:
+    """Drop the files of a folder that an earlier import extracted already.
+
+    The archives stay next to their containers, and each import sweep lists them.
+    """
+    extracted = {
+        folder: any(is_complete_archive_container(entry) for entry in folder.iterdir())
+        for folder in {file.parent for file in files}
+    }
+    return [file for file in files if not extracted[file.parent]]
+
+
 def get_files_for_import(
     directory: Path,
 ) -> tuple[list[Path], list[Path], list[Path]]:
@@ -501,7 +516,7 @@ def get_files_for_import(
 
     all_files: list[Path] = list_importable_files(search_directory)
     log.debug("Found %d files in the directory", len(all_files))
-    extract_archives(all_files)
+    extract_archives(_archives_to_extract(all_files))
     all_files = list_importable_files(search_directory)
 
     video_files: list[Path] = []

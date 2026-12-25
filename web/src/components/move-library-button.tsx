@@ -53,6 +53,10 @@ export function MoveLibraryButton({
             : await moveMovieLibrary(mediaId, query);
         if (data.skipped) {
           toast.info(`Skipped: ${data.reason}`);
+        } else if (!data.library_changed) {
+          toast.error(`Move not complete: ${data.errors[0]}`, {
+            description: "The old folder keeps all files. Correct the problem and move again.",
+          });
         } else {
           toast.success(
             `Moved ${data.moved} file(s)` +
