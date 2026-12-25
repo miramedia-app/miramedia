@@ -441,7 +441,7 @@ The jobs are `types-drift` and `openapi-sync` in `.github/workflows/ci.yml`. `ma
 
 ### API reference page
 
-`/docs/api-reference` shows the schema with Scalar. The page is `web/src/app/(docs)/docs/api-reference/page.tsx`. A self-hosted install reads `/openapi.json` from its own backend, after a login. The public docs site sets `NEXT_PUBLIC_OPENAPI_URL` and reads the committed file. The bundle is part of the static export and uses no CDN.
+`/docs/api-reference` shows the schema with Scalar on one interactive page. There are no separate pages for each endpoint (owner decision, 2026-12-25). The page is `web/src/app/(docs)/docs/api-reference/page.tsx`. A self-hosted install reads `/openapi.json` from its own backend, after a login. The public docs site sets `NEXT_PUBLIC_OPENAPI_URL` and reads the committed file. The bundle is part of the static export and uses no CDN.
 
 ## Versioning and compatibility
 
