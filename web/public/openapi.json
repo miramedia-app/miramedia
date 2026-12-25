@@ -10714,6 +10714,220 @@
         }
       }
     },
+    "/api/v1/users/me/calendar-feed-tokens": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "List My Calendar Links",
+        "operationId": "list_my_calendar_links_api_v1_users_me_calendar_feed_tokens_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalendarLinkRead"
+                  },
+                  "type": "array",
+                  "title": "Response List My Calendar Links Api V1 Users Me Calendar Feed Tokens Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Create My Calendar Link",
+        "operationId": "create_my_calendar_link_api_v1_users_me_calendar_feed_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarLinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarLinkCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/calendar-feed-tokens/{link_id}/rotate": {
+      "post": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Rotate My Calendar Link",
+        "operationId": "rotate_my_calendar_link_api_v1_users_me_calendar_feed_tokens__link_id__rotate_post",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarLinkCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/me/calendar-feed-tokens/{link_id}": {
+      "delete": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Delete My Calendar Link",
+        "operationId": "delete_my_calendar_link_api_v1_users_me_calendar_feed_tokens__link_id__delete",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/calendar/feed/{token}.ics": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Get Calendar Feed",
+        "description": "The upcoming list as an iCalendar file. The secret in the path opens it.",
+        "operationId": "get_calendar_feed_api_v1_calendar_feed__token__ics_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/streams/movies/{movie_id}/probe": {
       "get": {
         "tags": [
@@ -15269,6 +15483,151 @@
           "updated"
         ],
         "title": "BulkUserUpdateResult"
+      },
+      "CalendarLinkCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CalendarLinkCreate"
+      },
+      "CalendarLinkCreated": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "preview": {
+            "type": "string",
+            "title": "Preview"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "feed_path": {
+            "type": "string",
+            "title": "Feed Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "preview",
+          "created_at",
+          "last_used_at",
+          "expires_at",
+          "feed_path"
+        ],
+        "title": "CalendarLinkCreated",
+        "description": "The only answer with the secret: the path of the feed."
+      },
+      "CalendarLinkRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "preview": {
+            "type": "string",
+            "title": "Preview"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "preview",
+          "created_at",
+          "last_used_at",
+          "expires_at"
+        ],
+        "title": "CalendarLinkRead"
       },
       "CinemetaSettingsSchema": {
         "properties": {

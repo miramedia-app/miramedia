@@ -127,6 +127,7 @@ export function UpcomingControls({
   onSearchChange,
   filters,
   onFiltersChange,
+  action,
 }: {
   window: UpcomingWindow;
   onWindowChange: (next: UpcomingWindow) => void;
@@ -136,6 +137,7 @@ export function UpcomingControls({
   onSearchChange: (next: string) => void;
   filters: ActiveFilter[];
   onFiltersChange: (next: ActiveFilter[]) => void;
+  action?: React.ReactNode;
 }) {
   const [open, setOpen] = React.useState(false);
   // Draft range so a half-finished selection (from picked, to not yet) never
@@ -246,6 +248,7 @@ export function UpcomingControls({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {action}
     </div>
   );
 }

@@ -227,6 +227,9 @@ class _Store:
         with self.engine.begin() as connection:
             # The mapped table has a JSONB column, which SQLite cannot create.
             connection.execute(text("CREATE TABLE user_api_tokens (user_id CHAR(32))"))
+            connection.execute(
+                text("CREATE TABLE calendar_feed_tokens (user_id CHAR(32))")
+            )
         self.sessions: list[Session] = []
         self.user_id = uuid.uuid4()
         session = self._session()
@@ -239,10 +242,11 @@ class _Store:
         )
         session.commit()
         with self.engine.begin() as connection:
-            connection.execute(
-                text("INSERT INTO user_api_tokens VALUES (:user_id)"),
-                {"user_id": self.user_id.hex},
-            )
+            for table in ("user_api_tokens", "calendar_feed_tokens"):
+                connection.execute(
+                    text(f"INSERT INTO {table} VALUES (:user_id)"),  # noqa: S608
+                    {"user_id": self.user_id.hex},
+                )
 
     def _session(self) -> Session:
         session = Session(self.engine, expire_on_commit=False, autoflush=False)
@@ -259,7 +263,12 @@ class _Store:
 
     def api_token_count(self) -> int:
         with self.engine.connect() as connection:
-            return connection.scalar(text("SELECT count(*) FROM user_api_tokens"))
+            return connection.scalar(
+                text(
+                    "SELECT (SELECT count(*) FROM user_api_tokens)"
+                    " + (SELECT count(*) FROM calendar_feed_tokens)"
+                )
+            )
 
     def reset_token(self) -> str:
         """Request a reset and return the token that the user would get by email."""

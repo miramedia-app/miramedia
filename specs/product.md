@@ -75,7 +75,7 @@ Default state values:
 | Capability | What the user gets | Native implementation | Optional external integration | Default state | Owner spec |
 |---|---|---|---|---|---|
 | Library | Shows, seasons, episodes, and movies with file status | Tables and pages in MiraMedia | None | On | [library](domains/library.md) |
-| Upcoming | A calendar of releases for library titles | `miramedia/upcoming/` | None | On | [library](domains/library.md), page in [watchlists](domains/watchlists.md) |
+| Upcoming | A calendar of releases for library titles, also as a private link for calendar apps | `miramedia/upcoming/` | None | On | [library](domains/library.md), page in [watchlists](domains/watchlists.md) |
 | Metadata and discovery | Search, trending titles, descriptions, posters | TVmaze and Cinemeta, no key necessary | TMDB, TVDB | On | [metadata](domains/metadata.md) |
 | Release search and scoring | One search across all sites, ranked by score | 16 preloaded sites with mirror failover | Prowlarr, Jackett, custom Torznab sites | On | [indexers](domains/indexers.md) |
 | Search explanation (Diagnose) | The reason why each release was kept or dropped | `miramedia/indexers/explanation.py` | None | On, on demand | [indexers](domains/indexers.md) |

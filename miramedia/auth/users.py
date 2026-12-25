@@ -477,7 +477,7 @@ class UserManager:
         # when the address changes. Only a privileged update may set it.
 
     async def _revoke_api_tokens(self, user: User, *, reason: str) -> None:
-        """Delete all personal API tokens after a password change or reset.
+        """Delete the API tokens and calendar links after a password change or reset.
 
         ``credentials_changed_at``, written with the password, already ends every
         session, including the user's own: the user must log in again.
@@ -485,14 +485,18 @@ class UserManager:
         from sqlalchemy import delete as sa_delete
 
         from miramedia.auth.api_tokens import UserApiToken
+        from miramedia.auth.calendar_tokens import CalendarFeedToken
 
         session = self.user_db.session
-        await session.execute(
-            sa_delete(UserApiToken).where(UserApiToken.user_id == user.id)
-        )
+        for model in (UserApiToken, CalendarFeedToken):
+            await session.execute(sa_delete(model).where(model.user_id == user.id))
         await session.commit()
         invalidate_auth_cache(user.id)
-        log.info("User %s %s; sessions and API tokens revoked.", user.id, reason)
+        log.info(
+            "User %s %s; sessions, API tokens and calendar links revoked.",
+            user.id,
+            reason,
+        )
 
     async def on_after_register(
         self, user: User, *, self_service: bool = False

@@ -7,6 +7,7 @@ import { CalendarDays, TriangleAlert } from "lucide-react";
 import { DataListEmpty } from "@/components/data-list";
 import { MediaPicture } from "@/components/media-picture";
 import { Button } from "@/components/ui/button";
+import { CalendarLinks } from "@/components/watchlists/calendar-links";
 import {
   UpcomingControls,
   resolveUpcomingWindow,
@@ -89,6 +90,7 @@ export default function UpcomingPage() {
           onSearchChange={setSearch}
           filters={filters}
           onFiltersChange={setFilters}
+          action={<CalendarLinks />}
         />
       ) : null}
 

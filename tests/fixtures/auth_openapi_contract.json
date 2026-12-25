@@ -1068,6 +1068,184 @@
         ]
       }
     },
+    "/api/v1/users/me/calendar-feed-tokens": {
+      "get": {
+        "operationId": "list_my_calendar_links_api_v1_users_me_calendar_feed_tokens_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalendarLinkRead"
+                  },
+                  "title": "Response List My Calendar Links Api V1 Users Me Calendar Feed Tokens Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "summary": "List My Calendar Links",
+        "tags": [
+          "calendar"
+        ]
+      },
+      "post": {
+        "operationId": "create_my_calendar_link_api_v1_users_me_calendar_feed_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarLinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarLinkCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create My Calendar Link",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/v1/users/me/calendar-feed-tokens/{link_id}": {
+      "delete": {
+        "operationId": "delete_my_calendar_link_api_v1_users_me_calendar_feed_tokens__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete My Calendar Link",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/v1/users/me/calendar-feed-tokens/{link_id}/rotate": {
+      "post": {
+        "operationId": "rotate_my_calendar_link_api_v1_users_me_calendar_feed_tokens__link_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarLinkCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Rotate My Calendar Link",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
     "/api/v1/users/me/tokens": {
       "get": {
         "operationId": "list_my_tokens_api_v1_users_me_tokens_get",
@@ -1914,6 +2092,151 @@
         "updated"
       ],
       "title": "BulkUserUpdateResult",
+      "type": "object"
+    },
+    "CalendarLinkCreate": {
+      "properties": {
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "CalendarLinkCreate",
+      "type": "object"
+    },
+    "CalendarLinkCreated": {
+      "description": "The only answer with the secret: the path of the feed.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "feed_path": {
+          "title": "Feed Path",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "last_used_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Used At"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "preview": {
+          "title": "Preview",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "preview",
+        "created_at",
+        "last_used_at",
+        "expires_at",
+        "feed_path"
+      ],
+      "title": "CalendarLinkCreated",
+      "type": "object"
+    },
+    "CalendarLinkRead": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "last_used_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Used At"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "preview": {
+          "title": "Preview",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "preview",
+        "created_at",
+        "last_used_at",
+        "expires_at"
+      ],
+      "title": "CalendarLinkRead",
       "type": "object"
     },
     "CreateUserRequest": {

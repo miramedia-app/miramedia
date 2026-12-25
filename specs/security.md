@@ -466,11 +466,11 @@ An operator must protect a database backup and a copy of `config.toml` as secret
 | REQ-SEC-096 | A settings write that contains the mask must keep the stored credential. In a list, the app restores the credential by index and drops it when the stored overrides have none at that index. | `strip_masked_values` in `miramedia/settings/validation.py` |
 | REQ-SEC-097 | A connection test must refuse a masked credential when a field in `CONNECTION_IDENTITY_FIELDS` changes, or when the request turns off a transport check that the stored settings do not turn off. | `masked_credential_with_changed_target` in `miramedia/settings/validation.py`, `miramedia/settings/router.py` |
 | REQ-SEC-098 | The Settings page must show a masked credential as an empty field and must not offer to reveal it. Exception: the Cloudflare API token field and the Firecrawl API key field show the mask itself as hidden characters. See gap 4 in "Known gaps". | `resolveSecretInputState` in `web/src/lib/secret-mask.ts`, `web/src/components/ui/secret-input.tsx`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx` |
-| REQ-SEC-099 | An API token must appear in clear text only in the response that creates it. | `miramedia/auth/api_tokens.py`, `miramedia/auth/router.py` |
+| REQ-SEC-099 | An API token or the secret of a calendar link must appear in clear text only in the response that creates it. | `miramedia/auth/api_tokens.py`, `miramedia/auth/calendar_tokens.py`, `miramedia/auth/router.py`, `miramedia/upcoming/router.py` |
 | REQ-SEC-123 | An HLS segment, a playlist of a running encode, and a subtitle answer must carry `no-store`. | `miramedia/streams/router.py` |
 | REQ-SEC-100 | Before the app stores or logs the download URL of a feed item, it must reduce the URL to the scheme, the host, and a fingerprint. A GUID that is a URL must become a fingerprint. | `miramedia/feeds/redact.py`, `miramedia/feeds/service.py` |
 | REQ-SEC-101 | The torrent fetch code must log only the scheme, the host, the port, and the type of an error. An error that it raises must not contain the URL. | `_redact_torrent_url` in `miramedia/torrents/fetch.py` |
-| REQ-SEC-131 | Each log output must apply one redaction rule to the finished entry, including the traceback. It must remove the user information, the query, and long keys of a URL, magnet links, values of credential names, bearer tokens, and email addresses. | `redact_log_text` in `miramedia/logging.py` |
+| REQ-SEC-131 | Each log output must apply one redaction rule to the finished entry, including the traceback. It must remove the user information, the query, and long keys of a URL, magnet links, values of credential names, bearer tokens, the secrets of calendar links in each path, and email addresses. | `redact_log_text` in `miramedia/logging.py` |
 | REQ-SEC-102 | Viewing sync must remove the configured API key and the credentials that it finds in an error text or a traceback before it stores or logs the text. | `miramedia/viewing_sync/redact.py`, `miramedia/viewing_sync/jellyfin/client.py`, `miramedia/viewing_sync/service.py`, `miramedia/scheduler_tasks/` |
 
 REQ-SYS-116 in [system](domains/system.md) gives the rule for URLs in the log lines of the HTTP clients and the web server.
@@ -587,7 +587,6 @@ No entry.
 | FUT-SEC-10 | Improve the session cache. | Candidate | Plan 697 follow-up (local plan) |
 | FUT-SEC-12 | Add an optional access limit for libraries and streams for each user. | Candidate | Plan 513 (local plan) |
 | FUT-SEC-13 | Add a second login factor and a list of active sessions. | Candidate | Feature backlog (local plan) |
-| FUT-SEC-15 | Add private calendar subscriptions with a separate token for each user. | Candidate | Plans 320 and 365 (local plans) |
 | FUT-SEC-18 | Define a tag policy for the images in the compose files. | Candidate | Plan 384 (local plan) |
 
 [Roadmap](roadmap.md) gives the order of work across domains.

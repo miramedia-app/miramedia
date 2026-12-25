@@ -23,6 +23,7 @@ if config.config_file_name is not None:
 # target_metadata = mymodel.Base.metadata
 
 from miramedia.auth.api_tokens import UserApiToken  # noqa: E402, F401
+from miramedia.auth.calendar_tokens import CalendarFeedToken  # noqa: E402, F401
 from miramedia.auth.db import OAuthAccount, RevokedSession, User  # noqa: E402, F401
 from miramedia.auth.startup_migrations import AuthStartupMigration  # noqa: E402, F401
 from miramedia.database import Base  # noqa: E402

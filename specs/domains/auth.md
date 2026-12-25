@@ -216,7 +216,7 @@ The session check then compares the `iat` claim of a session token with `credent
 | ID | Requirement |
 |---|---|
 | REQ-AUTH-040 | A password change or reset must store the new password hash and `credentials_changed_at` in one statement. The session check must refuse a session token when its `iat` is before the second of `credentials_changed_at` in the user record that it reads. |
-| REQ-AUTH-041 | A password change or reset must delete all API tokens of the user. An update with `password` set to null must not revoke sessions or API tokens. |
+| REQ-AUTH-041 | A password change or reset must delete all API tokens and calendar links of the user. An update with `password` set to null must not revoke sessions, API tokens, or calendar links. |
 | REQ-AUTH-042 | When the user record has a value in `credentials_changed_at`, the session check must refuse a session token without `iat`. |
 
 ### First administrator and `admin_emails`

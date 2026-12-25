@@ -207,7 +207,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | [Watchlists](domains/watchlists.md) | `watchlist`, `watchlist_item` |
 | [Viewing sync](domains/viewing-sync.md) | `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine` |
 | [Subtitles](domains/subtitles.md) | `arr_id_map` |
-| [Auth](domains/auth.md) | `user`, `oauth_account`, `revoked_session`, `user_api_tokens`, `auth_startup_migration` |
+| [Auth](domains/auth.md) | `user`, `oauth_account`, `revoked_session`, `user_api_tokens`, `calendar_feed_tokens`, `auth_startup_migration` |
 | [Requests](domains/requests.md) | `media_request`, `seerr_request_action` |
 | [Encode](domains/encode.md) | `encode_job`, `encode_queue_state`, `encode_preview_run`, `encode_preview_item` |
 | [Prune](domains/prune.md) | `prune_run` |
@@ -961,6 +961,7 @@ A stable integer ID for a MiraMedia UUID. The Sonarr and Radarr compatible API n
 erDiagram
     user ||--o{ oauth_account : "CASCADE"
     user ||--o{ user_api_tokens : "CASCADE"
+    user ||--o{ calendar_feed_tokens : "CASCADE"
     user |o--o{ media_request : "requested_by SET NULL"
     user |o--o{ media_request : "decided_by SET NULL"
     movie |o--o{ media_request : "SET NULL"
@@ -1046,6 +1047,19 @@ A personal API token.
 | `expires_at` | timestamptz, null | Expiry. NULL means "no expiry". |
 
 A password change deletes all tokens of the user.
+
+### `calendar_feed_tokens`
+
+A private calendar link. Its secret opens only the calendar feed.
+
+- Model: `CalendarFeedToken` in `miramedia/auth/calendar_tokens.py`.
+- Primary key: `id`.
+- Foreign keys: `user_id` to `user.id`, CASCADE.
+- Unique: `token_hash`.
+- Indexes: `user_id`.
+- Columns: the same as `user_api_tokens`, but without `scopes`.
+
+A password change deletes all calendar links of the user.
 
 ### `auth_startup_migration`
 
@@ -1407,6 +1421,7 @@ The application keeps these derived values correct. The database does not check 
 |---|---|---|
 | `oauth_account` | `user_id` | Deleted |
 | `user_api_tokens` | `user_id` | Deleted |
+| `calendar_feed_tokens` | `user_id` | Deleted |
 | `playback_progress` | `user_id` | Deleted |
 | `media_watch_state` | `user_id` | Deleted |
 | `watchlist` and its `watchlist_item` rows | `user_id` | Deleted |
@@ -1552,7 +1567,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 48 | `7a2f0c91be64` | Indexes that match the queries | Schema | Removes the repeated indexes of `media_file_inventory` and `encode_preview_item`, adds `ix_movie_imdb_id`, and makes the rule on list positions deferrable. The downgrade reverses each step. |
 | 49 | `fcdb40fa3dbf` | Feed names and URLs | Schema and data | Adds `feed_source.name` and `uq_feed_item_source_url`. Deletes repeated `feed_item` rows without a GUID and an info-hash. |
 | 50 | `3d9b6f0c8e17` | Quality upgrades for shows | Schema | Adds `quality_upgrades` and `upgrade_until_quality` to `show`, and `quality_upgrade_checked_at` to `show` and `movie`. |
-| 51 | `f1d6082fb621` | Missing file check | Schema and data | Adds `missing_since` to `episode_file` and `movie_file`. Deletes the queue rows of kind `integrity`, so the queue is built again. Head. |
+| 51 | `f1d6082fb621` | Missing file check | Schema and data | Adds `missing_since` to `episode_file` and `movie_file`. Deletes the queue rows of kind `integrity`, so the queue is built again. |
+| 52 | `e8a01fdc39ba` | Private calendar links | Schema | Creates `calendar_feed_tokens`. Head. |
 
 ### Downgrade
 
@@ -1644,7 +1660,6 @@ Gaps in the tests:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-DATA-01 | Add a table `smart_collection` for private saved library filters. Each row belongs to one user and stores a versioned rule tree with `schema_version` 1 and 1 to 32 rules. All rules must match. A user has at most 50 collections. The rules are validated data, never SQL text. Open: quality rules, OR groups, and sharing. | Candidate | Design 313 (local plan) |
-| FUT-DATA-03 | Add a table `calendar_feed_tokens` for private calendar subscriptions. It stores only the hash of a secret with the prefix `mmcal_`. The user can create, rotate, and revoke a feed. | Candidate | Design 320 (local plan) |
 | FUT-DATA-04 | Add an access table that limits which users can stream or download which titles. The feature is optional and off by default. The design work did not start. Open: the unit of access, library or title, and the effect on search and lists. | Candidate | Plan 513 (local plan) |
 | FUT-DATA-05 | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. A report without secrets and a round-trip test on a disposable database support it. Media files are not included. Open: a command that wraps the steps. | Candidate | Design 321 (local plan) |
 | FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on index changes. | Candidate | Plans 334, 335, and 489 (local plans) |

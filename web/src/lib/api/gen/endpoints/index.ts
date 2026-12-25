@@ -1,4 +1,5 @@
 export * from './auth/auth';
+export * from './calendar/calendar';
 export * from './core/core';
 export * from './diagnostics/diagnostics';
 export * from './encode/encode';
