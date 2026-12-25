@@ -22,11 +22,10 @@ from miramedia.exceptions import (
     unsafe_torrent_title_error_handler,
 )
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.torrents import fetch, inspection, paths
+from miramedia.torrents import inspection, paths
 from miramedia.torrents.backends.native import NativeDownloadClient
 from miramedia.torrents.backends.qbittorrent import QbittorrentDownloadClient
 from miramedia.torrents.backends.transmission import TransmissionDownloadClient
-from miramedia.torrents.inspection import get_torrent_hash
 from miramedia.torrents.models import Quality
 from miramedia.torrents.paths import (
     _is_safe_deletion_target,
@@ -40,7 +39,6 @@ from miramedia.torrents.paths import (
 )
 from miramedia.torrents.schemas import MediaType, Torrent, TorrentStatus
 from tests.test_transmission_download import (
-    TEST_HASH,
     StatefulTransmissionRpc,
     _make_transmission_client,
 )
@@ -402,12 +400,11 @@ def test_native_download_rejects_malicious_title_without_fs_mutation(
     client = NativeDownloadClient()
 
     with patch(
-        "miramedia.torrents.backends.native.get_torrent_hash",
-        return_value=_MOCK_INFO_HASH,
-    ) as get_hash:
+        "miramedia.torrents.backends.native.load_torrent",
+    ) as load_torrent:
         with pytest.raises(UnsafeTorrentTitleError):
             client.download_torrent(_indexer("../victim"))
-    get_hash.assert_not_called()
+    load_torrent.assert_not_called()
 
     assert victim.exists()
     assert not (torrent_roots.completed / "victim").exists()
@@ -424,17 +421,9 @@ def test_transmission_download_rejects_malicious_title(
     def fake_client(*_args, **_kwargs):
         return mock_client
 
-    def fake_hash(torrent, **_kwargs):
-        _ = torrent
-        return _MOCK_INFO_HASH
-
     monkeypatch.setattr(
         "miramedia.torrents.backends.transmission.transmission_rpc.Client",
         fake_client,
-    )
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.get_torrent_hash",
-        fake_hash,
     )
     client = TransmissionDownloadClient()
 
@@ -446,18 +435,10 @@ def test_transmission_download_rejects_malicious_title(
 
 
 def test_transmission_download_safe_title_passes_contained_download_dir(
-    torrent_roots, monkeypatch
+    torrent_roots,
 ) -> None:
     rpc = StatefulTransmissionRpc(present=False)
 
-    def fake_hash(torrent, **_kwargs):
-        _ = torrent
-        return TEST_HASH
-
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.get_torrent_hash",
-        fake_hash,
-    )
     client = _make_transmission_client(rpc)
     title = "Safe.Release.1080p"
     expected_dir = (torrent_roots.completed / title).resolve()
@@ -485,17 +466,9 @@ def test_qbittorrent_download_rejects_malicious_title(
     def fake_client(*_args, **_kwargs):
         return api
 
-    def fake_hash(torrent, **_kwargs):
-        _ = torrent
-        return _MOCK_INFO_HASH
-
     monkeypatch.setattr(
         "miramedia.torrents.backends.qbittorrent.qbittorrentapi.Client",
         fake_client,
-    )
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.qbittorrent.get_torrent_hash",
-        fake_hash,
     )
     client = QbittorrentDownloadClient()
 
@@ -517,17 +490,9 @@ def test_qbittorrent_download_safe_title_passes_leaf_save_path(
     def fake_client(*_args, **_kwargs):
         return api
 
-    def fake_hash(torrent, **_kwargs):
-        _ = torrent
-        return _MOCK_INFO_HASH
-
     monkeypatch.setattr(
         "miramedia.torrents.backends.qbittorrent.qbittorrentapi.Client",
         fake_client,
-    )
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.qbittorrent.get_torrent_hash",
-        fake_hash,
     )
     client = QbittorrentDownloadClient()
     title = "Safe.Release.1080p"
@@ -538,63 +503,9 @@ def test_qbittorrent_download_safe_title_passes_leaf_save_path(
     api.torrents_add.assert_called_once_with(
         category="MiraMedia",
         urls=magnet,
+        torrent_files=None,
         save_path=title,
     )
-
-
-def test_get_torrent_hash_rejects_malicious_title_without_sidecar_write(
-    torrent_roots,
-) -> None:
-    victim = torrent_roots.root / "victim"
-    victim.mkdir()
-    with pytest.raises(UnsafeTorrentTitleError):
-        get_torrent_hash(_indexer("../victim"))
-    assert list(torrent_roots.completed.iterdir()) == []
-    assert victim.exists()
-
-
-def test_get_torrent_hash_writes_sidecar_under_completed(
-    torrent_roots, monkeypatch
-) -> None:
-    title = "Safe.Release.1080p"
-    payload = (
-        b"d8:announce0e4:infod6:lengthi1e4:name4:test12:piece lengthi16384e"
-        b"6:pieces20:aaaaaaaaaaaaaaaaaaaae5:filesld6:lengthi1e4:pathl4:teste"
-        b"eee"
-    )
-
-    class FakeResponse:
-        def __init__(self) -> None:
-            self.status_code = 200
-            self.headers: dict[str, str] = {}
-            self.closed = False
-
-        def raise_for_status(self) -> None:
-            return None
-
-        def iter_content(self, chunk_size: int = 0):
-            del chunk_size
-            yield payload
-
-        def close(self) -> None:
-            self.closed = True
-
-    monkeypatch.setattr(fetch.requests, "get", lambda *_a, **_k: FakeResponse())
-    monkeypatch.setattr(
-        inspection,
-        "_parse_torrent_bytes",
-        lambda _content: ("a" * 40, title, []),
-    )
-
-    torrent_hash = get_torrent_hash(
-        _indexer(title, download_url="http://example.com/safe.torrent")
-    )
-
-    sidecar = torrent_sidecar_under_root(torrent_roots.completed, title)
-    assert sidecar.exists()
-    assert sidecar.read_bytes() == payload
-    assert sidecar.is_relative_to(torrent_roots.completed.resolve())
-    assert torrent_hash == "a" * 40
 
 
 def test_remove_torrent_without_handle_preserves_preexisting_same_title_payload(

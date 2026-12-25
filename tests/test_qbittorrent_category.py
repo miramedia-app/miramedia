@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
@@ -12,8 +11,8 @@ from miramedia.torrents.backends.qbittorrent import QbittorrentDownloadClient
 from miramedia.torrents.paths import torrent_title_path_component
 from miramedia.torrents.schemas import TorrentStatus
 
-TORRENT_HASH = "a" * 40
-MAGNET = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+TORRENT_HASH = "0123456789abcdef0123456789abcdef01234567"
+MAGNET = f"magnet:?xt=urn:btih:{TORRENT_HASH}"
 TITLE = "Safe.Release.1080p"
 
 
@@ -22,7 +21,8 @@ class StatefulFakeQbittorrentApi:
 
     def __init__(self) -> None:
         self.categories: dict[str, dict[str, str]] = {}
-        self.added: list[dict[str, str]] = []
+        self.added: list[dict[str, object]] = []
+        self.add_answer: object = "Ok."
         self.logged_in = False
         self.logout_count = 0
         self.create_category_calls: list[tuple[str, str]] = []
@@ -61,17 +61,23 @@ class StatefulFakeQbittorrentApi:
         return []
 
     def torrents_add(
-        self, *, category: str, urls: str, save_path: str, answer: str = "Ok."
-    ) -> str:
+        self,
+        *,
+        category: str,
+        urls: str | None,
+        torrent_files: bytes | None,
+        save_path: str,
+    ) -> object:
         self.added.append(
             {
                 "category": category,
                 "urls": urls,
+                "torrent_files": torrent_files,
                 "save_path": save_path,
                 "hash": TORRENT_HASH,
             }
         )
-        return answer
+        return self.add_answer
 
 
 def _qb_config(
@@ -116,25 +122,18 @@ def _make_client(
     return client
 
 
-def _patch_hash() -> object:
-    return patch(
-        "miramedia.torrents.backends.qbittorrent.get_torrent_hash",
-        return_value=TORRENT_HASH,
-    )
-
-
 def test_download_uses_default_configured_category() -> None:
     api = StatefulFakeQbittorrentApi()
     api.categories["MiraMedia"] = {"savePath": "/data/torrents/miramedia"}
     client = _make_client(api)
 
-    with _patch_hash():
-        result = client.download_torrent(_indexer())
+    result = client.download_torrent(_indexer())
 
     assert result.created_in_client is True
     assert len(api.added) == 1
     assert api.added[0]["category"] == "MiraMedia"
     assert api.added[0]["urls"] == MAGNET
+    assert api.added[0]["torrent_files"] is None
     assert api.added[0]["save_path"] == torrent_title_path_component(TITLE)
     assert api.create_category_calls == []
     assert api.logout_count >= 1
@@ -147,8 +146,7 @@ def test_download_uses_custom_category_when_already_present() -> None:
     api.categories[custom] = {"savePath": save_path}
     client = _make_client(api, category_name=custom, category_save_path=save_path)
 
-    with _patch_hash():
-        client.download_torrent(_indexer())
+    client.download_torrent(_indexer())
 
     assert len(api.added) == 1
     assert api.added[0]["category"] == custom
@@ -162,8 +160,7 @@ def test_download_ensures_and_uses_newly_created_custom_category() -> None:
     api = StatefulFakeQbittorrentApi()
     client = _make_client(api, category_name=custom, category_save_path=save_path)
 
-    with _patch_hash():
-        client.download_torrent(_indexer())
+    client.download_torrent(_indexer())
 
     assert api.create_category_calls == [(custom, save_path)]
     assert custom in api.categories
@@ -182,7 +179,7 @@ def test_failed_add_still_logs_out() -> None:
     api.torrents_add = add_fail  # type: ignore[method-assign]
     client = _make_client(api)
 
-    with _patch_hash(), pytest.raises(RuntimeError, match="Failed to download torrent"):
+    with pytest.raises(RuntimeError, match="Failed to download torrent"):
         client.download_torrent(_indexer())
 
     assert api.logout_count >= 1
@@ -192,7 +189,27 @@ def test_successful_add_records_unknown_status_from_client() -> None:
     api = StatefulFakeQbittorrentApi()
     client = _make_client(api)
 
-    with _patch_hash():
-        result = client.download_torrent(_indexer())
+    result = client.download_torrent(_indexer())
 
     assert result.torrent.status == TorrentStatus.unknown
+
+
+@pytest.mark.parametrize(
+    ("answer", "accepted"),
+    [
+        ({"success_count": 1, "failure_count": 0, "pending_count": 0}, True),
+        ({"success_count": 0, "failure_count": 1, "pending_count": 0}, False),
+    ],
+)
+def test_add_reads_the_counters_of_a_new_server(
+    answer: dict[str, int], accepted: bool
+) -> None:
+    api = StatefulFakeQbittorrentApi()
+    api.add_answer = answer
+    client = _make_client(api)
+
+    if accepted:
+        assert client.download_torrent(_indexer()).created_in_client is True
+    else:
+        with pytest.raises(RuntimeError, match="Failed to download torrent"):
+            client.download_torrent(_indexer())

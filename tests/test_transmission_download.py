@@ -89,10 +89,6 @@ class StatefulTransmissionRpc:
         self._present = True
 
 
-def _fake_hash(*_args, **_kwargs):
-    return TEST_HASH
-
-
 @pytest.fixture
 def torrent_roots(tmp_path, monkeypatch):
     completed = tmp_path / "completed"
@@ -126,18 +122,10 @@ def torrent_roots(tmp_path, monkeypatch):
 
 
 def test_transmission_download_new_torrent_sets_created_in_client(
-    torrent_roots, monkeypatch
+    torrent_roots,
 ) -> None:
     rpc = StatefulTransmissionRpc(present=False)
 
-    def fake_hash(torrent, **_kwargs):
-        _ = torrent
-        return TEST_HASH
-
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.get_torrent_hash",
-        fake_hash,
-    )
     client = _make_transmission_client(rpc)
     title = "New.Release.1080p"
     expected_dir = (torrent_roots.completed / title).resolve()
@@ -154,19 +142,11 @@ def test_transmission_download_new_torrent_sets_created_in_client(
 
 
 def test_transmission_download_existing_torrent_reused_without_add(
-    torrent_roots, monkeypatch
+    torrent_roots,
 ) -> None:
     _ = torrent_roots
     rpc = StatefulTransmissionRpc(present=True)
 
-    def fake_hash(torrent, **_kwargs):
-        _ = torrent
-        return TEST_HASH
-
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.get_torrent_hash",
-        fake_hash,
-    )
     client = _make_transmission_client(rpc)
 
     result = client.download_torrent(_indexer("Existing.Release.1080p"))
@@ -177,15 +157,11 @@ def test_transmission_download_existing_torrent_reused_without_add(
 
 
 def test_transmission_download_lookup_failure_propagates_without_add(
-    torrent_roots, monkeypatch
+    torrent_roots,
 ) -> None:
     _ = torrent_roots
     rpc = StatefulTransmissionRpc(present=False)
     rpc.queue_lookup_error(OSError("rpc down"))
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.get_torrent_hash",
-        _fake_hash,
-    )
     client = _make_transmission_client(rpc)
 
     with pytest.raises(OSError, match="rpc down"):
@@ -194,16 +170,10 @@ def test_transmission_download_lookup_failure_propagates_without_add(
     assert rpc.add_calls == []
 
 
-def test_transmission_download_add_failure_propagates(
-    torrent_roots, monkeypatch
-) -> None:
+def test_transmission_download_add_failure_propagates(torrent_roots) -> None:
     _ = torrent_roots
     rpc = StatefulTransmissionRpc(present=False)
     rpc.set_add_side_effect(RuntimeError("add rejected"))
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.get_torrent_hash",
-        _fake_hash,
-    )
     client = _make_transmission_client(rpc)
 
     with pytest.raises(RuntimeError, match="add rejected"):
@@ -212,16 +182,10 @@ def test_transmission_download_add_failure_propagates(
     assert rpc.add_calls == []
 
 
-def test_transmission_download_add_keyerror_propagates(
-    torrent_roots, monkeypatch
-) -> None:
+def test_transmission_download_add_keyerror_propagates(torrent_roots) -> None:
     _ = torrent_roots
     rpc = StatefulTransmissionRpc(present=False)
     rpc.set_add_side_effect(KeyError("duplicate id"))
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.get_torrent_hash",
-        _fake_hash,
-    )
     client = _make_transmission_client(rpc)
 
     with pytest.raises(KeyError, match="duplicate id"):
@@ -254,7 +218,7 @@ def _status_torrent(title: str = "Status.Check.1080p") -> Torrent:
 
 
 def test_transmission_get_torrent_status_transport_error_returns_error_tuple(
-    torrent_roots, monkeypatch
+    torrent_roots,
 ) -> None:
     _ = torrent_roots
     rpc = StatefulTransmissionRpc(present=True)
@@ -267,10 +231,6 @@ def test_transmission_get_torrent_status_transport_error_returns_error_tuple(
 
     rpc_after_add = StatefulTransmissionRpc(present=False)
     rpc_after_add.queue_lookup_error_on_call(2, OSError("rpc down"))
-    monkeypatch.setattr(
-        "miramedia.torrents.backends.transmission.get_torrent_hash",
-        _fake_hash,
-    )
     client_after_add = _make_transmission_client(rpc_after_add)
 
     add_result = client_after_add.download_torrent(_indexer("Added.Then.Status.Fail"))

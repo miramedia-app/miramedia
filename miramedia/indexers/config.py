@@ -19,12 +19,16 @@ class ProwlarrConfig(SettingsSection):
     enabled: bool = False
     api_key: str = ""
     url: str = "http://localhost:9696"
+    # Permit torrent files from this address when it is on a private network.
+    allow_private_network: bool = True
 
 
 class JackettConfig(SettingsSection):
     enabled: bool = False
     api_key: str = ""
     url: str = "http://localhost:9696"
+    # Permit torrent files from this address when it is on a private network.
+    allow_private_network: bool = True
     indexers: list[str] = ["all"]
 
 
@@ -89,6 +93,8 @@ class TorznabSiteConfig(SettingsSection):
 class NativeIndexerConfig(SettingsSection):
     enabled: bool = False
     max_concurrent_searches: int = 5
+    # Permit torrent files from each private address that a site names.
+    allow_private_network: bool = False
     custom_torznab_sites: list[TorznabSiteConfig] = []
     disabled_sites: list[str] = []  # names of preloaded sites to skip
 

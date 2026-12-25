@@ -515,6 +515,7 @@ The legacy lists `quality_scoring_rules` and `codec_scoring_rules` become `quali
 | `enabled` | boolean | `false` | Turns on Prowlarr. | [indexers](domains/indexers.md) |
 | `api_key` | string | `""` | Prowlarr API key. A secret. | [indexers](domains/indexers.md) |
 | `url` | string | `"http://localhost:9696"` | Prowlarr base URL. | [indexers](domains/indexers.md) |
+| `allow_private_network` | boolean | `true` | Permits torrent files from the host and port of `url` when that address is private. | [downloads](domains/downloads.md) |
 
 ### `[indexers.jackett]`
 
@@ -523,6 +524,7 @@ The legacy lists `quality_scoring_rules` and `codec_scoring_rules` become `quali
 | `enabled` | boolean | `false` | Turns on Jackett. | [indexers](domains/indexers.md) |
 | `api_key` | string | `""` | Jackett API key. A secret. | [indexers](domains/indexers.md) |
 | `url` | string | `"http://localhost:9696"` | Jackett base URL. | [indexers](domains/indexers.md) |
+| `allow_private_network` | boolean | `true` | Permits torrent files from the host and port of `url` when that address is private. | [downloads](domains/downloads.md) |
 | `indexers` | list of strings | `["all"]` | Jackett indexer names to query. | [indexers](domains/indexers.md) |
 
 ### `[indexers.native]`
@@ -531,6 +533,7 @@ The legacy lists `quality_scoring_rules` and `codec_scoring_rules` become `quali
 |---|---|---|---|---|
 | `enabled` | boolean | `false` | Turns on the built-in site search. | [indexers](domains/indexers.md) |
 | `max_concurrent_searches` | integer | `5` | Number of parallel site searches. Also limits the browser tabs of the Cloudflare bypass. | [indexers](domains/indexers.md) |
+| `allow_private_network` | boolean | `false` | Permits torrent files from each private address that a search result names. | [downloads](domains/downloads.md) |
 | `disabled_sites` | list of strings | `[]` | No code reads this key. See [Known gaps](#known-gaps). | [indexers](domains/indexers.md) |
 
 ### `[[indexers.native.custom_torznab_sites]]`

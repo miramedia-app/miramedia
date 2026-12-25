@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -10,7 +11,7 @@ from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
 )
-from miramedia.torrents.inspection import get_torrent_hash
+from miramedia.torrents.inspection import load_torrent
 from miramedia.torrents.paths import torrent_title_path_component
 from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
@@ -133,7 +134,8 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
         :return: The torrent object with calculated hash and initial status.
         """
         torrent_title_path_component(indexer_result.title)
-        torrent_hash = get_torrent_hash(torrent=indexer_result)
+        source = load_torrent(indexer_result)
+        torrent_hash = source.info_hash
         answer = None
         created_in_client = True
 
@@ -150,13 +152,18 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
             else:
                 answer = self.api_client.torrents_add(
                     category=self.config.category_name,
-                    urls=indexer_result.download_url,
+                    urls=source.magnet,
+                    torrent_files=source.content,
                     save_path=torrent_title_path_component(indexer_result.title),
                 )
         finally:
             self.api_client.auth_log_out()
 
-        if created_in_client and answer != "Ok.":
+        # Newer servers answer with counters instead of a text.
+        added = answer == "Ok." or (
+            isinstance(answer, Mapping) and not answer.get("failure_count")
+        )
+        if created_in_client and not added:
             log.error(
                 "Failed to download torrent, API-Answer isn't 'Ok.'; API Answer: %s",
                 answer,

@@ -128,6 +128,9 @@ cloudflare_protected = false
 - `enabled` — default `false`.
 - `url` — base URL of your Prowlarr instance.
 - `api_key` — Prowlarr → Settings → General.
+- `allow_private_network` — permit torrent files from this address when it is
+  on a private network. Default `true`. See
+  [Private addresses](#private-addresses).
 
 ## Jackett (`[indexers.jackett]`)
 
@@ -136,6 +139,27 @@ cloudflare_protected = false
   `9117`).
 - `api_key` — from the Jackett dashboard.
 - `indexers` — list of Jackett indexer names to query, or `["all"]`.
+- `allow_private_network` — permit torrent files from this address when it is
+  on a private network. Default `true`. See
+  [Private addresses](#private-addresses).
+
+## Private addresses
+
+A search result names the address of its torrent file. MiraMedia downloads the
+file itself, checks it, and gives the file to the torrent client. The client
+never gets the address. MiraMedia refuses an address on your own network,
+because a hostile result could name a device there. This includes
+`100.64.0.0/10`, the range that Tailscale uses.
+
+Prowlarr and Jackett serve torrent files from their own address, which is
+usually private. Their switch `allow_private_network` permits exactly the host
+and port of the configured `url`.
+
+A custom Torznab server on your network needs `allow_private_network = true` in
+`[indexers.native]`. This switch permits each private address in a result, so
+turn it on only when you trust all your sites. The default is `false`.
+
+The three switches are also at **System → Settings → Indexers**.
 
 ## Example
 

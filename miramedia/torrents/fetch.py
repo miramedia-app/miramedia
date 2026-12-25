@@ -1,15 +1,15 @@
-import ipaddress
 import logging
 import socket
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
-from urllib.parse import urljoin, urlparse
+from urllib.parse import ParseResult, urljoin, urlparse
 
 import libtorrent
 import requests
 
 from miramedia.config import MiraMediaConfig
+from miramedia.notifications.destination_policy import validate_resolved_address
 
 log = logging.getLogger(__name__)
 
@@ -51,34 +51,41 @@ def _redact_torrent_url(url: str) -> str:
     return f"{parsed.scheme}://{host}/{_TORRENT_URL_REDACTED}"
 
 
-def _is_blocked_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return (
-        addr.is_loopback
-        or addr.is_private
-        or addr.is_link_local
-        or addr.is_multicast
-        or addr.is_unspecified
-        # Covers NAT64 (64:ff9b::/96) and IPv4-compatible (::/96) addresses.
-        or addr.is_reserved
-        or (isinstance(addr, ipaddress.IPv6Address) and addr.is_site_local)
-    )
+def _private_network_allowed(hostname: str, port: int) -> bool:
+    """True when an administrator permits private addresses for this server.
+
+    Prowlarr and Jackett serve torrent files from their own address, usually on a
+    private network. The switch covers that address only, not other hosts in a result.
+    """
+    config = MiraMediaConfig().indexers
+    if config.native.allow_private_network:
+        return True
+    for provider in (config.prowlarr, config.jackett):
+        if provider.enabled and provider.allow_private_network:
+            parsed = urlparse(provider.url)
+            if (parsed.hostname, _port_of(parsed)) == (hostname, port):
+                return True
+    return False
 
 
-def _resolve_and_validate_torrent_host(hostname: str) -> str:
+def _port_of(parsed: ParseResult) -> int:
+    return parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+def _resolve_and_validate_torrent_host(hostname: str, port: int) -> str:
     """Resolve *hostname* and return the first validated IP to pin for the fetch."""
     try:
         infos = socket.getaddrinfo(hostname, None)
     except OSError as exc:
         msg = f"Could not resolve torrent host {hostname!r}"
         raise ValueError(msg) from exc
+    allow_private_network = _private_network_allowed(hostname, port)
     pinned_ip: str | None = None
     for info in infos:
-        try:
-            addr = ipaddress.ip_address(info[4][0])
-        except ValueError as exc:
-            msg = f"Invalid resolved address for torrent host {hostname!r}"
-            raise ValueError(msg) from exc
-        if _is_blocked_ip(addr):
+        decision = validate_resolved_address(
+            str(info[4][0]), allow_private_network=allow_private_network
+        )
+        if not decision.allowed:
             msg = f"Blocked resolved address for torrent host {hostname!r}"
             raise ValueError(msg)
         if pinned_ip is None:
@@ -104,11 +111,12 @@ def _validate_torrent_http_url(url: str) -> tuple[str, str]:
         raise ValueError(msg)
     # requests can read another host than urlparse from the same text, for
     # example at a backslash. Check the host that it connects to.
-    hostname = urlparse(requests.Request("GET", url).prepare().url or "").hostname
+    prepared = urlparse(requests.Request("GET", url).prepare().url or "")
+    hostname = prepared.hostname
     if not hostname:
         msg = "Torrent URL is missing a hostname"
         raise ValueError(msg)
-    pinned_ip = _resolve_and_validate_torrent_host(hostname)
+    pinned_ip = _resolve_and_validate_torrent_host(hostname, _port_of(prepared))
     return hostname, pinned_ip
 
 
@@ -174,8 +182,11 @@ def _read_bounded_response_body(response: requests.Response) -> bytes:
     return b"".join(chunks)
 
 
-def _guarded_fetch_torrent_bytes(url: str, *, timeout: float) -> bytes:
-    """Fetch a ``.torrent`` payload over HTTP(S) with SSRF and size guards."""
+def _guarded_fetch_torrent(url: str, *, timeout: float) -> bytes | str:
+    """Fetch a ``.torrent`` payload over HTTP(S) with SSRF and size guards.
+
+    Return the magnet link as text when the server redirects to one.
+    """
     try:
         return _fetch_following_redirects(url, timeout=timeout)
     except requests.RequestException as exc:
@@ -186,7 +197,7 @@ def _guarded_fetch_torrent_bytes(url: str, *, timeout: float) -> bytes:
         raise type(exc)(msg, response=exc.response) from None
 
 
-def _fetch_following_redirects(url: str, *, timeout: float) -> bytes:
+def _fetch_following_redirects(url: str, *, timeout: float) -> bytes | str:
     current_url = url
     for _ in range(_MAX_TORRENT_PAYLOAD_REDIRECTS + 1):
         hostname, pinned_ip = _validate_torrent_http_url(current_url)
@@ -206,8 +217,7 @@ def _fetch_following_redirects(url: str, *, timeout: float) -> bytes:
                     raise ValueError(msg)
                 current_url = urljoin(current_url, location)
                 if current_url.startswith("magnet:"):
-                    msg = "Torrent payload redirect resolved to magnet URI"
-                    raise ValueError(msg)
+                    return current_url
                 continue
             response.raise_for_status()
             if not 200 <= response.status_code < 300:
@@ -218,115 +228,3 @@ def _fetch_following_redirects(url: str, *, timeout: float) -> bytes:
             response.close()
     msg = "Exceeded maximum number of torrent payload redirects"
     raise ValueError(msg)
-
-
-def _fetch_torrent_payload(url: str, title: str) -> bytes | None:
-    """Return raw bytes of the ``.torrent`` file or ``None`` if unreachable.
-
-    Follows tracker redirects that eventually resolve to a magnet — in which
-    case there's nothing to fetch and we surface ``None`` so the caller can
-    fall back to the magnet path.
-    """
-    if url.startswith("magnet:"):
-        return None
-
-    timeout = MiraMediaConfig().indexers.timeout_seconds
-    parsed = urlparse(url)
-    if parsed.scheme in ("http", "https"):
-        try:
-            return _guarded_fetch_torrent_bytes(url, timeout=timeout)
-        except Exception as exc:
-            log.debug(
-                "Failed to fetch .torrent at %s for inspection (%s)",
-                _redact_torrent_url(url),
-                type(exc).__name__,
-            )
-            return None
-
-    try:
-        final_url = follow_redirects_to_final_torrent_url(
-            initial_url=url,
-            session=requests.Session(),
-            timeout=timeout,
-        )
-    except Exception as exc:
-        log.debug(
-            "Could not follow redirects to inspect torrent payload for %s (%s)",
-            title,
-            type(exc).__name__,
-        )
-        return None
-    if final_url.startswith("magnet:"):
-        return None
-    try:
-        return _guarded_fetch_torrent_bytes(final_url, timeout=timeout)
-    except Exception as exc:
-        log.debug(
-            "Failed to fetch .torrent at %s for inspection (%s)",
-            _redact_torrent_url(final_url),
-            type(exc).__name__,
-        )
-        return None
-
-
-def follow_redirects_to_final_torrent_url(
-    initial_url: str, session: requests.Session, timeout: float = 10
-) -> str:
-    """
-    Follows redirects to get the final torrent URL.
-    :param initial_url: The initial URL to follow.
-    :param session: A requests session to use for the requests.
-    :param timeout: Timeout in seconds for each redirect request.
-    :return: The final torrent URL.
-    :raises: RuntimeError if it fails.
-    """
-    current_url = initial_url
-    try:
-        for _ in range(_MAX_TORRENT_PAYLOAD_REDIRECTS + 1):
-            parsed = urlparse(current_url)
-            if parsed.scheme in ("http", "https"):
-                hostname, pinned_ip = _validate_torrent_http_url(current_url)
-                with _dns_pin(hostname, pinned_ip):
-                    response = session.get(
-                        current_url,
-                        allow_redirects=False,
-                        timeout=timeout,
-                        stream=True,
-                        hooks={"response": _close_redirect},
-                    )
-            else:
-                msg = f"Unsupported torrent URL scheme: {parsed.scheme!r}"
-                raise ValueError(msg)
-
-            try:
-                if 300 <= response.status_code < 400:
-                    redirect_url = response.headers.get("Location")
-                    if not redirect_url:
-                        msg = "Redirect response without Location header"
-                        raise RuntimeError(msg)
-
-                    current_url = urljoin(current_url, redirect_url)
-                    log.debug(
-                        "Following redirect to: %s",
-                        _redact_torrent_url(current_url),
-                    )
-
-                    if current_url.startswith("magnet:"):
-                        return current_url
-                else:
-                    response.raise_for_status()
-                    return current_url
-            finally:
-                response.close()
-        else:
-            msg = "Exceeded maximum number of redirects"
-            raise RuntimeError(msg)
-
-    except requests.exceptions.RequestException as e:
-        log.debug(
-            "An error occurred during the request for %s (%s)",
-            _redact_torrent_url(initial_url),
-            type(e).__name__,
-        )
-        msg = "An error occurred during the request"
-        raise RuntimeError(msg) from None
