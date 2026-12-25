@@ -458,19 +458,9 @@ def link_subtitles(
             log.exception("Disk space error importing subtitle %s", sub)
 
 
-def link_video_into_slot(
-    directory: Path,
-    source_file: Path,
-    stem: str,
-    target_video: Path,
-    *,
-    source_in_place: bool,
-) -> None:
-    if source_in_place:
-        rename_media_slot(directory, source_file.stem, stem)
-        return
-    ensure_free_space(target_video.parent, source_file.stat().st_size)
-    import_file(target_file=target_video, source_file=source_file)
+def link_video(source_file: Path, target_file: Path) -> None:
+    ensure_free_space(target_file.parent, source_file.stat().st_size)
+    import_file(target_file=target_file, source_file=source_file)
 
 
 def _is_sample_or_extra_for_import(file: Path, directory: Path) -> bool:

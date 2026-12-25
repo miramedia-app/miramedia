@@ -57,12 +57,12 @@ def _patch_import_io():
         ),
         patch("miramedia.media_state.refresh_media_state", new_callable=AsyncMock),
         patch(
-            "miramedia.shows.service.analyze_async",
+            "miramedia.imports.single_file.analyze_async",
             new_callable=AsyncMock,
             return_value=MediaFileInfo(quality=Quality.fullhd, video_codec="h264"),
         ),
         patch(
-            "miramedia.movies.service.analyze_async",
+            "miramedia.imports.single_file.analyze_async",
             new_callable=AsyncMock,
             return_value=MediaFileInfo(quality=Quality.fullhd, video_codec="h264"),
         ),
