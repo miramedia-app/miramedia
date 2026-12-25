@@ -198,6 +198,7 @@ The client stores resume data in `<[misc] torrent_directory>/.resume_data/<hash>
 | REQ-DL-023 | A save of resume data must wait at most 10 seconds for the libtorrent alerts. |
 | REQ-DL-024 | A shutdown must pause the session, wait 0.5 seconds, and save the resume data. |
 | REQ-DL-025 | At startup, the native client must drop resume data for a torrent that has no database row, or whose linked files are all imported. It must keep the downloaded files. |
+| REQ-DL-191 | Only one process must run the native torrent session. The process must hold an operating system lock on the resume folder before it opens the session. When another process holds the lock, the start must fail with a message that names the reason. The save job must use only the client of its own process. |
 | REQ-DL-026 | For a status read of many torrents, the native client must list the session one time, and then read the state of each torrent from that list. |
 
 ### qBittorrent client
@@ -586,7 +587,7 @@ All tasks use the lane `background`.
 | `auto_download_missing_episodes_task` | background | `0 */N * * *`, N is `[misc] auto_download_interval_hours` | Search for missing episodes | A linked episode is no longer missing, and an unfinished torrent stops the show |
 | `auto_download_missing_movies_task` | background | `0 */N * * *`, same N | Search for missing movies and upgrades | A linked movie is no longer a candidate |
 | `prune_empty_torrent_dirs_task` | background | `45 3 * * *` | Remove empty download directories | It removes only empty directories |
-| `save_native_resume_data_task` | background | `*/5 * * * *` | Save the resume data of the native client. It stops when the native client is off. | It writes the current state over the old file |
+| `save_native_resume_data_task` | background | `*/5 * * * *` | Save the resume data of the native client. It does nothing when the native client does not run in this process. | It writes the current state over the old file |
 | `cleanup_expired_manual_parse_tokens_task` | background | `*/15 * * * *` | Delete tokens older than 30 minutes | A deleted token stays deleted |
 | `verify_imported_files_task` | background | `0 */N * * *`, N is `[misc] integrity_check_interval_hours` | Run the integrity audit | It writes a row only when the row did not change |
 

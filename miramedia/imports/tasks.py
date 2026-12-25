@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from miramedia.imports.source_folder import FolderLockState, source_folder_lock
+from miramedia.folder_lock import FolderLockState
+from miramedia.imports.source_folder import source_folder_lock
 from miramedia.owned_tasks import settle_owned, wait_owned
 from miramedia.task_runtime import task
 

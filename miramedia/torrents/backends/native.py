@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections import defaultdict
@@ -11,6 +12,7 @@ from uuid import UUID
 import libtorrent
 
 from miramedia.config import MiraMediaConfig
+from miramedia.folder_lock import FolderLockState, try_folder_lock
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
@@ -84,11 +86,45 @@ class NativeDownloadClient(AbstractDownloadClient):
             return cast("Self", cls._instance)
 
     def __init__(self) -> None:
-        if self._initialized:
-            return
-        self._initialized = True
+        with self._lock:
+            if not self._initialized:
+                self._start()
+                self._initialized = True
 
+    @classmethod
+    def running(cls) -> NativeDownloadClient | None:
+        """The client of this process, or ``None`` when it did not start."""
+        client = cls._instance
+        return client if client is not None and client._initialized else None
+
+    def _start(self) -> None:
         self.config = MiraMediaConfig().torrents.native
+        # Resume data lives next to the completed torrent directory.
+        self._resume_data_dir = (
+            Path(MiraMediaConfig().misc.torrent_directory) / ".resume_data"
+        )
+        self._resume_data_dir.mkdir(parents=True, exist_ok=True)
+        # Two sessions would use one port and overwrite the resume data of each
+        # other. The lock ends with this process.
+        state, self._resume_lock = try_folder_lock(self._resume_data_dir)
+        if state is FolderLockState.busy:
+            msg = (
+                "Another MiraMedia process runs the native torrent client. With a "
+                "dedicated scheduler, use qBittorrent or Transmission."
+            )
+            raise RuntimeError(msg)
+        try:
+            self._open_session()
+        except BaseException:
+            self._release_resume_lock()
+            raise
+
+    def _release_resume_lock(self) -> None:
+        if self._resume_lock is not None:
+            os.close(self._resume_lock)
+            self._resume_lock = None
+
+    def _open_session(self) -> None:
         self._session = libtorrent.session()
         # Skip per-poll path work after a move lands; cleared when the torrent is removed.
         self._moved_hashes: set[str] = set()
@@ -113,12 +149,6 @@ class NativeDownloadClient(AbstractDownloadClient):
             settings["upload_rate_limit"] = self.config.max_upload_rate * 1024
 
         self._session.apply_settings(settings)
-
-        # Resume data lives next to the completed torrent directory.
-        self._resume_data_dir = (
-            Path(MiraMediaConfig().misc.torrent_directory) / ".resume_data"
-        )
-        self._resume_data_dir.mkdir(parents=True, exist_ok=True)
 
         self._load_resume_data()
 

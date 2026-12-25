@@ -81,7 +81,8 @@ services:
   #
   # The scheduler runs inside the API by default, and most installs should
   # keep that. This second container keeps long jobs out of the API process.
-  # Keep MIRAMEDIA_WEB_WORKERS=1 in both.
+  # Keep MIRAMEDIA_WEB_WORKERS=1 in both. The built-in torrent client works in
+  # one process only, so use qBittorrent or Transmission with this setup.
   #
   # To enable:
   #   1. Add to the api service environment:

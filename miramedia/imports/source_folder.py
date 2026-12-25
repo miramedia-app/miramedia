@@ -1,39 +1,26 @@
 """The source folder of a library import: its lock and its hidden name.
 
 A database claim ends when its connection ends, but a file thread can still
-run. The kernel holds this lock until the process closes the folder or stops,
-so a free lock proves that no worker on this host uses the folder.
-
-The lock is on the folder itself (``flock``), so it needs no lock file, and it
-stays valid when the import renames the folder. Some network file systems do
-not support it. The state is then ``unavailable`` and only the database claim
-protects the folder.
+run. The operating system lock of the folder shows that. It stays valid when
+the import renames the folder. When the lock is ``unavailable``, only the
+database claim protects the folder.
 """
 
 from __future__ import annotations
 
 import asyncio
-import errno
-import fcntl
 import logging
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from enum import StrEnum
 from pathlib import Path
 
+from miramedia.folder_lock import FolderLockState, try_folder_lock
 from miramedia.owned_tasks import wait_owned
 
 log = logging.getLogger(__name__)
 
 _POLL_SECONDS = 0.5
-_BUSY_ERRORS = frozenset({errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES})
-
-
-class FolderLockState(StrEnum):
-    held = "held"
-    busy = "busy"
-    unavailable = "unavailable"
 
 
 def hidden_name(directory: Path) -> Path:
@@ -64,21 +51,7 @@ def hide_imported_folder(source: Path, library_folder: Path) -> None:
 
 
 def _try_lock(directory: Path) -> tuple[FolderLockState, int | None]:
-    try:
-        descriptor = os.open(
-            existing_source_folder(directory), os.O_RDONLY | os.O_DIRECTORY
-        )
-    except OSError:
-        return FolderLockState.unavailable, None
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as exc:
-        os.close(descriptor)
-        if exc.errno in _BUSY_ERRORS:
-            return FolderLockState.busy, None
-        log.debug("Folder locks are not available for %s: %s", directory, exc)
-        return FolderLockState.unavailable, None
-    return FolderLockState.held, descriptor
+    return try_folder_lock(existing_source_folder(directory))
 
 
 async def _try_lock_in_thread(
