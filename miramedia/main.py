@@ -362,7 +362,7 @@ async def _limit_login(request: Request) -> None:
     try:
         form = await request.form()
         identifier = _normalize_identifier(form.get("username"))
-    except Exception:
+    except Exception:  # noqa: BLE001
         identifier = None
     if identifier is not None:
         _login_limiter.check(f"acct:{identifier}:login")
@@ -394,7 +394,7 @@ async def _limit_password_reset(request: Request) -> None:
         email = (
             _normalize_identifier(body.get("email")) if isinstance(body, dict) else None
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         email = None
     if email is not None:
         _reset_password_limiter.check(f"acct:{email}:{path}")
@@ -412,7 +412,7 @@ async def _limit_register(request: Request) -> None:
         email = (
             _normalize_identifier(body.get("email")) if isinstance(body, dict) else None
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         email = None
     if email is not None:
         _register_limiter.check(f"acct:{email}:{path}")
@@ -433,7 +433,7 @@ async def _limit_verify(request: Request) -> None:
                 if isinstance(body, dict)
                 else None
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             email = None
         if email is not None:
             _verify_limiter.check(f"acct:{email}:{path}")

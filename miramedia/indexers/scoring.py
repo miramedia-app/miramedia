@@ -642,7 +642,7 @@ def preview_score(
     return {"total": total, "breakdown": breakdown}
 
 
-def evaluate_indexer_query_results(
+def evaluate_indexer_query_results(  # noqa: C901
     query_results: list[IndexerQueryResult],
     media: Show | Movie,
     is_tv: bool,

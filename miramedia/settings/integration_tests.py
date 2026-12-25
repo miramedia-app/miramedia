@@ -290,7 +290,7 @@ def test_smtp(cfg: SmtpTestConfig) -> IntegrationTestResult:
         finally:
             try:
                 client.quit()
-            except Exception:  # noqa: S110
+            except Exception:  # noqa: BLE001, S110
                 pass
     except TimeoutError:
         log.debug("SMTP connection failed", exc_info=True)

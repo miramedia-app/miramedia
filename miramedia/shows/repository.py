@@ -1817,7 +1817,7 @@ class ShowRepository:
             db_show.quality_upgrade_checked_at = datetime.now(UTC)
             await self.db.flush()
 
-    async def update_show_attributes(
+    async def update_show_attributes(  # noqa: C901
         self,
         show_id: ShowId,
         name: str | None = None,

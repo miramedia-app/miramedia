@@ -353,7 +353,7 @@ class ShowService(MediaService[Show, ShowId]):
             await asyncio.to_thread(
                 partial(metadata_provider.download_show_poster_image, show=saved_show)
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning(
                 "Failed to download poster for show: %s",
                 saved_show.name,
@@ -1157,7 +1157,7 @@ class ShowService(MediaService[Show, ShowId]):
                     downloaded,
                     episode_id,
                 )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.exception(
                 "Subtitle search failed for episode %s after import",
                 episode_id,
@@ -1179,7 +1179,7 @@ class ShowService(MediaService[Show, ShowId]):
             await subtitle_service.notify_bazarr_episode_imported(
                 self.show_repository.db, episode_file_id, episode_id
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.exception(
                 "Bazarr notify failed for episode file %s after import",
                 episode_file_id,

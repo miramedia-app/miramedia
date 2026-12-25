@@ -161,15 +161,15 @@ MiraMedia checks GitHub for new releases and shows an in-app banner when one
 is available. Superusers can see release notes at
 **System → Settings → Updates** and run a manual check.
 
-To install an update on the host:
+To install an update on the host, set the new version in the file `.env` next to
+the compose file (`MIRAMEDIA_VERSION=1.3.0`), then run:
 
 ```sh
 docker compose pull && docker compose up -d
 ```
 
-For unattended updates, pin a tag (`image: ghcr.io/miramedia-app/miramedia:v0.2.0`)
-and bump it deliberately, or track `:latest` and run the host command above on a
-schedule. The **System → Settings → Updates** page detects new releases but does not apply
+The compose file of a release names the image of that release. For unattended
+updates, set `MIRAMEDIA_VERSION=latest` and run the command on a schedule. The **System → Settings → Updates** page detects new releases but does not apply
 them from inside the container.
 
 ## Architecture

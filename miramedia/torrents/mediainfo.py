@@ -147,7 +147,7 @@ def _ffprobe_available() -> bool:
                 timeout=_FFPROBE_VERSION_TIMEOUT_S,
             )
             available = result.returncode == 0
-    except Exception:
+    except Exception:  # noqa: BLE001
         available = False
     if not available:
         log.info("ffprobe unavailable, falling back to filename parsing")

@@ -17,6 +17,12 @@ _values_ via env vars, see
   `/app/config`. (The startup script also accepts a bare `CONFIG_DIR` and
   re-exports it.)
 
+## Image version
+
+- `MIRAMEDIA_VERSION` — release of the app image, read by the compose file from
+  the file `.env`. Default: the release of the compose file. See
+  [Updates](/docs/configuration/updates#applying-updates-on-the-host).
+
 ## Server
 
 - `PORT` — port the backend listens on. Default `8000`. Docker image only.

@@ -66,7 +66,7 @@ async def _join_after_first_scheduler_wait(
             )
         except TimeoutError:
             log.warning("Scheduler worker health write failed (TimeoutError)")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
 
     for pending in (wait_lost, wait_operator):

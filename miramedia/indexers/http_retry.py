@@ -140,9 +140,7 @@ def _wait(
         delay = min(delay, remaining)
     if delay > 0:
         sleep(delay)
-    if deadline is not None and monotonic() >= deadline:
-        return False
-    return True
+    return not (deadline is not None and monotonic() >= deadline)
 
 
 def indexer_get(

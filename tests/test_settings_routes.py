@@ -176,7 +176,7 @@ def test_allowed_sections_match_settings_sections() -> None:
     from miramedia.settings.router import _ALLOWED_SECTIONS
     from miramedia.settings.service import SETTINGS_SECTIONS
 
-    assert _ALLOWED_SECTIONS == frozenset(SETTINGS_SECTIONS)
+    assert frozenset(SETTINGS_SECTIONS) == _ALLOWED_SECTIONS
     assert "watchlists" in _ALLOWED_SECTIONS
 
 

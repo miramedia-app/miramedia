@@ -468,7 +468,7 @@ An operator must protect a database backup and a copy of `config.toml` as secret
 | REQ-SEC-095 | The settings API must not return `auth.token_secret` or the `[database]` section. | `REDACTED_FIELDS` in `miramedia/settings/service.py`, `SETTINGS_SECTIONS` in `miramedia/settings/composition.py` |
 | REQ-SEC-096 | A settings write that contains the mask must keep the stored credential. In a list, the app restores the credential by index and drops it when the stored overrides have none at that index. | `strip_masked_values` in `miramedia/settings/validation.py` |
 | REQ-SEC-097 | A connection test must refuse a masked credential when a field in `CONNECTION_IDENTITY_FIELDS` changes, or when the request turns off a transport check that the stored settings do not turn off. | `masked_credential_with_changed_target` in `miramedia/settings/validation.py`, `miramedia/settings/router.py` |
-| REQ-SEC-098 | The Settings page must show a masked credential as an empty field and must not offer to reveal it. Exception: the Cloudflare API token field and the Firecrawl API key field show the mask itself as hidden characters. See gap 3 in "Known gaps". | `resolveSecretInputState` in `web/src/lib/secret-mask.ts`, `web/src/components/ui/secret-input.tsx`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx` |
+| REQ-SEC-098 | The Settings page must show a masked credential as an empty field and must not offer to reveal it. | `resolveSecretInputState` in `web/src/lib/secret-mask.ts`, `web/src/components/ui/secret-input.tsx`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx` |
 | REQ-SEC-099 | An API token or the secret of a calendar link must appear in clear text only in the response that creates it. | `miramedia/auth/api_tokens.py`, `miramedia/auth/calendar_tokens.py`, `miramedia/auth/router.py`, `miramedia/upcoming/router.py` |
 | REQ-SEC-123 | An HLS segment, a playlist of a running encode, and a subtitle answer must carry `no-store`. | `miramedia/streams/router.py` |
 | REQ-SEC-100 | Before the app stores or logs the download URL of a feed item, it must reduce the URL to the scheme, the host, and a fingerprint. A GUID that is a URL must become a fingerprint. | `miramedia/feeds/redact.py`, `miramedia/feeds/service.py` |
@@ -498,7 +498,7 @@ REQ-SYS-116 in [system](domains/system.md) gives the rule for URLs in the log li
 | REQ-SEC-104 | The production compose files must not publish the PostgreSQL port. | `docker-compose.yaml`, `docker-compose.synology.yaml` |
 | REQ-SEC-105 | The compose files must not mount the Docker socket. | `docker-compose.yaml`, `docker-compose.synology.yaml`, `docker-compose.dev.yaml` |
 | REQ-SEC-106 | The startup script must replace the placeholder token secret in a new configuration file with a random value. | `scripts/startup.sh` |
-| REQ-SEC-107 | The startup check of the API process must stop the start when it cannot create the show, movie, torrent, completed, or image directory. It must also stop the start when it cannot write to the show, movie, completed, or image directory. It does not test other directories. See gap 10 in "Known gaps". | `run_filesystem_checks` in `miramedia/filesystem_checks.py`, `miramedia/main.py` |
+| REQ-SEC-107 | The startup check of the API process must stop the start when it cannot create the show, movie, torrent, completed, or image directory. It must also stop the start when it cannot write to the show, movie, completed, or image directory. For each named library, for the torrent directory, and for the directory of incomplete downloads, it must write a warning and continue the start. | `run_filesystem_checks` in `miramedia/filesystem_checks.py`, `miramedia/main.py` |
 
 The app does not end TLS connections.
 An operator who opens the app to the internet needs a reverse proxy with HTTPS and an HTTPS value in `[misc] frontend_url`.
@@ -549,46 +549,23 @@ Vendored subtitle plugins run inside the app process, so a maintainer must revie
 
 ## Known gaps
 
-This public spec does not list security weaknesses that are not fixed. The maintainer keeps them in a private record.
-
-The numbers are labels, not priorities.
-
 ### Access
 
-1. Every verified user can stream every title while `[streams] enabled` is true, and can download every title while `[streams] downloads` is true. Both are true by default (`miramedia/streams/router.py`).
-2. Most routes declare no token scope, and no route uses `playback:write` or `settings:write`. The effect is safe, because such a route refuses tokens, but a token cannot do most tasks (`miramedia/auth/token_scopes.py`).
-
-### Secrets
-
-3. The Cloudflare API token field and the Firecrawl API key field in Settings, and the API key field in the dialog that edits an indexer, use a plain password input. They show the mask as hidden characters. A person who adds text to the mask saves a wrong credential (`web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx`, `web/src/components/providers/edit-indexer-dialog.tsx`).
+1. Every verified user can stream every title of the permitted libraries while `[streams] enabled` is true, and can download every title while `[streams] downloads` is true. Both are true by default (`miramedia/streams/router.py`).
 
 ### Outbound requests
 
-4. The address check of a webhook runs again for each attempt, so a receiver in the local network needs the opt-in `allow_private_network`.
-
-### Untrusted content
-
-5. A naming template that reads an unknown attribute raises an error that the fallback code does not catch (`miramedia/naming.py`).
-
-### Browser, limits, and proxy trust
-
-No entry.
+2. The address check of a webhook runs again for each attempt, so a receiver in the local network needs the opt-in `allow_private_network`.
 
 ### Deployment and supply chain
 
-6. The compose files use the `latest` image tag, so an update is not reproducible (`docker-compose.yaml`, `docker-compose.synology.yaml`).
-7. The standard compose file uses the default database password that the public guide `web/content/docs/configuration/database.mdx` gives. The guide tells the operator to change it. The database port is not published (`docker-compose.yaml`).
-8. The Synology compose file disables seccomp (`docker-compose.synology.yaml`).
-9. The release workflow does not sign images and has no explicit step for a software bill of materials (`.github/workflows/release.yml`).
-10. The startup check does not test named libraries, a separate path for incomplete downloads, or writes to the torrent directory when a separate completed path is set. The scheduler process does not run the check (`miramedia/filesystem_checks.py`, `miramedia/main.py`).
+3. The standard compose file uses the default database password that the public guide `web/content/docs/configuration/database.mdx` gives. The guide tells the operator to change it. The database port is not published (`docker-compose.yaml`).
+4. The Synology compose file disables seccomp (`docker-compose.synology.yaml`).
+5. The scheduler process does not run the startup check of the directories (`miramedia/main.py`).
 
 ## Future direction
 
-| ID | Item | Status | Source |
-|---|---|---|---|
-| FUT-SEC-18 | Define a tag policy for the images in the compose files. | Candidate | Plan 384 (local plan) |
-
-[Roadmap](roadmap.md) gives the order of work across domains.
+No entry. [Roadmap](roadmap.md) gives the order of work across domains.
 
 ## Open questions
 

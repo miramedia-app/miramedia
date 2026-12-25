@@ -149,12 +149,12 @@ External clients must download to a path MiraMedia can also see, on the
 ```yaml title="docker-compose.yaml (excerpt)"
 services:
   miramedia:
-    image: ghcr.io/miramedia-app/miramedia:latest
+    image: ghcr.io/miramedia-app/miramedia:1.2.0
     volumes:
       - ./data:/data
 
   qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:latest
+    image: lscr.io/linuxserver/qbittorrent:5.3.2
     volumes:
       - ./data/torrents:/downloads
 ```

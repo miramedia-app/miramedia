@@ -113,7 +113,7 @@ class FeedPoller:
 
         try:
             results = NativeIndexer([site]).sites[0].latest()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return FeedPollResult(envelopes=[], http_error=type(exc).__name__)
         return FeedPollResult(
             envelopes=[envelope_from_result(result) for result in results]
@@ -184,7 +184,7 @@ def prowlarr_feed_indexer_ids() -> list[tuple[int, str]] | None:
             return None
         indexers = json.loads(body)
         return [(int(i["id"]), i.get("name", str(i["id"]))) for i in indexers]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         # The message or traceback can hold the configured URL with its userinfo.
         log.warning("Prowlarr indexer list failed: %s", type(exc).__name__)
         return None

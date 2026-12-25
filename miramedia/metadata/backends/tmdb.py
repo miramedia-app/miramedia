@@ -105,13 +105,13 @@ def _finalize_tmdb_api_failure(failure: _TmdbApiFailure) -> NoReturn:
             title="TMDB API Error",
             message=f"{failure.notification_detail} ({failure.label})",
         )
-    except Exception as notify_exc:
+    except Exception as notify_exc:  # noqa: BLE001
         log.error(  # noqa: TRY400 — must not use log.exception here
             "TMDB API error notification delivery failed: %s",
             type(notify_exc).__name__,
         )
     if failure.unreachable:
-        raise MetadataProviderUnavailableError() from None
+        raise MetadataProviderUnavailableError from None
     msg = f"TMDB API error during {failure.operation}: {failure.label}"
     raise RuntimeError(msg) from None
 
@@ -122,7 +122,7 @@ def _tmdb_api_call(
     failure: _TmdbApiFailure | None = None
     try:
         return call()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         failure = _capture_tmdb_api_failure(operation, notification_detail, e)
     if failure is not None:
         _finalize_tmdb_api_failure(failure)
@@ -181,7 +181,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         try:
             tv = tmdbsimple.TV(id=show_id)
             return tv.content_ratings()
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("Failed to fetch content ratings for show %s", show_id)
             return {}
 
@@ -189,7 +189,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         try:
             tv = tmdbsimple.TV(id=show_id)
             return tv.alternative_titles()
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("Failed to fetch alternative titles for show %s", show_id)
             return None
 
@@ -206,7 +206,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
             credits_data = tv.credits()
             cast = credits_data.get("cast", [])
             return [member["name"] for member in cast[:10]]
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("Failed to fetch credits for show %s", show_id)
             return []
 
@@ -261,7 +261,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         try:
             movie = tmdbsimple.Movies(id=movie_id)
             return movie.release_dates()
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("Failed to fetch release dates for movie %s", movie_id)
             return {}
 
@@ -271,7 +271,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
             credits_data = movie.credits()
             cast = credits_data.get("cast", [])
             return [member["name"] for member in cast[:10]]
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("Failed to fetch credits for movie %s", movie_id)
             return []
 
@@ -324,7 +324,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         try:
             find = tmdbsimple.Find(imdb_id)
             return find.info(external_source="imdb_id")
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("TMDB find by IMDb ID failed for %s", imdb_id)
             return {}
 
@@ -456,7 +456,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         """
         try:
             return self.__get_show_external_ids(int(external_id)).get("imdb_id") or None
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
     @override
@@ -467,7 +467,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
             return (
                 self.__get_movie_external_ids(int(external_id)).get("imdb_id") or None
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
     @override

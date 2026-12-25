@@ -37,11 +37,18 @@ A new release can change the database, and there is no way back to an older
 release after that. [Make a backup](/docs/advanced-features/backup-and-restore)
 first.
 
-When a new release is available, pull and recreate the stack on the host:
+1. Set the new version in the file `.env` next to the compose file, for example
+   `MIRAMEDIA_VERSION=1.3.0`. Leave out this step when your compose file uses
+   the tag `latest`.
+2. Pull the image, and start the stack again:
 
-```sh
-docker compose pull && docker compose up -d
-```
+   ```sh
+   docker compose pull && docker compose up -d
+   ```
+
+The compose file of each release names the image of that release, so the same
+file always gives the same image. To follow each release, set
+`MIRAMEDIA_VERSION=latest`.
 
 <Callout type="info">
 

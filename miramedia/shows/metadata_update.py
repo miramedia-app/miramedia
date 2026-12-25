@@ -264,7 +264,7 @@ async def update_show_metadata(
             await asyncio.to_thread(
                 partial(metadata_provider.download_show_poster_image, show=updated_show)
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning(
                 "Failed to download poster for show: %s",
                 updated_show.name,

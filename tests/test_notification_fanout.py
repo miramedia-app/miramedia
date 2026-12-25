@@ -44,9 +44,7 @@ class _RecordingProvider(AbstractNotificationServiceProvider):
         if self.behavior == "raise":
             err = f"{self.name} failed"
             raise RuntimeError(err)
-        if self.behavior == "false":
-            return False
-        return True
+        return self.behavior != "false"
 
 
 def _manager_with_providers(

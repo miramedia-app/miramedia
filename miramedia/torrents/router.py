@@ -391,7 +391,7 @@ async def explain_acquisition(
         return Response(status_code=499)
     except (HTTPException, NotFoundError):
         raise
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         # Class name only. Exception text and tracebacks can contain URLs.
         log.error(  # noqa: TRY400 — exception() would log the traceback and any URL
             "acquisition explanation failed (%s)",
@@ -1103,7 +1103,7 @@ async def import_torrent_dry_run(
                             parts=NameParts(),
                         )
                     )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 target_path = None
         elif src.suggested_movie_id is not None and movie is not None:
             target_path = str(

@@ -151,7 +151,7 @@ class _StatefulScanCache:
             )
         return out
 
-    def execute(
+    def execute(  # noqa: C901
         self, stmt: object, params: dict[str, Any] | None = None
     ) -> _FakeResult:
         params = params or {}

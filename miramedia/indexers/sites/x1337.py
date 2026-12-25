@@ -178,7 +178,7 @@ class X1337Site(BaseSite):
             url = f"{origin}{path}"
             try:
                 response = self._plain_get(url, deadline=deadline)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning("1337x plain request failed for %s: %s", url, exc)
                 hard_error = True
                 continue
@@ -229,7 +229,7 @@ class X1337Site(BaseSite):
 
         try:
             response = session.get(url, headers=headers, timeout=self.timeout)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("1337x curl_cffi request failed for %s: %s", url, exc)
             return None
 
@@ -280,7 +280,7 @@ class X1337Site(BaseSite):
             url = f"{origin}{path}"
             try:
                 html = self._fetch_with_bypass(url, timeout=timeout)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning("1337x bypass request failed for %s: %s", url, exc)
                 hard_error = True
                 continue
@@ -474,7 +474,7 @@ class X1337Site(BaseSite):
                 response = self._plain_get(
                     f"{mirror}{trending_path}", deadline=deadline
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning("1337x trending fetch failed for %s: %s", mirror, exc)
                 continue
             attempt = self._classify_plain_response(response, mirror)
@@ -657,7 +657,7 @@ class X1337Site(BaseSite):
             detail_html = self._fetch_detail_page(detail_url, deadline=deadline)
             if detail_html is None:
                 return None, None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("Failed to fetch 1337x detail page %s: %s", detail_url, exc)
             return None, None
 

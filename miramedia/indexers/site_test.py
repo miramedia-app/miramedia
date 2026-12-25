@@ -50,7 +50,7 @@ _TEST_CF_SOLVE_TIMEOUT_SECONDS = 180.0
 _FOREIGN_REDIRECT_MESSAGE = "Redirected to a domain that is not a configured mirror"
 
 
-async def run_site_test(
+async def run_site_test(  # noqa: C901
     site: IndexerSiteRead,
     site_id: IndexerSiteId,
     repo: IndexerRepository,
@@ -331,7 +331,7 @@ async def run_site_test(
             success=False,
             message="Unexpected error — see server logs",
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.error(  # noqa: TRY400 — the traceback can contain URL credentials
             "Indexer test %s (%s): FAILED — unexpected error (%s)",
             site.name,

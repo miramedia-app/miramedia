@@ -175,7 +175,7 @@ async def browser_has_cookie(page, domain: str, name: str) -> bool:  # noqa: ANN
         cookies = await asyncio.wait_for(
             page.send(_cdp.storage.get_cookies()), timeout=8
         )
-    except (TimeoutError, Exception):
+    except (TimeoutError, Exception):  # noqa: BLE001
         return False
     for c in cookies:
         if getattr(c, "name", None) != name:
@@ -195,7 +195,7 @@ async def is_on_challenge_page(page) -> bool:  # noqa: ANN001
     """
     try:
         title = await asyncio.wait_for(page.evaluate("document.title"), timeout=8)
-    except Exception:
+    except Exception:  # noqa: BLE001
         # Slow / busy chromium (NAS cold start, NetworkService restart) can
         # blow the title read past its timeout. Returning False here means
         # "cleared", which races a half-loaded page → solve declared done
@@ -272,7 +272,7 @@ async def classify_page_state(
             ),
             timeout=8,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return CFPageState.UNKNOWN, CFChallengeType.UNKNOWN
     vals = list(res) if isinstance(res, (list, tuple)) else []
     try:
@@ -331,7 +331,7 @@ async def debug_dump_challenge(page, url: str) -> None:  # noqa: ANN001
             ):
                 safe_details["cfIframe"] = geometry
         log.debug("CF DEBUG DUMP %s -> %s", safe_url, safe_details)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.debug("CF DEBUG DUMP failed for %s (%s)", safe_url, type(exc).__name__)
 
 

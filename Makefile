@@ -99,6 +99,8 @@ bump:
 	@echo "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "Usage: make bump VERSION=X.Y.Z"; exit 1; }
 	@uv version --python 3.13 "$(VERSION)"
 	@cd web && pnpm pkg set version="$(VERSION)"
+	@sed -i.bak -E 's/(MIRAMEDIA_VERSION(:-|=))[0-9.]+/\1$(VERSION)/' docker-compose.yaml docker-compose.synology.yaml .env.example
+	@rm docker-compose.yaml.bak docker-compose.synology.yaml.bak .env.example.bak
 	@$(MAKE) openapi
 	@$(MAKE) screenshots
 

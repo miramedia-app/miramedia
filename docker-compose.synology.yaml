@@ -19,12 +19,14 @@ name: miramedia
 
 services:
   api:
-    # Locally-built image, loaded on the NAS via `docker load < miramedia-local-amd64.tar.gz`.
-    # Swap to ghcr.io/miramedia-app/miramedia:<tag> once the registry image is published.
-    # ":local" is the slim image (no Chromium). For the Cloudflare native solver,
-    # build the chromium variant (`--target app-cf -t miramedia:local-cf`) and set
-    # this to `miramedia:local-cf` — or use an external solver, which runs on slim.
-    image: ghcr.io/miramedia-app/miramedia:latest
+    # The version of this file. To update, set MIRAMEDIA_VERSION in the file
+    # `.env`, then run `docker compose pull && docker compose up -d`. The value
+    # `latest` follows each release.
+    # This is the slim image (no Chromium). For the Cloudflare native solver, use
+    # ghcr.io/miramedia-app/miramedia-cf (version tags only) or an external solver.
+    # For your own build, use `miramedia:local` and load it on the NAS with
+    # `docker load < miramedia-local-amd64.tar.gz`.
+    image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.2.0}
     container_name: miramedia
     # tini reaps reparented Chrome helper processes from the cloudflare bypass.
     # Without this PID 1 = startup.sh / fastapi, neither of which reaps SIGCHLD

@@ -35,7 +35,7 @@ def _redact_torrent_url(url: str) -> str:
     if url.startswith("magnet:"):
         try:
             info_hash = str(libtorrent.parse_magnet_uri(url).info_hash).lower()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return _MAGNET_URL_REDACTED
         return f"magnet:?xt=urn:btih:{info_hash}"
     try:

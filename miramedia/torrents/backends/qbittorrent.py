@@ -293,7 +293,7 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
         finally:
             try:
                 self.api_client.auth_log_out()
-            except Exception:  # noqa: S110 — best-effort, non-fatal
+            except Exception:  # noqa: BLE001, S110
                 pass
         if not files:
             return None

@@ -230,9 +230,8 @@ def apply_on_disk(
         _restore_backup(source=source, dest=dest, backup=backup)
         for temp, target, original in reversed(staged):
             restore = target if target.exists() else temp
-            if restore.exists():
-                if restore != original:
-                    restore.replace(original)
+            if restore.exists() and restore != original:
+                restore.replace(original)
         _unlink_manifest_if_copying_clean(source, job_id)
         raise
     return dest

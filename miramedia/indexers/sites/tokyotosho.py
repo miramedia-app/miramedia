@@ -77,7 +77,7 @@ class TokyoToshoSite(BaseSite):
     def _parse_feed(self, xml: str) -> list[IndexerQueryResult]:
         try:
             root = xml_safety.fromstring(xml)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("Tokyo Toshokan returned malformed XML")
             return []
 

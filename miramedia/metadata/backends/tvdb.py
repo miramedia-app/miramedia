@@ -135,7 +135,7 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
                 tvdb_id = results[0].get("tvdb_id") or results[0].get("id")
                 if tvdb_id:
                     return self.get_show_metadata(str(tvdb_id), language=language)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("TVDB IMDb lookup failed for show %s", imdb_id)
         return None
 
@@ -151,7 +151,7 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
                 tvdb_id = results[0].get("tvdb_id") or results[0].get("id")
                 if tvdb_id:
                     return self.get_movie_metadata(str(tvdb_id), language=language)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("TVDB IMDb lookup failed for movie %s", imdb_id)
         return None
 

@@ -88,11 +88,11 @@ quote-style = "double"
 [tool.ruff.lint]
 # Explicit `select` (not `extend-select`): ruff 0.16 expanded the default rule
 # set from 59 to 413; we keep the previous project set. Still deferred:
-# BLE, C90, CPY, D, DOC, FBT, PL, RSE, SLF, SIM, TC.
+# CPY, D, DOC, FBT, PL, SLF, TC (moves imports that FastAPI and Pydantic read).
 select = [
     "A", "ARG", "ASYNC", "ANN",
-    "B",
-    "C4", "COM",
+    "B", "BLE",
+    "C4", "C90", "COM",
     "DTZ",
     "E", "EM", "EXE",
     "F", "FA", "FAST", "FIX", "FLY", "FURB",
@@ -102,8 +102,8 @@ select = [
     "N",
     "PERF", "PGH", "PIE", "PT", "PTH", "PYI",
     "Q",
-    "RET", "RUF",
-    "S", "SLOT",
+    "RET", "RSE", "RUF",
+    "S", "SIM", "SLOT",
     "T10", "T20", "TD", "TID", "TRY",
     "UP",
     "W",
@@ -121,7 +121,13 @@ ignore = [
     "FIX002",
     # let's decide if we want this
     "TD002", "TD003",
+    # Two levels can be clearer, for example with a comment between them.
+    "SIM102", "SIM105", "SIM117",
 ]
+
+[tool.ruff.lint.mccabe]
+# Lower this when the functions with a `noqa: C901` are smaller.
+max-complexity = 25
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Path"]
@@ -133,12 +139,6 @@ filterwarnings = [
     # Ratchet: new project-owned deprecations fail the suite.
     "error::DeprecationWarning:miramedia",
     "error::pydantic.warnings.PydanticDeprecatedSince211:miramedia",
-    # Upstream (PyJWT): auth cache tests use intentionally short HMAC secrets.
-    # Remove when test fixtures use >=32-byte keys (RFC 7518 Section 3.2).
-    "ignore:The HMAC key is .* bytes long, which is below the minimum recommended length:jwt.warnings.InsecureKeyLengthWarning:jwt.api_jwt",
-    # Upstream (Starlette): OAuth callback tests pass per-request cookies to TestClient.
-    # Remove when tests set cookies on the client instance instead.
-    "ignore:Setting per-request cookies=.* is being deprecated:DeprecationWarning:starlette.testclient",
 ]
 markers = [
     "integration: PostgreSQL integration tests (require MIRAMEDIA_TEST_DATABASE_URL)",
@@ -155,7 +155,7 @@ markers = [
 # structural, not dead code.
 "miramedia/indexers/sites/*.py" = ["ARG002"]
 "miramedia/metadata/backends/generic.py" = ["ARG002"]
-"tests/*" = ["S101", "S105", "S106", "S324", "ANN", "INP001", "D"]
+"tests/*" = ["BLE001", "S101", "S105", "S106", "S324", "ANN", "INP001", "D"]
 
 # ---------------------------------------------------------------------------
 # ty type-checker configuration

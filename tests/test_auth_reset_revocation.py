@@ -36,6 +36,8 @@ from miramedia.auth.users import (
 )
 from tests.fakes.auth import MemoryUserDatabase
 
+_SECRET = "test-signing-key-of-32-bytes-or-more"
+
 
 @pytest.fixture(autouse=True)
 def _clear_auth_cache() -> None:
@@ -68,7 +70,7 @@ def _make_user_manager(user: User) -> UserManager:
 
 
 def _make_strategy() -> CachedJWTStrategy:
-    return CachedJWTStrategy(secret="test", lifetime_seconds=3600)
+    return CachedJWTStrategy(secret=_SECRET, lifetime_seconds=3600)
 
 
 def test_jwt_minted_before_reset_is_rejected() -> None:
@@ -87,7 +89,7 @@ def test_jwt_minted_before_reset_is_rejected() -> None:
 
 def _token_issued_at(user: User, iat: int) -> str:
     return encode_jwt(
-        {"sub": str(user.id), "aud": SESSION_AUDIENCE, "iat": iat}, "test", 3600
+        {"sub": str(user.id), "aud": SESSION_AUDIENCE, "iat": iat}, _SECRET, 3600
     )
 
 
@@ -134,7 +136,7 @@ def test_legacy_token_without_iat_accepted_when_no_credentials_change() -> None:
 
         token = encode_jwt(
             {"sub": str(user.id), "aud": SESSION_AUDIENCE},
-            "test",
+            _SECRET,
             3600,
         )
 
@@ -153,7 +155,7 @@ def test_legacy_token_without_iat_rejected_after_credentials_change() -> None:
 
         token = encode_jwt(
             {"sub": str(user.id), "aud": SESSION_AUDIENCE},
-            "test",
+            _SECRET,
             3600,
         )
 

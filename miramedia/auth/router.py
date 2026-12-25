@@ -382,7 +382,7 @@ async def admin_invite_user(body: InviteUserRequest) -> InviteUserResponse:
                 try:
                     await user_manager.forgot_password(new_user)
                     email_sent = user_manager.password_reset_email_sent
-                except Exception:
+                except Exception:  # noqa: BLE001
                     email_sent = False
                 return InviteUserResponse(
                     user_id=new_user.id,

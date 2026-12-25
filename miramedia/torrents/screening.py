@@ -86,7 +86,7 @@ class TorrentScreeningMixin:
                 hashes[idx] = str(
                     libtorrent.parse_magnet_uri(r.download_url).info_hash
                 ).lower()
-            except Exception:  # noqa: S112 — best-effort, non-fatal
+            except Exception:  # noqa: BLE001, S112
                 continue
 
         if not hashes:

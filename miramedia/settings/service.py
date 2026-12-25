@@ -146,7 +146,7 @@ def _walk_schema(model: Any, path: list[str], out: list[dict]) -> None:  # noqa:
             default_value = (
                 getattr(model, field_name, None) if not callable(model) else None
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             default_value = None
         if default_value is not None and not isinstance(
             default_value, (str, int, float, bool, list, dict)
@@ -157,7 +157,7 @@ def _walk_schema(model: Any, path: list[str], out: list[dict]) -> None:  # noqa:
                     if isinstance(default_value, (list, dict))
                     else str(default_value)
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 default_value = None
         # Skip secret fields from schema (they're listed by name in REDACTED_FIELDS).
         if (

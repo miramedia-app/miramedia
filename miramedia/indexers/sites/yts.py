@@ -78,7 +78,7 @@ class YtsSite(BaseSite):
         url = f"{origin.rstrip('/')}{path}"
         try:
             response = self._yts_get(url, params, deadline=deadline)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("YTS request failed for %s: %s", url, exc)
             return _YtsApiAttempt(data=None, origin=None)
 
@@ -94,7 +94,7 @@ class YtsSite(BaseSite):
 
         try:
             data = response.json()
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("YTS response was not valid JSON from %s", url)
             return _YtsApiAttempt(data=None, origin=None)
 

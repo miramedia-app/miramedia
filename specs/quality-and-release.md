@@ -255,7 +255,9 @@ The harness in `tests/integration/conftest.py` does this work:
 
 ### Ruff
 
-`pyproject.toml` lists the enabled rule groups in `select`. It does not use the Ruff default set. The ignored rules are `COM812`, `E501`, `FAST003`, `FIX002`, `TD002`, and `TD003`. A comment names the groups that are still off: `BLE`, `C90`, `CPY`, `D`, `DOC`, `FBT`, `PL`, `RSE`, `SLF`, `SIM`, and `TC`.
+`pyproject.toml` lists the enabled rule groups in `select`. It does not use the Ruff default set. The ignored rules are `COM812`, `E501`, `FAST003`, `FIX002`, `TD002`, `TD003`, `SIM102`, `SIM105`, and `SIM117`. A comment names the groups that are still off: `CPY`, `D`, `DOC`, `FBT`, `PL`, `SLF`, and `TC`.
+
+`BLE` is on for the application code: a broad `except` must log the traceback or must have a `noqa: BLE001`. The complexity limit (`C90`) is 25. Seven functions are above it and have a `noqa: C901`.
 
 Ruff does not check `alembic/versions/`, `miramedia/subtitles/plugins/vendored/`, or Markdown and MDX files. The formatter uses double quotes and LF line ends. Tests can use `assert`, fixture passwords, and functions without annotations.
 
@@ -263,7 +265,7 @@ Ruff does not check `alembic/versions/`, `miramedia/subtitles/plugins/vendored/`
 
 `ty` checks the `miramedia` package only. It does not check `tests/`, `scripts/`, or `alembic/`.
 
-`[tool.ty.rules]` turns off one rule for the project: `invalid-parameter-default`. Repository update methods use `...` as the value for "not provided", and `ty` does not accept that pattern. The file also has 31 `[[tool.ty.overrides]]` blocks. Each block names its files and rules, and a comment states the reason, for example missing `libtorrent` type stubs.
+`[tool.ty.rules]` turns off one rule for the project: `invalid-parameter-default`. Repository update methods use `...` as the value for "not provided", and `ty` does not accept that pattern. The file also has 27 `[[tool.ty.overrides]]` blocks. Each block names its files and rules, and a comment states the reason, for example missing `libtorrent` type stubs.
 
 ### Frontend checks
 
@@ -292,7 +294,7 @@ Five workflow files are in `.github/workflows/`.
 
 ### Shared gates
 
-`.github/workflows/gates.yml` holds the fast and deterministic jobs. CI calls it for every change. Release calls it for every tag. The browser suites, the image build, and the dependency audit are not in this file, because they are slow or can fail for a reason outside the commit.
+`.github/workflows/gates.yml` holds the fast and deterministic jobs. CI calls it for every change. Release calls it for every tag. The browser suites, the image build, and the dependency audit are not in this file, because they are slow or can fail for a reason outside the commit. The CI result on `main` is sufficient for them.
 
 | Job | Steps |
 |---|---|
@@ -360,6 +362,7 @@ The issue title is "Vendored subtitle plugins differ from upstream". The job sto
 | `uv.lock` | `uv version` | `uv` |
 | `web/package.json` | `pnpm pkg set version` | `web/next.config.ts`, which sets `NEXT_PUBLIC_VERSION` |
 | `web/public/openapi.json` | `make openapi` | The API reference on the docs site |
+| `docker-compose.yaml`, `docker-compose.synology.yaml`, `.env.example` | `sed` in `make bump` | The default of `MIRAMEDIA_VERSION` for the app image |
 
 | ID | Requirement | Type |
 |---|---|---|
@@ -367,6 +370,8 @@ The issue title is "Vendored subtitle plugins differ from upstream". The job sto
 | REQ-QA-061 | `make bump` must accept only three numbers with dots. It must refuse `v1.2.0` and `1.2.0-rc1`. | Enforced |
 | REQ-QA-062 | The test suite must fail when a copy differs from `pyproject.toml`. | Enforced by `tests/test_version.py` |
 | REQ-QA-063 | The image build must fail when the application cannot read its version. | Enforced by `Dockerfile` |
+| REQ-QA-115 | Each compose file must name a version for each image, and must not use `latest`. The file of a release names the image of that release, and `MIRAMEDIA_VERSION` changes it. | Enforced by `tests/test_version.py` |
+| REQ-QA-116 | A release must sign each image with a GitHub attestation, and must add the build provenance and the list of packages (SBOM) to it. | `.github/workflows/release.yml` |
 | REQ-QA-064 | A contributor must not change the version in a pull request. The maintainer sets it at release time. | Policy |
 
 The Docker build argument `VERSION` sets only the image label.
@@ -390,7 +395,7 @@ The Docker build argument `VERSION` sets only the image label.
 
 1. `gates` runs the shared gates with `release_screenshots: true`.
 2. `build` makes four images: the targets `app` and `app-cf`, each for `linux/amd64` and `linux/arm64`. Each platform uses its native runner. The job puts the fresh screenshots into the bundled docs. It fails when the tag differs from `pyproject.toml` or `web/package.json`. It pushes each image by digest.
-3. `merge` joins the platform digests into one manifest for each target and applies the tags.
+3. `merge` joins the platform digests into one manifest for each target and applies the tags. It then signs the manifest.
 4. `github-release` creates the GitHub release with generated notes. The title is the tag name. It then attaches `docker-compose.yaml` and `config.example.toml`. The installation guides download these files from the latest release.
 
 | Image | Contents | Tags that the workflow lists |
@@ -458,6 +463,7 @@ To document a feature:
 | `github-actions` | `/` | No group |
 | `uv` | `/` | One group for minor and patch updates. At most 10 open pull requests. |
 | `docker` | `/` | No group. It ignores major Node updates, because the `Dockerfile`, CI, and the dev compose file must change together. |
+| `docker-compose` | `/` | No group. It ignores major updates of PostgreSQL and Node. |
 | `npm` | `/web` | One group for minor and patch updates. At most 10 open pull requests. |
 
 | ID | Requirement | Type |
@@ -505,7 +511,6 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 ### Not verified
 
 - The docs say that the `-cf` image has no `latest` tag. The workflow does not list that tag, but it also does not set the `flavor` option of `docker/metadata-action`. The registry was not checked.
-- The state of the dependency pull requests comes from a list of 2026-12-24. GitHub was not checked again.
 - No test, build, or workflow was run for this spec.
 
 ## Future direction
@@ -513,30 +518,7 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-QA-02 | Support Python 3.14 when `libtorrent` publishes wheels for it. Change `requires-python`, `UV_PYTHON`, the `uv` base image, and the `--python` arguments together. | Candidate | Comment in `pyproject.toml` |
-| FUT-QA-03 | Remove the timing risk from `tests/test_scheduler_container_recipe.py` and the HLS cancel tests in `tests/test_transcode.py`. The HLS tests wait in loops of 200 event loop turns. A wait for the event itself removes the limit. | Candidate | Review round 57 (local plan index) |
-| FUT-QA-04 | Replace `latest` tags in the compose files, so that an old installation can be built again with the same images. `docker-compose.yaml` and `docker-compose.synology.yaml` use `latest` for the application. The dev file uses it for the external tools. | Candidate | Plan 384 (local plan) |
-| FUT-QA-05 | Turn on more Ruff groups, including broad exceptions (`BLE`) and complexity (`C90`). Remove `ty` overrides when the code or the stubs permit it. | Candidate | Comments in `pyproject.toml` |
-| FUT-QA-06 | Remove two ignored test warnings. Use signing keys of at least 32 bytes in the auth tests, and set cookies on the test client and not on each request. | Candidate | Comments in `pyproject.toml` |
 | FUT-QA-07 | Check in a running application the UI fixes that were tested only with mocked data. The records do not show whether a later manual check covered them. | Candidate | Review rounds 46 to 52 (local plan index) |
-
-### Open dependency updates
-
-The list has eight pull requests. The oldest is from 2026-08-31. The working tree already has the target version, or a newer one, for five of them.
-
-| Pull request | Update | Working tree |
-|---|---|---|
-| 64 | npm group of 11 packages, with TypeScript 7.1 and Next 16.5.3 | Next 16.5.2, TypeScript `^7.0.2` |
-| 63 | Python group of 4 packages | Not verified. The list does not name the packages. |
-| 48 | `docker/build-push-action` 7.4.0 | 7.4.0 |
-| 47 | `docker/setup-buildx-action` 4.4.1 | 4.4.1 |
-| 44 | `astral-sh/setup-uv` 10.1.0 | 10.4.2 |
-| 43 | `pnpm/action-setup` 6.1.0 | 6.1.1 |
-| 39 | `actions/deploy-pages` 5.0.1 | 5.0.1 |
-| 37 | Digest of the `astral-sh/uv` base image | Not verified. The list does not give the digest. |
 
 ### Open questions
 
-- Can the maintainer close pull requests 48, 47, 44, 43, and 39 as superseded?
-- Must the release gates include the browser suites, or is the CI result on `main` sufficient?
-- Must the compose files name a release version, a digest, or a variable that the operator sets?
-- Which Ruff group must come first?

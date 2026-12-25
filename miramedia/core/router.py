@@ -101,7 +101,7 @@ async def _detailed_health() -> dict:
                     "checked_out": p.checkedout(),
                     "overflow": p.overflow(),
                 }
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning("health check section failed: %s", type(exc).__name__)
                 pools[name] = {"error": "unavailable"}
         db_section["pools"] = pools
@@ -111,9 +111,9 @@ async def _detailed_health() -> dict:
         # an extra scrape-hook hookup.
         try:
             export_pool_gauges()
-        except Exception:  # noqa: S110 — best-effort gauge refresh, non-fatal
+        except Exception:  # noqa: BLE001, S110
             pass
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning("health check section failed: %s", type(exc).__name__)
         db_section = {"ok": False, "error": "unavailable"}
     payload["db"] = db_section
@@ -146,7 +146,7 @@ async def _detailed_health() -> dict:
         except TimeoutError:
             log.warning("health check section failed: TimeoutError")
             alembic_section = {"ok": False, "error": "unavailable"}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("health check section failed: %s", type(exc).__name__)
             alembic_section = {"ok": False, "error": "unavailable"}
     payload["alembic"] = alembic_section

@@ -24,8 +24,8 @@ The versions come from `web/package.json`. A caret means that a compatible newer
 | Area | Package and version |
 |---|---|
 | Runtime | Node.js 22.12 or later, pnpm 12.29.0 |
-| Framework | next 16.5.2, react and react-dom 19.3.1 |
-| Language | typescript ^7.0.2 |
+| Framework | next 16.5.3, react and react-dom 19.3.1 |
+| Language | typescript ^7.1.2 |
 | Styles | tailwindcss ^4.3.5, tailwind-merge ^3.7.3, class-variance-authority, clsx |
 | UI primitives | @base-ui/react ^1.9.0, shadcn ^4.24.1 (style `base-nova`), lucide-react ^1.93.0 |
 | Server state | @tanstack/react-query ^5.108.7 |

@@ -142,7 +142,7 @@ class TorrentDownloadsSite(BaseSite):
                 allowed_origins=self._mirror_list(),
                 deadline=deadline,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("Failed to fetch TorrentDownloads detail page: %s", detail_path)
             return None, 0
 

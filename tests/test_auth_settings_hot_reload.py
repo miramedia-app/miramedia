@@ -302,7 +302,7 @@ def test_token_secret_remains_restart_only_after_runtime_refresh() -> None:
         )
         assert response.status_code == 200
 
-    assert SECRET == original_secret
+    assert original_secret == SECRET
     assert UserManager.reset_password_token_secret == original_secret
     assert UserManager.verification_token_secret == original_secret
 

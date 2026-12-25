@@ -396,10 +396,7 @@ async def import_settings(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
 
-    if body.mode == "replace":
-        incoming_merged = incoming
-    else:
-        incoming_merged = None
+    incoming_merged = incoming if body.mode == "replace" else None
 
     async def _prepare() -> tuple[dict, dict, int]:
         existing, revision = await repo.get_overrides_with_revision()

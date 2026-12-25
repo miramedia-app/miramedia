@@ -202,7 +202,7 @@ async def build_auth_runtime_generation(
             client.openid_configuration
         )
     except OpenIdIssuerResolutionError as exc:
-        raise AuthRuntimeActivationError() from exc
+        raise AuthRuntimeActivationError from exc
     except AuthRuntimeActivationError:
         raise
     except Exception as exc:
@@ -211,7 +211,7 @@ async def build_auth_runtime_generation(
                 "OpenID Connect provider activation failed: %s",
                 type(exc).__name__,
             )
-        raise AuthRuntimeActivationError() from exc
+        raise AuthRuntimeActivationError from exc
     return AuthRuntimeGeneration(
         generation_id=0,
         oidc_enabled=True,

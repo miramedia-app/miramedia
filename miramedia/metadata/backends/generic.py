@@ -19,11 +19,11 @@ class AbstractMetadataProvider(ABC):
 
     @abstractmethod
     def get_show_metadata(self, show_id: str, language: str | None = None) -> Show:
-        raise NotImplementedError()
+        raise NotImplementedError
 
     @abstractmethod
     def get_movie_metadata(self, movie_id: str, language: str | None = None) -> Movie:
-        raise NotImplementedError()
+        raise NotImplementedError
 
     def get_show_metadata_by_imdb(
         self, imdb_id: str, language: str | None = None
@@ -57,18 +57,18 @@ class AbstractMetadataProvider(ABC):
     def search_show(
         self, query: str | None = None, skip: int = 0
     ) -> list[MetaDataProviderSearchResult]:
-        raise NotImplementedError()
+        raise NotImplementedError
 
     @abstractmethod
     def search_movie(
         self, query: str | None = None, skip: int = 0
     ) -> list[MetaDataProviderSearchResult]:
-        raise NotImplementedError()
+        raise NotImplementedError
 
     @abstractmethod
     def download_show_poster_image(self, show: Show) -> bool:
-        raise NotImplementedError()
+        raise NotImplementedError
 
     @abstractmethod
     def download_movie_poster_image(self, movie: Movie) -> bool:
-        raise NotImplementedError()
+        raise NotImplementedError

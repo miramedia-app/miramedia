@@ -560,7 +560,7 @@ class NativeDownloadClient(AbstractDownloadClient):
             sidecar = torrent_sidecar_under_root(
                 Path(cfg.effective_completed_path), torrent.title
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
         roots = _configured_torrent_roots(cfg)
         forbidden = _application_control_dir_paths(cfg)
@@ -825,13 +825,13 @@ class NativeDownloadClient(AbstractDownloadClient):
             return None
         try:
             status = handle.status()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
         if not getattr(status, "has_metadata", False):
             return None
         try:
             ti = handle.torrent_file()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
         if ti is None:
             return None

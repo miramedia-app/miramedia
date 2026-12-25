@@ -216,7 +216,7 @@ class SubsourceProvider(Provider):
 
         try:
             return json.loads(response.content)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("Subsource %s returned non-JSON", path)
             return None
 

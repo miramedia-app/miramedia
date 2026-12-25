@@ -79,7 +79,7 @@ class Jackett(GenericIndexer, TorznabMixin):
                     result = future.result()
                     if result is not None:
                         responses.extend(result)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     # Never log the exception itself: requests errors embed the
                     # full URL including the ``apikey`` query parameter.
                     failed += 1

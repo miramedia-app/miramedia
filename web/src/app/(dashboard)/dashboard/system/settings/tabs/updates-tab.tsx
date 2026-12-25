@@ -107,7 +107,11 @@ export function UpdatesTab({
                     ) : null}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Apply updates on the host with{" "}
+                    On the host, set{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 text-[0.7rem]">
+                      MIRAMEDIA_VERSION={info.latest_version as string}
+                    </code>{" "}
+                    in the file .env when the compose file does not use the tag latest. Then run{" "}
                     <code className="rounded bg-muted px-1 py-0.5 text-[0.7rem]">
                       docker compose pull &amp;&amp; docker compose up -d
                     </code>

@@ -165,7 +165,7 @@ def patch_nodriver_connect_retries(launch_timeout_seconds: float | None = None) 
                         self_.info = ContraDict(info, silent=True)
                         if self_.info:
                             break
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         # Expected during cold start (DevTools port not open
                         # yet) — terse, no traceback. A NAS that takes 100+
                         # retries would otherwise dump 100+ stack traces.
@@ -180,7 +180,7 @@ def patch_nodriver_connect_retries(launch_timeout_seconds: float | None = None) 
                         self_.info = ContraDict(info, silent=True)
                         if self_.info:
                             break
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         # Expected during cold start (DevTools port not open
                         # yet) — terse, no traceback. A NAS that takes 100+
                         # retries would otherwise dump 100+ stack traces.

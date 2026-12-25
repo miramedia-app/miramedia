@@ -318,7 +318,7 @@ async def publish_starting_on_leadership(
     except TimeoutError:
         log.warning("Scheduler worker health starting publication timed out")
         return
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning(
             "Scheduler worker health starting publication failed (%s)",
             type(exc).__name__,
@@ -335,14 +335,14 @@ async def _try_confirm_or_bump(
 ) -> tuple[bool, int | None]:
     try:
         confirmed, epoch = await _read_epoch_bump_outcome(connection, candidate)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False, None
     if confirmed:
         return True, epoch
     await _execute_epoch_bump(connection, candidate)
     try:
         return await _read_epoch_bump_outcome(connection, candidate)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False, None
 
 
@@ -384,7 +384,7 @@ async def publish_running(ctx: SchedulerContext) -> None:
         async with SessionLocalBackground() as db:
             await db.execute(sql, {"token": token, "live_roles": live})
             await db.commit()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
 
 
@@ -442,7 +442,7 @@ async def publish_failed_role(ctx: SchedulerContext) -> None:
                 },
             )
             await db.commit()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
 
 
@@ -508,7 +508,7 @@ async def publish_terminal_health(ctx: SchedulerContext) -> None:
                     },
                 )
             await db.commit()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
 
 
@@ -534,7 +534,7 @@ async def run_health_publisher(ctx: SchedulerContext) -> None:
             )
         except TimeoutError:
             log.warning("Scheduler worker health write failed (TimeoutError)")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning(
                 "Scheduler worker health write failed (%s)",
                 type(exc).__name__,
@@ -574,7 +574,7 @@ async def finish_scheduler_health_startup(
         )
     except TimeoutError:
         log.warning("Scheduler worker health write failed (TimeoutError)")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
     if leadership.is_leader:
         start_health_publisher(ctx)
@@ -586,11 +586,11 @@ async def read_worker_health_rows(
     """Return (rows, db_now). None rows means the read failed."""
     try:
         result = await db.execute(_READ_ROWS_SQL)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.debug("scheduler worker health read failed (%s)", type(exc).__name__)
         try:
             await db.rollback()
-        except Exception as rollback_exc:
+        except Exception as rollback_exc:  # noqa: BLE001
             log.debug(
                 "scheduler worker health rollback failed (%s)",
                 type(rollback_exc).__name__,
@@ -637,11 +637,11 @@ async def read_worker_health_db_now(db: AsyncSession) -> datetime | None:
         if row is None:
             return None
         return row["db_now"]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.debug("scheduler worker health clock read failed (%s)", type(exc).__name__)
         try:
             await db.rollback()
-        except Exception as rollback_exc:
+        except Exception as rollback_exc:  # noqa: BLE001
             log.debug(
                 "scheduler worker health rollback failed (%s)",
                 type(rollback_exc).__name__,

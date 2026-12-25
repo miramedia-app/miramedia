@@ -132,7 +132,7 @@ async def notify_administrators(
             ).send_notification_to_all_providers(
                 title, message, category=category, event_key=event_key
             )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         # The text of the error can contain an address with a secret.
         log.warning(
             "The notification %r is not in the inbox: %s", title, type(exc).__name__
@@ -141,7 +141,7 @@ async def notify_administrators(
             await asyncio.to_thread(
                 notification_manager.send_notification, title, message
             )
-        except Exception as send_exc:
+        except Exception as send_exc:  # noqa: BLE001
             log.warning(
                 "The notification %r could not be sent: %s",
                 title,

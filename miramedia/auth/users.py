@@ -595,7 +595,7 @@ class UserManager:
                 html=html,
                 addressee=user.email,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # Callers read password_reset_email_sent. SMTP errors quote the
             # address, so log the type only.
             log.error(  # noqa: TRY400
@@ -861,12 +861,12 @@ def _detached_user_copy(user: User) -> User:
     no session and can never lazy-load.
     """
     snapshot = User()
-    for col in sa_inspect(User).columns.keys():
+    for col in sa_inspect(User).columns.keys():  # noqa: SIM118 — a collection of columns, not a dict
         setattr(snapshot, col, getattr(user, col))
     accounts: list[OAuthAccount] = []
     for account in user.oauth_accounts:
         copy = OAuthAccount()
-        for col in sa_inspect(OAuthAccount).columns.keys():
+        for col in sa_inspect(OAuthAccount).columns.keys():  # noqa: SIM118
             setattr(copy, col, getattr(account, col))
         make_transient(copy)
         accounts.append(copy)
@@ -948,9 +948,9 @@ class CachedJWTStrategy:
             cached = _user_cache.get(key)
             if cached is not None:
                 cached_user, exp_epoch, iat_epoch = cached
-                if exp_epoch is not None and time.time() >= exp_epoch:
-                    _user_cache.pop(key, None)
-                elif _issued_before_credentials_change(iat_epoch, cached_user):
+                if (
+                    exp_epoch is not None and time.time() >= exp_epoch
+                ) or _issued_before_credentials_change(iat_epoch, cached_user):
                     _user_cache.pop(key, None)
                 else:
                     return cached_user

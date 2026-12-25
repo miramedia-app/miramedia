@@ -97,7 +97,7 @@ class UrlRedactionFilter(logging.Filter):
             return True
         try:
             message = record.getMessage()
-        except Exception:
+        except Exception:  # noqa: BLE001
             # An error in a filter reaches the code that logs.
             message = str(record.msg)
         record.msg = self._redact(message)
@@ -228,7 +228,7 @@ class _SubliminalRewriteFilter(logging.Filter):
         if record.name.endswith("providers.gestdown"):
             try:
                 msg = record.getMessage()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 msg = str(record.msg)
             if any(p.match(msg) for p in self._GESTDOWN_NOT_FOUND_PATTERNS):
                 return False
@@ -236,7 +236,7 @@ class _SubliminalRewriteFilter(logging.Filter):
         if record.levelno <= logging.INFO:
             try:
                 msg = record.getMessage()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 msg = str(record.msg)
             if any(p.match(msg) for p in self._DROP_MESSAGE_PATTERNS):
                 return False

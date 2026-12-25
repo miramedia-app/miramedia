@@ -243,7 +243,7 @@ async def import_torrent_files(
                     "Cleaned up torrent %s after successful import",
                     torrent.title,
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 log.exception(
                     "Failed to clean up torrent %s after import",
                     torrent.title,
@@ -308,7 +308,7 @@ async def import_folder_files(
         for ef in season_files:
             try:
                 path = await service.resolve_episode_file_path(ef)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 path = None
             if path is not None:
                 paths_by_episode_id.setdefault(ef.episode_id, []).append(path)

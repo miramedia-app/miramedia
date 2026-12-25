@@ -82,10 +82,7 @@ async def list_requests(
     before that page, not the global pending count. ``q`` matches a part of the
     title.
     """
-    if user.is_superuser and not mine:
-        requested_by = None
-    else:
-        requested_by = UUID(str(user.id))
+    requested_by = None if user.is_superuser and not mine else UUID(str(user.id))
     rows = await request_service.list_requests(
         status=request_status,
         media_type=media_type,
@@ -127,7 +124,7 @@ async def _start_fulfillment() -> None:
         from miramedia.scheduler import fulfill_approved_requests_task
 
         await fulfill_approved_requests_task.enqueue()
-    except Exception:
+    except Exception:  # noqa: BLE001
         log.warning("Could not trigger immediate request fulfillment task")
 
 

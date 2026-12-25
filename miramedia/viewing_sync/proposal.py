@@ -56,10 +56,7 @@ def _remote_is_newer(
         # Without a date, the external state cannot replace local state.
         return False
     local = local_updated_at
-    if local.tzinfo is None:
-        local = local.replace(tzinfo=UTC)
-    else:
-        local = local.astimezone(UTC)
+    local = local.replace(tzinfo=UTC) if local.tzinfo is None else local.astimezone(UTC)
     return parsed > local + _CLOCK_SKEW
 
 

@@ -353,9 +353,7 @@ class CloudflareBypass:
                 value = getattr(cookie, "value", None)
                 if name is None or value is None:
                     continue
-                if not cookie_domain:
-                    cookie_dict[name] = value
-                elif (
+                if not cookie_domain or (
                     cookie_domain == domain_suffix
                     or domain_suffix.endswith("." + cookie_domain)
                     or cookie_domain.endswith("." + domain_suffix)
@@ -397,7 +395,7 @@ class CloudflareBypass:
         try:
             ua = await asyncio.wait_for(page.evaluate("navigator.userAgent"), timeout=8)
             user_agent = ua if isinstance(ua, str) else ""
-        except (TimeoutError, Exception):
+        except (TimeoutError, Exception):  # noqa: BLE001
             user_agent = ""
 
         session = CachedSession(
@@ -541,7 +539,7 @@ class CloudflareBypass:
                     # Already warned once with an actionable hint; no traceback.
                     self._breaker_record_failure(domain)
                     return None
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     log.error(  # noqa: TRY400 — exception text can contain the target URL
                         "Cloudflare solve failed for %s (%s)",
                         safe_url,
@@ -579,7 +577,7 @@ class CloudflareBypass:
             return None
         try:
             res = solver.solve(url, progress)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.error(  # noqa: TRY400 — exception text can contain the target URL
                 "External Cloudflare solver raised for %s (%s)",
                 safe_url,
@@ -613,7 +611,7 @@ class CloudflareBypass:
                 1,
                 int(MiraMediaConfig().indexers.native.max_concurrent_searches),
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             limit = 5
         if self._fetch_semaphore is None or self._fetch_semaphore_limit != limit:
             self._fetch_semaphore = asyncio.Semaphore(limit)
@@ -677,7 +675,7 @@ class CloudflareBypass:
                     hasattr(proc, "returncode") and proc.returncode is not None
                 ):
                     existing = None
-            except Exception:
+            except Exception:  # noqa: BLE001
                 existing = None
             if existing is None:
                 await self._teardown_shared_browser()
@@ -692,7 +690,7 @@ class CloudflareBypass:
                     browser, "process", None
                 )
                 self._shared_browser_pid = proc.pid if proc else None
-            except Exception:
+            except Exception:  # noqa: BLE001
                 self._shared_browser_pid = None
             # Flag the bypass as live so anything that explicitly waited on
             # ``await_ready`` (e.g. lifespan task kick-off) can proceed.
@@ -781,7 +779,7 @@ class CloudflareBypass:
                     browser.get(url, new_tab=True),
                     timeout=self.config.page_load_timeout_seconds,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning(
                     "Navigation to %s failed/timed out (attempt %d; %s)",
                     safe_url,
@@ -854,7 +852,7 @@ class CloudflareBypass:
                     ),
                     timeout=30,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.error(  # noqa: TRY400 — exception text can contain the target URL
                     "Failed to extract HTML from %s (%s)",
                     safe_url,

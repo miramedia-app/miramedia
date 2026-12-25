@@ -74,7 +74,7 @@ The browser speaks HTTP to the API process only. The API process sends live upda
 
 | Service | Compose file | Image or target | Ports |
 |---|---|---|---|
-| API | `docker-compose.yaml` | `ghcr.io/miramedia-app/miramedia:latest` | 8000, 6881 TCP and UDP |
+| API | `docker-compose.yaml` | `ghcr.io/miramedia-app/miramedia`, with the version of the release | 8000, 6881 TCP and UDP |
 | Database | `docker-compose.yaml` | `postgres:17-alpine` | Not published |
 | Scheduler | `docker-compose.yaml`, commented out | Same image as the API, command `scheduler` | None |
 | Cloudflare solver | `docker-compose.yaml`, commented out | byparr | See the file |
@@ -101,7 +101,7 @@ The build reads the version from `pyproject.toml` and stops if it cannot read it
 | Part | Version | Source |
 |---|---|---|
 | Python | `>=3.13,<3.14` | `pyproject.toml` |
-| FastAPI | 0.168.1 | `uv.lock` |
+| FastAPI | 0.168.3 | `uv.lock` |
 | Starlette | 1.10.0 | `uv.lock` |
 | Uvicorn | 0.58.0 | `uv.lock` |
 | Pydantic | 2.14.4 | `uv.lock` |
@@ -114,7 +114,7 @@ The build reads the version from `pyproject.toml` and stops if it cannot read it
 | PostgreSQL | 17 | `docker-compose.yaml` |
 | Node.js, build only | 24 | `Dockerfile` |
 | pnpm, build only | 12.29.0 | `web/package.json` |
-| Next.js | 16.5.2, static export | `web/package.json` |
+| Next.js | 16.5.3, static export | `web/package.json` |
 | React | 19.3.1 | `web/package.json` |
 | Tailwind CSS | 4 | `web/package.json` |
 | TypeScript | 7 | `web/package.json` |
@@ -505,4 +505,3 @@ Limits:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-ARCH-02 | Support a Python version after 3.13 when libtorrent publishes wheels for it and CI tests it. | Candidate | `pyproject.toml` |
-| FUT-ARCH-03 | Pin the image tags for reproducible installations. | Candidate | Plan 384 (local plan) |

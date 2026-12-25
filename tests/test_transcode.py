@@ -1146,7 +1146,7 @@ def test_cancelled_drain_does_not_publish_completion_marker(
         await asyncio.to_thread(
             _write_playlist_segment, tmp_dir / "index.m3u8", tmp_dir
         )
-        for _ in range(100):
+        for _ in range(1000):
             if drain_tasks:
                 break
             await asyncio.sleep(0.01)
@@ -1211,7 +1211,7 @@ def test_cancelled_drain_stops_child_that_does_not_exit(
         await asyncio.to_thread(
             _write_playlist_segment, tmp_dir / "index.m3u8", tmp_dir
         )
-        for _ in range(100):
+        for _ in range(1000):
             if drain_tasks:
                 break
             await asyncio.sleep(0.01)

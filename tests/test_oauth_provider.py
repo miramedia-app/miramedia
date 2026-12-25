@@ -122,7 +122,7 @@ def test_reconcile_legacy_oauth_account_renames_row() -> None:
 
     async def _lookup(oauth: str, _account_id: str) -> object:
         if oauth == KEY_DEFAULT:
-            raise user_exceptions.UserNotFoundError()
+            raise user_exceptions.UserNotFoundError
         return user
 
     user_db.get_by_oauth_account = AsyncMock(side_effect=_lookup)

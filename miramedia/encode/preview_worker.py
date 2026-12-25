@@ -28,7 +28,7 @@ class PreviewFenceLostError(Exception):
 
 
 def _raise_fence_lost() -> None:
-    raise PreviewFenceLostError()
+    raise PreviewFenceLostError
 
 
 def _background_sessionmaker() -> async_sessionmaker[AsyncSession]:
@@ -91,7 +91,7 @@ async def _try_claim(
         return claimed
 
 
-async def _run_claimed(
+async def _run_claimed(  # noqa: C901
     stop: asyncio.Event,
     _claim_owner: UUID,
     preview_id: UUID,
@@ -117,7 +117,7 @@ async def _run_claimed(
                         db, preview_id, claim_token
                     )
                     await db.commit()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.log(logging.ERROR, type(exc).__name__)
                 lost.set()
                 cancel_event.set()

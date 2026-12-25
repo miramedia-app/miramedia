@@ -301,7 +301,7 @@ class ExtSite(BaseSite):
                     result = self._request_search(
                         plain, origin, query, deadline=deadline
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     last_error = exc
                     log.debug("EXT mirror %s failed: %s", origin, exc)
                     self._mirror_failed(origin)
@@ -329,7 +329,7 @@ class ExtSite(BaseSite):
                         result = self._solve_and_retry(
                             session, origin, query, deadline=deadline
                         )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     last_error = exc
                     log.debug("EXT Cloudflare mirror %s failed: %s", origin, exc)
                     self._mirror_failed(origin)

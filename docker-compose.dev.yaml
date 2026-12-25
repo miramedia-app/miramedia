@@ -168,7 +168,7 @@ services:
 # ----------------------------
 
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest
+    image: lscr.io/linuxserver/prowlarr:3.2.1
     container_name: prowlarr
     profiles: ["external", "all"]
     environment:
@@ -190,7 +190,7 @@ services:
       start_period: 30s
 
   qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:latest
+    image: lscr.io/linuxserver/qbittorrent:5.3.2
     container_name: qbittorrent
     profiles: ["external", "all"]
     environment:
@@ -216,7 +216,7 @@ services:
       start_period: 30s
 
   jackett:
-    image: lscr.io/linuxserver/jackett:latest
+    image: lscr.io/linuxserver/jackett:0.25.273
     container_name: jackett
     profiles: ["external", "all"]
     environment:
@@ -240,7 +240,7 @@ services:
       start_period: 30s
 
 #  transmission:
-#    image: lscr.io/linuxserver/transmission:latest
+#    image: lscr.io/linuxserver/transmission:4.1.5
 #    container_name: transmission
 #    profiles: ["external", "all"]
 #    environment:
@@ -256,7 +256,7 @@ services:
 #      - 9091:9091
 #    restart: unless-stopped
 #  pocket-id:
-#    image: ghcr.io/pocket-id/pocket-id
+#    image: ghcr.io/pocket-id/pocket-id:v2.5.0
 #    container_name: pocket-id
 #    profiles: ["external", "all"]
 #    restart: unless-stopped
@@ -272,7 +272,7 @@ services:
 #      retries: 2
 #      start_period: 10s
 #  sabnzbd:
-#    image: lscr.io/linuxserver/sabnzbd:latest
+#    image: lscr.io/linuxserver/sabnzbd:5.2.0
 #    container_name: sabnzbd
 #    profiles: ["external", "all"]
 #    environment:

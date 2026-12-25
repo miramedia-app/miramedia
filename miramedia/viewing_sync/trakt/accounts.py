@@ -108,7 +108,7 @@ async def usable_tokens(db: AsyncSession, client_id: str) -> dict[UUID, str]:
     for user_id in old.all():
         try:
             await _refresh(db, user_id, client_id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # The next run tries again. The text has no token.
             await db.rollback()
             log.warning("A Trakt connection was not refreshed (%s)", type(exc).__name__)

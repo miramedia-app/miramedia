@@ -21,6 +21,9 @@ def _config(tmp_path: Path) -> SimpleNamespace:
         torrent_directory=root / "torrents",
         effective_completed_path=root / "completed",
         image_directory=root / "images",
+        incomplete_torrent_path="",
+        show_libraries=[],
+        movie_libraries=[],
     )
     return SimpleNamespace(misc=misc)
 
@@ -45,6 +48,25 @@ def test_happy_path(tmp_path: Path) -> None:
     run_filesystem_checks(config, log)
 
     assert _leftover_test_dirs(config) == []
+
+
+def test_a_library_that_is_away_gives_a_warning_and_no_new_folder(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = _config(tmp_path)
+    away, locked = tmp_path / "usb" / "shows", tmp_path / "locked"
+    locked.mkdir(mode=0o500)
+    config.misc.show_libraries = [SimpleNamespace(path=str(away))]
+    config.misc.movie_libraries = [SimpleNamespace(path=str(locked))]
+
+    run_filesystem_checks(config, logging.getLogger("test_filesystem_checks"))
+
+    assert not away.exists()
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [
+        f"The directory {away} does not exist",
+        f"The app cannot write to the directory {locked}",
+    ]
 
 
 def test_hardlink_falls_back_to_copy(tmp_path: Path) -> None:

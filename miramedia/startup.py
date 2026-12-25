@@ -675,7 +675,7 @@ async def _supervise_scheduler_workers(ctx: SchedulerContext) -> None:
             )
         except TimeoutError:
             log.warning("Scheduler worker health write failed (TimeoutError)")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
         await shutdown_scheduler_workers(ctx)
 
@@ -780,7 +780,7 @@ async def _shutdown_scheduler_workers_impl(ctx: SchedulerContext) -> None:
             )
         except TimeoutError:
             log.warning("Scheduler worker health write failed (TimeoutError)")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
 
         from miramedia.scheduler_leadership import (
@@ -1090,7 +1090,7 @@ async def _await_named_worker(name: str, task: asyncio.Task) -> None:
         await task
     except asyncio.CancelledError:
         return
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         error_class = type(exc).__name__
     if error_class is not None:
         log.error("%s stopped (%s)", name, error_class)

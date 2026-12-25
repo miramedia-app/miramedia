@@ -20,7 +20,7 @@ class GenericIndexer(ABC):
         :param is_tv: A boolean indicating whether the search is for TV shows (True) or movies (False).
         :return: A list of IndexerQueryResult objects representing the search results.
         """
-        raise NotImplementedError()
+        raise NotImplementedError
 
     @abstractmethod
     def search_season(
@@ -34,7 +34,7 @@ class GenericIndexer(ABC):
         :param season_number: The season number to search for.
         :return: A list of IndexerQueryResult objects representing the search results.
         """
-        raise NotImplementedError()
+        raise NotImplementedError
 
     @abstractmethod
     def search_movie(self, query: str, movie: Movie) -> list[IndexerQueryResult]:
@@ -45,4 +45,4 @@ class GenericIndexer(ABC):
         :param query: A string representing the search query, used as a fallback for indexers that don't support TMDB/IMDB ID-based search.
         :return: A list of IndexerQueryResult objects representing the search results.
         """
-        raise NotImplementedError()
+        raise NotImplementedError
