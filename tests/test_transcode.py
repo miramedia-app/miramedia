@@ -46,6 +46,7 @@ def _reset_transcode_state() -> Iterator[None]:
     transcode._hls_shutdown_active = False
     transcode._hls_shutdown_pass = None
     transcode._hls_cleanup_errors.clear()
+    transcode._failed_until.clear()
     yield
     transcode._inflight.clear()
     transcode._warm_tasks.clear()
@@ -382,6 +383,7 @@ def test_ensure_hls_playlist_cache_hit_skips_popen(
 def test_encode_hls_surfaces_failure_when_process_exits_early(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     source = _make_source(tmp_path)
     _fast_wait_constants(monkeypatch)
@@ -398,8 +400,69 @@ def test_encode_hls_surfaces_failure_when_process_exits_early(
     monkeypatch.setattr(FakePopen, "__init__", _failing_init)
 
     key, tmp_dir = _encode_args(source, "early-fail")
-    with pytest.raises(HlsTranscodeError, match="timed out waiting for first segment"):
+    with (
+        caplog.at_level(logging.ERROR, logger=transcode.log.name),
+        pytest.raises(HlsTranscodeError, match="timed out waiting for first segment"),
+    ):
         _run(_encode_hls(source, key, tmp_dir))
+
+    assert "ffmpeg: invalid data found" in caplog.text
+    assert not tmp_dir.exists()
+
+    # The next request does not start ffmpeg again for the same file.
+    assert transcode.hls_state(source) == "unavailable"
+    started = len(FakePopen.live)
+    with pytest.raises(HlsTranscodeError, match="Try again in a few minutes"):
+        _run(ensure_hls_playlist(source))
+    assert len(FakePopen.live) == started
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_stops_ffmpeg_that_writes_nothing_more(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+    _install_fake_popen(monkeypatch)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(transcode, "_HLS_STALL_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(transcode, "_HLS_STALL_CHECK_S", 0.02)
+    key, tmp_dir = _encode_args(source, "stall")
+
+    async def _run_encode() -> None:
+        encode = asyncio.create_task(_encode_hls(source, key, tmp_dir))
+        while not FakePopen.live:  # noqa: ASYNC110 — the fake has no event
+            await asyncio.sleep(0.01)
+        _write_playlist_segment(tmp_dir / "index.m3u8", tmp_dir)
+        await asyncio.wait_for(encode, timeout=5)
+
+    _run(_run_encode())
+
+    assert FakePopen.live[-1].terminate_called
+    assert not segment_dir(source).exists()
+    assert not tmp_dir.exists()
+    assert transcode.hls_state(source) == "unavailable"
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_encode_hls_leaves_no_directory_when_ffmpeg_cannot_start(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_source(tmp_path)
+
+    def _no_start(_cmd: list[str], **_kwargs: Any) -> None:
+        msg = "cannot start"
+        raise OSError(msg)
+
+    monkeypatch.setattr(transcode.subprocess, "Popen", _no_start)
+    monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    key, tmp_dir = _encode_args(source, "no-start")
+
+    with pytest.raises(OSError, match="cannot start"):
+        _run(_encode_hls(source, key, tmp_dir))
+
+    assert not tmp_dir.exists()
 
 
 @pytest.mark.usefixtures("hls_cache")
@@ -671,7 +734,7 @@ def test_encode_hls_nonzero_exit_empty_stderr_removes_tmp_and_logs(
 
 
 @pytest.mark.usefixtures("hls_cache")
-def test_publish_tmp_dir_oserror_leaves_temp_dir(
+def test_publish_failure_removes_the_temp_dir(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -695,7 +758,7 @@ def test_publish_tmp_dir_oserror_leaves_temp_dir(
 
     _run(_run_encode())
 
-    assert tmp_dir.is_dir()
+    assert not tmp_dir.exists()
     assert not out_dir.exists()
 
 

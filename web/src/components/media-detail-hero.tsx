@@ -22,6 +22,8 @@ export interface MediaDetailHeroProps {
   metaLine?: React.ReactNode;
   /** Superuser-only settings sheet trigger, rendered inside the actions menu. */
   settings?: React.ReactNode;
+  /** "Watched" menu of the current user. */
+  watchedMenu?: React.ReactNode;
   /**
    * Mobile-only primary action (e.g. Play when a file exists). Rendered as the
    * full-width first action; hidden on desktop, which keeps its own layout.
@@ -41,6 +43,7 @@ export function MediaDetailHero({
   extraBadges,
   metaLine,
   settings,
+  watchedMenu,
   mobilePrimaryAction,
 }: MediaDetailHeroProps) {
   const [overviewExpanded, setOverviewExpanded] = React.useState(false);
@@ -134,11 +137,14 @@ export function MediaDetailHero({
               mobilePrimaryAction ? <div className="sm:hidden">{mobilePrimaryAction}</div> : null
             }
             afterSubtitles={
-              <AddToWatchlist
-                mediaKind={mediaType}
-                mediaId={media.id ?? ""}
-                triggerLabel="Watchlists"
-              />
+              <>
+                <AddToWatchlist
+                  mediaKind={mediaType}
+                  mediaId={media.id ?? ""}
+                  triggerLabel="Watchlists"
+                />
+                {watchedMenu}
+              </>
             }
           >
             {settings}

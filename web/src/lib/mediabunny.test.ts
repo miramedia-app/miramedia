@@ -87,6 +87,23 @@ describe("player failure cleanup", () => {
     player.dispose();
   });
 
+  it("keeps a chunk when the buffer is full and nothing can be removed", () => {
+    const { player, queue } = failingPlayer();
+    let room = false;
+    const appended: number[] = [];
+    queue.sourceBuffer.appendBuffer = (chunk) => {
+      if (!room) throw new DOMException("full", "QuotaExceededError");
+      appended.push(chunk[0]);
+    };
+    queue.flushQueue();
+    vi.advanceTimersByTime(5000);
+    expect(queue.appendQueue).toEqual([new Uint8Array([1])]);
+    room = true;
+    vi.advanceTimersByTime(1000);
+    expect(appended).toEqual([1]);
+    player.dispose();
+  });
+
   it("does not retry after disposal", () => {
     const { player, queue, attempts } = failingPlayer();
     queue.flushQueue();
@@ -141,14 +158,15 @@ describe("capability probes", () => {
     );
   });
   it.each([
-    [true, true],
-    [true, false],
-    [false, true],
-    [false, false],
-  ])("requires both WebCodecs decoders: video=%s audio=%s", (video, audio) => {
+    [true, true, true],
+    [true, true, false],
+    [true, false, true],
+    [false, true, true],
+  ])("requires WebCodecs: video=%s audio=%s audio encoder=%s", (video, audio, encoder) => {
     vi.stubGlobal("VideoDecoder", video ? class {} : undefined);
     vi.stubGlobal("AudioDecoder", audio ? class {} : undefined);
-    expect(hasWebCodecsSupport()).toBe(video && audio);
+    vi.stubGlobal("AudioEncoder", encoder ? class {} : undefined);
+    expect(hasWebCodecsSupport()).toBe(video && audio && encoder);
   });
 });
 

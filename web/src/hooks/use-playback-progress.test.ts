@@ -671,6 +671,24 @@ describe("createProgressReporter", () => {
     reporter.dispose();
   });
 
+  it("does not send a failed sample after a newer one from the queue", async () => {
+    const gate = deferred();
+    const positions: number[] = [];
+    const put = vi.fn((body: { position_ms: number }) => {
+      positions.push(body.position_ms);
+      return positions.length === 1 ? gate.promise : Promise.resolve();
+    });
+    const reporter = makeReporter(put);
+    reporter.report(50_000, 100_000);
+    reporter.report(100_000, 100_000);
+    const ended = reporter.flush("ended");
+    gate.reject(new Error("offline"));
+    await ended;
+    await reporter.flush("unmount");
+    expect(positions).toEqual([50_000, 100_000]);
+    reporter.dispose();
+  });
+
   it("successful send still dedupes identical flush and fires onTerminalPut once", async () => {
     const onTerminalPut = vi.fn();
     const put = vi.fn().mockResolvedValue(undefined);

@@ -13,6 +13,7 @@ subtitle paths.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -99,7 +100,7 @@ async def find_inventory_path(
         return None
     path = Path(row.path)
     try:
-        stat = path.stat()  # noqa: ASYNC240 — cheap stat, intentional
+        stat = await asyncio.to_thread(path.stat)
     except OSError:
         await db.execute(
             delete(MediaFileInventory).where(MediaFileInventory.id == row.id)
@@ -123,7 +124,7 @@ async def upsert_inventory_path(
     path: Path,
 ) -> None:
     try:
-        stat = path.stat()  # noqa: ASYNC240 — cheap stat, intentional
+        stat = await asyncio.to_thread(path.stat)
     except OSError:
         return
 

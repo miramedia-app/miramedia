@@ -30,8 +30,8 @@ immediately; no restart.
 
 When `enabled` is `false`, stream endpoints return **503** (`Streaming
 feature is disabled`) and the frontend hides play buttons. That includes
-probe, HLS playlists/segments, subtitle streaming, and direct-file playback
-without `?download=true`. The router stays mounted so the OpenAPI schema is
+probe, HLS playlists/segments, and direct-file playback without
+`?download=true`. The router stays mounted so the OpenAPI schema is
 unchanged.
 
 ## Downloads (`downloads`)
@@ -67,6 +67,10 @@ When the limit is reached, the next video does not start a conversion. The
 player tries to play the original file. If the browser cannot play it, the
 player tells you to try again in a few minutes. The playlist request returns
 **503** with the same message.
+
+A conversion stops when `ffmpeg` writes no data for 5 minutes. After a failure,
+the server does not convert the same file again for 10 minutes. The log shows
+the output of `ffmpeg`.
 
 ## HLS cache
 

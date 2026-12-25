@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from miramedia.config import MiraMediaConfig
 from miramedia.exceptions import NotFoundError
-from miramedia.watchlists.auto_remove import auto_remove_watched_from_lists
+from miramedia.watchlists.auto_remove import auto_remove_watched_media_ids
 from miramedia.watchlists.models import WatchlistItem
 from miramedia.watchlists.repository import WatchlistRepository
 from miramedia.watchlists.schemas import (
@@ -122,13 +122,6 @@ def test_cross_user_item_operations_are_denied(db, run_async) -> None:
         assert len(owner_detail_after.items) == 1
         assert owner_detail_after.items[0].id == item.id
 
-        deleted_for_media = await repo.delete_items_for_media(
-            user_id=user_b,
-            media_kind="movie",
-            media_id=movie.id,
-        )
-        assert deleted_for_media == 0
-
         deleted_for_media_ids = await repo.delete_items_for_media_ids(
             user_id=user_b,
             media_kind="movie",
@@ -152,7 +145,7 @@ def test_cross_user_item_operations_are_denied(db, run_async) -> None:
     run_async(_run())
 
 
-def test_auto_remove_watched_from_lists_removes_item_when_flags_on(
+def test_auto_remove_watched_media_ids_removes_item_when_flags_on(
     db, run_async
 ) -> None:
     async def _run() -> None:
@@ -176,11 +169,11 @@ def test_auto_remove_watched_from_lists_removes_item_when_flags_on(
         cfg.native.enabled = True
         cfg.native.custom_lists = True
         try:
-            removed = await auto_remove_watched_from_lists(
+            removed = await auto_remove_watched_media_ids(
                 db,
                 user_id=user_id,
                 media_kind="movie",
-                media_id=movie.id,
+                media_ids=[movie.id],
             )
             assert removed == 1
 

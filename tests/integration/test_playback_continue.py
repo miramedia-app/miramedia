@@ -221,3 +221,69 @@ def test_scoped_to_user(db, run_async) -> None:
         assert items_b[0].file_id == movie_file_b.id
 
     run_async(_run_test())
+
+
+def test_shows_a_title_once_with_the_last_played_file(db, run_async) -> None:
+    async def _run_test() -> None:
+        from miramedia.movies.models import MovieFile
+        from miramedia.torrents.schemas import Quality
+
+        user_id = await _seed_user(db)
+        now = datetime.now(UTC)
+        movie, first = await _insert_movie_file(db)
+        second = MovieFile(
+            id=uuid.uuid4(),
+            movie_id=movie.id,
+            quality=Quality.fullhd,
+            import_status=first.import_status,
+        )
+        db.add(second)
+        await db.commit()
+        await _add_progress(db, user_id=user_id, movie_file_id=first.id, updated_at=now)
+        await _add_progress(
+            db,
+            user_id=user_id,
+            movie_file_id=second.id,
+            updated_at=now - timedelta(minutes=5),
+        )
+
+        items = await PlaybackRepository(db).list_continue(user_id=user_id, limit=10)
+
+        assert [item.file_id for item in items] == [first.id]
+
+    run_async(_run_test())
+
+
+@pytest.mark.parametrize(("watched_minutes_ago", "shown"), [(5, False), (60, True)])
+def test_hides_a_title_that_was_watched_after_the_position(
+    db, run_async, watched_minutes_ago: int, shown: bool
+) -> None:
+    async def _run_test() -> None:
+        from miramedia.playback.models import MediaWatchState
+
+        user_id = await _seed_user(db)
+        now = datetime.now(UTC)
+        movie, movie_file = await _insert_movie_file(db)
+        await _add_progress(
+            db,
+            user_id=user_id,
+            movie_file_id=movie_file.id,
+            updated_at=now - timedelta(minutes=30),
+        )
+        db.add(
+            MediaWatchState(
+                user_id=user_id,
+                movie_id=movie.id,
+                watched=True,
+                source="manual",
+                play_count=1,
+                watched_at=now - timedelta(minutes=watched_minutes_ago),
+            )
+        )
+        await db.commit()
+
+        items = await PlaybackRepository(db).list_continue(user_id=user_id, limit=10)
+
+        assert [item.file_id for item in items] == ([movie_file.id] if shown else [])
+
+    run_async(_run_test())

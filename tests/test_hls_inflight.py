@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -46,6 +46,14 @@ def hls_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     cache = tmp_path / "hls-cache"
     monkeypatch.setenv("MIRAMEDIA_HLS_CACHE", str(cache))
     return cache
+
+
+async def _wait_for(condition: Callable[[], bool]) -> None:
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail("the condition did not become true")
 
 
 def _make_source(tmp_path: Path, name: str = "movie.mkv") -> Path:
@@ -99,6 +107,7 @@ def test_waiter_cancel_keeps_inflight_entry(
         assert transcode._inflight[key] is shared_entry
 
         second = asyncio.create_task(ensure_hls_playlist(source))
+        await _wait_for(lambda: len(transcode._readiness_tasks) == 2)
         assert transcode._inflight[key] is shared_entry
         encode_gate.set()
         await second
@@ -124,8 +133,7 @@ def test_inflight_entry_removed_on_encode_completion(
 
     async def _run_scenario() -> None:
         task = asyncio.create_task(ensure_hls_playlist(source))
-        await asyncio.sleep(0)
-        assert key in transcode._inflight
+        await _wait_for(lambda: key in transcode._inflight)
         encode_gate.set()
         await task
         assert key not in transcode._inflight

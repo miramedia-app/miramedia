@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from miramedia.config import MiraMediaConfig
@@ -32,13 +32,15 @@ _HLS_SEGMENT_SECONDS = 4
 _HLS_SEGMENT_TEMPLATE = "seg_%03d.ts"
 # ``%03d`` is a minimum width: a film over about 67 minutes has ``seg_1000.ts``.
 HLS_SEGMENT_NAME = re.compile(r"seg_[0-9]{3,}\.ts")
-_HLS_CACHE_VERSION = "event-v2"
+_HLS_CACHE_VERSION = "event-v3"
 _HLS_POLL_INTERVAL_S = 0.25
 _HLS_START_TIMEOUT_S = 120.0
 _TMP_DIR_PREFIX = ".tmp-"
 _TMP_REAP_AGE_S = 3600.0
 
 _COMPLETE_MARKER = ".complete"
+
+HlsState = Literal["unavailable", "ready", "busy", "missing"]
 
 _inflight: dict[str, _InflightEntry] = {}
 _inflight_lock = asyncio.Lock()
@@ -48,6 +50,12 @@ _hls_shutdown_pass: asyncio.Task[None] | None = None
 _hls_shutdown_active = False
 _hls_cleanup_errors: list[BaseException] = []
 _TERMINATE_GRACE_S = 5.0
+# ffmpeg writes a segment every few seconds. Without one for this long, it hangs.
+_HLS_STALL_TIMEOUT_S = 300.0
+_HLS_STALL_CHECK_S = 15.0
+# A file that ffmpeg cannot read fails again: do not repeat it on each probe.
+_HLS_RETRY_DELAY_S = 600.0
+_failed_until: dict[str, float] = {}
 
 
 @dataclass
@@ -94,6 +102,17 @@ class HlsTranscodeError(RuntimeError):
 
 class TranscodeLimitError(HlsTranscodeError):
     """The server already runs the permitted number of transcodes."""
+
+
+def _record_failure(key: str) -> None:
+    now = time.monotonic()
+    for old in [k for k, until in _failed_until.items() if until <= now]:
+        del _failed_until[old]
+    _failed_until[key] = now + _HLS_RETRY_DELAY_S
+
+
+def _failed_recently(key: str) -> bool:
+    return _failed_until.get(key, 0.0) > time.monotonic()
 
 
 def _limit_reached(key: str) -> bool:
@@ -157,15 +176,22 @@ def current_hls_dir(source: Path) -> Path | None:
     return None
 
 
+def hls_state(source: Path) -> HlsState:
+    """Tell what the server can do for this file now. Blocks: run it in a thread."""
+    if not hls_transcode_available():
+        return "unavailable"
+    if hls_playlist_ready(source):
+        return "ready"
+    if hls_transcode_busy(source):
+        return "busy"
+    if _failed_recently(cache_key_for(source)):
+        return "unavailable"
+    return "missing"
+
+
 def schedule_hls_warm(source: Path) -> None:
     """Encode HLS in the background; never blocks the caller."""
-    if not hls_transcode_available() or hls_playlist_ready(source):
-        return
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return
-    task = loop.create_task(ensure_hls_playlist(source))
+    task = asyncio.create_task(ensure_hls_playlist(source))
     _warm_tasks.add(task)
 
     def _on_done(t: asyncio.Task[Path]) -> None:
@@ -189,11 +215,18 @@ def _ffmpeg_cmd(ffmpeg: str, source: Path, out_dir: Path, playlist: Path) -> lis
     return [
         ffmpeg,
         "-y",
+        "-hide_banner",
+        "-nostats",
         "-i",
         # ``file:`` keeps ffmpeg from reading a name with a colon as a protocol.
         f"file:{source}",
+        # Subtitles have their own route.
+        "-sn",
         "-c:v",
         "libx264",
+        # Browsers cannot decode H.264 with 10 bits.
+        "-pix_fmt",
+        "yuv420p",
         "-preset",
         "veryfast",
         "-crf",
@@ -398,7 +431,7 @@ async def _wait_until_hls_playable(
     tmp_dir: Path,
 ) -> None:
     """Return once the first segment exists; observe encode failures."""
-    out_dir = segment_dir(source)
+    out_dir = await asyncio.to_thread(segment_dir, source)
     while True:
         if _dir_hls_started(tmp_dir) or _dir_hls_started(out_dir):
             return
@@ -450,6 +483,12 @@ async def _read_process_stderr(proc: subprocess.Popen[bytes]) -> bytes:
     return await asyncio.to_thread(stderr.read)
 
 
+def _output_tail(stderr_task: asyncio.Task[bytes]) -> str:
+    if stderr_task.cancelled() or stderr_task.exception() is not None:
+        return "no output"
+    return stderr_task.result().decode(errors="replace")[-2000:] or "no output"
+
+
 async def _finish_hls_drain(
     proc: subprocess.Popen[bytes],
     stderr_task: asyncio.Task[bytes],
@@ -481,7 +520,7 @@ async def _finish_hls_drain(
     if code == 0:
         _complete_marker(tmp_dir).touch()
         try:
-            _publish_tmp_dir(tmp_dir, out_dir)
+            await asyncio.to_thread(_publish_tmp_dir, tmp_dir, out_dir)
         except OSError:
             log.exception(
                 "HLS publish failed for %s",
@@ -492,7 +531,7 @@ async def _finish_hls_drain(
         if err:
             msg = f"{msg}: {err.decode(errors='replace')[-2000:]}"
         log.error(msg)
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        _record_failure(out_dir.name)
 
 
 async def _cleanup_owned_hls_process(
@@ -526,9 +565,45 @@ async def _cleanup_owned_hls_process(
             return
 
 
-async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
-    out_dir = segment_dir(source)
-    if hls_playlist_ready(source):
+async def _stop_when_stalled(
+    proc: subprocess.Popen[bytes], source: Path, tmp_dir: Path
+) -> None:
+    """Stop ffmpeg when it writes nothing more, for example on a dead mount."""
+    asked = False
+    while proc.poll() is None:
+        await asyncio.sleep(_HLS_STALL_CHECK_S)
+        newest = await asyncio.to_thread(_newest_file_mtime, tmp_dir)
+        if newest is None or time.time() - newest < _HLS_STALL_TIMEOUT_S:
+            continue
+        if proc.poll() is not None:
+            return
+        if asked:
+            proc.kill()
+            return
+        log.error("HLS encode of %s writes no more data; stop it", source.name)
+        proc.terminate()
+        asked = True
+
+
+async def _encode_hls(source: Path, key: str, tmp_dir: Path) -> None:
+    """Encode one source, and leave no temporary directory behind."""
+    try:
+        await _run_hls_encode(source, tmp_dir)
+    except HlsTranscodeError:
+        _record_failure(key)
+        raise
+    finally:
+        # A published encode moved this directory away.
+        await wait_owned(
+            asyncio.create_task(
+                asyncio.to_thread(shutil.rmtree, tmp_dir, ignore_errors=True)
+            )
+        )
+
+
+async def _run_hls_encode(source: Path, tmp_dir: Path) -> None:
+    out_dir = await asyncio.to_thread(segment_dir, source)
+    if await asyncio.to_thread(hls_playlist_ready, source):
         return
 
     ffmpeg = shutil.which("ffmpeg")
@@ -536,7 +611,7 @@ async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
         msg = "ffmpeg not available for transcoding"
         raise HlsTranscodeError(msg)
 
-    _reap_stale_tmp_dirs()
+    await asyncio.to_thread(_reap_stale_tmp_dirs)
 
     await asyncio.to_thread(tmp_dir.mkdir, parents=True, exist_ok=True)
     playlist = tmp_dir / "index.m3u8"
@@ -555,6 +630,7 @@ async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
     stderr_task: asyncio.Task[bytes] | None = None
     drain_task: asyncio.Task[None] | None = None
     process_wait = _ProcessWait()
+    stall_task: asyncio.Task[None] | None = None
 
     async def _on_owner_cancel() -> None:
         owner_cancel[0] = True
@@ -613,6 +689,7 @@ async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
                     publish_ok=publish_ok,
                 )
             )
+            stall_task = asyncio.create_task(_stop_when_stalled(proc, source, tmp_dir))
             # Keep this task alive until ffmpeg exits. Waiters return earlier.
             await _shield_until_done(drain_task, on_cancel=_on_owner_cancel)
             owner_stopped = owner_cancel[0] or process_wait.owner_cancelled
@@ -620,7 +697,7 @@ async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
         owner_cancel[0] = True
         await _cleanup_cancelled()
         raise
-    except BaseException:
+    except BaseException as exc:
         publish_ok[0] = False
         await _cleanup_owned_hls_process(
             proc,
@@ -629,7 +706,16 @@ async def _encode_hls(source: Path, _key: str, tmp_dir: Path) -> None:
             process_wait,
             tmp_dir=tmp_dir,
         )
+        if isinstance(exc, HlsTranscodeError) and stderr_task.done():
+            log.error(  # noqa: TRY400 — the caller logs the exception
+                "ffmpeg made no HLS segment for %s: %s",
+                source.name,
+                _output_tail(stderr_task),
+            )
         raise
+    finally:
+        if stall_task is not None:
+            stall_task.cancel()
     if owner_stopped:
         await _cleanup_cancelled()
         raise asyncio.CancelledError
@@ -693,20 +779,27 @@ async def shutdown_hls_transcode() -> None:
 
 async def ensure_hls_playlist(source: Path) -> Path:
     """Build (or reuse) an HLS playlist. Returns once the first segment is playable."""
-    if hls_playlist_ready(source):
-        return segment_dir(source) / "index.m3u8"
+    # The source can be on a slow mount: keep its checks off the event loop.
+    if await asyncio.to_thread(hls_playlist_ready, source):
+        return await asyncio.to_thread(playlist_path, source)
 
     if _hls_shutdown_active:
         msg = "HLS transcode shutdown in progress"
         raise HlsTranscodeError(msg)
 
-    key = cache_key_for(source)
+    key = await asyncio.to_thread(cache_key_for, source)
     async with _inflight_lock:
         if _hls_shutdown_active:
             msg = "HLS transcode shutdown in progress"
             raise HlsTranscodeError(msg)
         entry = _inflight.get(key)
         if entry is None:
+            if _failed_recently(key):
+                msg = (
+                    "The conversion of this file failed. Try again in a few minutes, "
+                    "or download the file."
+                )
+                raise HlsTranscodeError(msg)
             if _limit_reached(key):
                 msg = (
                     "The server already converts other videos. "
@@ -742,7 +835,7 @@ async def ensure_hls_playlist(source: Path) -> Path:
         if readiness.done():
             _readiness_tasks.discard(readiness)
 
-    return _resolve_playlist_path(source, entry.tmp_dir)
+    return await asyncio.to_thread(_resolve_playlist_path, source, entry.tmp_dir)
 
 
 _SWEEP_RECENCY_S = 3600.0

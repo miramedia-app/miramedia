@@ -43,9 +43,7 @@ from miramedia.streams.transcode import (
     can_direct_play,
     current_hls_dir,
     ensure_hls_playlist,
-    hls_playlist_ready,
-    hls_transcode_available,
-    hls_transcode_busy,
+    hls_state,
     schedule_hls_warm,
     segment_dir,
 )
@@ -106,6 +104,8 @@ class StreamProbeResponse(ResponseModel):
     hls_playlist_url: str | None = None
     # The transcode limit stops a server copy for now. The player can say so.
     transcode_busy: bool = False
+    # The server makes a copy at this moment.
+    transcode_started: bool = False
 
 
 router = APIRouter(
@@ -121,6 +121,7 @@ _VTT_CACHE_LOCK = threading.Lock()
 _MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
 
 FileIdQuery = Annotated[UUID, Query()]
+NeedsCopyQuery = Annotated[bool, Query()]
 DownloadQuery = Annotated[bool, Query()]
 
 # BCP-47-ish: 2-3 letter primary tag, optional -REGION. Matches subtitle filename
@@ -239,22 +240,32 @@ def _render_hls_playlist(playlist: Path, file_id: UUID) -> str:
     return "\n".join(rendered) + "\n"
 
 
-def _probe_response(
-    *, media_kind: str, media_id: str, file_id: UUID, source_file: Path
+async def _probe_response(
+    *,
+    media_kind: str,
+    media_id: str,
+    file_id: UUID,
+    source_file: Path,
+    needs_copy: bool = False,
 ) -> StreamProbeResponse:
-    """Advertise only completed HLS, avoiding live-style partial playlists."""
+    """Advertise only completed HLS, avoiding live-style partial playlists.
+
+    ``needs_copy`` comes from a player that could not play the file itself.
+    """
     response = StreamProbeResponse(
         direct_play=can_direct_play(source_file),
         container=source_file.suffix.lower().lstrip("."),
     )
-    if response.direct_play or not hls_transcode_available():
+    if response.direct_play and not needs_copy:
         return response
-    if hls_playlist_ready(source_file):
+    state = await asyncio.to_thread(hls_state, source_file)
+    if state == "ready":
         response.hls_playlist_url = _hls_playlist_url(media_kind, media_id, file_id)
-    elif hls_transcode_busy(source_file):
+    elif state == "busy":
         response.transcode_busy = True
-    else:
+    elif state == "missing":
         schedule_hls_warm(source_file)
+        response.transcode_started = True
     return response
 
 
@@ -266,6 +277,7 @@ async def probe_movie_stream(
     movie_service: movie_service_dep,
     db: DbSessionDependency,
     file_id: FileIdQuery,
+    needs_copy: NeedsCopyQuery = False,
 ) -> StreamProbeResponse:
     """Tell the player whether to use direct range streaming or HLS."""
     movie_file = await _load_movie_file(
@@ -277,11 +289,13 @@ async def probe_movie_stream(
         movie_file=movie_file,
         db=db,
     )
-    return _probe_response(
+    await release_session_before_external_io(db)
+    return await _probe_response(
         media_kind="movies",
         media_id=str(movie.id),
         file_id=file_id,
         source_file=video_file,
+        needs_copy=needs_copy,
     )
 
 
@@ -293,6 +307,7 @@ async def probe_episode_stream(
     show_service: show_service_dep,
     db: DbSessionDependency,
     file_id: FileIdQuery,
+    needs_copy: NeedsCopyQuery = False,
 ) -> StreamProbeResponse:
     episode_file = await _load_episode_file(
         show_service=show_service, episode_id=episode_id, file_id=file_id
@@ -302,11 +317,13 @@ async def probe_episode_stream(
         episode_file=episode_file,
         db=db,
     )
-    return _probe_response(
+    await release_session_before_external_io(db)
+    return await _probe_response(
         media_kind="episodes",
         media_id=str(episode_id),
         file_id=file_id,
         source_file=video_file,
+        needs_copy=needs_copy,
     )
 
 
@@ -440,6 +457,60 @@ async def _resolve_movie_video_file(
     )
 
 
+def _read_hls_playlist(
+    video_file: Path, playlist: Path, file_id: UUID
+) -> tuple[str, str] | None:
+    """Return the text and the cache rule of a playlist. Blocks: run it in a thread."""
+    found = _resolve_hls_playlist_file(video_file, playlist)
+    if found is None:
+        return None
+    return _render_hls_playlist(found, file_id), _hls_playlist_cache_control(found)
+
+
+async def _serve_hls_playlist(
+    db: DbSessionDependency, video_file: Path, file_id: UUID
+) -> Response:
+    await release_session_before_external_io(db)
+    try:
+        playlist = await ensure_hls_playlist(video_file)
+    except HlsTranscodeError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    found = await asyncio.to_thread(_read_hls_playlist, video_file, playlist, file_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "HLS playlist not found")
+    body, cache_control = found
+    return Response(
+        body,
+        media_type="application/vnd.apple.mpegurl",
+        headers={"Cache-Control": cache_control},
+    )
+
+
+def _open_hls_segment(video_file: Path, segment_name: str) -> Path | None:
+    """Find a segment and record that a player reads it. Blocks: run it in a thread."""
+    segment = _resolve_hls_segment(video_file, segment_name)
+    if segment is not None:
+        with contextlib.suppress(OSError):
+            _touch_last_read(segment.parent)
+    return segment
+
+
+async def _serve_hls_segment(
+    db: DbSessionDependency, video_file: Path, segment_name: str
+) -> FileResponse:
+    # The FileResponse body streams after the handler returns; release the
+    # request session first so the connection doesn't sit idle-in-TX for the
+    # whole segment transfer (segments are the highest-frequency endpoint
+    # during playback).
+    await release_session_before_external_io(db)
+    segment = await asyncio.to_thread(_open_hls_segment, video_file, segment_name)
+    if segment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Segment not found")
+    return FileResponse(segment, media_type="video/mp2t", headers=_NO_STORE_HEADERS)
+
+
 @router.get(
     "/episodes/{episode_id}/hls/index.m3u8",
     dependencies=[Depends(require_streaming_enabled)],
@@ -458,22 +529,7 @@ async def episode_hls_playlist(
         episode_file=episode_file,
         db=db,
     )
-    await release_session_before_external_io(db)
-    try:
-        playlist = await ensure_hls_playlist(video_file)
-    except HlsTranscodeError as exc:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
-    playlist = _resolve_hls_playlist_file(video_file, playlist)
-    if playlist is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "HLS playlist not found")
-    return Response(
-        _render_hls_playlist(playlist, file_id),
-        media_type="application/vnd.apple.mpegurl",
-        headers={"Cache-Control": _hls_playlist_cache_control(playlist)},
-    )
+    return await _serve_hls_playlist(db, video_file, file_id)
 
 
 @router.get(
@@ -495,17 +551,7 @@ async def episode_hls_segment(
         episode_file=episode_file,
         db=db,
     )
-    # The FileResponse body streams after the handler returns; release the
-    # request session first so the connection doesn't sit idle-in-TX for the
-    # whole segment transfer (segments are the highest-frequency endpoint
-    # during playback).
-    await release_session_before_external_io(db)
-    seg = _resolve_hls_segment(video_file, segment_name)
-    if seg is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Segment not found")
-    with contextlib.suppress(OSError):
-        _touch_last_read(seg.parent)
-    return FileResponse(seg, media_type="video/mp2t", headers=_NO_STORE_HEADERS)
+    return await _serve_hls_segment(db, video_file, segment_name)
 
 
 @router.get(
@@ -527,22 +573,7 @@ async def movie_hls_playlist(
         movie_file=movie_file,
         db=db,
     )
-    await release_session_before_external_io(db)
-    try:
-        playlist = await ensure_hls_playlist(video_file)
-    except HlsTranscodeError as exc:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
-    playlist = _resolve_hls_playlist_file(video_file, playlist)
-    if playlist is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "HLS playlist not found")
-    return Response(
-        _render_hls_playlist(playlist, file_id),
-        media_type="application/vnd.apple.mpegurl",
-        headers={"Cache-Control": _hls_playlist_cache_control(playlist)},
-    )
+    return await _serve_hls_playlist(db, video_file, file_id)
 
 
 @router.get(
@@ -565,17 +596,7 @@ async def movie_hls_segment(
         movie_file=movie_file,
         db=db,
     )
-    # The FileResponse body streams after the handler returns; release the
-    # request session first so the connection doesn't sit idle-in-TX for the
-    # whole segment transfer (segments are the highest-frequency endpoint
-    # during playback).
-    await release_session_before_external_io(db)
-    seg = _resolve_hls_segment(video_file, segment_name)
-    if seg is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Segment not found")
-    with contextlib.suppress(OSError):
-        _touch_last_read(seg.parent)
-    return FileResponse(seg, media_type="video/mp2t", headers=_NO_STORE_HEADERS)
+    return await _serve_hls_segment(db, video_file, segment_name)
 
 
 @router.get("/movies/{movie_id}")

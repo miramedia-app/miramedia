@@ -2,6 +2,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { stubApiFetch } from "@/test-utils/api-fetch";
 import { VideoPlayerDialog } from "./video-player-dialog";
 
 const playback = vi.hoisted(() => ({
@@ -9,6 +10,7 @@ const playback = vi.hoisted(() => ({
   pending: false,
   finish: () => {},
   created: 0,
+  reporter: { flush: vi.fn(), report: vi.fn() },
   pipelines: [] as { start: number; signal: AbortSignal; disposed: boolean }[],
 }));
 vi.mock("@/components/providers/features-provider", () => ({
@@ -17,10 +19,11 @@ vi.mock("@/components/providers/features-provider", () => ({
 vi.mock("@/hooks/use-playback-progress", () => ({
   usePlaybackProgress: () => ({
     initialProgress: null,
-    reporter: { flush: () => {}, report: () => {} },
+    reporter: playback.reporter,
   }),
 }));
-vi.mock("@/lib/video-player-subtitles", () => ({
+vi.mock("@/lib/video-player-subtitles", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   runPlaybackLoad: async (opts: {
     signal: AbortSignal;
     onDirect: (url: string) => void;
@@ -142,6 +145,69 @@ describe("per-pipeline resume", () => {
     replacement.currentTime = 35;
     fireEvent.loadedMetadata(replacement);
     expect(replacement.currentTime).toBe(35);
+  });
+
+  it("loads the subtitles again when the fallback replaces the load", async () => {
+    playback.remux = false;
+    const api = stubApiFetch({
+      "GET /api/v1/subtitles/movies/movie/files": () => ({ body: [{ language: "en" }] }),
+      "GET /api/v1/streams/subtitles/movies/movie/en": () => new Response("WEBVTT\n"),
+    });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:subtitle");
+    const { video } = await open();
+    expect(api.calls).toHaveLength(0);
+    fireEvent.error(video);
+    await waitFor(() =>
+      expect(document.querySelector('track[srclang="en"]')?.getAttribute("label")).toBe("English"),
+    );
+  });
+
+  it("asks the server for a copy when the browser cannot play the file", async () => {
+    playback.remux = false;
+    const api = stubApiFetch({
+      "GET /api/v1/subtitles/movies/movie/files": () => ({ body: [] }),
+      "GET /api/v1/streams/movies/movie/probe": () => ({
+        body: { direct_play: true, container: "mp4", transcode_started: true },
+      }),
+    });
+    const { video } = await open();
+    fireEvent.error(video);
+    await waitFor(() => expect(playback.pipelines).toHaveLength(1));
+    fireEvent.error(document.querySelector("video")!);
+    await screen.findByText(/The server now makes a copy that it can play/);
+    expect(api.callsTo("GET /api/v1/streams/movies/movie/probe")[0].query.get("needs_copy")).toBe(
+      "true",
+    );
+  });
+
+  it("plays the copy of the server when one exists", async () => {
+    playback.remux = false;
+    stubApiFetch({
+      "GET /api/v1/subtitles/movies/movie/files": () => ({ body: [] }),
+      "GET /api/v1/streams/movies/movie/probe": () => ({
+        body: { direct_play: true, container: "mp4", hls_playlist_url: "/hls/index.m3u8" },
+      }),
+    });
+    const { video } = await open();
+    fireEvent.error(video);
+    await waitFor(() => expect(playback.pipelines).toHaveLength(1));
+    fireEvent.error(document.querySelector("video")!);
+    await waitFor(() => expect(playback.pipelines).toHaveLength(2));
+    fireEvent.error(document.querySelector("video")!);
+    await screen.findByText("This browser cannot play this file.");
+  });
+
+  it("saves the position when the page becomes hidden", async () => {
+    const { video } = await open();
+    video.currentTime = 42;
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    expect(playback.reporter.report).toHaveBeenLastCalledWith(42_000, video.duration * 1000);
+    expect(playback.reporter.flush).toHaveBeenLastCalledWith("hidden");
   });
 
   it("keeps a native user's later seek after repeated metadata", async () => {

@@ -112,7 +112,8 @@ vi.mock("@/lib/api/gen/endpoints/watchlists/watchlists", async (importOriginal) 
   },
 }));
 
-vi.mock("@/lib/video-player-subtitles", () => ({
+vi.mock("@/lib/video-player-subtitles", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   runPlaybackLoad: async (opts: {
     signal: AbortSignal;
     streamUrl: string;

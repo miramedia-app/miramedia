@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, EllipsisVertical, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,74 +13,38 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  countDownloadedEpisodes,
-  showUnwatchedNeedsConfirmation,
-  useSetSeasonWatched,
-  useSetShowWatched,
-} from "@/hooks/use-watched-state";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { useSetSeasonWatched, useSetShowWatched } from "@/hooks/use-watched-state";
 import { useFeatures } from "@/components/providers/features-provider";
-import { getWatchedButtonA11y } from "@/components/watchlists/watched-button";
+import { getWatchedButtonA11y, WatchedMenu } from "@/components/watchlists/watched-button";
 import { watchlistOverflowActionsEnabled } from "@/lib/watchlists";
 
-export function ShowWatchedMenu({
-  showId,
-  seasons,
-}: {
-  showId: string;
-  seasons: { episodes: { downloaded?: boolean | null }[] }[];
-}) {
-  const { watchlists, custom_lists } = useFeatures();
-  const { markWatched } = watchlistOverflowActionsEnabled({ watchlists, custom_lists });
+export function ShowWatchedMenu({ showId }: { showId: string }) {
   const setShowWatched = useSetShowWatched();
   const [confirmOpen, setConfirmOpen] = React.useState(false);
-  const downloadedCount = countDownloadedEpisodes(seasons);
-
-  function markShow(watched: boolean) {
-    if (!watched && showUnwatchedNeedsConfirmation(false, downloadedCount)) {
-      setConfirmOpen(true);
-      return;
-    }
-    setShowWatched.mutate({ show_id: showId, watched });
-  }
-
-  if (!markWatched) return null;
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button variant="outline" size="sm">
-              <EllipsisVertical className="h-4 w-4" />
-              Watched
-            </Button>
-          }
-        />
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem onClick={() => markShow(true)}>
-            <Check className="mr-2 h-4 w-4" />
-            Mark show watched
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => markShow(false)}>
-            <Check className="mr-2 h-4 w-4 opacity-30" />
-            Mark show unwatched
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <WatchedMenu>
+        <DropdownMenuItem
+          disabled={setShowWatched.isPending}
+          onClick={() => setShowWatched.mutate({ show_id: showId, watched: true })}
+        >
+          <Eye className="size-4" />
+          Mark show watched
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={setShowWatched.isPending} onClick={() => setConfirmOpen(true)}>
+          <EyeOff className="size-4" />
+          Mark show unwatched
+        </DropdownMenuItem>
+      </WatchedMenu>
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Mark entire show unwatched?</AlertDialogTitle>
+            <AlertDialogTitle>Mark the show unwatched?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will clear watched status for {downloadedCount} downloaded episodes in this show.
+              Every episode except the specials becomes unwatched for your account.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -90,7 +54,6 @@ export function ShowWatchedMenu({
                 setShowWatched.mutate({ show_id: showId, watched: false });
                 setConfirmOpen(false);
               }}
-              disabled={setShowWatched.isPending}
             >
               Mark unwatched
             </Button>

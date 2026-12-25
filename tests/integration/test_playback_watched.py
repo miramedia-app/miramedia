@@ -182,6 +182,22 @@ def test_completion_creates_derived_watched_state_postgresql(db, run_async) -> N
         assert state.watched is True
         assert state.source == "derived"
 
+        # The credits report more positions. They do not move the date.
+        await service.upsert_progress(
+            user_id=user_id,
+            data=PlaybackProgressUpsert(
+                file_id=movie_file.id,
+                media_kind=MediaKind.movie,
+                position_ms=99_000,
+                duration_ms=100_000,
+            ),
+        )
+        later = await service.get_watched(
+            user_id=user_id, media_kind=MediaKind.movie, media_id=movie.id
+        )
+        assert later.watched_at == state.watched_at
+        assert later.play_count == 1
+
     run_async(_run())
 
 
@@ -509,7 +525,7 @@ def test_set_watched_clearing_progress_rollback_postgresql(
             raise RuntimeError(msg)
 
         monkeypatch.setattr(
-            "miramedia.playback.service.auto_remove_watched_from_lists",
+            "miramedia.playback.service.auto_remove_watched_media_ids",
             boom,
         )
 

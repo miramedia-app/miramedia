@@ -135,8 +135,9 @@ export function createProgressReporter({
           // Failed send: forget it was "sent" so an identical later flush resends,
           // and restore it as pending (without clobbering a newer sample) so a
           // final flush/unmount retries even if playback stopped reporting.
+          // A newer sample in the queue replaces it: do not send it later.
           if (sameSample(lastSent, current)) lastSent = null;
-          if (pending == null) pending = current;
+          if (pending == null && queued == null) pending = current;
         }
         if (queued != null) {
           current = queued;
@@ -274,7 +275,8 @@ export function usePlaybackProgress({
   });
 
   const put = React.useCallback(async (body: ProgressPutBody) => {
-    await upsertProgress(body);
+    // The request must finish when the user closes the tab.
+    await upsertProgress(body, { keepalive: true });
   }, []);
 
   const clear = React.useCallback(() => deleteProgress({ file_id: fileId }), [fileId]);

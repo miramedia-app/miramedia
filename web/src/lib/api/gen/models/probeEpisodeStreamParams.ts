@@ -7,4 +7,5 @@
 
 export type ProbeEpisodeStreamParams = {
   file_id: string;
+  needs_copy?: boolean;
 };

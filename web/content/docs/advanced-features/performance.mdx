@@ -122,9 +122,10 @@ matter the backlog size.
 
 - **Direct play** — MP4 / M4V / WebM / MOV stream over HTTP range requests in
   the browser.
-- **Other containers** — `/probe` returns an HLS playlist URL; ffmpeg
-  transcodes once to a cached HLS bundle under `MIRAMEDIA_HLS_CACHE` (default
-  `/app/images/hls`). `ffmpeg` must be present in the API image.
+- **Other containers** — the first `/probe` starts ffmpeg, which transcodes once
+  to a cached HLS bundle under `MIRAMEDIA_HLS_CACHE` (default
+  `/app/images/hls`). `/probe` returns the playlist URL when this work is
+  complete. `ffmpeg` must be present in the API image.
 - Playback uses [Mediabunny](https://mediabunny.dev) `UrlSource` + HLS formats
   in the web player: lazy segment fetches, no full-file download, working in
   Chrome and Firefox (where native `<video>` cannot play `.m3u8`).

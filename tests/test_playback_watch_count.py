@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from miramedia.playback.schemas import (
     MediaKind,
@@ -12,6 +12,7 @@ from miramedia.playback.schemas import (
     WatchState,
 )
 from miramedia.playback.service import PlaybackService
+from miramedia.torrents.mediainfo import MediaFileInfo
 from tests.fakes.repositories import FakePlaybackRepository
 
 
@@ -22,7 +23,7 @@ def test_completion_cycles_increment_count_and_manual_watch_preserves_history(
         return None
 
     monkeypatch.setattr(
-        "miramedia.playback.service.auto_remove_watched_from_lists", no_auto_remove
+        "miramedia.playback.service.auto_remove_watched_media_ids", no_auto_remove
     )
     repo = FakePlaybackRepository()
     user_id, media_id, file_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -440,5 +441,48 @@ def test_delete_all_progress_clears_derived_rows_and_keeps_counts() -> None:
         assert repo.watch_states[manual_on_key] == manual_on_before
         assert repo.watch_states[manual_off_key] == manual_off_before
         assert repo.watch_states[other_key] == other_before
+
+    asyncio.run(run())
+
+
+def test_a_short_duration_from_the_client_does_not_complete_a_title(
+    monkeypatch, tmp_path
+) -> None:
+    async def analyze(_path):
+        return MediaFileInfo(duration_s=6_000.0)
+
+    monkeypatch.setattr("miramedia.playback.service.analyze_async", analyze)
+    repo = FakePlaybackRepository()
+    user_id, media_id, file_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    repo.seed_logical_media(
+        file_id=file_id, media_kind=MediaKind.movie, media_id=media_id
+    )
+    repo.video_paths[file_id] = tmp_path / "movie.mkv"
+    movies = MagicMock()
+    movies.get_movie_file_by_id = AsyncMock(return_value=object())
+    repo.db = AsyncMock()
+    service = PlaybackService(repo, movies, MagicMock())
+
+    async def report(position_ms: int, duration_ms: int) -> PlaybackProgress | None:
+        return await service.upsert_progress(
+            user_id=user_id,
+            data=PlaybackProgressUpsert(
+                file_id=file_id,
+                media_kind=MediaKind.movie,
+                position_ms=position_ms,
+                duration_ms=duration_ms,
+            ),
+        )
+
+    async def run() -> None:
+        short = await report(58_000, 60_000)
+        assert short is not None
+        assert short.completed is False
+        assert short.duration_ms == 6_000_000
+        # A small difference comes from the container: the client is right.
+        full = await report(5_900_000, 5_900_000)
+        assert full is not None
+        assert full.completed is True
+        assert full.duration_ms == 5_900_000
 
     asyncio.run(run())

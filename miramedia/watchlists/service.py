@@ -182,23 +182,6 @@ class WatchlistService:
             raise NotFoundError(msg)
         return result
 
-    async def remove_watched_media_from_lists(
-        self,
-        *,
-        user_id: UUID,
-        media_kind: WatchlistMediaKind,
-        media_id: UUID,
-    ) -> int:
-        if not MiraMediaConfig().watchlists.auto_remove_watched:
-            return 0
-        if not MiraMediaConfig().watchlists.custom_lists_enabled:
-            return 0
-        return await self.repository.delete_items_for_media(
-            user_id=user_id,
-            media_kind=media_kind,
-            media_id=media_id,
-        )
-
     async def reorder_items(
         self,
         *,

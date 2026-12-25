@@ -10,4 +10,5 @@ export interface StreamProbeResponse {
   container: string;
   hls_playlist_url: string | null;
   transcode_busy: boolean;
+  transcode_started: boolean;
 }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -55,6 +55,14 @@ def hls_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     cache = tmp_path / "hls-cache"
     monkeypatch.setenv("MIRAMEDIA_HLS_CACHE", str(cache))
     return cache
+
+
+async def _wait_for(condition: Callable[[], bool]) -> None:
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail("the condition did not become true")
 
 
 def _make_source(tmp_path: Path, name: str = "movie.mkv") -> Path:
@@ -161,6 +169,7 @@ def test_concurrent_request_shares_temp_playlist_path(
         await encode_started.wait()
         entry = transcode._inflight[cache_key_for(source)]
         second = asyncio.create_task(ensure_hls_playlist(source))
+        await _wait_for(lambda: len(transcode._readiness_tasks) == 2)
         encode_gate.set()
         first_path = await first
         second_path = await second

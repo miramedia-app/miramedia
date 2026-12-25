@@ -308,6 +308,8 @@ def test_shutdown_hls_transcode_surfaces_cleanup_failure(
 
     def _rmtree(path: object, *args: object, **kwargs: object) -> None:
         if ".tmp-" in getattr(path, "name", ""):
+            if kwargs.get("ignore_errors"):
+                return
             msg = "cleanup failed"
             raise OSError(msg)
         real_rmtree(path, *args, **kwargs)  # type: ignore[arg-type]
@@ -324,7 +326,7 @@ def test_shutdown_hls_transcode_surfaces_cleanup_failure(
             if entry is not None:
                 encode_task = entry.task
                 break
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
         assert encode_task is not None
         ctx = startup.SchedulerContext()
         await startup.shutdown_startup(ctx)

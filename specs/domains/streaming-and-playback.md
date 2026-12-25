@@ -51,7 +51,7 @@ This domain does not own:
 | Watched state | The watched flag of one user for one movie or episode. |
 | Derived state | A watched state that comes from completed progress. |
 | Manual state | A watched state that the user set by hand. It wins over a derived state. |
-| Continue Watching | The list of files that have incomplete progress. |
+| Continue Watching | The list of titles that the user started and did not finish. |
 | Watch Next | The next unwatched, imported episode of each show that the user started. |
 
 ## Data model
@@ -69,7 +69,7 @@ One row for each user and file. Defined in `miramedia/playback/models.py` (`Play
 | `movie_file_id` | UUID | Movie file | Nullable. References `movie_file.id`, delete cascades |
 | `episode_file_id` | UUID | Episode file | Nullable. References `episode_file.id`, delete cascades |
 | `position_ms` | integer | Saved position | Not null |
-| `duration_ms` | integer | File duration that the client sent | Not null |
+| `duration_ms` | integer | File duration that the client sent, or the real length (REQ-PLAY-195) | Not null |
 | `completed` | boolean | Completion flag of the last write | Not null, default false |
 | `updated_at` | timestamp with time zone | Time of the last write | Not null, default now |
 
@@ -197,11 +197,11 @@ The player calls a probe route before playback.
 
 | ID | Requirement |
 |---|---|
-| REQ-PLAY-030 | The probe must return `direct_play`, `container`, and `hls_playlist_url`. |
+| REQ-PLAY-030 | The probe must return `direct_play`, `container`, `hls_playlist_url`, `transcode_busy`, and `transcode_started`. |
 | REQ-PLAY-031 | The probe must report `direct_play` as true for `.mp4`, `.m4v`, `.webm`, and `.mov`, and false for every other extension. |
-| REQ-PLAY-032 | The probe must return no `hls_playlist_url` when `direct_play` is true, also when an HLS copy exists. |
+| REQ-PLAY-032 | The probe must return no `hls_playlist_url` when `direct_play` is true, also when an HLS copy exists. Exception: with `needs_copy=true`, the player could not play the file itself, and the probe must follow the rules of a file without direct play. |
 | REQ-PLAY-033 | The probe must return no `hls_playlist_url` when ffmpeg is not on the `PATH`. |
-| REQ-PLAY-034 | When `direct_play` is false, ffmpeg is on the `PATH`, and the HLS copy is not published, the probe must start a warm and must return no `hls_playlist_url`. |
+| REQ-PLAY-034 | When the player needs a copy, ffmpeg is on the `PATH`, and the HLS copy is not published, the probe must start a warm, must return no `hls_playlist_url`, and must return `transcode_started` as true. Exceptions: REQ-PLAY-175 and REQ-PLAY-190. |
 | REQ-PLAY-035 | The probe must return an `hls_playlist_url` only for a published HLS copy. |
 | REQ-PLAY-036 | A failed warm must be logged and must not change the probe response. |
 
@@ -232,7 +232,7 @@ stateDiagram-v2
     WaitingForSegment --> Encoding: playlist and first segment exist
     WaitingForSegment --> Failed: process exit or 120 s
     Encoding --> Published: exit code 0, marker, rename
-    Encoding --> Failed: other exit code
+    Encoding --> Failed: other exit code, or no data for 5 minutes
     Spawning --> Cancelled: shutdown
     WaitingForSegment --> Cancelled: shutdown
     Encoding --> Cancelled: shutdown
@@ -250,15 +250,19 @@ stateDiagram-v2
 | REQ-PLAY-054 | When a published copy already exists at publish time, the service must delete the temporary directory and keep the published copy. |
 | REQ-PLAY-055 | The service must stop ffmpeg and fail the encode when the first segment does not exist after 120 seconds. |
 | REQ-PLAY-056 | To stop ffmpeg, the service must send terminate, wait up to 5 seconds, then send kill, and must wait for the process exit. |
-| REQ-PLAY-057 | A failed encode must remove its temporary directory, except when ffmpeg cannot start or the publish rename fails. The log of an ffmpeg failure after the first segment must hold at most the last 2000 characters of the ffmpeg error output. A failure before the first segment logs no ffmpeg output. |
+| REQ-PLAY-057 | A failed encode must remove its temporary directory, also when ffmpeg cannot start or the publish rename fails. The log of an ffmpeg failure must hold at most the last 2000 characters of the ffmpeg error output. |
 | REQ-PLAY-058 | A cancelled encode must not publish, also when ffmpeg exits with code 0. |
-| REQ-PLAY-059 | An encode that is cancelled after ffmpeg started must reap the child process, finish the read of the error output, and then remove the temporary directory. A cancellation before the process start, or a process start that fails during the cancellation, can leave the temporary directory. See REQ-PLAY-062. |
+| REQ-PLAY-059 | An encode that is cancelled after ffmpeg started must reap the child process, finish the read of the error output, and then remove the temporary directory. A cancellation before the process start must also remove it. |
 | REQ-PLAY-174 | The service must give the source to ffmpeg with the prefix `file:`, so that ffmpeg reads a name with a colon as a file name and not as a protocol. |
 | REQ-PLAY-060 | A cancellation during the process start must wait for the start, and then stop the new process. |
 | REQ-PLAY-061 | Application shutdown must cancel and settle every encode, warm, and readiness task (`shutdown_hls_transcode`). |
 | REQ-PLAY-062 | The start of an encode must remove temporary directories that have no write in the last hour. |
 | REQ-PLAY-063 | A change of the resolved source path, size, or modification time must give a new cache key. Two paths that resolve to the same file have the same key. |
 | REQ-PLAY-175 | When `[streams] max_transcodes` encodes run in the process, a request for another file must not start an encode. The playlist route must answer 503 with a message, and the probe must return `transcode_busy` as true. A value of 0 means no limit. |
+| REQ-PLAY-190 | After an ffmpeg failure, the service must not start an encode of the same cache key for 10 minutes. The playlist route must answer 503 with a message, and the probe must return `transcode_started` as false. The state is in the memory of the process. |
+| REQ-PLAY-191 | The service must stop ffmpeg when it writes no data for 5 minutes after the first segment. The encode then counts as failed. |
+| REQ-PLAY-192 | The encode must write H.264 video with 8 bits (`yuv420p`), because browsers cannot decode 10 bits. It must leave out subtitles. |
+| REQ-PLAY-193 | The checks of the source file and of the HLS cache in a request must run in a worker thread, so that a slow mount does not stop other requests. |
 
 Two processes can encode the same file at the same time. Each process uses its own temporary directory. The second publish has no effect on playback.
 
@@ -284,17 +288,17 @@ Two processes can encode the same file at the same time. Each process uses its o
 
 ### Deliver a subtitle to the player
 
-`/api/v1/streams/subtitles/movies/{movie_id}/{language}` and `/api/v1/streams/subtitles/episodes/{episode_id}/{language}` send a subtitle file that is next to the video. The file name is the video stem, the language code, and the extension.
+`/api/v1/streams/subtitles/movies/{movie_id}/{language}` and `/api/v1/streams/subtitles/episodes/{episode_id}/{language}` send a subtitle that is next to the video. [Subtitles](subtitles.md) owns the rules for file names.
 
 | ID | Requirement |
 |---|---|
 | REQ-PLAY-080 | A subtitle route must work when `[streams] enabled` or `[streams] downloads` is true, and must return 503 when both are false. |
 | REQ-PLAY-081 | The `language` must match two or three letters with an optional region of two to four letters. Other values must return 422. |
-| REQ-PLAY-082 | The service must accept these subtitle extensions: `.srt`, `.vtt`, `.ass`, `.ssa`, `.sub`. |
-| REQ-PLAY-083 | The service must convert `.srt` to WebVTT and must send other formats without a change. |
-| REQ-PLAY-084 | The service must return 413 when an `.srt` file is larger than 5 MiB. |
+| REQ-PLAY-082 | The service must accept these subtitle extensions: `.srt`, `.vtt`, `.ass`, `.ssa`, and `.sub` with text. |
+| REQ-PLAY-083 | The service must send each format as WebVTT. |
+| REQ-PLAY-084 | The service must return 413 when a subtitle file is larger than 5 MiB, and 422 when it cannot convert the file. |
 | REQ-PLAY-085 | The service must cache at most 512 converted files in memory for at most 1 hour. A file with a new path, size, or modification time must not use the old entry. A change that keeps all three values is not detected. |
-| REQ-PLAY-086 | The service must apply the library root check to the subtitle path. |
+| REQ-PLAY-086 | The service must use only a file in the directory of the resolved video, and must ignore symbolic links. |
 | REQ-PLAY-173 | A subtitle response must carry `Cache-Control: private, no-store`. |
 
 See [subtitles](subtitles.md) for how the files get to disk.
@@ -309,11 +313,11 @@ See [subtitles](subtitles.md) for how the files get to disk.
 4. If the probe returns an HLS URL and the browser cannot play HLS natively, the dialog plays the playlist through the browser remux.
 5. If there is no HLS URL, the probe failed, or the start of the remux in step 4 failed, the `<video>` element plays the original file with range requests. Exception: when step 4 finds no WebCodecs or Media Source Extensions, the dialog shows an error and does not try the original file.
 6. If the `<video>` element reports an error for the original file or the HLS playlist, the dialog starts the browser remux of the original file. It tries this one time.
-7. If the browser remux fails, the dialog shows an error and a **Download File** button.
+7. If the browser remux fails, the dialog asks for a server copy (REQ-PLAY-095). Without one, it shows an error and a **Download File** button.
 
 The browser remux works as follows:
 
-- It needs `VideoDecoder`, `AudioDecoder`, and either `MediaSource` or `ManagedMediaSource`.
+- It needs `VideoDecoder`, `AudioDecoder`, `AudioEncoder`, and either `MediaSource` or `ManagedMediaSource`.
 - It reads MP4, Matroska, WebM, MPEG-TS, QuickTime, and HLS input. It uses range requests with the session cookie.
 - It copies the video packets of the first video track. It does not encode video again.
 - It decodes the first audio track and encodes it to AAC. A bundled decoder adds AC-3 support.
@@ -321,15 +325,15 @@ The browser remux works as follows:
 
 | ID | Requirement |
 |---|---|
-| REQ-PLAY-090 | The player must not wait for subtitles before it starts playback. |
+| REQ-PLAY-090 | The player must not wait for subtitles before it starts playback. It must read the list of subtitles itself, so that each place that opens the player has the same subtitles. A new load after a fallback must start the subtitle requests again. |
 | REQ-PLAY-091 | A failed subtitle request must not affect the other subtitles or the playback. |
 | REQ-PLAY-092 | The player must prefer a published HLS copy to the original file when the probe returns its URL. The probe returns no URL for a direct play file (REQ-PLAY-032). |
 | REQ-PLAY-093 | A failed probe must fall through to the original file. |
 | REQ-PLAY-094 | The player must try the fallback to the browser remux one time for each load. |
-| REQ-PLAY-095 | The player must show "This browser cannot play this file." when it needs the browser remux and WebCodecs or Media Source Extensions are missing, and when the `<video>` element reports an error after the fallback. Direct play and native HLS need neither API. |
+| REQ-PLAY-095 | When the browser remux and the `<video>` element cannot play the file, the player must ask the probe with `needs_copy=true`, one time for each load, when the first probe reported no copy. It must play a copy that exists. Otherwise it must say that the server makes a copy, that the server is busy, or that this browser cannot play the file. |
 | REQ-PLAY-096 | The player must show a **Download File** button on an error only when `downloads` is true. |
 | REQ-PLAY-097 | The browser remux must wait at most 30 seconds for the media pipeline to open. |
-| REQ-PLAY-098 | The browser remux must keep a chunk that failed to append, must retry it, and must stop with an error after 3 failures in a row. A full buffer must not count as a failure. Exception: when the removal of old data throws an error, the remux drops the chunk. |
+| REQ-PLAY-098 | The browser remux must keep a chunk that failed to append, must retry it, and must stop with an error after 3 failures in a row. A full buffer must not count as a failure. When the remux cannot remove old data, it must try again after 1 second. |
 | REQ-PLAY-099 | When the buffer is full, the browser remux must remove data that is more than 30 seconds behind the current position. |
 | REQ-PLAY-100 | Closing the dialog must abort the probe and subtitle requests, dispose the remux, and revoke every object URL. It must not abort the last progress request. |
 
@@ -349,7 +353,7 @@ Safari also plays a published HLS copy natively. Below the `lg` breakpoint, the 
 The player sends the position while the video plays. The hook `use-playback-progress` controls the rate.
 
 1. The first sample is sent at once. After that, the hook sends at most one timed sample every 10 seconds. An immediate send (step 2) ends this window, so the next sample is sent at once.
-2. A pause, a finished seek, the end of the video, and the close of the dialog send the pending sample at once.
+2. A pause, a finished seek, the end of the video, a page that becomes hidden, and the close of the dialog send the pending sample at once.
 3. The hook sends one request at a time. It keeps only the newest waiting sample, but it never replaces a waiting end sample with a normal sample.
 4. The service computes the completed flag and applies the write rules.
 
@@ -360,6 +364,7 @@ The completion threshold is the larger of 90 percent of the duration and the dur
 | REQ-PLAY-110 | `duration_ms` must be from 1,000 to 86,400,000. `position_ms` must be 0 or more and at most `duration_ms` plus 1,000. Other values must return 422. |
 | REQ-PLAY-111 | A write for an unknown file, or for a file of the other media kind, must return 404. |
 | REQ-PLAY-112 | In each progress write that it accepts, the service must set `completed` to true when the position is at or after the completion threshold, and to false otherwise. An ignored write (REQ-PLAY-113 and REQ-PLAY-114) must not change the stored flag. |
+| REQ-PLAY-195 | Before a write changes a file to completed, the service must compare `duration_ms` with the length that ffprobe reads from the file. When the client reports less than 95 percent of that length, the service must use the real length for the threshold and must save it. Without a known path or without ffprobe, the value of the client counts. |
 | REQ-PLAY-113 | The service must ignore a position below 5,000 ms that is not completed. It must return the existing progress or `null`. |
 | REQ-PLAY-114 | The service must ignore a write when the last write is less than 5 seconds old, the position moved less than 2,000 ms, and `completed` did not change. |
 | REQ-PLAY-115 | The service must write a change of `completed` also inside the 5 second window. REQ-PLAY-113 applies first, so a position below 5,000 ms that is not completed does not reset a completed file. |
@@ -368,9 +373,11 @@ The completion threshold is the larger of 90 percent of the duration and the dur
 | REQ-PLAY-118 | A later write while the file stays completed must not add to `play_count`. |
 | REQ-PLAY-119 | A file that goes back to incomplete and completes again must add 1 to `play_count` again. |
 | REQ-PLAY-120 | A progress write must update the watched state in the same transaction. |
+| REQ-PLAY-196 | A later write while the title stays watched must not move `watched_at`. A new completed play must move it, except for a manual state. |
 | REQ-PLAY-121 | The web client must send at most one timed progress request every 10 seconds, and must send whole milliseconds. A flush must end the current 10 second window, so the next sample is sent at once. |
+| REQ-PLAY-194 | The web client must send the position when the page becomes hidden, and the request must finish after the tab closes (`keepalive`). |
 | REQ-PLAY-189 | A client can send the time of the sample as `sampled_at`. The service must ignore a sample that is up to 2 minutes older than the saved sample, and must return the saved progress. It must limit a time in the future to the time of the server. Without `sampled_at`, or with a bigger difference, the last request wins. |
-| REQ-PLAY-122 | After a failed request, the web client must keep the sample when no newer sample is pending, and must send it with the next timed request or flush. Exception: a newer sample that already waits in the send queue does not stop this, so the old sample can be sent after the newer one. |
+| REQ-PLAY-122 | After a failed request, the web client must keep the sample when no newer sample is pending or waits in the send queue, and must send it with the next timed request or flush. |
 
 ### Resume
 
@@ -399,18 +406,19 @@ The completion threshold is the larger of 90 percent of the duration and the dur
 | REQ-PLAY-137 | A season or show action must write a manual state for each episode in one statement. |
 | REQ-PLAY-138 | A season or show action must skip season 0 unless `include_specials` is true. |
 | REQ-PLAY-139 | An unknown movie, episode, season, or show must return 404. |
-| REQ-PLAY-140 | A manual watched action, and a progress write that changes a file to completed, must remove the title from the custom lists of the user. This applies only when `[watchlists] auto_remove_watched` is on and custom lists are enabled. See [watchlists](watchlists.md). |
+| REQ-PLAY-140 | A manual watched action, and a progress write that changes a file to completed, must remove the title from the custom lists of the user, in the same transaction. This applies only when `[watchlists] auto_remove_watched` is on and custom lists are enabled. See [watchlists](watchlists.md). |
 | REQ-PLAY-141 | A show watched action must also remove the show itself from those lists, under the conditions of REQ-PLAY-140. |
 
 ### Continue Watching
 
-The query returns every incomplete progress row of the user, newest first. The item is a file, not a title. The query does not read `media_watch_state`.
+The query returns the titles that the user started and did not finish, newest first. Each item names the file that the user played last.
 
 The menu of an item has **Mark watched** and **Mark unwatched**. Both actions remove the item. The client sends one `PUT /api/v1/playback/watched` request with `clear_progress_file_id`. This is the atomic action.
 
 | ID | Requirement |
 |---|---|
-| REQ-PLAY-150 | The list must hold only incomplete progress of the current user, sorted by `updated_at` with the newest first. |
+| REQ-PLAY-150 | The list must hold each title at most one time, with the incomplete file that the user played last, sorted by `updated_at` with the newest first. It must hold only progress of the current user. |
+| REQ-PLAY-197 | The list must leave out a title with a `watched_at` that is at or after the last write of that progress. A position that the user saves later shows the title again. |
 | REQ-PLAY-151 | The `limit` must be from 1 to 50, with the default 20. The dashboard asks for 12. |
 | REQ-PLAY-152 | The route must return 503 when `[playback] continue_watching` is false. Progress writes must continue to work. |
 | REQ-PLAY-153 | With `clear_progress_file_id`, the service must delete the progress and set the manual state in one transaction. For a watched action with `[watchlists] auto_remove_watched` on and custom lists enabled, the same transaction must remove the list items. |
@@ -569,37 +577,13 @@ Test gaps:
 
 ## Known gaps
 
-Defects:
-
-- `fallbackToMediabunny` in `web/src/components/video-player-dialog.tsx` aborts the current load and does not restart the subtitle requests. Subtitles that are still loading at that moment are lost.
-- The player labels every subtitle as `text/vtt`. The server sends `.ass`, `.ssa`, and `.sub` files unchanged, so the browser cannot show them as WebVTT.
-- `_encode_hls` in `miramedia/streams/transcode.py` leaves the temporary directory when ffmpeg cannot start, and when a cancellation arrives before the process start. `_finish_hls_drain` leaves it when the publish rename fails. A later encode or sweep removes it after 1 hour.
-- `_wait_for_playlist_start` in `miramedia/streams/transcode.py` raises an error without the ffmpeg output. When ffmpeg fails before the first segment, the log does not show the cause.
-- `evictOldData` in `web/src/lib/mediabunny.ts` drops the waiting chunk when `SourceBuffer.remove` throws an error. The loss of a chunk can break later appends.
-- `createProgressReporter` in `web/src/hooks/use-playback-progress.ts` can send an old sample after a newer one. This occurs when a request fails while a newer sample waits in the send queue. If the newer sample is the end of the video, the old sample can set the file back to incomplete.
-
 Limits:
 
-- Direct play depends on the extension only. An MP4 file with a codec that the browser cannot decode gets no HLS copy.
-- The ffmpeg command sets no pixel format, no track selection, and no scale. The effect on 10-bit sources is not verified.
-- HLS cache key and readiness checks do file system calls on the event loop.
-- The browser remux checks for decoders but not for `AudioEncoder`, which the AAC step needs. It does not encode video, so it cannot play a video codec that the browser cannot decode.
-- The player started from Continue Watching, Watch Next, or a watchlist gets no subtitle languages and shows no subtitles.
-- The client has no `pagehide` or `visibilitychange` handler. Closing the browser tab can lose the last 10 seconds of progress.
-- A seek back to the first 5 seconds does not reset the saved position, because of REQ-PLAY-113.
-- Continue Watching can show the same title two times when two of its files have progress. It also shows a title that the user marked as watched elsewhere, until its progress is deleted.
-- Each accepted progress write after completion moves `watched_at` forward.
-- The web app does not call `GET /api/v1/playback/watched`, `DELETE /api/v1/playback/watched`, or `DELETE /api/v1/playback/progress/all`. `useWatchedState` has no caller. A user cannot clear a manual state in the interface.
-- No screen renders `ShowWatchedMenu` from `web/src/components/watchlists/watched-batch-menu.tsx`. A user cannot mark a whole show in the interface. The route `PUT /api/v1/playback/watched/show` has no other caller in the web app.
-- Outside the atomic action, the removal from custom lists runs after the commit of the watched state. A failure can leave the title in a list.
-
-Conflicts between the docs and the code:
-
-- `web/content/docs/features/streaming.mdx` says that playback tries the original file first. The player prefers a published HLS copy.
-- `web/content/docs/user-guide/playing-media.mdx` says that Mediabunny plays the HLS copy "without re-encoding on the client". The browser remux always encodes the audio to AAC.
-- `web/content/docs/features/streaming.mdx` and `web/content/docs/user-guide/playing-media.mdx` mention re-encoding in the browser without a limit. Only the audio is encoded again.
-- `web/content/docs/advanced-features/performance.mdx` says that the probe returns an HLS URL for other containers. The probe returns it only after the encode is complete.
-- `web/content/docs/configuration/streams.mdx` says that `enabled = false` also stops subtitles, and later says that either switch allows them. The code allows subtitles when either switch is on.
+- Direct play depends on the extension only. An MP4 file with a codec that the browser cannot decode fails first. The player then asks the server for a copy.
+- The ffmpeg command selects the tracks itself and sets no scale. HDR video becomes SDR without tone mapping.
+- The browser remux does not encode video, so it cannot play a video codec that the browser cannot decode.
+- A seek back to the first 5 seconds does not reset the saved position, because of REQ-PLAY-113. The first samples of a new start would delete the saved position without this rule. **Start over** resets it.
+- The web app does not call `DELETE /api/v1/playback/progress/all`. The account page deletes all viewing activity instead.
 
 Not verified:
 
@@ -610,12 +594,8 @@ Not verified:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-PLAY-01 | Optional access control for streams and downloads. A rule limits which users can stream or download which titles. A feature flag controls it. The household default stays a shared library, and existing users keep access. The rule must cover direct access by ID, HLS, subtitles, and downloads, with tests for each. It must not break the Sonarr and Radarr compatible routes that Bazarr uses. The recorded work is a design document only, and that document does not exist. | Candidate | Plan 513 (local plan) |
-| FUT-PLAY-04 | HLS file checks in a worker thread. The cache key must keep the path, the modification time, and the size. A short memory cache is allowed when its key includes the time and the size. | Candidate | Plan 491 (local plan) |
 | FUT-PLAY-05 | API token access to playback. The scope `playback:write` exists but opens no route. The design gives playback writes to this scope. Streams stay session-only. | Planned | Design 388 (local plan), partly shipped |
 | FUT-PLAY-06 | Watch Next additions that the design deferred: a percent-watched badge for each show, shows that the user never started, and absolute episode order for anime. | Candidate | Design 310 (local plan) |
-| FUT-PLAY-07 | A server check of the playback duration. The service compares the client value with the real file length before it sets the completed flag. | Candidate | Plan 275 (local plan) |
-| FUT-PLAY-08 | Subtitles in every player entry point, and subtitle recovery after the fallback to the browser remux. | Proposal | Gaps in this spec |
-| FUT-PLAY-09 | A limit on concurrent HLS encodes. | Proposal | No plan |
 
 ### Open questions
 

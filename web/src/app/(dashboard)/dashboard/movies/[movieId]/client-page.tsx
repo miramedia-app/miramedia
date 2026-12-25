@@ -51,7 +51,7 @@ import {
 import { DashboardHeader } from "@/components/dashboard-header";
 import { MediaDetailHero } from "@/components/media-detail-hero";
 import { MovieSettingsSheet } from "@/components/movies/movie-settings-sheet";
-import { WatchedMenuItems } from "@/components/watchlists/watched-button";
+import { WatchedMenu, WatchedMenuItems } from "@/components/watchlists/watched-button";
 import { SelectionBar } from "@/components/selection-bar";
 import { useUser } from "@/components/providers/user-provider";
 import { DirectDownloadAction } from "@/components/direct-download-action";
@@ -188,11 +188,6 @@ export default function MovieDetailClientPage() {
   const heroPlayableFile = React.useMemo(
     () => movieFiles.find((f) => f.file_status === "imported" && f.id),
     [movieFiles],
-  );
-
-  const subtitleLanguages = React.useMemo(
-    () => [...new Set(subtitleFiles.map((s) => s.language))].sort(),
-    [subtitleFiles],
   );
 
   // ── File selection ──────────────────────────────────────────────────────
@@ -579,7 +574,6 @@ export default function MovieDetailClientPage() {
                   mediaId={movie.id ?? ""}
                   fileId={r.data.id!}
                   title={getFullyQualifiedMediaName(movie)}
-                  subtitleLanguages={subtitleLanguages}
                   buttonVariant="ghost"
                   buttonSize="icon"
                 />
@@ -652,7 +646,7 @@ export default function MovieDetailClientPage() {
         </DropdownMenu>
       ) : null;
     },
-    [movie, subtitleLanguages, isSuperuser, markWatched, streaming, downloads, openDeleteModal],
+    [movie, isSuperuser, markWatched, streaming, downloads, openDeleteModal],
   );
 
   const torrentColumns = React.useMemo<ColumnDef<RichTorrent>[]>(
@@ -819,6 +813,13 @@ export default function MovieDetailClientPage() {
               {movie.runtime ? `${Math.floor(movie.runtime / 60)}h ${movie.runtime % 60}m` : ""}
             </>
           }
+          watchedMenu={
+            movie.id ? (
+              <WatchedMenu>
+                <WatchedMenuItems mediaKind="movie" mediaId={movie.id} />
+              </WatchedMenu>
+            ) : null
+          }
           settings={isSuperuser ? <MovieSettingsSheet movie={movie} /> : null}
           mobilePrimaryAction={
             streaming && heroPlayableFile ? (
@@ -827,7 +828,6 @@ export default function MovieDetailClientPage() {
                 mediaId={movie.id ?? ""}
                 fileId={heroPlayableFile.id!}
                 title={getFullyQualifiedMediaName(movie)}
-                subtitleLanguages={subtitleLanguages}
                 buttonVariant="default"
                 buttonSize="sm"
                 triggerLabel="Play"

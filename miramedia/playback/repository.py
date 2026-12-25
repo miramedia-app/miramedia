@@ -4,6 +4,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal, NamedTuple
 from uuid import UUID
 
@@ -19,11 +20,13 @@ from sqlalchemy import (
     tuple_,
     update,
 )
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.dml import Insert, Update
 
 from miramedia.auth.db import User
+from miramedia.media_inventory import find_inventory_path
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.movies.schemas import MovieId
 from miramedia.naming import format_episode_label
@@ -100,7 +103,14 @@ def _play_count_increment_statement(
         .on_conflict_do_update(
             index_elements=[MediaWatchStateRow.user_id, index_column],
             index_where=text(f"{index_name} IS NOT NULL"),
-            set_={"play_count": MediaWatchStateRow.play_count + 1},
+            set_={
+                "play_count": MediaWatchStateRow.play_count + 1,
+                # A new play moves the date. A manual date stays.
+                "watched_at": case(
+                    (MediaWatchStateRow.source == WatchStateSource.derived, now),
+                    else_=MediaWatchStateRow.watched_at,
+                ),
+            },
         )
     )
 
@@ -346,7 +356,9 @@ class PlaybackRepository:
         duration_ms: int,
         completed: bool,
         sampled_at: datetime | None = None,
+        on_completed: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> ProgressWrite:
+        """Save a position. ``on_completed`` runs in the same transaction."""
         now = datetime.now(UTC)
         await self._lock_user_row(user_id)
         if sampled_at is not None:
@@ -428,6 +440,8 @@ class PlaybackRepository:
         )
         if became_completed:
             await self._increment_play_count(user_id, media_kind, media_id)
+            if on_completed is not None:
+                await on_completed(media_id)
         await self.db.commit()
         return ProgressWrite(
             progress=self._to_schema(row),
@@ -499,12 +513,45 @@ class PlaybackRepository:
         )
         await self.db.commit()
 
+    async def find_video_path(self, file_id: UUID) -> Path | None:
+        return await find_inventory_path(self.db, file_id=file_id, kind="video")
+
     async def list_continue(
         self,
         *,
         user_id: UUID,
         limit: int,
     ) -> list[ContinueWatchingItem]:
+        """List each title one time, with the file that the user played last."""
+        media_id = func.coalesce(MovieFile.movie_id, EpisodeFile.episode_id)
+        latest_files = (
+            select(PlaybackProgressRow.id)
+            .ext(distinct_on(media_id))
+            .outerjoin(MovieFile, PlaybackProgressRow.movie_file_id == MovieFile.id)
+            .outerjoin(
+                EpisodeFile, PlaybackProgressRow.episode_file_id == EpisodeFile.id
+            )
+            .where(
+                PlaybackProgressRow.user_id == user_id,
+                PlaybackProgressRow.completed.is_(False),
+            )
+            .order_by(media_id, PlaybackProgressRow.updated_at.desc())
+        )
+        # The user watched the title after this position, for example with
+        # another file or on another server.
+        watched_later = (
+            select(MediaWatchStateRow.id)
+            .where(
+                MediaWatchStateRow.user_id == user_id,
+                or_(
+                    MediaWatchStateRow.movie_id == MovieFile.movie_id,
+                    MediaWatchStateRow.episode_id == EpisodeFile.episode_id,
+                ),
+                MediaWatchStateRow.watched.is_(True),
+                MediaWatchStateRow.watched_at >= PlaybackProgressRow.updated_at,
+            )
+            .exists()
+        )
         stmt = (
             select(
                 PlaybackProgressRow,
@@ -527,7 +574,8 @@ class PlaybackRepository:
             .outerjoin(Show, Season.show_id == Show.id)
             .where(
                 PlaybackProgressRow.user_id == user_id,
-                PlaybackProgressRow.completed.is_(False),
+                PlaybackProgressRow.id.in_(latest_files),
+                ~watched_later,
                 or_(Movie.id.is_not(None), Show.id.is_not(None)),
             )
             .order_by(PlaybackProgressRow.updated_at.desc())
@@ -712,7 +760,14 @@ class PlaybackRepository:
             update_set = {
                 "watched": True,
                 "source": WatchStateSource.derived,
-                "watched_at": now,
+                # A later position of a watched title does not move the date.
+                "watched_at": case(
+                    (
+                        MediaWatchStateRow.watched,
+                        func.coalesce(MediaWatchStateRow.watched_at, now),
+                    ),
+                    else_=now,
+                ),
                 "updated_at": now,
             }
             if media_kind == MediaKind.movie:
@@ -1041,6 +1096,7 @@ class PlaybackRepository:
         media_kind: MediaKind,
         media_id: UUID,
         watched: bool,
+        before_commit: Callable[[], Awaitable[None]] | None = None,
     ) -> WatchState:
         try:
             await self._lock_user_row(user_id)
@@ -1050,6 +1106,8 @@ class PlaybackRepository:
                 media_id=media_id,
                 watched=watched,
             )
+            if before_commit is not None:
+                await before_commit()
             await self.db.commit()
         except BaseException:
             await self.db.rollback()
@@ -1116,6 +1174,7 @@ class PlaybackRepository:
         user_id: UUID,
         episode_ids: list[UUID],
         watched: bool,
+        before_commit: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         if not episode_ids:
             return
@@ -1156,6 +1215,8 @@ class PlaybackRepository:
             )
         )
         await self.db.execute(stmt)
+        if before_commit is not None:
+            await before_commit()
         await self.db.commit()
 
     _UP_NEXT_SQL = text("""

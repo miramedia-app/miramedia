@@ -109,7 +109,7 @@ describe("loadSubtitlesIfCurrent", () => {
     const controller = new AbortController();
 
     await loadSubtitlesIfCurrent({
-      languages: ["en"],
+      languages: async () => ["en"],
       trackUrl,
       signal: controller.signal,
       deps: { fetch: fetchMock as unknown as typeof fetch, ...urls },
@@ -121,6 +121,32 @@ describe("loadSubtitlesIfCurrent", () => {
     expect(urls.revoked).toHaveLength(0);
   });
 
+  it("loads each language one time and ignores a list that fails", async () => {
+    const urls = fakeUrls();
+    const fetchMock = vi.fn(() => Promise.resolve(fakeResponse(true, "WEBVTT")));
+    const install = vi.fn();
+    const options = {
+      trackUrl,
+      signal: new AbortController().signal,
+      deps: { fetch: fetchMock as unknown as typeof fetch, ...urls },
+      isCurrent: () => true,
+      install,
+    };
+
+    await loadSubtitlesIfCurrent({ ...options, languages: async () => ["en", "de", "en"] });
+    expect(install).toHaveBeenCalledWith([
+      { lang: "de", url: "blob:0" },
+      { lang: "en", url: "blob:1" },
+    ]);
+
+    install.mockClear();
+    await loadSubtitlesIfCurrent({
+      ...options,
+      languages: () => Promise.reject(new Error("offline")),
+    });
+    expect(install).not.toHaveBeenCalled();
+  });
+
   it("revokes and does not install when aborted before bodies finish", async () => {
     const urls = fakeUrls();
     const gate = deferred<Response>();
@@ -129,7 +155,7 @@ describe("loadSubtitlesIfCurrent", () => {
     const controller = new AbortController();
 
     const promise = loadSubtitlesIfCurrent({
-      languages: ["en"],
+      languages: async () => ["en"],
       trackUrl,
       signal: controller.signal,
       deps: { fetch: fetchMock as unknown as typeof fetch, ...urls },
@@ -138,6 +164,7 @@ describe("loadSubtitlesIfCurrent", () => {
     });
 
     // Body resolves only after the load is aborted (e.g. dialog closed).
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
     controller.abort();
     gate.resolve(fakeResponse(true, "WEBVTT"));
     await promise;
@@ -155,7 +182,7 @@ describe("loadSubtitlesIfCurrent", () => {
     const controller = new AbortController();
 
     const promise = loadSubtitlesIfCurrent({
-      languages: ["en"],
+      languages: async () => ["en"],
       trackUrl,
       signal: controller.signal,
       deps: { fetch: fetchMock as unknown as typeof fetch, ...urls },
@@ -179,7 +206,7 @@ describe("loadSubtitlesIfCurrent", () => {
 
     await expect(
       loadSubtitlesIfCurrent({
-        languages: ["en", "de"],
+        languages: async () => ["en", "de"],
         trackUrl,
         signal: controller.signal,
         deps: { fetch: fetchMock as unknown as typeof fetch, ...urls },

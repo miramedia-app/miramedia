@@ -112,6 +112,11 @@ function streamRoutes(): Record<string, ApiHandler> {
   const probePath = `/api/v1/streams/movies/${MOVIE_ID}/probe`;
   const streamPath = `/api/v1/streams/movies/${MOVIE_ID}`;
   return {
+    [`GET /api/v1/subtitles/movies/${MOVIE_ID}/files`]: () => ({ body: [{ language: "en" }] }),
+    [`GET /api/v1/streams/subtitles/movies/${MOVIE_ID}/en`]: () => ({
+      contentType: "text/vtt",
+      body: "WEBVTT\n\n00:00.000 --> 00:02.000\nHello\n",
+    }),
     [`GET ${probePath}`]: () => ({
       body: { direct_play: true, container: "mp4", hls_playlist_url: null },
     }),
@@ -343,6 +348,7 @@ test.describe("playback progress browser coverage", () => {
     await videoHandle(page);
 
     await expect.poll(() => readCurrentTime(page)).toBeCloseTo(SAVED_POSITION_MS / 1000, 1);
+    await expect(page.locator('track[srclang="en"]')).toHaveAttribute("label", "English");
 
     await expect
       .poll(() => mock.find("GET /api/v1/streams/movies/" + MOVIE_ID + "/probe"))

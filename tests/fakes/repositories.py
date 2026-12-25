@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
 from miramedia.file_status import ImportOutcome
@@ -1054,6 +1055,7 @@ class FakePlaybackRepository:
         self._watch_cache: dict[tuple[UUID, str, UUID], WatchState | None] = {}
         self._held_user: UUID | None = None
         self.gate_entries: list[UUID] = []
+        self.video_paths: dict[UUID, Path] = {}
         self.pause_after_gate_read: Callable[[], Awaitable[None]] | None = None
         self.fail_before_commit = False
         self.fail_after_progress_delete = False
@@ -1083,6 +1085,9 @@ class FakePlaybackRepository:
         self, *, file_id: UUID, media_kind: MediaKind, media_id: UUID
     ) -> None:
         self.logical_media[(file_id, media_kind)] = media_id
+
+    async def find_video_path(self, file_id: UUID) -> Path | None:
+        return self.video_paths.get(file_id)
 
     async def get_logical_media_id(
         self, *, file_id: UUID, media_kind: MediaKind
@@ -1264,6 +1269,7 @@ class FakePlaybackRepository:
         duration_ms: int,
         completed: bool,
         sampled_at: datetime | None = None,
+        on_completed: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> ProgressWrite:
         del sampled_at  # The order rule needs PostgreSQL: see tests/integration.
 
@@ -1290,6 +1296,8 @@ class FakePlaybackRepository:
                 )
                 if became_completed:
                     self._increment_play_count(user_id, media_kind, media_id)
+                    if on_completed is not None:
+                        await on_completed(media_id)
             return ProgressWrite(progress=progress, became_completed=became_completed)
 
         return await self._run_locked(user_id, operation)
@@ -1413,7 +1421,8 @@ class FakePlaybackRepository:
                     media_id=media_id,
                     watched=True,
                     source="derived",
-                    watched_at=datetime.now(UTC),
+                    watched_at=(existing.watched_at if existing is not None else None)
+                    or datetime.now(UTC),
                     play_count=existing.play_count if existing is not None else 0,
                 ),
             )
@@ -1493,14 +1502,18 @@ class FakePlaybackRepository:
         media_kind: MediaKind,
         media_id: UUID,
         watched: bool,
+        before_commit: Callable[[], Awaitable[None]] | None = None,
     ) -> WatchState:
         async def operation() -> WatchState:
-            return self._apply_manual_watch(
+            state = self._apply_manual_watch(
                 user_id=user_id,
                 media_kind=media_kind,
                 media_id=media_id,
                 watched=watched,
             )
+            if before_commit is not None:
+                await before_commit()
+            return state
 
         return await self._run_locked(user_id, operation)
 
@@ -1578,6 +1591,7 @@ class FakePlaybackRepository:
         user_id: UUID,
         episode_ids: list[UUID],
         watched: bool,
+        before_commit: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         if not episode_ids:
             return
@@ -1590,6 +1604,8 @@ class FakePlaybackRepository:
                     media_id=episode_id,
                     watched=watched,
                 )
+            if before_commit is not None:
+                await before_commit()
 
         await self._run_locked(user_id, operation)
 
@@ -1874,24 +1890,6 @@ class FakeWatchlistRepository:
         del self.items[item_id]
         row.updated_at = datetime.now(UTC)
         return True
-
-    async def delete_items_for_media(
-        self,
-        *,
-        user_id: UUID,
-        media_kind: str,
-        media_id: UUID,
-        commit: bool = True,  # noqa: ARG002
-    ) -> int:
-        removed = 0
-        for item_id, item in list(self.items.items()):
-            owner = self.watchlists.get(item.watchlist_id)
-            if owner is None or owner.user_id != user_id:
-                continue
-            if item.media_kind == media_kind and item.media_id == media_id:
-                del self.items[item_id]
-                removed += 1
-        return removed
 
     async def delete_items_for_media_ids(
         self,
