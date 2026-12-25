@@ -1242,23 +1242,24 @@ class PlaybackRepository:
             await before_commit()
         await self.db.commit()
 
+    # The statement starts from the rows of the user, so its cost follows the shows
+    # that the user started and not the size of the library. The shows are in order,
+    # so the search for the next episode stops when the limit is reached.
     _UP_NEXT_SQL = text("""
         WITH show_activity AS (
-            SELECT
-                s.show_id,
-                MAX(
-                    GREATEST(
-                        COALESCE(mws.updated_at, '-infinity'::timestamptz),
-                        COALESCE(pp.updated_at, '-infinity'::timestamptz)
-                    )
-                ) AS activity_at
-            FROM season s
-            JOIN episode e ON e.season_id = s.id
-            LEFT JOIN media_watch_state mws
-                ON mws.episode_id = e.id AND mws.user_id = :user_id
-            LEFT JOIN episode_file ef ON ef.episode_id = e.id
-            LEFT JOIN playback_progress pp
-                ON pp.episode_file_id = ef.id AND pp.user_id = :user_id
+            SELECT s.show_id, MAX(a.activity_at) AS activity_at
+            FROM (
+                SELECT mws.episode_id, mws.updated_at AS activity_at
+                FROM media_watch_state mws
+                WHERE mws.user_id = :user_id AND mws.episode_id IS NOT NULL
+                UNION ALL
+                SELECT ef.episode_id, pp.updated_at
+                FROM playback_progress pp
+                JOIN episode_file ef ON ef.id = pp.episode_file_id
+                WHERE pp.user_id = :user_id
+            ) a
+            JOIN episode e ON e.id = a.episode_id
+            JOIN season s ON s.id = e.season_id
             WHERE (:include_specials OR s.number <> 0)
               AND (
                   CAST(:libraries AS text[]) IS NULL
@@ -1268,107 +1269,78 @@ class PlaybackRepository:
                   )
               )
             GROUP BY s.show_id
-            HAVING
-                COUNT(mws.id) FILTER (WHERE mws.id IS NOT NULL) > 0
-                OR COUNT(pp.id) FILTER (WHERE pp.id IS NOT NULL) > 0
-        ),
-        episode_watched AS (
-            SELECT
-                e.id AS episode_id,
-                CASE
-                    WHEN mws.source = 'manual' OR mws.watched THEN mws.watched
-                    WHEN EXISTS (
-                        SELECT 1
-                        FROM playback_progress pp2
-                        JOIN episode_file ef2 ON pp2.episode_file_id = ef2.id
-                        WHERE pp2.user_id = :user_id
-                          AND ef2.episode_id = e.id
-                          AND pp2.completed
-                    ) THEN true
-                    ELSE false
-                END AS watched
-            FROM episode e
-            JOIN season s ON s.id = e.season_id
-            LEFT JOIN media_watch_state mws
-                ON mws.episode_id = e.id AND mws.user_id = :user_id
-            WHERE s.show_id IN (SELECT show_id FROM show_activity)
-        ),
-        ranked_files AS (
-            SELECT DISTINCT ON (ef.episode_id)
-                ef.id AS file_id,
-                ef.episode_id,
-                pp.position_ms,
-                pp.duration_ms
-            FROM episode_file ef
-            JOIN episode e ON e.id = ef.episode_id
-            JOIN season s ON s.id = e.season_id
-            LEFT JOIN playback_progress pp
-                ON pp.episode_file_id = ef.id AND pp.user_id = :user_id
-            WHERE ef.import_status = 'imported'
-              AND s.show_id IN (SELECT show_id FROM show_activity)
-            ORDER BY
-                ef.episode_id,
-                CASE
-                    WHEN pp.id IS NOT NULL AND NOT pp.completed THEN 0
-                    ELSE 1
-                END,
-                CASE
-                    WHEN pp.id IS NOT NULL AND NOT pp.completed THEN pp.updated_at
-                END DESC NULLS LAST,
-                ef.imported_at DESC NULLS LAST,
-                ef.id
-        ),
-        candidates AS (
-            SELECT
-                sh.id AS show_id,
-                sh.name AS show_name,
-                e.id AS media_id,
-                e.number AS episode_number,
-                e.title AS episode_title,
-                s.number AS season_number,
-                rf.file_id,
-                COALESCE(rf.position_ms, 0) AS position_ms,
-                rf.duration_ms,
-                sa.activity_at
-            FROM show sh
-            JOIN show_activity sa ON sa.show_id = sh.id
-            JOIN season s ON s.show_id = sh.id
-            JOIN episode e ON e.season_id = s.id
-            JOIN episode_watched ew ON ew.episode_id = e.id
-            JOIN ranked_files rf ON rf.episode_id = e.id
-            WHERE NOT ew.watched
-              AND NOT e.skipped
-              AND (:include_specials OR s.number <> 0)
         ),
         picked AS (
-            SELECT DISTINCT ON (show_id)
-                show_id,
-                show_name,
-                media_id,
-                episode_number,
-                episode_title,
-                season_number,
-                file_id,
-                position_ms,
-                duration_ms,
-                activity_at
-            FROM candidates
-            ORDER BY show_id, season_number, episode_number
+            SELECT
+                started.show_id,
+                started.show_name,
+                started.activity_at,
+                nxt.*
+            FROM (
+                SELECT sa.show_id, sa.activity_at, sh.name AS show_name
+                FROM show_activity sa
+                JOIN show sh ON sh.id = sa.show_id
+                ORDER BY sa.activity_at DESC, sh.name ASC
+            ) started
+            CROSS JOIN LATERAL (
+                SELECT
+                    e.id AS media_id,
+                    e.number AS episode_number,
+                    e.title AS episode_title,
+                    s.number AS season_number
+                FROM season s
+                JOIN episode e ON e.season_id = s.id
+                LEFT JOIN media_watch_state mws
+                    ON mws.episode_id = e.id AND mws.user_id = :user_id
+                WHERE s.show_id = started.show_id
+                  AND (:include_specials OR s.number <> 0)
+                  AND NOT e.skipped
+                  AND EXISTS (
+                      SELECT 1 FROM episode_file ef
+                      WHERE ef.episode_id = e.id AND ef.import_status = 'imported'
+                  )
+                  AND NOT CASE
+                      WHEN mws.source = 'manual' OR mws.watched THEN mws.watched
+                      ELSE EXISTS (
+                          SELECT 1
+                          FROM episode_file ef
+                          JOIN playback_progress pp
+                              ON pp.episode_file_id = ef.id AND pp.user_id = :user_id
+                          WHERE ef.episode_id = e.id AND pp.completed
+                      )
+                  END
+                ORDER BY s.number, e.number
+                LIMIT 1
+            ) nxt
+            ORDER BY started.activity_at DESC, started.show_name ASC
+            LIMIT :limit
         )
         SELECT
-            file_id,
-            media_id,
-            show_id,
-            show_name,
-            season_number,
-            episode_number,
-            episode_title,
-            position_ms,
-            duration_ms,
-            activity_at
+            rf.file_id,
+            picked.media_id,
+            picked.show_id,
+            picked.show_name,
+            picked.season_number,
+            picked.episode_number,
+            picked.episode_title,
+            COALESCE(rf.position_ms, 0) AS position_ms,
+            rf.duration_ms,
+            picked.activity_at
         FROM picked
-        ORDER BY activity_at DESC, show_name ASC
-        LIMIT :limit
+        CROSS JOIN LATERAL (
+            SELECT ef.id AS file_id, pp.position_ms, pp.duration_ms
+            FROM episode_file ef
+            LEFT JOIN playback_progress pp
+                ON pp.episode_file_id = ef.id AND pp.user_id = :user_id
+            WHERE ef.episode_id = picked.media_id AND ef.import_status = 'imported'
+            ORDER BY
+                (pp.id IS NOT NULL AND NOT pp.completed) DESC,
+                CASE WHEN NOT pp.completed THEN pp.updated_at END DESC NULLS LAST,
+                ef.imported_at DESC NULLS LAST,
+                ef.id
+            LIMIT 1
+        ) rf
+        ORDER BY picked.activity_at DESC, picked.show_name ASC
     """)
 
     async def list_up_next(

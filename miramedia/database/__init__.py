@@ -134,7 +134,7 @@ def init_engine(
     # ``idle_session_timeout``) and network middlebox kills.
     # NOTE: asyncpg auto-prepares statements behind the scenes. That's safe
     # against a direct PG connection. If you ever front this with PgBouncer
-    # in TRANSACTION pool mode, you MUST pass
+    # in TRANSACTION pool mode, you MUST leave out ``server_settings`` and pass
     # ``connect_args={"statement_cache_size": 0}`` (and likely disable
     # ``pool_pre_ping`` in favour of client-side timeouts). Capture that
     # here so the change is one diff away, not a hunt through PR history.
@@ -146,9 +146,13 @@ def init_engine(
     # mid-transaction. 240s recycles proactively with margin under the 300s
     # server cap. Tunable for deployments that change the server timeout.
     pool_recycle = int(os.getenv("MIRAMEDIA_DB_POOL_RECYCLE", "240"))
+    # The statements of the app are short. The compilation of a plan (JIT) takes
+    # 200 ms for each large statement, many times more than it saves.
+    connect_args = {"server_settings": {"jit": "off"}}
     engine = create_async_engine(
         url,
         echo=False,
+        connect_args=connect_args,
         pool_size=pool_size,
         max_overflow=max_overflow,
         pool_timeout=30,
@@ -161,6 +165,7 @@ def init_engine(
     background_engine = create_async_engine(
         url,
         echo=False,
+        connect_args=connect_args,
         pool_size=bg_pool_size,
         max_overflow=bg_max_overflow,
         pool_timeout=60,

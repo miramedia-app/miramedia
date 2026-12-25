@@ -374,6 +374,7 @@ The completion threshold is the larger of 90 percent of the duration and the dur
 | REQ-PLAY-119 | A file that goes back to incomplete and completes again must add 1 to `play_count` again. |
 | REQ-PLAY-120 | A progress write must update the watched state in the same transaction. |
 | REQ-PLAY-198 | A play that is imported from a different server must save the date of that play as the time of the progress and as `watched_at`. It must not replace local progress with the same or a newer time. |
+| REQ-PLAY-199 | The Watch Next statement must start from the watch states and the progress of the user, so that its cost follows the number of started shows and not the size of the library. |
 | REQ-PLAY-196 | A later write while the title stays watched must not move `watched_at`. A new completed play must move it, except for a manual state. |
 | REQ-PLAY-121 | The web client must send at most one timed progress request every 10 seconds, and must send whole milliseconds. A flush must end the current 10 second window, so the next sample is sent at once. |
 | REQ-PLAY-194 | The web client must send the position when the page becomes hidden, and the request must finish after the tab closes (`keepalive`). |
