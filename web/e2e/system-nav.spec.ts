@@ -34,7 +34,7 @@ test("sidebar includes Status for superusers", async ({ page }) => {
   await expect(status).toHaveAttribute("href", "/dashboard/system/status/");
 });
 
-test("status has settings-style tabs and no page title", async ({ page }) => {
+test("status has settings-style tabs and only the breadcrumb as its title", async ({ page }) => {
   await installApiMock(page, {
     "GET /api/v1/shows/recommended": () => ({ body: [] }),
     "GET /api/v1/movies/recommended": () => ({ body: [] }),
@@ -45,7 +45,7 @@ test("status has settings-style tabs and no page title", async ({ page }) => {
   await expect(page.getByRole("tab", { name: "Storage" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Database" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Scheduled Tasks" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Status", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Status", exact: true })).toHaveCount(1);
   await expect(
     page.getByText("Read-only storage, database, and scheduler snapshot for operators."),
   ).toHaveCount(0);
