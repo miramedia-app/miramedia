@@ -55,6 +55,21 @@ def test_add_uri_success() -> None:
     assert response["nzo_ids"] == ["SABnzbd_nzo_test"]
 
 
+def test_add_file_sends_the_content_as_an_upload() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = request.read().decode()
+        assert request.headers["content-type"].startswith("multipart/form-data")
+        assert 'name="mode"\r\n\r\naddfile\r\n' in body
+        assert 'name="nzbname"\r\n\r\nExample.Release\r\n' in body
+        assert 'name="nzbfile"; filename="release.nzb"' in body
+        assert "<nzb/>" in body
+        return _json_response({"status": True, "nzo_ids": ["SABnzbd_nzo_test"]})
+
+    client = _make_client(httpx2.MockTransport(handler))
+    response = client.add_file(content=b"<nzb/>", nzbname="Example.Release")
+    assert response["nzo_ids"] == ["SABnzbd_nzo_test"]
+
+
 def test_get_downloads_list_params_joined() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         assert form(request)["mode"] == "queue"

@@ -470,7 +470,7 @@ class TorrentService(TorrentScreeningMixin):
 
         Callers keep the row on False, so the user can see the job and retry.
         """
-        from miramedia.torrents.manager import DownloadClientNotConfiguredError
+        from miramedia.exceptions import DownloadClientNotConfiguredError
 
         try:
             await asyncio.to_thread(

@@ -65,7 +65,9 @@ class SabnzbdHttpClient:
         if self._owns_client:
             self._http.close()
 
-    def _call(self, params: dict[str, Any]) -> dict[str, Any]:
+    def _call(
+        self, params: dict[str, Any], *, nzb: bytes | None = None
+    ) -> dict[str, Any]:
         query = {
             "apikey": self._api_key,
             "output": "json",
@@ -73,7 +75,8 @@ class SabnzbdHttpClient:
         }
         query = {k: v for k, v in query.items() if v is not None}
         # A form keeps the key and the release address out of the logs of a proxy.
-        response = self._http.post(self._api_url, data=query)
+        files = {"nzbfile": ("release.nzb", nzb, "application/x-nzb")} if nzb else None
+        response = self._http.post(self._api_url, data=query, files=files)
         if response.is_redirect:
             message = (
                 f"SABnzbd API returned a redirect ({response.status_code}) "
@@ -132,6 +135,12 @@ class SabnzbdHttpClient:
                 "priority": priority,
                 "pp": pp,
             }
+        )
+
+    def add_file(self, *, content: bytes, nzbname: str) -> dict[str, Any]:
+        """Add the content of an .nzb file. ``nzbname`` is the name of the job."""
+        return self._call(
+            {"mode": "addfile", "nzbname": nzbname, "cat": "*", "pp": 1}, nzb=content
         )
 
     def get_downloads(

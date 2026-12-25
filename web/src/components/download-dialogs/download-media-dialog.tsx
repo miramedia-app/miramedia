@@ -29,6 +29,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useFeatures } from "@/components/providers/features-provider";
 import { ApiError } from "@/lib/api/fetch";
 import { downloadTorrentUnified } from "@/lib/api/gen/endpoints/torrents/torrents";
 import { apiErrorDetail } from "@/lib/api/error-detail";
@@ -113,6 +114,7 @@ export function DownloadMediaDialog({
   selectedEpisodes?: { seasonNumber: number; episodeNumber: number }[];
 }) {
   const queryClient = useQueryClient();
+  const { usenet } = useFeatures();
   const isShow = mediaType === "show";
   const isMultiSeason = !!selectedSeasons && selectedSeasons.length > 0;
   const isMultiEpisode = !!selectedEpisodes && selectedEpisodes.length > 0;
@@ -618,6 +620,12 @@ export function DownloadMediaDialog({
 
         {error && <div className="my-2 w-full text-center text-sm text-destructive">{error}</div>}
 
+        {!usenet && results?.some((t) => t.usenet) && (
+          <p className="text-sm text-muted-foreground">
+            Usenet releases (Seed: N/A) need SABnzbd. Turn it on in Settings → Torrents.
+          </p>
+        )}
+
         {results && (
           <div className="max-h-[55vh] overflow-y-auto">
             <Table className="w-full table-fixed">
@@ -681,7 +689,8 @@ export function DownloadMediaDialog({
                       <Button
                         size="sm"
                         className="coarse:min-h-11"
-                        disabled={!t.id}
+                        disabled={!t.id || (t.usenet && !usenet)}
+                        title={t.usenet && !usenet ? "Needs SABnzbd" : undefined}
                         onClick={() => t.id && downloadTorrent(t.id)}
                       >
                         Download

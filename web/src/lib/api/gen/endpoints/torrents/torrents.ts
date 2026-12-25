@@ -203,7 +203,7 @@ export const getManualParseUrl = () => {
 }
 
 /**
- * Parse a magnet link or .torrent file upload.
+ * Parse a magnet link, or an uploaded .torrent or .nzb file.
  * Returns parsed metadata and candidate media matches.
  * @summary Manual Parse
  */
@@ -215,6 +215,9 @@ if(bodyManualParseApiV1TorrentsManualParsePost?.magnet_link !== undefined && bod
  }
 if(bodyManualParseApiV1TorrentsManualParsePost?.torrent_file !== undefined && bodyManualParseApiV1TorrentsManualParsePost.torrent_file !== null) {
  formData.append(`torrent_file`, bodyManualParseApiV1TorrentsManualParsePost.torrent_file);
+ }
+if(bodyManualParseApiV1TorrentsManualParsePost?.nzb_file !== undefined && bodyManualParseApiV1TorrentsManualParsePost.nzb_file !== null) {
+ formData.append(`nzb_file`, bodyManualParseApiV1TorrentsManualParsePost.nzb_file);
  }
 return formData;
 })();

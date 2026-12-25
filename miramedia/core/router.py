@@ -250,6 +250,8 @@ class FeatureFlags(ResponseModel):
     continue_watching: bool
     streaming: bool
     downloads: bool
+    # SABnzbd is on, so a Usenet release can be downloaded.
+    usenet: bool
 
 
 @router.get("/features")
@@ -269,6 +271,7 @@ async def get_features() -> FeatureFlags:
         continue_watching=config.playback.continue_watching,
         streaming=config.streams.enabled,
         downloads=config.streams.downloads,
+        usenet=config.torrents.sabnzbd.enabled,
     )
 
 

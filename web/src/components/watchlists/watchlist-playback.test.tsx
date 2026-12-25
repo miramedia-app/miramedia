@@ -36,6 +36,7 @@ const playback = vi.hoisted(() => ({
 const features = vi.hoisted(() => ({
   streaming: true,
   downloads: true,
+  usenet: true,
   watch_next: true,
   watch_next_include_specials: false,
   watchlists: true,
@@ -90,6 +91,7 @@ vi.mock("@/components/providers/features-provider", () => ({
   useFeatures: () => ({
     streaming: features.streaming,
     downloads: features.downloads,
+    usenet: features.usenet,
     watch_next: features.watch_next,
     watch_next_include_specials: features.watch_next_include_specials,
     watchlists: features.watchlists,

@@ -25,6 +25,7 @@ const sampleFeatures: Features = {
   continue_watching: true,
   streaming: true,
   downloads: true,
+  usenet: true,
 };
 
 const FAIL_CLOSED_FLAGS = [

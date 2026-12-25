@@ -24,8 +24,10 @@ class IndexerQueryResult(ResponseModel):
     title: str
     download_url: str = pydantic.Field(
         exclude=True,
-        description="This can be a magnet link or URL to the .torrent file",
+        description="A magnet link, or the URL of a .torrent or .nzb file",
     )
+    # The content of an uploaded .nzb file. Never stored with the search results.
+    nzb: pydantic.Base64Bytes | None = Field(default=None, exclude=True, repr=False)
     seeders: int | None = Field(default=None, ge=0)
     flags: list[str]
     size: int

@@ -128,6 +128,10 @@ class DownloadClientUnavailableError(ServiceUnavailableError):
     """Raised when a download client refuses or cannot do an action (HTTP 503)."""
 
 
+class DownloadClientNotConfiguredError(ConflictError):
+    """Raised when no enabled client can hold a download (HTTP 409)."""
+
+
 class DiskNotAnsweringError(ServiceUnavailableError):
     """Raised when a media disk does not answer in time (HTTP 503)."""
 

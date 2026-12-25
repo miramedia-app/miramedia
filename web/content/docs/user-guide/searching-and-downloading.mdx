@@ -23,7 +23,8 @@ Movie", "Download Selected Episodes", etc.
 - **Search** and **Clear filters** buttons.
 - Results table columns: **Title, Quality, Size, Seeders, Score, Indexer,
   Season** (TV only), and an **Action** column with a **Download** button.
-  Usenet results show `N/A` seeders. Higher **Score** = better per your
+  Usenet results show `N/A` seeders. Their **Download** button works only when
+  [SABnzbd](/docs/configuration/download-clients) is on. Higher **Score** = better per your
   [scoring rules](/docs/configuration/scoring).
 - Empty: initial state shows "Set any filters above, then run a search.";
   after a search returns nothing, "No torrents found."
@@ -37,8 +38,8 @@ Movie", "Download Selected Episodes", etc.
 <Callout type="warn">
 
 If a download fails with `409 — A file already exists at that quality + variant`,
-the search dialog can't override it. Use **Add Torrent** (below) to set a
-**Variant tag** and keep multiple versions side by side.
+set a **Variant** in the dialog, then try again. MiraMedia then keeps the
+versions side by side.
 
 </Callout>
 
@@ -49,7 +50,9 @@ Sidebar → **Torrents** → **Add Torrent**. Three steps:
 ![Add Torrent dialog with a magnet link field and a torrent file picker](../../screenshots/add-torrent.png)
 
 1. **Input** — paste a `magnet:?xt=urn:btih:…` link **or** upload a
-   `.torrent` file, then **Parse Torrent**.
+   `.torrent` file, then **Parse Torrent**. When SABnzbd is on, you can also
+   upload an `.nzb` file of up to 5 MiB. The file name is the release name, so
+   keep the original name.
 2. **Review & Download** — MiraMedia shows parsed Title / Quality /
    Seasons / Episodes and a list of candidate media with confidence scores.
    Pick the right match, then set:

@@ -4,6 +4,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from miramedia.config import MiraMediaConfig
+from miramedia.exceptions import DownloadClientNotConfiguredError
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
@@ -20,10 +21,6 @@ from miramedia.torrents.backends.transmission import (
 from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 log = logging.getLogger(__name__)
-
-
-class DownloadClientNotConfiguredError(RuntimeError):
-    """No enabled client can hold this download."""
 
 
 class DownloadClientType(Enum):
@@ -102,16 +99,16 @@ class DownloadManager:
 
         :param indexer_result: The indexer query result to determine client type
         :return: The appropriate download client
-        :raises RuntimeError: If no suitable client is available
+        :raises DownloadClientNotConfiguredError: If no suitable client is available
         """
         # Use the usenet flag from the indexer result to determine the client type
         if indexer_result.usenet:
             if not self._usenet_client:
-                msg = "No usenet download client configured"
+                msg = "Usenet releases need SABnzbd. Turn it on and check its settings."
                 raise DownloadClientNotConfiguredError(msg)
             return self._usenet_client
         if not self._torrent_client:
-            msg = "No torrent download client configured"
+            msg = "No torrent client is on. Turn one on and check its settings."
             raise DownloadClientNotConfiguredError(msg)
         return self._torrent_client
 
