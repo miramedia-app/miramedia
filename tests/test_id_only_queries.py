@@ -74,7 +74,8 @@ def test_scan_reconciliation_uses_id_methods_not_full_loaders() -> None:
         yield service
 
     mock_repo = MagicMock()
-    mock_repo.set_scan_run = AsyncMock()
+    mock_repo.touch_scan_run = AsyncMock(return_value=True)
+    mock_repo.finish_scan_run = AsyncMock(return_value=True)
     mock_repo.list_ignored_paths = AsyncMock(return_value=[])
     mock_repo.list_scan_cache_snapshot = AsyncMock(return_value={})
     mock_repo.reconcile_scan_cache = AsyncMock()
@@ -99,6 +100,6 @@ def test_scan_reconciliation_uses_id_methods_not_full_loaders() -> None:
                 AsyncMock(return_value=scan_response),
             ),
         ):
-            await tasks._scan_and_cache_body()
+            await tasks._scan_and_cache_body(uuid.uuid4())
 
     asyncio.run(run())

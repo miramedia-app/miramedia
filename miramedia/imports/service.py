@@ -56,6 +56,7 @@ from miramedia.imports.schemas import (
     TorrentImportItem,
     TorrentResolveAction,
 )
+from miramedia.imports.source_folder import existing_source_folder
 from miramedia.media_paths import (
     PathNotDirectoryError,
     PathNotFoundError,
@@ -64,6 +65,7 @@ from miramedia.media_paths import (
     resolve_path_within_roots,
 )
 from miramedia.movies.service import MovieService
+from miramedia.owned_tasks import wait_owned
 from miramedia.shows.service import ShowService
 from miramedia.torrents.schemas import (
     ImportFileDetail,
@@ -466,9 +468,6 @@ class ImportsService:
         # Snapshot request scalars before releasing the session — the import
         # path below performs filesystem and metadata-provider I/O.
         media_type = body.media_type
-        media_id = body.media_id
-        external_id = body.external_id
-        metadata_provider_name = body.metadata_provider
         roots = library_roots_for_media_type(media_type)
 
         from miramedia.database import release_session_before_external_io
@@ -478,7 +477,7 @@ class ImportsService:
         try:
             path = await asyncio.to_thread(
                 resolve_path_within_roots,
-                Path(directory),
+                existing_source_folder(Path(directory)),
                 roots,
                 require_directory=True,
             )
@@ -487,7 +486,37 @@ class ImportsService:
         except PathOutsideRootsError as exc:
             raise NotFoundError(_SCAN_ENTRY_NOT_FOUND) from exc
 
-        imported_media = None
+        # File threads outlive a cancelled job, so the import must settle first.
+        media = await wait_owned(
+            asyncio.create_task(
+                self._import_scan_folder(body, claim_token=claim_token, path=path)
+            )
+        )
+
+        # Re-apply global-default behaviour so a partial import is completed
+        # (missing episodes / movie) and subtitles are fetched.
+        from miramedia.imports.followup import run_post_import_completion
+
+        await run_post_import_completion(
+            db=self.repository.db,
+            media_type=media_type,
+            media=media,
+            show_service=self.show_service,
+            movie_service=self.movie_service,
+        )
+        return ResolveResult(ok=True, detail="imported")
+
+    async def _import_scan_folder(
+        self, body: ResolveRequest, *, claim_token: str, path: Path
+    ) -> types.SimpleNamespace:
+        """Import the folder and store the result on the scan row."""
+        directory = body.id
+        media_type = body.media_type
+        media_id = body.media_id
+        external_id = body.external_id
+        metadata_provider_name = body.metadata_provider
+        assert media_type is not None  # noqa: S101 — checked by the caller
+
         if media_id is not None:
             # Pick an existing tracked show/movie.
             if media_type == MediaType.show:
@@ -553,36 +582,17 @@ class ImportsService:
             msg = "import failed"
             raise BadRequestError(msg)
 
-        imported_media_id = (
-            str(imported_media.id) if imported_media is not None else None
-        )
-        imported_name = imported_media.name if imported_media is not None else None
         completed = await self.repository.complete_manual_scan_import(
             directory,
             claim_token=claim_token,
-            imported_name=imported_name,
-            imported_media_id=imported_media_id,
+            imported_name=imported_media.name,
+            imported_media_id=str(imported_media.id),
             imported_media_type=media_type.value,
         )
         if not completed:
             raise ConflictError(_SCAN_ENTRY_NOT_ELIGIBLE)
-
-        # Re-apply global-default behaviour so a partial import is completed
-        # (missing episodes / movie) and subtitles are fetched.
-        from miramedia.imports.followup import run_post_import_completion
-
-        followup_media = types.SimpleNamespace(
-            id=imported_media.id,
-            name=imported_name,
-        )
-        await run_post_import_completion(
-            db=self.repository.db,
-            media_type=media_type,
-            media=followup_media,
-            show_service=self.show_service,
-            movie_service=self.movie_service,
-        )
-        return ResolveResult(ok=True, detail="imported")
+        # Plain values: the commit above can expire the loaded object.
+        return types.SimpleNamespace(id=imported_media.id, name=imported_media.name)
 
     # ---- ignore -----------------------------------------------------------
 
@@ -651,29 +661,18 @@ class ImportsService:
     # ---- scan trigger -----------------------------------------------------
 
     async def trigger_scan(self) -> ScanTriggerResult:
-        run = await self.repository.get_scan_run()
-        if run.state == ScanRunState.running:
+        # The row shows "running" at once, before the worker takes the job.
+        token = await self.repository.reserve_scan_run()
+        if token is None:
             return ScanTriggerResult(
                 state=ScanRunState.running, detail="scan already in progress"
             )
-        # Flip the singleton up-front so the UI reflects state even before
-        # the worker picks the task up.
-        await self.repository.set_scan_run(
-            state=ScanRunState.running,
-            started_at=datetime.now(UTC).replace(tzinfo=None),
-            items_found=0,
-            last_error=None,
-        )
         from miramedia.imports.tasks import run_library_scan_task
 
         try:
-            await run_library_scan_task.enqueue()
+            await run_library_scan_task.enqueue(str(token))
         except Exception as exc:
-            await self.repository.set_scan_run(
-                state=ScanRunState.error,
-                finished_at=datetime.now(UTC).replace(tzinfo=None),
-                last_error=str(exc),
-            )
+            await self.repository.finish_scan_run(token, error=str(exc) or repr(exc))
             log.exception("Failed to enqueue scan task")
             return ScanTriggerResult(state=ScanRunState.error, detail=str(exc))
         return ScanTriggerResult(state=ScanRunState.running, detail="enqueued")

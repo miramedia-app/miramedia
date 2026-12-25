@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import enum
 import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -20,17 +22,25 @@ from miramedia.imports.models import (
     ScanRun,
 )
 from miramedia.imports.schemas import ScanRunState, ScanRunStatus
+from miramedia.imports.source_folder import folder_has_no_worker
 
 _SINGLETON_ID = "current"
+
+# A running scan writes its heartbeat each 30 seconds. A queued scan has none,
+# and it can wait for a free worker.
+SCAN_HEARTBEAT_SECONDS = 30
+_SCAN_HEARTBEAT_GRACE = timedelta(minutes=2)
+_SCAN_QUEUE_GRACE = timedelta(minutes=10)
+_SCAN_STOPPED_ERROR = "The scan stopped before it was complete. Start it again."
 
 # Grace window before an unstarted queued row may be automatically reclaimed.
 STALE_QUEUED_IMPORT_GRACE = timedelta(minutes=30)
 
 # A worker that set worker_started_at but whose process died leaves the row
-# permanently queued (no heartbeat exists to fence a live copy). Reclaim only
-# after a grace long enough that no legitimate single-file NAS copy is still
-# running. If a worker heartbeat is ever added (payload worker_heartbeat_at),
-# shrink this grace and key on the heartbeat instead.
+# permanently queued. A free folder lock proves that the worker is gone; the
+# short grace leaves time for the job to run again by itself. Where the file
+# system has no folder locks, only a grace that is longer than any copy is safe.
+DEAD_WORKER_GRACE = timedelta(minutes=10)
 STALLED_WORKER_GRACE = timedelta(hours=6)
 
 CLAIM_SCAN_CACHE_ROW_SQL = """
@@ -374,6 +384,25 @@ def _queued_before(queued_at: str | None, cutoff: datetime) -> bool:
 
 def _worker_started_at_valid(worker_started_at: str | None) -> bool:
     return _queued_at_valid(worker_started_at)
+
+
+def _scan_run_is_live(row: ScanRun) -> bool:
+    """True while the job of a running scan can still be at work."""
+    if row.run_token is None:
+        return False
+    if row.heartbeat_at is not None:
+        return row.heartbeat_at > _utc_now() - _SCAN_HEARTBEAT_GRACE
+    return (
+        row.started_at is not None and row.started_at > _utc_now() - _SCAN_QUEUE_GRACE
+    )
+
+
+async def _worker_is_gone(directory: str) -> bool:
+    try:
+        async with asyncio.timeout(10):
+            return await asyncio.to_thread(folder_has_no_worker, Path(directory))
+    except TimeoutError:
+        return False
 
 
 def _worker_started_before(worker_started_at: str | None, cutoff: datetime) -> bool:
@@ -841,20 +870,25 @@ class ImportsRepository:
         Rows with missing/invalid ``worker_started_at`` are stamped once, then
         become eligible only after the normal grace interval.
         """
-        cutoff = _utc_now() - older_than
-        snapshot_result = await self.db.execute(
-            text(SELECT_STARTED_IMPORT_SNAPSHOT_SQL)
-        )
+        now = _utc_now()
+        started = (
+            await self.db.execute(text(SELECT_STARTED_IMPORT_SNAPSHOT_SQL))
+        ).all()
+        # The lock check reads the disk, so it must not hold a transaction.
+        await self.db.rollback()
 
         stamp_rows: list[tuple[str, str | None]] = []
         reclaim_rows: list[tuple[str, str | None, str]] = []
-        for row in snapshot_result:
+        for row in started:
             worker_started_at = row.worker_started_at
             if not _worker_started_at_valid(worker_started_at):
                 stamp_rows.append((row.directory, worker_started_at))
                 continue
 
-            if not _worker_started_before(worker_started_at, cutoff):
+            if not _worker_started_before(worker_started_at, now - older_than) and not (
+                _worker_started_before(worker_started_at, now - DEAD_WORKER_GRACE)
+                and await _worker_is_gone(row.directory)
+            ):
                 continue
 
             reclaim_rows.append((row.directory, row.claim_token, worker_started_at))
@@ -1135,38 +1169,71 @@ class ImportsRepository:
         row = await self.db.get(ScanRun, _SINGLETON_ID)
         if row is None:
             return ScanRunStatus()
+        state = ScanRunState(row.state)
+        last_error = row.last_error
+        if state is ScanRunState.running and not _scan_run_is_live(row):
+            state, last_error = ScanRunState.error, _SCAN_STOPPED_ERROR
         return ScanRunStatus(
-            state=ScanRunState(row.state),
+            state=state,
             started_at=row.started_at,
             finished_at=row.finished_at,
             items_found=row.items_found,
-            last_error=row.last_error,
+            last_error=last_error,
         )
 
-    async def set_scan_run(
-        self,
-        *,
-        state: ScanRunState,
-        started_at: datetime | None = None,
-        finished_at: datetime | None = None,
-        items_found: int | None = None,
-        last_error: str | None = None,
-    ) -> ScanRunStatus:
-        row = await self.db.get(ScanRun, _SINGLETON_ID)
-        if row is None:
-            row = ScanRun(id=_SINGLETON_ID, state=state.value)
-            self.db.add(row)
-        row.state = state.value
-        if started_at is not None:
-            row.started_at = started_at
-        if finished_at is not None:
-            row.finished_at = finished_at
-        if items_found is not None:
-            row.items_found = items_found
-        if last_error is not None or state != ScanRunState.error:
-            row.last_error = last_error
+    async def reserve_scan_run(self) -> uuid.UUID | None:
+        """Take the scan for a new run. Return ``None`` while another one lives."""
+        row = await self._lock_scan_run()
+        if row.state == ScanRunState.running.value and _scan_run_is_live(row):
+            await self.db.rollback()
+            return None
+        token = uuid.uuid4()
+        row.run_token = token
+        row.state = ScanRunState.running.value
+        row.started_at = _utc_now()
+        row.heartbeat_at = None
+        row.items_found = 0
+        row.last_error = None
         await self.db.commit()
-        return await self.get_scan_run()
+        return token
+
+    async def touch_scan_run(self, token: uuid.UUID) -> bool:
+        """Show that the run still works. Return false when it lost the scan."""
+        row = await self._lock_scan_run()
+        owned = row.run_token == token and row.state == ScanRunState.running.value
+        if owned:
+            row.heartbeat_at = _utc_now()
+        await self.db.commit()
+        return owned
+
+    async def finish_scan_run(
+        self,
+        token: uuid.UUID,
+        *,
+        items_found: int | None = None,
+        error: str | None = None,
+    ) -> bool:
+        """End the run, unless another run took the scan."""
+        row = await self._lock_scan_run()
+        owned = row.run_token == token and row.state == ScanRunState.running.value
+        if owned:
+            row.state = (ScanRunState.error if error else ScanRunState.done).value
+            row.finished_at = _utc_now()
+            row.last_error = error
+            if items_found is not None:
+                row.items_found = items_found
+        await self.db.commit()
+        return owned
+
+    async def _lock_scan_run(self) -> ScanRun:
+        await self.db.execute(
+            insert(ScanRun)
+            .values(id=_SINGLETON_ID, state=ScanRunState.idle.value, items_found=0)
+            .on_conflict_do_nothing()
+        )
+        return await self.db.get_one(
+            ScanRun, _SINGLETON_ID, with_for_update=True, populate_existing=True
+        )
 
     # ---- ignored import paths ---------------------------------------------
 

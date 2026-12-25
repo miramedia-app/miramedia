@@ -13,7 +13,6 @@ from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import invalidate_disk_scan_cache, scan_rows_for_files
 from miramedia.exceptions import (
     NotFoundError,
-    RenameError,
 )
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
@@ -29,6 +28,7 @@ from miramedia.imports.files import (
     rename_media_slot,
     slot_conflict_message,
 )
+from miramedia.imports.source_folder import hide_imported_folder
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
     IndexerQueryResultId,
@@ -36,10 +36,6 @@ from miramedia.indexers.schemas import (
 from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
 from miramedia.indexers.utils import evaluate_indexer_query_results
-from miramedia.media_paths import (
-    PathCanonicalResolutionError,
-    paths_same_canonical,
-)
 from miramedia.media_service import (
     BgMediaSessionProtocol,
     MediaFileRowProtocol,
@@ -1531,35 +1527,24 @@ class MovieService(MediaService[Movie, MovieId]):
     async def import_movie_from_directory(
         self, movie: Movie, source_directory: Path
     ) -> bool:
-        """Dot-rename the source directory up-front so it stops shadowing the
-        canonical movie dir, then hardlink each useful video into the canonical
-        movie dir. Each scanned video becomes its own MovieFile row;
+        """Link each useful video of the folder into the movie folder, then hide
+        the source folder. Each scanned video becomes its own MovieFile row;
         ``import_movie_from_file`` detects its naming properties and assigns an
         ``extra`` collision discriminator so same-quality stems stay unique.
 
-        Skip the dot-rename when ``source_directory`` *is* the canonical movie
-        dir — renaming it would orphan the library. Hit by scan when files are
-        dropped into an already-tracked movie folder.
+        The folder of the movie itself keeps its name (see
+        ``hide_imported_folder``). Hit by scan when files are dropped into an
+        already-tracked movie folder.
         """
         canonical_dir = self.get_movie_root_path(movie=movie, write=False)
-        try:
-            is_canonical = paths_same_canonical(source_directory, canonical_dir)
-        except PathCanonicalResolutionError as exc:
-            log.exception("Failed to resolve canonical path for %s", source_directory)
-            raise RenameError from exc
-        if not is_canonical and not source_directory.name.startswith("."):
-            dot_path = source_directory.parent / ("." + source_directory.name)
-            try:
-                await asyncio.to_thread(source_directory.rename, dot_path)
-            except Exception:
-                log.exception(
-                    "Failed to mark source %s as imported (rename to %s)",
-                    source_directory,
-                    dot_path,
-                )
-                raise RenameError from None
-            source_directory = dot_path
+        imported = await self._import_movie_folder(movie, source_directory)
+        if imported:
+            await asyncio.to_thread(
+                hide_imported_folder, source_directory, canonical_dir
+            )
+        return imported
 
+    async def _import_movie_folder(self, movie: Movie, source_directory: Path) -> bool:
         video_files, subtitle_files, _all_files = await asyncio.to_thread(
             partial(get_files_for_import, directory=source_directory)
         )

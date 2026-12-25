@@ -340,7 +340,6 @@ Defects in code:
 - After a crash, a job that a schedule started runs from an internal DBOS queue and not from its lane (`miramedia/task_runtime.py`). The lane limit does not apply to it. This comes from code reading.
 - Ticks continue while the background lane is full, so jobs of short schedules can collect in the queue (`miramedia/scheduler.py`).
 - A lane limit that is not a number stops the task runtime (`miramedia/task_runtime.py`).
-- A library scan row can stay in the running state after a crash (`miramedia/imports/tasks.py`). A new scan from a user is then rejected until a later scan run resets the row.
 - A crashed prune run leaves a `prune_run` row without an end time (`miramedia/prune/service.py`).
 - Encode recovery, encode jobs, and prune can wait without a limit on a disk mount that does not answer (`miramedia/encode/worker.py`, `miramedia/encode/service.py`, `miramedia/encode/commit.py`, `miramedia/prune/service.py`).
 - Imports, metadata refreshes, and the library route `POST /api/v1/movies/{movie_id}/library` or `POST /api/v1/shows/{show_id}/library` do not take the title lock in `miramedia/media_mutation_lock.py`. They can change the files or the library name of a title while an encode or a prune works on it.
@@ -360,7 +359,6 @@ Not verified:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-JOB-01 | Make library scans safe after a crash: a file lock around scan imports and manual resolves, file work that survives cancellation, an owner for each `scan_run` row, a takeover rule, and a way to clear a stuck state. | Candidate | Design 636 (local plan) |
 | FUT-JOB-02 | Add a deadline for owned disk work on a mount that does not answer. This needs its own design. | Candidate | Plans 646, 680, and 701 (local plans) |
 | FUT-JOB-03 | Check the dedicated scheduler container against a live stack and record the result. | Candidate | Plan 642 (local plan) |
 | FUT-JOB-05 | Let a standby API worker try again to become the leader. | Proposal | Known gap in this spec |

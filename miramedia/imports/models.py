@@ -96,6 +96,12 @@ class ScanRun(Base):
     )
     items_found: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The run that owns this row. A run with another token must not change it.
+    run_token: Mapped[UUID | None] = mapped_column(nullable=True)
+    # Written while a worker runs the scan. Empty while the scan is queued.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class ImportBatch(Base):

@@ -22,7 +22,6 @@ from miramedia.disk_scan import (
 )
 from miramedia.exceptions import (
     NotFoundError,
-    RenameError,
 )
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
@@ -38,6 +37,7 @@ from miramedia.imports.files import (
     rename_media_slot,
     slot_conflict_message,
 )
+from miramedia.imports.source_folder import hide_imported_folder
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
     IndexerQueryResultId,
@@ -45,10 +45,6 @@ from miramedia.indexers.schemas import (
 from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
 from miramedia.indexers.utils import evaluate_indexer_query_results
-from miramedia.media_paths import (
-    PathCanonicalResolutionError,
-    paths_same_canonical,
-)
 from miramedia.media_service import (
     BgMediaSessionProtocol,
     MediaFileRowProtocol,
@@ -2529,35 +2525,23 @@ class ShowService(MediaService[Show, ShowId]):
     async def import_show_from_directory(
         self, show: Show, source_directory: Path
     ) -> bool:
-        """Dot-rename the source directory up-front so it stops shadowing the
-        canonical show dir, then hardlink matching episodes into the canonical
-        show dir. Returns ``True`` if at least one episode imported.
+        """Link matching episodes of the folder into the show folder, then hide
+        the source folder. Return ``True`` if at least one episode imported.
 
-        Skip the dot-rename when ``source_directory`` *is* the canonical show
-        dir — renaming it to ``.Foo`` would orphan the whole library. This is
-        the path scan takes when files are dropped into an already-tracked
-        show folder; hardlinking the canonical-stem target inside the same dir
-        is a safe no-op (``import_file`` is inode-checked).
+        The folder of the show itself keeps its name (see
+        ``hide_imported_folder``). A scan uses this path when files are dropped
+        into an already-tracked show folder; linking the canonical-stem target
+        inside the same dir is a safe no-op (``import_file`` is inode-checked).
         """
         canonical_dir = self.get_root_show_directory(show=show, write=False)
-        try:
-            is_canonical = paths_same_canonical(source_directory, canonical_dir)
-        except PathCanonicalResolutionError as exc:
-            log.exception("Failed to resolve canonical path for %s", source_directory)
-            raise RenameError from exc
-        if not is_canonical and not source_directory.name.startswith("."):
-            dot_path = source_directory.parent / ("." + source_directory.name)
-            try:
-                await asyncio.to_thread(source_directory.rename, dot_path)
-            except Exception as e:
-                log.exception(
-                    "Failed to mark source %s as imported (rename to %s)",
-                    source_directory,
-                    dot_path,
-                )
-                raise RenameError from e
-            source_directory = dot_path
+        imported = await self._import_show_folder(show, source_directory)
+        if imported:
+            await asyncio.to_thread(
+                hide_imported_folder, source_directory, canonical_dir
+            )
+        return imported
 
+    async def _import_show_folder(self, show: Show, source_directory: Path) -> bool:
         video_files, subtitle_files, _all_files = await asyncio.to_thread(
             partial(get_files_for_import, directory=source_directory)
         )
