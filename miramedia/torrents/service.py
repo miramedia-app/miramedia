@@ -2,12 +2,14 @@ import asyncio
 import logging
 import os
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import IntegrityError
 
+from miramedia import database
 from miramedia.events.bus import Event, get_event_bus
 from miramedia.exceptions import (
     ConflictError,
@@ -178,7 +180,6 @@ class TorrentService(TorrentScreeningMixin):
         return await self.torrent_repository.get_movie_of_torrent(torrent_id=torrent.id)
 
     async def download(self, indexer_result: IndexerQueryResult) -> TorrentAcquisition:
-        from miramedia.database import release_session_before_external_io
 
         log.info("Starting download for torrent: %s", indexer_result.title)
 
@@ -192,7 +193,7 @@ class TorrentService(TorrentScreeningMixin):
         # Release session before the slow torrent-client RPC (libtorrent
         # magnet metadata fetch or qBit POST + handshake). Session
         # re-checks out on the save_torrent write below.
-        await release_session_before_external_io(self.torrent_repository.db)
+        await database.release_session_before_external_io(self.torrent_repository.db)
         client_outcome = await asyncio.to_thread(
             self.download_manager.download, indexer_result
         )
@@ -297,6 +298,11 @@ class TorrentService(TorrentScreeningMixin):
             )
         return torrent
 
+    async def _call_client[T](self, call: Callable[..., T], *args: Torrent | bool) -> T:
+        """Call the download client in a thread, without a database connection."""
+        await database.release_session_before_external_io(self.torrent_repository.db)
+        return await asyncio.to_thread(call, *args)
+
     async def get_torrent_status(
         self, torrent: Torrent, persist: bool = True
     ) -> Torrent:
@@ -306,7 +312,7 @@ class TorrentService(TorrentScreeningMixin):
         skip the per-torrent DB write — the scheduler's periodic refresh
         already persists state.
         """
-        status_tuple = await asyncio.to_thread(
+        status_tuple = await self._call_client(
             self.download_manager.get_torrent_status, torrent
         )
         return await self._apply_live_status(torrent, status_tuple, persist=persist)
@@ -321,7 +327,7 @@ class TorrentService(TorrentScreeningMixin):
         :param torrent: the torrent to cancel
         """
         log.info("Cancelling download for torrent: %s", torrent.title)
-        await asyncio.to_thread(
+        await self._call_client(
             self.download_manager.remove_torrent, torrent, delete_files
         )
         return await self.get_torrent_status(torrent=torrent)
@@ -331,7 +337,7 @@ class TorrentService(TorrentScreeningMixin):
         Internal pause — used during linking. Not logged at INFO to avoid noise.
         """
         log.debug("Pausing download for torrent: %s", torrent.title)
-        await asyncio.to_thread(self.download_manager.pause_torrent, torrent)
+        await self._call_client(self.download_manager.pause_torrent, torrent)
         return await self.get_torrent_status(torrent=torrent)
 
     async def resume_download(self, torrent: Torrent) -> Torrent:
@@ -339,18 +345,18 @@ class TorrentService(TorrentScreeningMixin):
         Internal resume — used after linking. Not logged at INFO to avoid noise.
         """
         log.debug("Resuming download for torrent: %s", torrent.title)
-        await asyncio.to_thread(self.download_manager.resume_torrent, torrent)
+        await self._call_client(self.download_manager.resume_torrent, torrent)
         return await self.get_torrent_status(torrent=torrent)
 
     async def retry_download(self, torrent: Torrent) -> Torrent:
         """Stop and start the job of the client, also one that the user paused."""
-        await asyncio.to_thread(self.download_manager.pause_torrent, torrent)
+        await self._call_client(self.download_manager.pause_torrent, torrent)
         return await self.user_resume_download(torrent)
 
     async def user_pause_download(self, torrent: Torrent) -> Torrent:
         """Pause a torrent on behalf of the user (persists paused status)."""
         log.info("User pausing download for torrent: %s", torrent.title)
-        await asyncio.to_thread(self.download_manager.pause_torrent, torrent)
+        await self._call_client(self.download_manager.pause_torrent, torrent)
         torrent.status = TorrentStatus.paused
         saved = await self.torrent_repository.save_torrent(torrent=torrent)
         get_event_bus().publish(
@@ -361,7 +367,7 @@ class TorrentService(TorrentScreeningMixin):
     async def user_resume_download(self, torrent: Torrent) -> Torrent:
         """Resume a user-paused torrent (clears paused status)."""
         log.info("User resuming download for torrent: %s", torrent.title)
-        await asyncio.to_thread(self.download_manager.resume_torrent, torrent)
+        await self._call_client(self.download_manager.resume_torrent, torrent)
         torrent.status = TorrentStatus.downloading
         await self.torrent_repository.save_torrent(torrent=torrent)
         # get_torrent_status will emit a torrent.updated event after its
@@ -443,11 +449,12 @@ class TorrentService(TorrentScreeningMixin):
 
     async def remove_unlinked_torrents(self) -> int:
         """Remove each download that has no show and no movie, job included."""
-        from miramedia.database import release_session_before_external_io
 
         removed = 0
         for torrent in await self.torrent_repository.get_unlinked_torrents():
-            await release_session_before_external_io(self.torrent_repository.db)
+            await database.release_session_before_external_io(
+                self.torrent_repository.db
+            )
             if await self._remove_from_client(torrent):
                 await self.delete_torrent(torrent_id=torrent.id)
                 removed += 1
@@ -714,9 +721,8 @@ class TorrentService(TorrentScreeningMixin):
             show_ctx,
             movie_ctx,
         ) = await self._prefetch_import_status_data([torrent])
-        from miramedia.database import release_session_before_external_io
 
-        await release_session_before_external_io(self.torrent_repository.db)
+        await database.release_session_before_external_io(self.torrent_repository.db)
         source_dirs = await asyncio.to_thread(self._resolve_source_dirs, [torrent])
         return self._compose_import_status_entry(
             torrent,
@@ -805,10 +811,10 @@ class TorrentService(TorrentScreeningMixin):
         candidates = await self._fetch_live_torrent_statuses(candidates)
         ready = [t for t in candidates if self.is_import_ready(t)]
         if ready:
-            from miramedia.database import release_session_before_external_io
-
             # Filesystem walks may be slow on network mounts.
-            await release_session_before_external_io(self.torrent_repository.db)
+            await database.release_session_before_external_io(
+                self.torrent_repository.db
+            )
         source_dirs = (
             await asyncio.to_thread(self._resolve_source_dirs, ready) if ready else {}
         )
@@ -960,11 +966,10 @@ class TorrentService(TorrentScreeningMixin):
         """Live libtorrent/qBittorrent status for a bounded torrent list."""
         if not torrents:
             return []
-        from miramedia.database import release_session_before_external_io
 
         # Per-torrent client RPC below is slow external I/O — never hold the
         # DB session across it (idle-in-transaction reap; see CLAUDE.md).
-        await release_session_before_external_io(self.torrent_repository.db)
+        await database.release_session_before_external_io(self.torrent_repository.db)
         # ``torrents`` are pydantic schema instances (TorrentSchema), not
         # session-attached ORM rows, so get_torrent_status(persist=False)
         # mutates plain objects with no risk of an unrelated commit flushing
@@ -1004,7 +1009,12 @@ class TorrentService(TorrentScreeningMixin):
         async def _fetch(t: Torrent) -> Torrent:
             async with sem:
                 try:
-                    return await self.get_torrent_status(t, persist=False)
+                    # The caller released the session. These calls share it, so
+                    # none of them may touch it.
+                    live = await asyncio.to_thread(
+                        self.download_manager.get_torrent_status, t
+                    )
+                    return await self._apply_live_status(t, live, persist=False)
                 except Exception:
                     return t
 

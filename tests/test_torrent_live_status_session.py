@@ -6,6 +6,8 @@ import asyncio
 import uuid
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from miramedia.torrents.manager import DownloadManager
 from miramedia.torrents.schemas import Quality, TorrentStatus
 from miramedia.torrents.schemas import Torrent as TorrentSchema
@@ -40,16 +42,15 @@ def test_fetch_live_torrent_statuses_releases_session_before_rpc(
     async def _release(_db: object) -> None:
         order.append("release")
 
-    async def _get_status(t: TorrentSchema, *, persist: bool = True) -> TorrentSchema:
+    def _get_status(_torrent: TorrentSchema) -> tuple:
         order.append("get_torrent_status")
-        assert persist is False
-        return t
+        return TorrentStatus.downloading, 1.0, 0, 0, 0
 
     monkeypatch.setattr(
         "miramedia.database.release_session_before_external_io",
         _release,
     )
-    monkeypatch.setattr(svc, "get_torrent_status", _get_status)
+    dm.get_torrent_status = _get_status
 
     result = _run(svc._fetch_live_torrent_statuses([torrent]))
 
@@ -115,3 +116,30 @@ def test_status_read_keeps_a_finished_row_finished() -> None:
     _run(svc.get_torrent_status(torrent))
 
     assert repo.saved_statuses == [TorrentStatus.finished]  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["get_torrent_status", "cancel_download", "pause_download", "resume_download"],
+)
+def test_each_client_call_releases_the_session_first(monkeypatch, action: str) -> None:
+    service, _repo, torrent = _service_with_live_status(
+        TorrentStatus.downloading, TorrentStatus.downloading
+    )
+    order: list[str] = []
+
+    async def _release(_db: object) -> None:
+        order.append("release")
+
+    def _client_call(*_args: object) -> tuple:
+        order.append("client")
+        return TorrentStatus.downloading, 1.0, 0, 0, 0
+
+    monkeypatch.setattr(
+        "miramedia.database.release_session_before_external_io", _release
+    )
+    for name in ("get_torrent_status", "remove_torrent", "pause_torrent"):
+        setattr(service.download_manager, name, _client_call)
+    service.download_manager.resume_torrent = _client_call
+    _run(getattr(service, action)(torrent))
+    assert order[:2] == ["release", "client"]

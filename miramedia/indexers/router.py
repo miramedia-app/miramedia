@@ -241,6 +241,7 @@ async def test_indexer_site_stream(
                         )
                     )
                     return
+                await release_session_before_external_io(db)
                 result = await run_site_test(site, site_id, repo, progress)
                 await repo.record_site_test(
                     site_id, "ok" if result.success else "error"

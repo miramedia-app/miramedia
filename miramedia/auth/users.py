@@ -963,7 +963,10 @@ def _cookie_secure(config: MiraMediaConfig | None = None) -> bool:
     return str(cfg.misc.frontend_url).startswith("https://")
 
 
-bearer_transport = BearerTransport(token_url="auth/jwt/login")  # noqa: S106 -- URL, not a secret
+bearer_transport = BearerTransport(
+    token_url="auth/jwt/login",  # noqa: S106 -- URL, not a secret
+    name="LoginToken",
+)
 cookie_transport = _LiveLifetimeCookieTransport(
     cookie_samesite="lax", cookie_secure=_cookie_secure()
 )
@@ -1009,7 +1012,10 @@ def get_api_token_strategy() -> Any:  # noqa: ANN401 -- avoids circular import o
     return DatabaseTokenStrategy()
 
 
-api_token_bearer_transport = BearerTransport(token_url="users/me/tokens")  # noqa: S106 -- URL, not a secret
+api_token_bearer_transport = BearerTransport(
+    token_url="users/me/tokens",  # noqa: S106 -- URL, not a secret
+    name="ApiToken",
+)
 
 
 class _TokenStrategy(Protocol):
@@ -1018,42 +1024,31 @@ class _TokenStrategy(Protocol):
     ) -> User | None: ...
 
 
-def _login_dependency(*, interactive: bool) -> Callable[..., Awaitable[User | None]]:
-    """Build a dependency that returns the user of the request, or None.
-
-    Backends are tried in order: JWT bearer, session cookie, personal API
-    token. The first one that yields a user wins. Every scheme is declared,
-    also for interactive routes, so each route documents the same security
-    schemes.
-    """
-
-    async def dependency(
-        user_manager: Annotated[UserManager, Depends(get_user_manager)],
-        jwt_token: Annotated[str | None, Depends(bearer_transport.scheme)],
-        jwt_strategy: Annotated[CachedJWTStrategy, Depends(get_jwt_strategy)],
-        cookie_token: Annotated[str | None, Depends(cookie_transport.scheme)],
-        cookie_strategy: Annotated[CachedJWTStrategy, Depends(get_jwt_strategy)],
-        api_token: Annotated[str | None, Depends(api_token_bearer_transport.scheme)],
-        api_token_strategy: Annotated[_TokenStrategy, Depends(get_api_token_strategy)],
-    ) -> User | None:
-        candidates: list[tuple[str | None, _TokenStrategy]] = [
-            (jwt_token, jwt_strategy),
-            (cookie_token, cookie_strategy),
-        ]
-        if not interactive:
-            candidates.append((api_token, api_token_strategy))
-        for token, strategy in candidates:
-            if token is not None:
-                user = await strategy.read_token(token, user_manager)
-                if user is not None:
-                    return user
-        return None
-
-    return dependency
+async def _interactive_login_user(
+    user_manager: Annotated[UserManager, Depends(get_user_manager)],
+    strategy: Annotated[CachedJWTStrategy, Depends(get_jwt_strategy)],
+    jwt_token: Annotated[str | None, Depends(bearer_transport.scheme)],
+    cookie_token: Annotated[str | None, Depends(cookie_transport.scheme)],
+) -> User | None:
+    """The user of a login token or of the session cookie, or None."""
+    for token in (jwt_token, cookie_token):
+        if token is not None:
+            user = await strategy.read_token(token, user_manager)
+            if user is not None:
+                return user
+    return None
 
 
-_login_user = _login_dependency(interactive=False)
-_interactive_login_user = _login_dependency(interactive=True)
+async def _login_user(
+    user: Annotated[User | None, Depends(_interactive_login_user)],
+    user_manager: Annotated[UserManager, Depends(get_user_manager)],
+    strategy: Annotated[_TokenStrategy, Depends(get_api_token_strategy)],
+    api_token: Annotated[str | None, Depends(api_token_bearer_transport.scheme)],
+) -> User | None:
+    """The user of a login or of a personal API token, or None."""
+    if user is None and api_token is not None:
+        return await strategy.read_token(api_token, user_manager)
+    return user
 
 
 def _current_user_dependency(

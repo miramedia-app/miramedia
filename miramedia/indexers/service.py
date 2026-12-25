@@ -4,6 +4,7 @@ import os
 import time
 from collections.abc import Callable, Sequence
 
+from miramedia import database
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.backends.generic import GenericIndexer
 from miramedia.indexers.backends.jackett import Jackett
@@ -93,6 +94,7 @@ class IndexerService:
         self.repository = indexer_repository
         self.indexers: list[GenericIndexer] = []
         self._initialized = False
+        self._db_lock = asyncio.Lock()
 
     async def _ensure_initialized(self) -> None:
         """Lazy backend init — `get_all_sites()` is async so we can't do it in `__init__`."""
@@ -108,32 +110,21 @@ class IndexerService:
             self.indexers.append(get_native_indexer(db_sites=db_sites))
         self._initialized = True
 
-    async def _release_before_fanout(self, on_partial: OnPartial | None) -> None:
-        """Return the session's connection to the pool before the slow fan-out.
+    async def _prepare_fanout(self) -> None:
+        """Load the indexers, then return the connection to the pool.
 
-        ``_ensure_initialized()`` runs ``get_all_sites()`` which leaves the
-        asyncpg connection ``idle in transaction`` (implicit ``BEGIN`` on the
-        read, no following commit). Held across the multi-minute indexer
-        fan-out (cloudflare bypass + parallel HTTP) it gets reaped by Postgres
-        ``idle_in_transaction_session_timeout``, and the first post-fan-out
-        ``save_result`` then fails with ``InterfaceError: connection is
-        closed`` — because the session reuses the dead held connection
-        verbatim (no fresh checkout, so ``pool_pre_ping`` never runs).
-        Releasing here forces the persistence loop to re-check out a fresh,
-        pre-pinged connection.
-
-        Note: a caller releasing *before* invoking ``search_*`` is not enough
-        — ``_ensure_initialized`` re-acquires a connection after that release.
-        This must run after init and immediately before the fan-out.
-
-        Streaming searches (``on_partial`` set) persist each chunk *during*
-        the fan-out, so the connection must stay live — skip the release.
+        A search takes minutes. PostgreSQL ends a connection that stays idle in a
+        transaction for this time, and the save after the search then fails. One
+        search can run several queries at once on this session, so the lock lets
+        only one of them use it at a time.
         """
-        if on_partial is not None:
-            return
-        from miramedia.database import release_session_before_external_io
+        async with self._db_lock:
+            await self._ensure_initialized()
+            await database.release_session_before_external_io(self.repository.db)
 
-        await release_session_before_external_io(self.repository.db)
+    async def _save_results(self, results: list[IndexerQueryResult]) -> None:
+        async with self._db_lock:
+            await self.repository.save_results(results)
 
     async def get_result(self, result_id: IndexerQueryResultId) -> IndexerQueryResult:
         return await self.repository.get_result(result_id=result_id)
@@ -211,7 +202,7 @@ class IndexerService:
         self, query: str, is_tv: bool, on_partial: OnPartial | None = None
     ) -> list[IndexerQueryResult]:
         """Search indexers in parallel; each backend runs in its own thread."""
-        await self._ensure_initialized()
+        await self._prepare_fanout()
         log.debug("Searching for: %s", query)
         sem = asyncio.Semaphore(_INDEXER_FANOUT_LIMIT)
 
@@ -244,21 +235,20 @@ class IndexerService:
             else:
                 return indexer_results or []
 
-        await self._release_before_fanout(on_partial)
         gathered = await asyncio.gather(*(_run_one(i) for i in self.indexers))
         results: list[IndexerQueryResult] = []
         for r in gathered:
             results.extend(r or [])
 
         if results:
-            await self.repository.save_results(results)
+            await self._save_results(results)
 
         return results
 
     async def search_movie(
         self, movie: Movie, on_partial: OnPartial | None = None
     ) -> list[IndexerQueryResult]:
-        await self._ensure_initialized()
+        await self._prepare_fanout()
         queries = _query_variants(movie.name, year=movie.year)
 
         extra = {"on_site_result": on_partial} if on_partial is not None else {}
@@ -294,7 +284,6 @@ class IndexerService:
             else:
                 return result
 
-        await self._release_before_fanout(on_partial)
         gathered = await asyncio.gather(
             *(_run_one(i, q) for q in queries for i in self.indexers)
         )
@@ -305,14 +294,14 @@ class IndexerService:
         results = _dedupe_results(results)
 
         if results:
-            await self.repository.save_results(results)
+            await self._save_results(results)
 
         return results
 
     async def search_season(
         self, show: Show, season_number: int, on_partial: OnPartial | None = None
     ) -> list[IndexerQueryResult]:
-        await self._ensure_initialized()
+        await self._prepare_fanout()
         queries = _query_variants(
             show.name,
             f" S{season_number:02d}",
@@ -353,7 +342,6 @@ class IndexerService:
             else:
                 return result
 
-        await self._release_before_fanout(on_partial)
         gathered = await asyncio.gather(
             *(_run_one(i, q) for q in queries for i in self.indexers)
         )
@@ -364,7 +352,7 @@ class IndexerService:
         results = _dedupe_results(results)
 
         if results:
-            await self.repository.save_results(results)
+            await self._save_results(results)
 
         return results
 
@@ -375,7 +363,7 @@ class IndexerService:
         episode_number: int,
         on_partial: OnPartial | None = None,
     ) -> list[IndexerQueryResult]:
-        await self._ensure_initialized()
+        await self._prepare_fanout()
         queries = _query_variants(
             show.name,
             f" S{season_number:02d}E{episode_number:02d}",
@@ -416,7 +404,6 @@ class IndexerService:
             else:
                 return result
 
-        await self._release_before_fanout(on_partial)
         gathered = await asyncio.gather(
             *(_run_one(i, q) for q in queries for i in self.indexers)
         )
@@ -427,6 +414,6 @@ class IndexerService:
         results = _dedupe_results(results)
 
         if results:
-            await self.repository.save_results(results)
+            await self._save_results(results)
 
         return results

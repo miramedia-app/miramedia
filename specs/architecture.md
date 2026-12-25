@@ -494,7 +494,6 @@ With a dedicated scheduler, upgrade in this order:
 
 Defects in code:
 
-- `ShowService.delete_season_files` in `miramedia/shows/service.py` reads the show and then deletes the directory without a release of the session, which breaks REQ-ARCH-008. The import tasks in `miramedia/imports/tasks.py` have the same problem. See [background jobs](background-jobs.md#known-gaps).
 - `miramedia/streams/transcode.py`, `miramedia/imports/queue_hooks.py`, `miramedia/events/bus.py`, and `miramedia/indexers/explanation.py` use their own shields and not `wait_owned`. This breaks REQ-ARCH-011.
 - `miramedia/streams/transcode.py`, `miramedia/indexers/explanation.py`, and `_finish_run` in `miramedia/prune/service.py` raise a new `CancelledError`. Cleanup in `miramedia/encode/commit.py` and `miramedia/encode/service.py` drops a cancellation that arrives while another error is handled. This breaks REQ-ARCH-012.
 - `password_login_enabled` in `miramedia/auth/runtime.py` does not use the generation that the request holds, which breaks REQ-ARCH-010. A settings change during a request can thus give a mixed result.

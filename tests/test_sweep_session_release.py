@@ -41,16 +41,15 @@ def test_get_all_torrents_releases_session_before_rpc(monkeypatch) -> None:
     async def _release(_db: object) -> None:
         order.append("release")
 
-    async def _get_status(t: TorrentSchema, *, persist: bool = True) -> TorrentSchema:
+    def _get_status(_torrent: TorrentSchema) -> tuple:
         order.append("get_torrent_status")
-        assert persist is False
-        return t
+        return TorrentStatus.downloading, 1.0, 0, 0, 0
 
     monkeypatch.setattr(
         "miramedia.database.release_session_before_external_io",
         _release,
     )
-    monkeypatch.setattr(svc, "get_torrent_status", _get_status)
+    dm.get_torrent_status = _get_status
 
     result = _run(svc.get_all_torrents())
 

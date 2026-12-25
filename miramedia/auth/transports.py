@@ -89,8 +89,10 @@ class CookieTransport:
 
 
 class BearerTransport:
-    def __init__(self, token_url: str) -> None:
-        self.scheme = OAuth2PasswordBearer(token_url, auto_error=False)
+    def __init__(self, token_url: str, *, name: str) -> None:
+        self.scheme = OAuth2PasswordBearer(
+            token_url, scheme_name=name, auto_error=False
+        )
 
     async def get_login_response(self, token: str) -> Response:
         body = BearerResponse(access_token=token, token_type="bearer")  # noqa: S106
