@@ -159,7 +159,7 @@ export const getExplainAcquisitionUrl = () => {
 }
 
 /**
- * Explain one plain movie, season or episode search. It does not download.
+ * Explain a search, or one release that a search found. It does not download.
  * @summary Explain Acquisition
  */
 export const explainAcquisition = async (acquisitionExplanationRequest: AcquisitionExplanationRequest, options?: Parameters<typeof apiFetch>[1]): Promise<AcquisitionExplanationResponse> => {

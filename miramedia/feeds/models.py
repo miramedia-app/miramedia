@@ -34,6 +34,8 @@ class FeedSource(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     backend: Mapped[str] = mapped_column(String(32), nullable=False)
     indexer_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Name to show. The key of a Prowlarr indexer or a site is only an ID.
+    name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     protocol: Mapped[str] = mapped_column(
         String(16), nullable=False, default="torznab", server_default="torznab"
     )
@@ -84,6 +86,14 @@ class FeedItem(Base):
             "info_hash",
             unique=True,
             postgresql_where=text("info_hash IS NOT NULL"),
+        ),
+        # A magnet can be longer than an index entry, so the index holds its MD5.
+        Index(
+            "uq_feed_item_source_url",
+            "source_id",
+            text("md5(download_url_redacted)"),
+            unique=True,
+            postgresql_where=text("provider_guid IS NULL AND info_hash IS NULL"),
         ),
     )
 

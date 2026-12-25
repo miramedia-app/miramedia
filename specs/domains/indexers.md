@@ -25,7 +25,7 @@ This domain owns:
 This domain does not own:
 
 - The search routes, the search stream, the acquisition explanation route, and the download of a result. See [downloads](downloads.md).
-- Release feeds, which reuse the scoring and relevance rules. See [feeds](feeds.md).
+- Release feeds, which reuse the scoring and relevance rules, and `latest()` of the native sites. See [feeds](feeds.md).
 - The preferred quality and codec of a movie or a show. See [library](library.md).
 - Subtitle providers, which reuse the Cloudflare session. See [subtitles](subtitles.md).
 - The rules for settings storage and overrides. See [configuration](../configuration.md).
@@ -801,8 +801,6 @@ Test gaps:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-IDX-06 | Add tests for the browser solver, then divide `miramedia/cloudflare/bypass.py` into smaller modules. | Candidate | Plan 512 (local plan) |
-| FUT-IDX-07 | Replay the decision for one selected candidate. | Candidate | Design 577 (local plan) |
-| FUT-IDX-08 | Explain searches for specials and custom queries. | Candidate | Plan 632 (local plan) |
 
 Open questions:
 

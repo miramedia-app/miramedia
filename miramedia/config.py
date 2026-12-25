@@ -115,10 +115,12 @@ class BasicConfig(SettingsSection):
     indexer_query_result_retention_days: NotNegative = 7
     # Background import sweep for finished torrents (user-triggered import unchanged).
     import_sweep_interval_minutes: AtLeastOne = 5
-    # Observe-only Torznab/Newznab release feeds (design 385 Slice A). Default off.
+    # Release feeds: read the newest releases of the indexers and record a decision.
     release_feeds_enabled: bool = False
     release_feeds_poll_interval_minutes: AtLeastOne = 15
     release_feeds_maxage_days: AtLeastOne = 2
+    # Start the automatic search of a title at once when a feed shows a match.
+    release_feeds_start_downloads: bool = False
 
     # Phase 6.5 — opt-in. When enabled, every newly-imported file gets a SHA1
     # stored in its EpisodeFile/MovieFile row, and a periodic audit re-hashes

@@ -22,7 +22,7 @@ const settings = (tab, title, cards) => app(title, 'set-general', [['System', 'u
 const T = (label, value = '', hint = '', ph = '') => field(label, input({ value, label, placeholder: ph }), hint);
 const S = (label, value, hint = '') => field(label, select(value, { label }), hint);
 
-const STATUS_TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports'], ['Release Feeds', 'release-feeds'], ['Recovery', 'recovery']];
+const STATUS_TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Release Feeds', 'release-feeds'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports'], ['Recovery', 'recovery']];
 const status = (tab, body, over = '') => app('Status', 'storage', [['System', 'users'], ['Status']], sideTabs(STATUS_TABS, tab, body, 'Status'), { over });
 const sec = (title, body) => section(title, body).replace('<h2>', '<h2 class="is-small">');
 const tiny = (text) => `<p class="tiny">${text}</p>`;
@@ -84,30 +84,7 @@ const upgrades = () => settings('Torrents', 'Settings', [
   ] }),
 ]);
 
-/* ---------- Release feeds, mirror health ---------- */
-const DECISIONS = { would_grab: ['Would grab', 'solid'], already_have: ['Already have', 'soft'], active_download: ['Active download', 'soft'], drop_score: ['Score too low', 'line'], deny_listed: ['Blocked', 'danger'], unmatched: ['Unmatched', 'line'] };
-const decision = (key) => badge(...DECISIONS[key]);
-const SOURCES = [['Archive', 'torznab', 'Due', '0', '10/1/2026, 5:57:00 PM', '10/1/2026, 6:12:00 PM'], ['Silent cinema', 'torznab', 'Holding', '3', '9/30/2026, 11:42:00 PM', '10/1/2026, 6:20:00 PM'], ['Serials', 'torznab', 'Due', '0', '10/1/2026, 5:57:00 PM', '10/1/2026, 6:12:00 PM'], ['Short films', 'torznab', 'Disabled', '0', '—', '—']];
-const ITEMS = [
-  ['The Phantom of the Opera 1925 1080p H.264', 'Archive', '0.52 GB', 'The Phantom of the Opera', 310, 'would_grab', '5:55 PM'],
-  ['The Lightning Raider S01E04 720p', 'Serials', '0.21 GB', 'The Lightning Raider', 220, 'already_have', '5:52 PM'],
-  ['The Lost World 1925 1080p H.264', 'Silent cinema', '0.61 GB', 'The Lost World', 280, 'active_download', '5:41 PM'],
-  ['The Circus 1928 480p', 'Archive', '0.07 GB', 'The Circus', 40, 'drop_score', '5:38 PM'],
-  ['The Great Train Robbery 1903 1080p x264-CMD', 'Archive', '0.48 GB', 'The Great Train Robbery', '—', 'deny_listed', '5:30 PM'],
-  ['The Perils of Pauline S01E02 720p', 'Serials', '0.19 GB', '—', '—', 'unmatched', '5:12 PM'],
-];
-const releaseFeeds = () => status('Release Feeds', [
-  note('Release feeds only observe. MiraMedia never starts a download from a feed item.'),
-  sec('Sources', list({ label: 'Feed sources', select: false, cols: [{ label: 'Source', w: 'minmax(0,1.4fr)', m: 'title' }, { label: 'State', w: '100px', m: 'status' }, { label: 'Failures', w: '80px' }, { label: 'Last success', w: '190px', m: 'meta' }, { label: 'Next poll', w: '190px', m: 'meta' }],
-    rows: SOURCES.map(([name, backend, state, fails, last, next]) => ({ cells: [two(name, backend), badge(state, state === 'Holding' ? 'danger' : state === 'Due' ? 'soft' : 'line'), `${lab('Failures ')}${fails}`, `${lab('Last success ')}${last}`, `${lab('Next poll ')}${next}`] })) })),
-  sec('Releases', [
-    toolbar('Search or filter releases…', { filters: [btn('Decision', { v: 'outline', icon: 'layers' }), btn('Newest first', { v: 'outline', icon: 'arrow-up-down' })] }),
-    list({ label: 'Feed items', select: false, cols: [{ label: 'Release', w: 'minmax(0,2.2fr)', m: 'title' }, { label: 'Matched title', w: 'minmax(0,1.3fr)', m: 'subtitle' }, { label: 'Score', w: '70px', end: true }, { label: 'Decision', w: '140px', m: 'status' }, { label: 'First seen', w: '90px' }],
-      rows: ITEMS.map(([title, indexer, size, match, score, key, seen]) => ({ cells: [two(title, `${indexer} · ${size}`), match, `${lab('Score ')}${score}`, decision(key), `${lab('Seen ')}${seen}`] })) }),
-    pager(6),
-  ]),
-]);
-
+/* ---------- Mirror health ---------- */
 const MIRRORS = [['archive.example.org', true, true, true, 0], ['mirror-1.archive.example.org', false, true, true, 4], ['mirror-2.archive.example.org', false, true, false, 1]];
 const mirrorRow = ([host, active, on, builtIn, fails], i) => {
   const mark = fails ? `<span title="Last failure 10/1/2026, 5:41:00 PM">${badge(`Failing ×${fails}`, fails >= 3 ? 'danger' : 'soft', 'triangle-alert')}</span>` : '';
@@ -229,7 +206,6 @@ export default {
   'saved-views': () => app('Torrents', 'torrents', [['Torrents']], [toolbar('Search or filter torrents…', { filters: [btn('Title A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Status', { v: 'outline', icon: 'layers' })], actions: [btn('Views', { v: 'outline', icon: 'bookmark' })], primary: btn('Add Torrent', { icon: 'plus', href: 'add-torrent.html' }) }), ...activity.torrents().body.slice(1)], { over: savedViews() }),
   'calendar-link': () => app('Upcoming', 'watchlists', [['Watchlists', 'watchlists'], ['Upcoming']], [upcomingBar, ...upcoming()], { over: calendarLink() }),
   upgrades,
-  'release-feeds': releaseFeeds,
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),

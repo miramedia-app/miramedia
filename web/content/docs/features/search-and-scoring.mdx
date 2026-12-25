@@ -33,12 +33,17 @@ The full ordering, every rule type, per-media overrides, and the in-app
 **scoring preview** for tuning are documented in
 [Scoring](/docs/configuration/scoring).
 
-On a movie or show page, a superuser can open **Search**, then **Diagnose**
-under the dialog title. MiraMedia runs that search and shows why candidates
-were kept or dropped. For a show, it explains the season selected in the
-dialog, or the one episode you opened Search from. Diagnose is not available
-for specials (season 0) or for searches over several seasons or episodes. The
-action does not download.
+A superuser can see why MiraMedia keeps or rejects a release. The report does not
+download. There are two ways:
+
+- **One release:** Open **Search** on a movie or show page and run a search. Then
+  select the score of a release. The report scores that release again with the
+  current rules, without a new search.
+- **A full search:** Select **Diagnose** under the title of the Search dialog.
+  MiraMedia runs a new search and explains each release. For a show, it explains
+  the season that you selected, specials included, or the one episode that you
+  opened Search from. It uses your custom search query if you entered one. It is
+  not available for several seasons or episodes together.
 
 ![Diagnose ranks three releases of The Great Train Robbery and rejects one for too few seeders](../../screenshots/diagnose.png)
 

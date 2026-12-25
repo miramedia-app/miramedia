@@ -43,6 +43,7 @@ export const STATUS_TABS = [
   "blocked",
   "ignored",
   "encode",
+  "feeds",
 ] as const;
 export type StatusTab = (typeof STATUS_TABS)[number];
 

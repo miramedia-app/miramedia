@@ -4,6 +4,7 @@ export * from './diagnostics/diagnostics';
 export * from './encode/encode';
 export * from './episodes/episodes';
 export * from './events/events';
+export * from './feeds/feeds';
 export * from './imports/imports';
 export * from './indexers/indexers';
 export * from './movies/movies';

@@ -14,7 +14,6 @@ export const OutsideScopeLabelStage = {
   season_episode_filter: 'season_episode_filter',
   special_title_overlap: 'special_title_overlap',
   option_filter: 'option_filter',
-  custom_query: 'custom_query',
   streaming_search: 'streaming_search',
   synthetic_preview: 'synthetic_preview',
 } as const;

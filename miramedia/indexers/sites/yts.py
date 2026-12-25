@@ -47,6 +47,7 @@ class YtsSite(BaseSite):
     supports_tv = False
     supports_movies = True
     cloudflare_protected = False
+    has_latest = True
     # Probe the JSON API, not the (CF-frontable) website root.
     test_path = "/api/v2/list_movies.json?limit=1"
 
@@ -152,6 +153,18 @@ class YtsSite(BaseSite):
         if data is None:
             return []
 
+        results = self._map_movies(data)
+        log.info("YTS returned %s results for: %s", len(results), query)
+        return results
+
+    def latest(self) -> list[IndexerQueryResult]:
+        data = self._fetch_yts_json({"sort_by": "date_added", "limit": 50})
+        if data is None:
+            msg = "yts: no mirror answered"
+            raise RuntimeError(msg)
+        return self._map_movies(data)
+
+    def _map_movies(self, data: dict) -> list[IndexerQueryResult]:
         movies = data.get("data", {}).get("movies") or []
         results: list[IndexerQueryResult] = []
 
@@ -193,5 +206,4 @@ class YtsSite(BaseSite):
                     )
                 )
 
-        log.info("YTS returned %s results for: %s", len(results), query)
         return results

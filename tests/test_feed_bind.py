@@ -166,6 +166,21 @@ def test_duplicate_tmdb_id_is_ambiguous():
     assert bind.media_type is None
 
 
+def test_tmdb_id_selects_the_range_of_the_release_kind():
+    movie = _movie("Alpha", 2020, external_id="42")
+    show = _show("Beta", 2021, external_id="42")
+    catalog = _catalog(movies=[movie], shows=[show])
+
+    episode = _envelope_from_result("Beta S01E01 1080p", tmdb_id="42", season=[1])
+    pack = _envelope_from_result("Beta Complete Series 1080p", tmdb_id="42")
+    pack.categories = ["5040"]
+    film = _envelope_from_result("Alpha 2020 1080p", tmdb_id="42")
+
+    assert bind_feed_envelope_indexed(episode, catalog).media_id == show.id
+    assert bind_feed_envelope_indexed(pack, catalog).media_id == show.id
+    assert bind_feed_envelope_indexed(film, catalog).media_id == movie.id
+
+
 def test_duplicate_tvdb_id_is_ambiguous():
     first = _show("Alpha", 2020, metadata_provider="tvdb", external_id="99")
     second = _show("Beta", 2021, metadata_provider="tvdb", external_id="99")

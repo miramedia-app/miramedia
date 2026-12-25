@@ -40,6 +40,10 @@ const MISC_KEY_TABS: Record<string, MiscTab> = {
   quality_upgrades: "torrents",
   upgrade_until_quality: "torrents",
   indexer_query_result_retention_days: "indexers",
+  release_feeds_enabled: "indexers",
+  release_feeds_maxage_days: "indexers",
+  release_feeds_poll_interval_minutes: "indexers",
+  release_feeds_start_downloads: "indexers",
   auto_pick_confidence_threshold: "imports",
 };
 export function settingsTabForPath([section, key]: string[]): string {

@@ -47,7 +47,7 @@ Version 1.2.0 is a complete media manager for one household server. [Product](pr
 
 | Staged feature | What works now | What is missing |
 |---|---|---|
-| [Release feeds](domains/feeds.md) | Off by default. The pilot polls feeds and records decisions. It only observes. | A page, a measure of accuracy, and more sources |
+| [Release feeds](domains/feeds.md) | Off by default. It reads feeds, records decisions, and can start a search at once. | None |
 | [Viewing sync](domains/viewing-sync.md) | Off by default. It compares Jellyfin with local progress, and it can import positions and watched titles. | Webhook, Trakt, and more servers |
 | [Quality upgrades](domains/downloads.md) | Off by default. The pilot gets a better resolution for a movie and keeps the old file with the default file name template. | A settings page, controls for each movie, and shows |
 | [API token scopes](domains/auth.md) | Six scopes exist, and 20 route handlers accept a token. | Scope marks on most routes |
@@ -66,9 +66,8 @@ The 228 items form 14 themes. Each item belongs to exactly one theme. The order 
 | FUT-ROAD-03 | Safe jobs and imports across processes | A crash, a restart, or a second process never leaves an import, a scan, or a schedule in a wrong state. | [FUT-IMP-07](domains/imports.md#future-direction), [FUT-JOB-03](background-jobs.md#future-direction) | None on other themes. | D-46, D-48, D-49, D-50, D-56, D-57 |
 | FUT-ROAD-04 | Clear and recoverable downloads | The user always knows why a download was refused, stopped, or lost, and can recover it. | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-DL-07](domains/downloads.md#future-direction), [FUT-DL-08](domains/downloads.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-DL-15](domains/downloads.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-FE-11](frontend.md#future-direction), [FUT-FE-18](frontend.md#future-direction), [FUT-SEC-16](security.md#future-direction), [FUT-PROD-11](product.md#future-direction) | None on other themes. | D-44, D-45, D-46, D-47 |
 | FUT-ROAD-05 | Quality upgrades | The user can turn on better copies for movies and shows in the web app, without a loss of the old file. | [FUT-DL-01](domains/downloads.md#future-direction), [FUT-DL-02](domains/downloads.md#future-direction), [FUT-DL-03](domains/downloads.md#future-direction), [FUT-LIB-02](domains/library.md#future-direction), [FUT-LIB-03](domains/library.md#future-direction), [FUT-PROD-02](product.md#future-direction), [FUT-PROD-10](product.md#future-direction) | FUT-ROAD-04 for the active torrent rule (FUT-LIB-11). | D-03, D-05, D-08 |
-| FUT-ROAD-06 | Release feed pilot | The operator can see if feeds would find releases earlier than the scheduled searches. | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction), [FUT-FEED-06](domains/feeds.md#future-direction), [FUT-FEED-07](domains/feeds.md#future-direction), [FUT-CFG-03](configuration.md#future-direction), [FUT-FE-09](frontend.md#future-direction), [FUT-PROD-03](product.md#future-direction) | FUT-ROAD-08 for the shared explanation report (FUT-DL-09). | D-01, D-08 |
 | FUT-ROAD-07 | Viewing sync pilot | The operator can configure the comparison with a media server and inspect each result. | [FUT-VS-04](domains/viewing-sync.md#future-direction), [FUT-VS-05](domains/viewing-sync.md#future-direction), [FUT-VS-06](domains/viewing-sync.md#future-direction), [FUT-VS-07](domains/viewing-sync.md#future-direction), [FUT-PROD-04](product.md#future-direction) | None on other themes. | D-02, D-06, D-07, D-08 |
-| FUT-ROAD-08 | Search sources and metadata | A failing site, indexer, or provider removes only its own results, and the user can see why. | [FUT-IDX-07](domains/indexers.md#future-direction), [FUT-IDX-08](domains/indexers.md#future-direction), [FUT-DL-09](domains/downloads.md#future-direction), [FUT-META-02](domains/metadata.md#future-direction) | None on other themes. | D-52, D-54, D-55 |
+| FUT-ROAD-08 | Search sources and metadata | A failing site, indexer, or provider removes only its own results, and the user can see why. | [FUT-META-02](domains/metadata.md#future-direction) | None on other themes. | D-54, D-55 |
 | FUT-ROAD-10 | Discovery, collections, and personal views | Each user finds, saves, and follows titles in one place, on any device. | [FUT-FE-01](frontend.md#future-direction), [FUT-FE-02](frontend.md#future-direction), [FUT-FE-04](frontend.md#future-direction), [FUT-FE-12](frontend.md#future-direction), [FUT-FE-20](frontend.md#future-direction), [FUT-RQ-01](domains/requests.md#future-direction), [FUT-META-03](domains/metadata.md#future-direction), [FUT-LIB-04](domains/library.md#future-direction), [FUT-DATA-01](data-model.md#future-direction), [FUT-DATA-03](data-model.md#future-direction), [FUT-WL-01](domains/watchlists.md#future-direction), [FUT-WL-02](domains/watchlists.md#future-direction), [FUT-WL-04](domains/watchlists.md#future-direction), [FUT-API-08](api.md#future-direction), [FUT-SEC-15](security.md#future-direction), [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction) | None on other themes. | D-11, D-24, D-25, D-26, D-27, D-30, D-32, D-34, D-60 |
 | FUT-ROAD-11 | Playback and subtitles | Each library file can be downloaded, played, and read with the correct subtitles. | [FUT-SUB-01](domains/subtitles.md#future-direction) | None on other themes. | D-33, D-59 |
 | FUT-ROAD-12 | Library access for each user | The operator can limit which users see and play which titles. | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction), [FUT-SEC-12](security.md#future-direction), [FUT-SUB-05](domains/subtitles.md#future-direction) | None. | D-23 |
@@ -184,7 +183,7 @@ Theme FUT-ROAD-04. Owner decisions: D-44, D-45, D-46, D-47.
 
 ### Quality upgrades
 
-Theme FUT-ROAD-05. Owner decisions: D-03, D-05, D-08.
+Theme FUT-ROAD-05. Owner decisions: D-03, D-05.
 
 **Intent.** A poor first copy does not stay the only copy.
 
@@ -208,33 +207,6 @@ Theme FUT-ROAD-05. Owner decisions: D-03, D-05, D-08.
 
 - Each upgrade uses more disk space, because all files stay.
 - A setup with `[misc] cleanup_after_import` off gets no upgrades until [FUT-LIB-11](domains/library.md#future-direction) is complete.
-
-### Release feed pilot
-
-Theme FUT-ROAD-06. Owner decisions: D-01, D-08.
-
-**Intent.** Decisions about feeds use evidence.
-
-**Current state.** The pilot is off by default. It polls Prowlarr, Jackett, and Torznab feeds and stores a decision for each release. It never downloads. The operator can read the decisions only in logs, metrics, or the database. See [feeds](domains/feeds.md).
-
-**Designed target.**
-
-- A read-only page shows the sources, their health, and each decision with its score and matched title ([FUT-FEED-01](domains/feeds.md#future-direction)).
-- A metric compares each `would_grab` item with later downloads of the scheduled searches ([FUT-FEED-02](domains/feeds.md#future-direction)).
-- Native sites with a JSON list and documented RSS feeds become sources that only observe ([FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction)).
-- A feed decision has the same report as Diagnose ([FUT-FEED-05](domains/feeds.md#future-direction)).
-
-**Constraints.** Feeds record decisions and start no download (REQ-PROD-050). A feed record holds only the scheme, the host, and a fingerprint of a download URL (REQ-PROD-083). The scheduled searches stay in all stages.
-
-**Dependency order.**
-
-- [FUT-FEED-06](domains/feeds.md#future-direction) comes before [FUT-FEED-02](domains/feeds.md#future-direction). An outage that turns off all Prowlarr sources would distort the measurement.
-- [FUT-FEED-02](domains/feeds.md#future-direction) comes before D-01. Design 385 asks for proof before a download stage.
-
-**Risks.**
-
-- More sources add load on indexer sites.
-- A page with the text `would_grab` can look like a promise to download. The page must say that nothing is downloaded.
 
 ### Viewing sync pilot
 
@@ -261,7 +233,7 @@ Theme FUT-ROAD-07. Owner decision: D-07.
 
 ### Search sources and metadata
 
-Theme FUT-ROAD-08. Owner decisions: D-52, D-54, D-55.
+Theme FUT-ROAD-08. Owner decisions: D-54, D-55.
 
 **Intent.** Search results are complete, correctly scored, and explained.
 
@@ -269,7 +241,6 @@ Theme FUT-ROAD-08. Owner decisions: D-52, D-54, D-55.
 
 **Designed target.**
 
-- Diagnose can replay one release ([FUT-DL-09](domains/downloads.md#future-direction)) and can explain specials and custom queries ([FUT-IDX-08](domains/indexers.md#future-direction)).
 - TVDB failures follow the same fallback as the other providers.
 
 **Constraints.** One failed source does not stop the others (REQ-PROD-022). Seeded mirrors are first-party domains (REQ-PROD-010). Diagnose starts no download (REQ-PROD-052).
@@ -422,7 +393,7 @@ The status comes from a check of the code at the baseline. 16 designs are implem
 | 319 | First-class Usenet acquisition | Downloads | Partly implemented | Clear errors, capability signal, `.nzb` upload, blocks | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction) |
 | 320 | Private calendar subscriptions | Watchlists | Not started | Tokens, calendar file, controls, and limits | [FUT-WL-02](domains/watchlists.md#future-direction), [FUT-API-08](api.md#future-direction), [FUT-DATA-03](data-model.md#future-direction), [FUT-FE-12](frontend.md#future-direction) |
 | 321 | Disaster recovery workflow | System | Not started | Guide, recovery report, command templates, restore test | [FUT-SYS-04](domains/system.md#future-direction), [FUT-ARCH-01](architecture.md#future-direction), [FUT-DATA-05](data-model.md#future-direction) |
-| 385 | Release-driven acquisition feeds | Feeds | Partly implemented | Accuracy metric, page, more sources. Downloads need D-01. | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction) |
+| 385 | Release-driven acquisition feeds | Feeds | Implemented | None | None |
 | 386 | External viewing-state sync | Viewing sync | Partly implemented | The webhook, Trakt, and two-way sync are open. | [FUT-VS-04](domains/viewing-sync.md#future-direction), [FUT-VS-05](domains/viewing-sync.md#future-direction), [FUT-VS-06](domains/viewing-sync.md#future-direction) |
 | 387 | Storage health center | System | Partly implemented | Check for missing files, repairs, move of integrity rows | [FUT-SYS-01](domains/system.md#future-direction), [FUT-SYS-02](domains/system.md#future-direction), [FUT-SYS-03](domains/system.md#future-direction) |
 | 513 | Library and stream access control | Playback | Not started | The design document, then the full build | [FUT-PLAY-01](domains/streaming-and-playback.md#future-direction), [FUT-LIB-13](domains/library.md#future-direction), [FUT-DATA-04](data-model.md#future-direction) |
@@ -431,7 +402,7 @@ The status comes from a check of the code at the baseline. 16 designs are implem
 | 541 | Native move-to-completed failure | Downloads | Not started | Detection, error state, one notification, a way to try again | [FUT-DL-08](domains/downloads.md#future-direction) |
 | 553 | Per-mirror health and operator view | Indexers | Implemented | None | None |
 | 568 | Arr-compatible surface | Subtitles | Not started | Personal token, one more tested client | [FUT-SUB-03](domains/subtitles.md#future-direction), [FUT-SUB-04](domains/subtitles.md#future-direction) |
-| 577 | Media-aware acquisition explanations | Indexers | Partly implemented | Replay of one release, explanation of feed decisions | [FUT-DL-09](domains/downloads.md#future-direction), [FUT-IDX-07](domains/indexers.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction) |
+| 577 | Media-aware acquisition explanations | Indexers | Implemented | None | None |
 | 578 | Read-only encode preflight | Encode | Partly implemented | Hard links, embedded subtitles, CSV export | [FUT-ENC-01](domains/encode.md#future-direction), [FUT-ENC-02](domains/encode.md#future-direction) |
 | 579 | Offline Arr migration assessment | Imports | Superseded | None. The design decided not to build. | None. [FUT-IMP-08](domains/imports.md#future-direction) keeps the idea on record. |
 | 623 | Live acquisition explanation surface | Indexers | Implemented | None | None |
@@ -457,12 +428,10 @@ Each row needs an answer from the owner. The register makes no choice. The first
 
 | ID | Decision | Why it is needed | Options | What each option unblocks | Specs |
 |---|---|---|---|---|---|
-| D-01 | Can a release feed start a download? | The policy is observe-only. Design 385 describes a download stage after proof: at least 7 days or 500 items, and 90 percent of the `would_grab` items downloaded later by a scheduled search. | A: stay observe-only. B: allow downloads after the proof. | A: [FUT-FEED-01](domains/feeds.md#future-direction) to [FUT-FEED-05](domains/feeds.md#future-direction) continue with no change of policy. B: a new download stage that no future item contains today. | [feeds](domains/feeds.md), [downloads](domains/downloads.md) |
 | D-03 | Can a quality upgrade delete the file that it replaces? | The policy keeps all files. With some custom file name templates, the code replaces the old file against the policy. Each upgrade therefore uses more disk space. | A: keep all files. B: add an opt-in deletion with a preview. | A: [FUT-DL-01](domains/downloads.md#future-direction) to [FUT-DL-03](domains/downloads.md#future-direction) continue. B: the last slice of Design 309, which no future item contains today. | [downloads](domains/downloads.md), [library](domains/library.md), [prune](domains/prune.md) |
 | D-04 | Do encode and prune stay off by default? | Both features change or delete library files. | A: keep the opt-in defaults and the previews. B: turn one of them on for new installs. | A: no change is necessary. B: a new default, with a change of REQ-PROD-040. | [encode](domains/encode.md), [prune](domains/prune.md), [configuration](configuration.md) |
 | D-05 | Which files can a season pack upgrade, and how do codec and HDR values compare? | A pack can hold a better copy for some episodes and a poorer copy for others. | For a pack. A: refuse it when one episode is already equal or better. B: accept it and keep all files. For values. A: resolution only. B: a fixed codec and HDR order. | The pack rule unblocks [FUT-DL-02](domains/downloads.md#future-direction). The value order unblocks [FUT-DL-03](domains/downloads.md#future-direction). | [downloads](domains/downloads.md), [library](domains/library.md) |
 | D-07 | Which authentication does the viewing sync webhook use? | The webhook needs one recorded rule. | A: a header secret over TLS. B: the poll only. | A: [FUT-VS-04](domains/viewing-sync.md#future-direction). B: no webhook work. | [viewing-sync](domains/viewing-sync.md), [security](security.md) |
-| D-08 | When does a pilot become a full feature with settings? | Release feeds need a file edit and a restart. | A: add settings while the feature is a pilot. B: add settings only after the owner accepts the feature. | A: [FUT-CFG-03](configuration.md#future-direction) can start. B: [FUT-PROD-10](product.md#future-direction) decides for each pilot first. | [product](product.md), [configuration](configuration.md), [feeds](domains/feeds.md) |
 | D-10 | Must the code defaults of the native parts match `config.example.toml`? | The promise that no external service is necessary depends on the example file. | A: turn the native parts on in the code. B: keep the code defaults off and state the condition. | A: the promise holds without the example file. B: a correction of the README only. | [product](product.md), [configuration](configuration.md) |
 | D-11 | Which rule does the web app show for a direct add of a title? | While requests are enabled, a regular user gets 403 from the direct add routes. | A: hide the button from a regular user. B: show the button with an explanation. | Each option gives the Discover page ([FUT-RQ-01](domains/requests.md#future-direction)) one clear button rule. | [product](product.md), [requests](domains/requests.md), [auth](domains/auth.md) |
 | D-12 | Which session controls does a self-hosted app need? | The account page needs one recorded set of controls. | A: keep the present set. B: define more controls. | B: new work that no future item contains today. | [security](security.md), [auth](domains/auth.md) |
@@ -492,7 +461,6 @@ Each row needs an answer from the owner. The register makes no choice. The first
 | D-46 | How does the app recover a failed move? | A failed library move leaves linked files in the target. A native move that always fails gives no error. | For a library move. A: roll back. B: make a second try safe. For a native move. A: use the libtorrent alert. B: count failed attempts. | The first choice is made: B, and the code is ready. The second unblocks [FUT-DL-08](domains/downloads.md#future-direction). | [library](domains/library.md), [downloads](domains/downloads.md) |
 | D-49 | How do the Imports list and its retries behave? | The type filter and select-all cover one page of a search. An ambiguous movie is tried again although the result cannot change. | Decide three points. A search index after a measurement. A filter and a selection over all pages. A stop of the retry for ambiguous movies. | New work that no future item contains today. | [imports](domains/imports.md) |
 | D-50 | Must an idea that an earlier review rejected be opened again? | An offline comparison with Sonarr or Radarr has no sample exports. A start signal from a download client lost to faster polling. | For each idea. A: keep it closed. B: ask for evidence of user demand. | B: [FUT-IMP-08](domains/imports.md#future-direction) and [FUT-IMP-07](domains/imports.md#future-direction). | [imports](domains/imports.md) |
-| D-52 | What more must Diagnose explain? | The live report exists. The download dialog uses a live search stream that Diagnose does not explain. | For replay. A: build it. B: drop it. For the stream. A: explain it. B: keep it out of scope. | Replay unblocks [FUT-DL-09](domains/downloads.md#future-direction) and [FUT-IDX-07](domains/indexers.md#future-direction). The stream has no future item today. | [indexers](domains/indexers.md), [downloads](domains/downloads.md) |
 | D-56 | Which time zone do cron times use, and does a second click join a waiting job? | Schedules use UTC, although `[misc] timezone` exists. | For time. A: UTC, stated in the guides. B: the configured zone. For the click. A: join the job. B: queue a new job. | The two points have no future item today. | [background-jobs](background-jobs.md), [configuration](configuration.md) |
 | D-60 | Where do saved list views live, and what do long lists need? | The shared list design left these points open. | For views. A: the browser. B: the server. Also decide if a user can choose the row density. For long lists: measure server pages first. | The first choice unblocks [FUT-FE-04](frontend.md#future-direction). The measurement decides [FUT-FE-05](frontend.md#future-direction). | [frontend](frontend.md) |
 | D-61 | How do pages handle a missing role and a login? | Some superuser pages show errors to a regular user. Login always opens the dashboard. | For the role. A: each page checks it. B: one clear message for 403. For login. A: return to the requested page. B: keep the dashboard. | New work that no future item contains today. | [frontend](frontend.md), [auth](domains/auth.md) |
@@ -613,12 +581,11 @@ Work that finishes a staged or partly built feature.
 | Work | Items |
 |---|---|
 | Quality upgrades | [FUT-DL-01](domains/downloads.md#future-direction), [FUT-DL-02](domains/downloads.md#future-direction), [FUT-LIB-02](domains/library.md#future-direction), [FUT-PROD-02](product.md#future-direction), [FUT-DL-03](domains/downloads.md#future-direction), [FUT-LIB-03](domains/library.md#future-direction), [FUT-LIB-11](domains/library.md#future-direction) |
-| Release feeds, observe only | [FUT-FEED-01](domains/feeds.md#future-direction), [FUT-FEED-02](domains/feeds.md#future-direction), [FUT-FEED-03](domains/feeds.md#future-direction), [FUT-FEED-04](domains/feeds.md#future-direction), [FUT-FEED-05](domains/feeds.md#future-direction), [FUT-FEED-06](domains/feeds.md#future-direction), [FUT-CFG-03](configuration.md#future-direction), [FUT-FE-09](frontend.md#future-direction), [FUT-PROD-03](product.md#future-direction) |
 | Viewing sync | [FUT-VS-07](domains/viewing-sync.md#future-direction), [FUT-PROD-04](product.md#future-direction) |
 | Storage health slices | [FUT-SYS-01](domains/system.md#future-direction), [FUT-SYS-02](domains/system.md#future-direction), [FUT-SYS-03](domains/system.md#future-direction), [FUT-FE-17](frontend.md#future-direction) |
 | Encode preview facts | [FUT-ENC-01](domains/encode.md#future-direction), [FUT-ENC-02](domains/encode.md#future-direction), [FUT-FE-16](frontend.md#future-direction) |
 | Usenet clarity | [FUT-DL-04](domains/downloads.md#future-direction), [FUT-DL-05](domains/downloads.md#future-direction), [FUT-FE-18](frontend.md#future-direction) |
-| Diagnose replay and saved list views | [FUT-DL-09](domains/downloads.md#future-direction), [FUT-IDX-07](domains/indexers.md#future-direction), [FUT-FE-04](frontend.md#future-direction) |
+| Saved list views | [FUT-FE-04](frontend.md#future-direction) |
 
 ### Later
 
@@ -655,8 +622,7 @@ None of the criteria above selects these items. The owner can place each one.
 |---|---|
 | Safe jobs and imports across processes | [FUT-JOB-03](background-jobs.md#future-direction) |
 | Clear and recoverable downloads | [FUT-PROD-11](product.md#future-direction), [FUT-API-05](api.md#future-direction), [FUT-API-06](api.md#future-direction), [FUT-LIB-05](domains/library.md#future-direction), [FUT-DL-10](domains/downloads.md#future-direction), [FUT-DL-12](domains/downloads.md#future-direction), [FUT-DL-14](domains/downloads.md#future-direction), [FUT-DL-15](domains/downloads.md#future-direction) |
-| Release feed pilot | [FUT-FEED-07](domains/feeds.md#future-direction) |
-| Search sources and metadata | [FUT-META-02](domains/metadata.md#future-direction), [FUT-IDX-08](domains/indexers.md#future-direction) |
+| Search sources and metadata | [FUT-META-02](domains/metadata.md#future-direction) |
 | Discovery, collections, and personal views | [FUT-PLAY-06](domains/streaming-and-playback.md#future-direction), [FUT-WL-04](domains/watchlists.md#future-direction) |
 | Playback and subtitles | [FUT-SUB-01](domains/subtitles.md#future-direction) |
 | Disk, storage health, and recovery | [FUT-PRUNE-03](domains/prune.md#future-direction) |
@@ -673,7 +639,6 @@ Spec: [product](product.md#future-direction). Items: 11.
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-PROD-02](product.md#future-direction) | Add quality upgrades for shows. The retain-all rule for files continues to apply. | Planned | FUT-ROAD-05 |
-| [FUT-PROD-03](product.md#future-direction) | Add a page to browse feed items and their recorded decisions. | Planned | FUT-ROAD-06 |
 | [FUT-PROD-04](product.md#future-direction) | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | FUT-ROAD-07 |
 | [FUT-PROD-07](product.md#future-direction) | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | FUT-ROAD-14 |
 | [FUT-PROD-08](product.md#future-direction) | Reduce the validation cost of long show and movie lists. | Candidate | FUT-ROAD-14 |
@@ -726,7 +691,6 @@ Spec: [configuration](configuration.md#future-direction). Items: 13.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-CFG-03](configuration.md#future-direction) | Add controls and a list view for release feeds. | Planned | FUT-ROAD-06 |
 | [FUT-CFG-11](configuration.md#future-direction) | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | FUT-ROAD-13 |
 
 ### security.md
@@ -755,7 +719,6 @@ Spec: [frontend](frontend.md#future-direction). Items: 20.
 | [FUT-FE-05](frontend.md#future-direction) | Virtual scrolling for long lists. Lists now use pages and `content-visibility`. | Candidate | FUT-ROAD-14 |
 | [FUT-FE-06](frontend.md#future-direction) | Accessibility review. Check the focus and `aria-hidden` warnings that shared drawers caused in October 2026, then test the main flows with a screen reader. | Candidate | FUT-ROAD-14 |
 | [FUT-FE-07](frontend.md#future-direction) | One generated docs page per API endpoint. The present reference is one interactive page. | Candidate | FUT-ROAD-14 |
-| [FUT-FE-09](frontend.md#future-direction) | Operator view for release feeds. A superuser sees feed items and the decision for each one. | Planned | FUT-ROAD-06 |
 | [FUT-FE-11](frontend.md#future-direction) | Confirmation for a flagged release title. The API rejects a release name that looks like an executable. | Candidate | FUT-ROAD-04 |
 | [FUT-FE-12](frontend.md#future-direction) | Private calendar subscriptions. A user creates, rotates, and revokes a calendar link for the upcoming list. | Candidate | FUT-ROAD-10 |
 | [FUT-FE-16](frontend.md#future-direction) | CSV export of the encode preflight result. Encode owns the content. | Planned | FUT-ROAD-13 |
@@ -810,8 +773,6 @@ Spec: [indexers](domains/indexers.md#future-direction). Items: 15.
 | ID | Item | Status | Theme |
 |---|---|---|---|
 | [FUT-IDX-06](domains/indexers.md#future-direction) | Add tests for the browser solver, then divide `miramedia/cloudflare/bypass.py` into smaller modules. | Candidate | FUT-ROAD-14 |
-| [FUT-IDX-07](domains/indexers.md#future-direction) | Replay the decision for one selected candidate. | Candidate | FUT-ROAD-08 |
-| [FUT-IDX-08](domains/indexers.md#future-direction) | Explain searches for specials and custom queries. | Candidate | FUT-ROAD-08 |
 
 ### downloads.md
 
@@ -826,7 +787,6 @@ Spec: [downloads](domains/downloads.md#future-direction). Items: 15.
 | [FUT-DL-05](domains/downloads.md#future-direction) | Upload of an `.nzb` file of up to 5 MiB in the manual add. The file goes to SABnzbd. | Planned | FUT-ROAD-04 |
 | [FUT-DL-07](domains/downloads.md#future-direction) | An override for the executable title check. A superuser confirms it for one download. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-08](domains/downloads.md#future-direction) | Detection of a native move that always fails. The client reads the failure alert of libtorrent, or counts 5 failed attempts. | Candidate | FUT-ROAD-04 |
-| [FUT-DL-09](domains/downloads.md#future-direction) | Replay of one chosen release in Diagnose. The same evaluator explains it. | Candidate | FUT-ROAD-08 |
 | [FUT-DL-10](domains/downloads.md#future-direction) | Search, sort, and a status filter in the list API, with a matching total. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-12](domains/downloads.md#future-direction) | File selection in the client. The client downloads only the necessary files of a release. | Candidate | FUT-ROAD-04 |
 | [FUT-DL-14](domains/downloads.md#future-direction) | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | FUT-ROAD-04 |
@@ -838,13 +798,6 @@ Spec: [feeds](domains/feeds.md#future-direction). Items: 7.
 
 | ID | Item | Status | Theme |
 |---|---|---|---|
-| [FUT-FEED-01](domains/feeds.md#future-direction) | A read-only view of the sources and the observations for a superuser. | Planned | FUT-ROAD-06 |
-| [FUT-FEED-02](domains/feeds.md#future-direction) | A metric that compares each `would_grab` item with the later downloads of the scheduled searches. | Candidate | FUT-ROAD-06 |
-| [FUT-FEED-03](domains/feeds.md#future-direction) | Latest lists of native sites that have a JSON API, as new feed sources. | Candidate | FUT-ROAD-06 |
-| [FUT-FEED-04](domains/feeds.md#future-direction) | Documented RSS feeds as new sources. They only observe. | Candidate | FUT-ROAD-06 |
-| [FUT-FEED-05](domains/feeds.md#future-direction) | An explanation of a feed decision with the same report as Diagnose. | Candidate | FUT-ROAD-06 |
-| [FUT-FEED-06](domains/feeds.md#future-direction) | A failed read of the Prowlarr indexer list keeps the known sources enabled. | Candidate | FUT-ROAD-06 |
-| [FUT-FEED-07](domains/feeds.md#future-direction) | Public names for the title functions that the bind step uses from the indexer module. | Candidate | FUT-ROAD-06 |
 
 ### imports.md
 

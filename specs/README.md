@@ -39,7 +39,7 @@ Each domain spec uses the same headings: purpose, scope and ownership, concepts,
 | [domains/metadata.md](domains/metadata.md) | META | Metadata providers (native, TMDB, TVDB), images, discovery data |
 | [domains/indexers.md](domains/indexers.md) | IDX | Search backends, native sites, mirrors, scoring, the Cloudflare bypass |
 | [domains/downloads.md](domains/downloads.md) | DL | Download clients, the torrent lifecycle, manual add, automatic download, quality upgrades, release screening, blocks |
-| [domains/feeds.md](domains/feeds.md) | FEED | Release feeds (observe-only) |
+| [domains/feeds.md](domains/feeds.md) | FEED | Release feeds |
 | [domains/imports.md](domains/imports.md) | IMP | The import pipeline, archives, retry, the recovery dashboard, the library scan |
 | [domains/streaming-and-playback.md](domains/streaming-and-playback.md) | PLAY | Browser playback, HLS, playback progress, watch state, continue watching |
 | [domains/subtitles.md](domains/subtitles.md) | SUB | Subtitle providers, vendored plugins, the missing-subtitle scan, the Sonarr and Radarr compatible shim for Bazarr |
@@ -70,7 +70,7 @@ A future item has the ID `FUT-<PREFIX>-NN` and one of three status values.
 | Candidate | A design, a plan, or a recorded idea exists. No part of it is in the code. |
 | Proposal | No earlier record exists. A spec writer suggests the item because the code shows a gap. |
 
-No item has a priority, a date, or a version. The owner sets them. Three changes are owner decisions and not future items: downloads from release feeds, deletion of files that a quality upgrade replaces, and a change of the opt-in defaults for encode and prune. The [roadmap](roadmap.md) holds the full decision register.
+No item has a priority, a date, or a version. The owner sets them. Two changes are owner decisions and not future items: deletion of files that a quality upgrade replaces, and a change of the opt-in defaults for encode and prune. The [roadmap](roadmap.md) holds the full decision register.
 
 ### Known gaps
 

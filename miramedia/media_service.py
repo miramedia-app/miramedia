@@ -74,6 +74,8 @@ from miramedia.imports.files import (
     import_file,
 )
 from miramedia.indexers.schemas import IndexerQueryResult, IndexerQueryResultId
+from miramedia.indexers.scoring import evaluate_indexer_query_results
+from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
@@ -307,6 +309,27 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         q = list(preferred_quality) if preferred_quality is not None else None
         c = list(preferred_codec) if preferred_codec is not None else None
         return q, c
+
+    def explain_release(
+        self,
+        media: TMedia,
+        release: IndexerQueryResult,
+        *,
+        observer: ScoringDecisionObserver,
+        query: str | None = None,
+    ) -> None:
+        """Evaluate one known release again. No search and no download."""
+        quality_allowed, codec_allowed = self._get_effective_preferences(media)
+        evaluate_indexer_query_results(
+            # The score starts at zero, as in a new search.
+            query_results=[release.model_copy(update={"score": 0})],
+            media=media,
+            is_tv=isinstance(media, Show),
+            quality_allowed=quality_allowed,
+            codec_allowed=codec_allowed,
+            query_override=query,
+            observer=observer,
+        )
 
     def _library_parent(self, media: TMedia) -> Path:
         library_name = self._media_library_name(media)
@@ -1536,7 +1559,7 @@ async def _auto_download_for_show_impl(
                 async with bg_show_service() as backoff_svc:
                     await backoff_svc.show_repository.set_auto_download_backoff(
                         show.id,
-                        cast(Any, None),
+                        None,
                     )
         elif had_blocked_only and not had_unblocked:
             until = now_utc + timedelta(hours=_auto_download_backoff_hours())
@@ -1710,9 +1733,7 @@ async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> Non
             return
 
         if fresh.auto_download_backoff_until is not None:
-            await svc.movie_repository.set_auto_download_backoff(
-                fresh.id, cast(Any, None)
-            )
+            await svc.movie_repository.set_auto_download_backoff(fresh.id, None)
 
         picked = await svc._try_download_first_valid(results=results, movie=fresh)
         if picked is None:

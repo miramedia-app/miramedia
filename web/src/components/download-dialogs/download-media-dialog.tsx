@@ -123,22 +123,25 @@ export function DownloadMediaDialog({
       : "";
 
   const [seasonNumber, setSeasonNumber] = React.useState(initialSeasonNumber ?? 1);
-  // Diagnose explains one plain search: a movie, one season, or one episode.
-  // Specials (season 0) and multi-select searches are out of its scope.
-  const explanationTarget: ExplanationTarget | null = !media.id
-    ? null
-    : !isShow
-      ? { context: "movie", media_id: media.id }
-      : isMultiSeason || isMultiEpisode || seasonNumber < 1
-        ? null
-        : {
-            context: "show",
-            media_id: media.id,
-            season_number: seasonNumber,
-            episode_number: isSingleEpisode ? episodeNumber : null,
-          };
   const [useCustomQuery, setUseCustomQuery] = React.useState(false);
   const [queryOverride, setQueryOverride] = React.useState("");
+  // The custom query of the shown results. The input can change after the search.
+  const [resultsQuery, setResultsQuery] = React.useState<string | null>(null);
+  // Diagnose explains one search. A selection of several items runs several.
+  const explanationTarget: ExplanationTarget | null =
+    !media.id || isMultiSeason || isMultiEpisode
+      ? null
+      : {
+          context: mediaType,
+          media_id: media.id,
+          query: (useCustomQuery && queryOverride.trim()) || null,
+          ...(isShow
+            ? {
+                season_number: seasonNumber,
+                episode_number: isSingleEpisode ? episodeNumber : null,
+              }
+            : {}),
+        };
   const [isLoading, setIsLoading] = React.useState(false);
   const [results, setResults] = React.useState<SearchHit[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -308,6 +311,7 @@ export function DownloadMediaDialog({
     setIsLoading(true);
     setError(null);
     setResults([]);
+    setResultsQuery((advancedMode && queryOverride.trim()) || null);
 
     const allResults: SearchHit[] = [];
     const pushChunk = (chunk: SearchStreamChunk, extra?: (t: SearchHit) => boolean) => {
@@ -644,7 +648,23 @@ export function DownloadMediaDialog({
                     </TableCell>
                     <TableCell>{(t.size / 1024 / 1024 / 1024).toFixed(2)}GB</TableCell>
                     <TableCell>{t.usenet ? "N/A" : t.seeders == null ? "—" : t.seeders}</TableCell>
-                    <TableCell>{t.score}</TableCell>
+                    <TableCell>
+                      {t.id && media.id ? (
+                        <AcquisitionExplanation
+                          label={String(t.score)}
+                          ariaLabel={`Explain the score ${t.score} of ${t.title}`}
+                          target={{
+                            context: mediaType,
+                            media_id: media.id,
+                            season_number: isShow ? (t.season?.[0] ?? seasonNumber) : null,
+                            query: resultsQuery,
+                            indexer_result_id: t.id,
+                          }}
+                        />
+                      ) : (
+                        t.score
+                      )}
+                    </TableCell>
                     <TableCell className="break-words whitespace-normal">
                       {t.indexer ?? "unknown"}
                     </TableCell>

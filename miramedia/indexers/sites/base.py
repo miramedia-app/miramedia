@@ -198,6 +198,8 @@ class BaseSite(ABC):
     supports_tv: bool = True
     supports_movies: bool = True
     cloudflare_protected: bool = False
+    # True when ``latest`` can read a JSON or RSS list of the newest releases.
+    has_latest: bool = False
     # Whether this site is enabled when first seeded into the DB. Override to
     # False for sites that are unreliable by default (e.g. Cloudflare-walled).
     # Only applies on first seed — user changes are never overwritten.
@@ -554,6 +556,11 @@ class BaseSite(ABC):
         response.raise_for_status()
         self._require_tracker_origin(str(response.url), url)
         return response.json()
+
+    def latest(self) -> list[IndexerQueryResult]:
+        """Return the newest releases. Raises when no mirror answers."""
+        msg = f"{self.name} has no list of the newest releases"
+        raise NotImplementedError(msg)
 
     @abstractmethod
     def search(self, query: str, category: str) -> list[IndexerQueryResult]:

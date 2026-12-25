@@ -13,11 +13,14 @@ import {
 } from "@/components/ui/responsive-dialog";
 import { explainAcquisition } from "@/lib/api/gen/endpoints/torrents/torrents";
 import type {
+  AcquisitionExplanationEvent,
   AcquisitionExplanationRequest,
   AcquisitionExplanationResponse,
 } from "@/lib/api/gen/models";
 import { ApiError } from "@/lib/api/fetch";
 import { apiErrorDetail } from "@/lib/api/error-detail";
+import { StatusPill } from "@/components/ui/status-pill";
+import { explanationEventText, rejectionText } from "@/lib/acquisition-explanation";
 
 type Report = AcquisitionExplanationResponse;
 
@@ -42,20 +45,43 @@ function errorDetail(status: number, error: unknown): string {
   return "explanation_failed";
 }
 
-function reportLabel(report: Report): "empty" | "partial_or_truncated" | "rejected" | "accepted" {
-  if (report.raw_count === 0) return "empty";
-  if (report.omitted_count > 0 || report.trace_truncated) return "partial_or_truncated";
-  if (report.candidates.every((row) => row.outcome === "rejected")) return "rejected";
-  return "accepted";
-}
-
-/** The search to explain: a movie, a show season, or one show episode. */
+/** What to explain: a search of a title, or one stored release (`indexer_result_id`). */
 export type ExplanationTarget = Pick<
   AcquisitionExplanationRequest,
-  "context" | "media_id" | "season_number" | "episode_number"
+  "context" | "media_id" | "season_number" | "episode_number" | "query" | "indexer_result_id"
 >;
 
-export function AcquisitionExplanation({ target }: { target: ExplanationTarget }) {
+export function AcquisitionExplanation({
+  target,
+  ...button
+}: { target: ExplanationTarget } & ReportButton) {
+  return (
+    <ExplanationReport
+      {...button}
+      description={
+        target.indexer_result_id
+          ? "This report scores the release again with the current rules. It does not search or download."
+          : "This report runs a new search, so it can differ from the results in the Search dialog. It does not download."
+      }
+      load={(signal) =>
+        explainAcquisition({ ...target, max_candidates: 50, max_events: 200 }, { signal })
+      }
+    />
+  );
+}
+
+type ReportButton = { label?: string; ariaLabel?: string };
+
+/** The Diagnose button with its report. `load` gets the report from the server. */
+export function ExplanationReport({
+  description,
+  load,
+  label = "Diagnose",
+  ariaLabel,
+}: {
+  description: string;
+  load: (signal: AbortSignal) => Promise<Report>;
+} & ReportButton) {
   const [open, setOpen] = React.useState(false);
   const [panel, setPanel] = React.useState<Panel>({ kind: "idle" });
   const runId = React.useRef(0);
@@ -81,14 +107,7 @@ export function AcquisitionExplanation({ target }: { target: ExplanationTarget }
     const generation = ++runId.current;
     setPanel({ kind: "loading" });
     try {
-      const report = await explainAcquisition(
-        {
-          ...target,
-          max_candidates: 50,
-          max_events: 200,
-        },
-        { signal: controller.signal },
-      );
+      const report = await load(controller.signal);
       if (generation !== runId.current) return;
       if (controller.signal.aborted) {
         setPanel({ kind: "cancelled" });
@@ -137,21 +156,19 @@ export function AcquisitionExplanation({ target }: { target: ExplanationTarget }
         size="sm"
         className="self-start px-0 text-xs text-muted-foreground"
         disabled={loading}
+        aria-label={ariaLabel}
         onClick={() => {
           setOpen(true);
           void start();
         }}
       >
-        Diagnose
+        {label}
       </Button>
       <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
         <DialogContent className="max-w-[95vw] sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Diagnose</DialogTitle>
-            <DialogDescription>
-              This report is this request. It is not the Search dialog. This action does not
-              download.
-            </DialogDescription>
+            <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           <div role="status">
             {panel.kind === "loading" ? (
@@ -186,50 +203,55 @@ export function AcquisitionExplanation({ target }: { target: ExplanationTarget }
 }
 
 function ReportBody({ report }: { report: Report }) {
-  const label = reportLabel(report);
+  const accepted = report.candidates.filter((row) => row.outcome === "accepted").length;
+  if (report.raw_count === 0) return <p className="text-sm">The search found no releases.</p>;
   return (
-    <div>
-      <p>{label}</p>
-      <p>Scope {report.scope}</p>
-      <p>
-        Counts {report.raw_count} raw, {report.explained_count} explained, {report.omitted_count}{" "}
-        omitted.
+    <div className="flex max-h-[60vh] flex-col gap-3 overflow-y-auto">
+      <p className="text-sm">
+        {report.explained_count} of {report.raw_count} releases explained: {accepted} accepted,{" "}
+        {report.explained_count - accepted} rejected.
+        {report.trace_truncated ? " Some rule lists are too long and end early." : ""}
       </p>
-      <p>Freshness {report.generated_at}</p>
-      <ul>
-        {report.outside_scope.map((item) => (
-          <li key={item.stage}>{item.stage}</li>
-        ))}
-      </ul>
-      {label === "partial_or_truncated" ? (
-        <p>
-          Omitted {report.omitted_count}. Truncated {String(report.trace_truncated)}.
-        </p>
-      ) : null}
-      <ul>
+      <ul className="flex flex-col gap-2">
         {report.candidates.map((row) => (
-          <li key={row.candidate_id}>
-            <p>{row.title}</p>
-            {row.outcome === "rejected" ? (
-              <p>
-                Rejected {row.rejection_stage}. Score {row.final_score}.
-              </p>
-            ) : (
-              <p>
-                Accepted rank {row.rank}. Score {row.final_score}.
-              </p>
-            )}
-            {row.trace_truncated ? <p>Trace truncated.</p> : null}
-            {row.outcome === "accepted" ? (
-              <ul>
-                {row.events.map((event, index) => (
-                  <li key={`${event.kind}-${index}`}>Event {event.kind}</li>
-                ))}
-              </ul>
-            ) : null}
+          <li
+            key={row.candidate_id}
+            className="flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2 ring-1 ring-foreground/10"
+          >
+            <div className="flex min-w-0 items-start justify-between gap-2">
+              <p className="min-w-0 text-sm font-medium break-words">{row.title}</p>
+              <StatusPill
+                status={row.outcome}
+                label={row.outcome === "accepted" ? "Accepted" : "Rejected"}
+                variant={row.outcome === "accepted" ? "default" : "destructive"}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {row.outcome === "accepted"
+                ? `Rank ${row.rank}, score ${row.final_score}`
+                : `${rejectionText(row.rejection_stage)} Score ${row.final_score}.`}
+            </p>
+            <RuleList events={row.events} />
           </li>
         ))}
       </ul>
+      <p className="text-xs text-muted-foreground">
+        Created {new Date(report.generated_at).toLocaleString()}. The report starts after the
+        removal of duplicates and of releases for other seasons or episodes.
+      </p>
     </div>
+  );
+}
+
+/** The rules that changed the score or removed the release. */
+function RuleList({ events }: { events: AcquisitionExplanationEvent[] }) {
+  const lines = events.flatMap((event) => explanationEventText(event) ?? []);
+  if (lines.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-0.5 text-xs">
+      {lines.map((line, index) => (
+        <li key={`${index}-${line}`}>{line}</li>
+      ))}
+    </ul>
   );
 }

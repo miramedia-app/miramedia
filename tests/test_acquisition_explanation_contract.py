@@ -120,7 +120,7 @@ def test_request_rejects_other_contexts(context: str) -> None:
         {"episode_number": 1},
         {"context": "show"},
         {"context": "show", "episode_number": 2},
-        {"context": "show", "season_number": 0},
+        {"context": "show", "season_number": -1},
         {"context": "show", "season_number": 1, "episode_number": 0},
         {"context": "show", "season_number": "1"},
     ],
@@ -146,7 +146,7 @@ def test_request_accepts_show_season_and_episode() -> None:
     [
         {"quality": ["1080p"]},
         {"download_url": "magnet:?xt=urn:btih:abc"},
-        {"query": "custom"},
+        {"query": ""},
         {"candidates": []},
     ],
 )
@@ -247,7 +247,7 @@ def test_empty_report_projection_is_bounded() -> None:
     assert body.trace_truncated is False
     assert body.elapsed_ms == 0
     assert body.generated_at.tzinfo is not None
-    assert len(body.outside_scope) == 8
+    assert len(body.outside_scope) == 7
     assert all(label.observed is False for label in body.outside_scope)
     assert _BANNED_FIELDS.isdisjoint(_keys(dumped))
 

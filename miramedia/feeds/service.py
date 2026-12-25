@@ -1,10 +1,14 @@
-"""Observe-only release feed orchestration (design 385 Slice A)."""
+"""Poll the release feeds, match each release, and store one decision for it."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import time
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +26,7 @@ from miramedia.feeds.poller import (
     FeedPoller,
     FeedPollResult,
     jackett_feed_indexer_keys,
-    list_native_torznab_sites,
+    list_feed_sites,
     prowlarr_feed_indexer_ids,
 )
 from miramedia.feeds.redact import redact_download_url, redact_provider_guid
@@ -35,8 +39,37 @@ from miramedia.feeds.repository import (
 )
 from miramedia.feeds.schemas import FeedDecision, FeedEnvelope
 from miramedia.indexers.models import IndexerSite
+from miramedia.indexers.schemas import IndexerSiteRead
 
 log = logging.getLogger(__name__)
+
+# Much shorter than the lease, so that one slow item cannot use all of it.
+_LEASE_RENEW_SECONDS = 30.0
+
+
+class FeedLeaseLostError(Exception):
+    """Another worker claimed the source."""
+
+
+@dataclass(frozen=True, slots=True)
+class FeedMatch:
+    """A wanted title for which a feed showed a suitable new release."""
+
+    media_type: Literal["movie", "show"]
+    media_id: UUID
+    # Empty for a movie, and for a show release without a season.
+    season_numbers: frozenset[int] = frozenset()
+
+
+def _match(envelope: FeedEnvelope, bind: FeedBindResult) -> FeedMatch:
+    if bind.media_type is None or bind.media_id is None:
+        msg = "An unmatched release has no title"
+        raise ValueError(msg)
+    return FeedMatch(
+        bind.media_type,
+        bind.media_id,
+        frozenset(envelope.result.season) if bind.media_type == "show" else frozenset(),
+    )
 
 
 def _utc_now() -> datetime:
@@ -72,6 +105,7 @@ class FeedObserveService:
                     backend="jackett",
                     indexer_key=key,
                     protocol="torznab",
+                    name=key,
                     enabled=True,
                 )
             await self.repository.disable_sources_not_in("jackett", set(keys))
@@ -83,11 +117,12 @@ class FeedObserveService:
             indexers = await asyncio.to_thread(prowlarr_feed_indexer_ids)
             # ``None`` is a failed request: keep the sources as they are.
             if indexers is not None:
-                for iid, _name in indexers:
+                for iid, name in indexers:
                     await self.repository.upsert_source(
                         backend="prowlarr",
                         indexer_key=str(iid),
                         protocol="newznab",
+                        name=name,
                         enabled=True,
                     )
                 await self.repository.disable_sources_not_in(
@@ -96,130 +131,126 @@ class FeedObserveService:
         else:
             await self.repository.disable_sources_not_in("prowlarr", set())
 
-        if cfg.native.enabled:
-            sites = await list_native_torznab_sites(self.db)
-            keys = {str(site.id) for site in sites}
-            for site in sites:
+        sites = await list_feed_sites(self.db) if cfg.native.enabled else []
+        for backend in ("torznab", "native"):
+            backend_sites = [site for site in sites if site.site_type == backend]
+            for site in backend_sites:
                 await self.repository.upsert_source(
-                    backend="torznab",
+                    backend=backend,
                     indexer_key=str(site.id),
-                    protocol="torznab",
+                    protocol=backend,
+                    name=site.name,
                     enabled=True,
                 )
-            await self.repository.disable_sources_not_in("torznab", keys)
-        else:
-            await self.repository.disable_sources_not_in("torznab", set())
+            await self.repository.disable_sources_not_in(
+                backend, {str(site.id) for site in backend_sites}
+            )
 
-    async def poll_once(self) -> None:
-        if not MiraMediaConfig().misc.release_feeds_enabled:
-            return
+    async def poll_due_sources(self) -> list[FeedMatch]:
+        """Poll each due source one time. Return the wanted titles they matched."""
+        misc = MiraMediaConfig().misc
+        if not misc.release_feeds_enabled:
+            return []
 
         await self.sync_sources()
-        lease_owner = FeedRepository.lease_owner_id()
-        claim = await self.repository.claim_source(lease_owner)
-        if claim is None:
-            log.debug("No feed source available to poll")
-            return
-
         await self.db.commit()
-        try:
-            await self._poll_source(claim)
-        except Exception as exc:
+        interval_seconds = misc.release_feeds_poll_interval_minutes * 60
+        stop_at = time.monotonic() + interval_seconds
+        matches: set[FeedMatch] = set()
+        while time.monotonic() < stop_at:
+            claim = await self.repository.claim_source(FeedRepository.lease_owner_id())
+            if claim is None:
+                break
+            await self.db.commit()
             try:
-                await self.db.rollback()
+                matches |= await self._poll_claim(claim)
             except Exception:
+                # The hold is stored. The other sources do not depend on this one.
                 log.exception(
-                    "feed_poll_recovery_rollback_failed",
-                    extra={
-                        "source": f"{claim.backend}:{claim.indexer_key}",
-                    },
+                    "feed_poll_failed",
+                    extra={"source": f"{claim.backend}:{claim.indexer_key}"},
                 )
-            else:
-                try:
-                    await self.repository.record_poll_hold(
-                        claim.id,
-                        lease_owner=claim.lease_owner,
-                        reason=type(exc).__name__,
-                    )
-                    await self.db.commit()
-                except Exception:
-                    try:
-                        await self.db.rollback()
-                    except Exception:
-                        log.exception(
-                            "feed_poll_recovery_rollback_failed",
-                            extra={
-                                "source": f"{claim.backend}:{claim.indexer_key}",
-                            },
-                        )
-            raise
+        return sorted(matches, key=lambda match: str(match.media_id))
 
-    async def _poll_source(self, claim: FeedSourceClaim) -> None:
-        maxage_days = MiraMediaConfig().misc.release_feeds_maxage_days
-        torznab_site = None
-        if claim.backend == "torznab":
-            torznab_site = await self.db.get(IndexerSite, UUID(claim.indexer_key))
-            if torznab_site is None:
-                await self.repository.record_poll_hold(
-                    claim.id,
-                    lease_owner=claim.lease_owner,
-                    reason="site missing",
-                )
-                feed_metric_inc("feed_poll_errors")
-                return
-
-        await release_session_before_external_io(self.db)
-        poll_result = await asyncio.to_thread(self._fetch_source, claim, torznab_site)
-        if poll_result.http_error or poll_result.parse_error:
-            reason = poll_result.http_error or poll_result.parse_error or "error"
-            log.warning(
-                "feed_poll_hold",
-                extra={
-                    "source": f"{claim.backend}:{claim.indexer_key}",
-                    "reason": reason,
-                },
-            )
-            await self.repository.record_poll_hold(
-                claim.id,
-                lease_owner=claim.lease_owner,
-                reason=reason,
-            )
+    async def _poll_claim(self, claim: FeedSourceClaim) -> set[FeedMatch]:
+        try:
+            matches = await self._poll_source(claim)
+            await self.db.commit()
+        except Exception as exc:
             feed_metric_inc("feed_poll_errors")
-            return
+            await self._hold_after_error(claim, exc)
+            raise
+        return matches
 
+    async def _hold_after_error(self, claim: FeedSourceClaim, exc: Exception) -> None:
+        """Store the hold. A failure here must not hide the first error."""
+        try:
+            await self.db.rollback()
+            await self.repository.record_poll_hold(
+                claim.id, lease_owner=claim.lease_owner, reason=type(exc).__name__
+            )
+            await self.db.commit()
+        except Exception:
+            log.exception(
+                "feed_poll_hold_failed",
+                extra={"source": f"{claim.backend}:{claim.indexer_key}"},
+            )
+            with contextlib.suppress(Exception):
+                await self.db.rollback()
+
+    async def _keep_lease(self, claim: FeedSourceClaim) -> None:
+        """Store a new end of the lease. Raise when another worker has the source."""
         if not await self.repository.renew_lease(
             claim.id, lease_owner=claim.lease_owner
         ):
+            raise FeedLeaseLostError
+        await self.db.commit()
+
+    async def _poll_source(self, claim: FeedSourceClaim) -> set[FeedMatch]:
+        """Read, decide, and store one page. The caller commits."""
+        try:
+            return await self._observe_source(claim)
+        except FeedLeaseLostError:
+            await self.db.rollback()
             log.warning(
                 "feed_poll_abandoned",
                 extra={
                     "source": f"{claim.backend}:{claim.indexer_key}",
-                    "reason": "lease lost after fetch",
+                    "reason": "lease lost",
                 },
             )
-            return
+            return set()
 
-        envelopes = self._filter_by_maxage(
-            poll_result.envelopes,
-            claim.watermark_pub_date,
-            maxage_days,
+    async def _hold(self, claim: FeedSourceClaim, reason: str) -> None:
+        log.warning(
+            "feed_poll_hold",
+            extra={
+                "source": f"{claim.backend}:{claim.indexer_key}",
+                "reason": reason,
+            },
         )
-        if not envelopes:
-            await self.repository.record_poll_success(
-                claim.id,
-                lease_owner=claim.lease_owner,
-                watermark_pub_date=claim.watermark_pub_date,
-                watermark_guid=claim.watermark_guid,
-            )
-            log.info(
-                "feed_poll_ok",
-                extra={
-                    "source": f"{claim.backend}:{claim.indexer_key}",
-                    "item_count": 0,
-                    "advanced_watermark": False,
-                },
-            )
-            return
+        await self.repository.record_poll_hold(
+            claim.id, lease_owner=claim.lease_owner, reason=reason
+        )
+        feed_metric_inc("feed_poll_errors")
+
+    async def _observe_source(self, claim: FeedSourceClaim) -> set[FeedMatch]:
+        misc = MiraMediaConfig().misc
+        site: IndexerSiteRead | None = None
+        if claim.backend in ("torznab", "native"):
+            row = await self.db.get(IndexerSite, UUID(claim.indexer_key))
+            if row is None:
+                await self._hold(claim, "site missing")
+                return set()
+            site = IndexerSiteRead.model_validate(row)
+
+        await release_session_before_external_io(self.db)
+        poll_result = await asyncio.to_thread(self._fetch_source, claim, site)
+        error = poll_result.http_error or poll_result.parse_error
+        if error:
+            await self._hold(claim, error)
+            return set()
+        await self._keep_lease(claim)
 
         # Everything below stores or logs the GUID, so only the safe form goes on.
         envelopes = [
@@ -228,61 +259,103 @@ class FeedObserveService:
             )
             if envelope.provider_guid
             else envelope
-            for envelope in envelopes
+            for envelope in self._filter_by_maxage(
+                poll_result.envelopes,
+                claim.watermark_pub_date,
+                misc.release_feeds_maxage_days,
+            )
         ]
+        for _ in envelopes:
+            feed_metric_inc("feed_items_seen")
 
-        processed_dates: list[datetime] = []
-        last_guid: str | None = claim.watermark_guid
+        decided = await self._decide(claim, envelopes) if envelopes else []
+        inserted = await self.repository.bulk_insert_observations(
+            claim.id, [observation for observation, _ in decided]
+        )
+        watermark = self._advance_watermark(
+            claim.watermark_pub_date,
+            [e.pub_date for e in envelopes if e.pub_date],
+            len(poll_result.envelopes),
+        )
+        guids = [e.provider_guid for e in envelopes if e.provider_guid]
+        # The items and the result are one transaction. Without the lease, neither
+        # is stored. Half an interval, so that the next run finds the source due.
+        if not await self.repository.record_poll_success(
+            claim.id,
+            lease_owner=claim.lease_owner,
+            watermark_pub_date=watermark,
+            watermark_guid=guids[-1] if guids else claim.watermark_guid,
+            next_poll_in=timedelta(
+                seconds=misc.release_feeds_poll_interval_minutes * 30
+            ),
+        ):
+            raise FeedLeaseLostError
+        if envelopes:
+            await self.repository.purge_stale_items(claim.id)
 
+        matches: set[FeedMatch] = set()
+        for observation, bind in decided:
+            identity = feed_item_identity(
+                observation.envelope, observation.download_url_redacted
+            )
+            if identity not in inserted:
+                continue
+            if observation.decision == FeedDecision.would_grab:
+                matches.add(_match(observation.envelope, bind))
+            log.info(
+                "feed_decision",
+                extra={
+                    "guid": observation.envelope.provider_guid,
+                    "indexer": observation.envelope.result.indexer,
+                    "bound_media_id": str(bind.media_id) if bind.media_id else None,
+                    "decision": observation.decision.value,
+                    "score": observation.score,
+                },
+            )
+        log.info(
+            "feed_poll_ok",
+            extra={
+                "source": f"{claim.backend}:{claim.indexer_key}",
+                "item_count": len(envelopes),
+                "advanced_watermark": watermark != claim.watermark_pub_date,
+            },
+        )
+        return matches
+
+    async def _decide(
+        self, claim: FeedSourceClaim, envelopes: list[FeedEnvelope]
+    ) -> list[tuple[FeedObservationInsert, FeedBindResult]]:
+        """Match and judge each new item. The lease stays valid during the work."""
         from miramedia.background_services import bg_movie_service, bg_show_service
 
+        new: dict[FeedItemIdentity, tuple[FeedEnvelope, str]] = {}
+        for envelope in envelopes:
+            redacted_url = redact_download_url(envelope.result.download_url)
+            new.setdefault(
+                feed_item_identity(envelope, redacted_url), (envelope, redacted_url)
+            )
+        known = await self.repository.lookup_existing_identities(claim.id, list(new))
+        await self.db.commit()
+
+        decided: list[tuple[FeedObservationInsert, FeedBindResult]] = []
         async with bg_movie_service() as movie_svc, bg_show_service() as show_svc:
-            movies = await movie_svc.get_all_movies()
-            shows = await show_svc.get_all_shows()
-            global_cd = MiraMediaConfig().misc.continuous_download
             catalog = build_feed_catalog(
-                movies=movies,
-                shows=shows,
-                global_continuous_download=global_cd,
+                movies=await movie_svc.get_all_movies(),
+                shows=await show_svc.get_all_shows(),
+                global_continuous_download=MiraMediaConfig().misc.continuous_download,
             )
-
-            envelope_data = [
-                (
-                    envelope,
-                    redact_download_url(envelope.result.download_url),
-                )
-                for envelope in envelopes
-            ]
-            identities = [
-                feed_item_identity(envelope, redacted_url)
-                for envelope, redacted_url in envelope_data
-            ]
-            existing_identities = await self.repository.lookup_existing_identities(
-                claim.id,
-                identities,
-            )
-            seen_page: set[FeedItemIdentity] = set()
-            pending: list[
-                tuple[FeedEnvelope, str, FeedObservationInsert, FeedBindResult]
-            ] = []
-
-            for (envelope, redacted_url), identity in zip(
-                envelope_data, identities, strict=True
-            ):
-                feed_metric_inc("feed_items_seen")
-                if identity in existing_identities or identity in seen_page:
-                    if envelope.pub_date:
-                        processed_dates.append(envelope.pub_date)
-                    if envelope.provider_guid:
-                        last_guid = envelope.provider_guid
+            renew_at = time.monotonic() + _LEASE_RENEW_SECONDS
+            for identity, (envelope, redacted_url) in new.items():
+                if identity in known:
                     continue
-
-                seen_page.add(identity)
+                if time.monotonic() >= renew_at:
+                    await self._keep_lease(claim)
+                    renew_at = time.monotonic() + _LEASE_RENEW_SECONDS
 
                 bind = bind_feed_envelope_indexed(envelope, catalog)
+                score: int | None = None
                 if bind.media_type is None:
                     decision = await evaluate_unmatched_observe(envelope)
-                    score = None
                     feed_metric_inc("feed_items_unmatched")
                 else:
                     decision, score = await evaluate_observe_gates(
@@ -296,11 +369,8 @@ class FeedObserveService:
                     )
                     if decision == FeedDecision.would_grab:
                         feed_metric_inc("feed_would_grab")
-
-                pending.append(
+                decided.append(
                     (
-                        envelope,
-                        redacted_url,
                         FeedObservationInsert(
                             envelope=envelope,
                             download_url_redacted=redacted_url,
@@ -312,68 +382,20 @@ class FeedObserveService:
                         bind,
                     )
                 )
-
-                if envelope.pub_date:
-                    processed_dates.append(envelope.pub_date)
-                if envelope.provider_guid:
-                    last_guid = envelope.provider_guid
-
-            inserted_identities = await self.repository.bulk_insert_observations(
-                claim.id,
-                [row for _, _, row, _ in pending],
-            )
-            for envelope, _redacted_url, observation, bind in pending:
-                identity = feed_item_identity(
-                    envelope, observation.download_url_redacted
-                )
-                if identity not in inserted_identities:
-                    continue
-                log.info(
-                    "feed_decision",
-                    extra={
-                        "guid": envelope.provider_guid,
-                        "indexer": envelope.result.indexer,
-                        "bound_media_id": str(bind.media_id) if bind.media_id else None,
-                        "decision": observation.decision.value,
-                        "score": observation.score,
-                    },
-                )
-
-        new_watermark = self._advance_watermark(
-            claim.watermark_pub_date,
-            processed_dates,
-            len(poll_result.envelopes),
-        )
-        await self.repository.record_poll_success(
-            claim.id,
-            lease_owner=claim.lease_owner,
-            watermark_pub_date=new_watermark,
-            watermark_guid=last_guid,
-        )
-        await self.repository.purge_stale_items(claim.id)
-        log.info(
-            "feed_poll_ok",
-            extra={
-                "source": f"{claim.backend}:{claim.indexer_key}",
-                "item_count": len(envelopes),
-                "advanced_watermark": new_watermark != claim.watermark_pub_date,
-            },
-        )
+        return decided
 
     def _fetch_source(
-        self,
-        claim: FeedSourceClaim,
-        torznab_site: IndexerSite | None = None,
+        self, claim: FeedSourceClaim, site: IndexerSiteRead | None = None
     ) -> FeedPollResult:
         if claim.backend == "jackett":
             return self.poller.poll_jackett(claim.indexer_key)
         if claim.backend == "prowlarr":
             return self.poller.poll_prowlarr(int(claim.indexer_key))
-        if claim.backend == "torznab":
-            if torznab_site is None:
-                return FeedPollResult(envelopes=[], http_error="site missing")
-            return self.poller.poll_torznab_site(torznab_site)
-        return FeedPollResult(envelopes=[], http_error="unknown backend")
+        if site is None:
+            return FeedPollResult(envelopes=[], http_error="unknown backend")
+        if claim.backend == "native":
+            return self.poller.poll_native_site(site)
+        return self.poller.poll_torznab_site(site)
 
     @staticmethod
     def _filter_by_maxage(

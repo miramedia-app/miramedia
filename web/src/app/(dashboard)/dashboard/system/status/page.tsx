@@ -10,6 +10,7 @@ import { parseStatusTab, type StatusTab } from "@/lib/status";
 
 import { StatusBlockedReleasesPanel } from "./blocked-releases-panel";
 import { StatusDatabasePanel } from "./database-panel";
+import { StatusFeedsPanel } from "./feeds-panel";
 import { StatusIgnoredImportsPanel } from "./ignored-imports-panel";
 import { StatusNotificationsPanel } from "./notifications-panel";
 import { StatusSchedulerPanel } from "./scheduler-panel";
@@ -25,6 +26,7 @@ const TAB_DEFS: ReadonlyArray<{ value: StatusTab; label: string }> = [
   { value: "scheduler", label: "Scheduled Tasks" },
   { value: "notifications", label: "Notifications" },
   { value: "encode", label: "Encodes" },
+  { value: "feeds", label: "Release Feeds" },
   { value: "blocked", label: "Blocked Releases" },
   { value: "ignored", label: "Ignored Imports" },
 ];
@@ -81,6 +83,9 @@ export default function StatusPage() {
                 <React.Suspense fallback={<p>Loading encode status…</p>}>
                   <StatusEncodePanel enabled={activeTab === "encode"} />
                 </React.Suspense>
+              </TabsContent>
+              <TabsContent value="feeds" className="flex flex-col gap-4">
+                <StatusFeedsPanel enabled={activeTab === "feeds"} />
               </TabsContent>
               <TabsContent value="blocked" className="flex flex-col gap-4">
                 <StatusBlockedReleasesPanel enabled={activeTab === "blocked"} />

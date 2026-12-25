@@ -82,9 +82,10 @@ imports fall back to copying and may fail on disk space.
 - `quality_upgrades` — opt-in movie quality-upgrade sweep. Default `false`.
   When on, upgrades **keep** existing library files. See
   [Quality upgrades](/docs/configuration/quality-upgrades).
-- `release_feeds_enabled` — observe-only Torznab/Newznab recent-search
-  poller. Default `false`. Never downloads. See
-  [Release feeds](/docs/configuration/release-feeds).
+- `release_feeds_enabled` — read the newest releases of the indexers and compare
+  them with the library. Default `false`.
+- `release_feeds_start_downloads` — start the automatic search of a title when a
+  feed shows a match. Default `false`. See [Release feeds](/docs/configuration/release-feeds).
 
 ## Integrity check (optional)
 

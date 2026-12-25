@@ -588,14 +588,9 @@ class MovieService(MediaService[Movie, MovieId]):
 
         :param movie: The movie object.
         :param search_query_override: Optional override for the search query.
-        :param observer: Evaluator trace. It is forwarded only for the plain
-            movie search. A custom query with an observer is rejected first.
+        :param observer: Evaluator trace.
         :return: A list of indexer query results.
         """
-        if observer is not None and search_query_override is not None:
-            msg = "An observer cannot explain a custom movie query"
-            raise ValueError(msg)
-
         from miramedia.database import release_session_before_external_io
 
         # Release the session BEFORE the slow indexer fan-out so the
@@ -617,6 +612,7 @@ class MovieService(MediaService[Movie, MovieId]):
                 quality_allowed=quality_allowed,
                 codec_allowed=codec_allowed,
                 query_override=search_query_override,
+                observer=observer,
             )
 
         torrents = await self.indexer_service.search_movie(movie=movie)

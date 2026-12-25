@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -21,7 +22,7 @@ from miramedia.feeds.repository import (
     poll_retry_backoff_seconds,
 )
 from miramedia.feeds.schemas import FeedDecision, FeedEnvelope
-from miramedia.feeds.service import FeedObserveService
+from miramedia.feeds.service import FeedMatch, FeedObserveService
 from miramedia.indexers.models import IndexerSite
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.movies.schemas import Movie, MovieId
@@ -54,6 +55,7 @@ def _feed_config(
     misc = SimpleNamespace(
         release_feeds_enabled=release_feeds_enabled,
         release_feeds_maxage_days=release_feeds_maxage_days,
+        release_feeds_poll_interval_minutes=15,
         continuous_download=continuous_download,
     )
     return SimpleNamespace(indexers=indexers, misc=misc)
@@ -204,15 +206,8 @@ class RecordingFeedRepository:
         )
         if stored is not None and not stored.enabled:
             return None
-        return FeedSourceClaim(
-            id=self.claimed_source.id,
-            backend=self.claimed_source.backend,
-            indexer_key=self.claimed_source.indexer_key,
-            protocol=self.claimed_source.protocol,
-            watermark_pub_date=self.claimed_source.watermark_pub_date,
-            watermark_guid=self.claimed_source.watermark_guid,
-            lease_owner=lease_owner,
-        )
+        claimed, self.claimed_source = self.claimed_source, None
+        return replace(claimed, lease_owner=lease_owner)
 
     async def renew_lease(self, source_id: UUID, *, lease_owner: str) -> bool:
         self._record("renew_lease", source_id, lease_owner=lease_owner)
@@ -241,7 +236,9 @@ class RecordingFeedRepository:
         lease_owner: str,
         watermark_pub_date: datetime | None,
         watermark_guid: str | None,
+        next_poll_in: timedelta,
     ) -> bool:
+        assert timedelta(0) < next_poll_in < timedelta(minutes=15)
         self._record(
             "record_poll_success",
             source_id,
@@ -296,6 +293,7 @@ def _service(repo: RecordingFeedRepository | None = None) -> FeedObserveService:
     db = MagicMock()
     db.commit = AsyncMock()
     db.close = AsyncMock()
+    db.rollback = AsyncMock()
     db.get = AsyncMock(return_value=None)
     svc = FeedObserveService(db=db)
     svc.repository = repo or RecordingFeedRepository()
@@ -330,7 +328,7 @@ def _forbid_downloads(movie_svc, show_svc) -> None:
         )
 
 
-def test_poll_once_returns_immediately_when_feeds_disabled():
+def test_poll_returns_immediately_when_feeds_disabled():
     repo = RecordingFeedRepository()
     svc = _service(repo)
 
@@ -338,12 +336,12 @@ def test_poll_once_returns_immediately_when_feeds_disabled():
         "miramedia.feeds.service.MiraMediaConfig",
         return_value=_feed_config(release_feeds_enabled=False),
     ):
-        _run(svc.poll_once())
+        _run(svc.poll_due_sources())
 
     assert repo.calls == []
 
 
-def test_poll_once_syncs_and_returns_when_no_source_claimed():
+def test_poll_syncs_and_returns_when_no_source_claimed():
     repo = RecordingFeedRepository()
     repo.claimed_source = None
     svc = _service(repo)
@@ -356,10 +354,11 @@ def test_poll_once_syncs_and_returns_when_no_source_claimed():
         patch("miramedia.feeds.service.jackett_feed_indexer_keys", return_value=["a"]),
         patch.object(svc, "_poll_source", AsyncMock()) as poll_source,
     ):
-        _run(svc.poll_once())
+        _run(svc.poll_due_sources())
 
     assert repo.call_names() == [
         "upsert_source",
+        "disable_sources_not_in",
         "disable_sources_not_in",
         "disable_sources_not_in",
         "disable_sources_not_in",
@@ -390,11 +389,13 @@ def test_sync_sources_jackett_upserts_and_disables_stale():
         "disable_sources_not_in",
         "disable_sources_not_in",
         "disable_sources_not_in",
+        "disable_sources_not_in",
     ]
     assert repo.calls[0][2]["kwargs"] == {
         "backend": "jackett",
         "indexer_key": "alpha",
         "protocol": "torznab",
+        "name": "alpha",
         "enabled": True,
     }
     assert repo.calls[2][1] == ("jackett", {"alpha", "beta"})
@@ -420,6 +421,7 @@ def test_sync_sources_prowlarr_upserts_and_disables_stale():
         "disable_sources_not_in",
         "upsert_source",
         "upsert_source",
+        "disable_sources_not_in",
         "disable_sources_not_in",
         "disable_sources_not_in",
     ]
@@ -470,7 +472,7 @@ def test_sync_sources_native_torznab_upserts_and_disables_stale():
             return_value=_feed_config(native_enabled=True),
         ),
         patch(
-            "miramedia.feeds.service.list_native_torznab_sites",
+            "miramedia.feeds.service.list_feed_sites",
             AsyncMock(return_value=[site]),
         ),
     ):
@@ -481,16 +483,18 @@ def test_sync_sources_native_torznab_upserts_and_disables_stale():
         "disable_sources_not_in",
         "upsert_source",
         "disable_sources_not_in",
+        "disable_sources_not_in",
     ]
     upsert_calls = [call for call in repo.calls if call[0] == "upsert_source"]
     assert upsert_calls[0][2]["kwargs"] == {
         "backend": "torznab",
         "indexer_key": str(site_id),
         "protocol": "torznab",
+        "name": "Native",
         "enabled": True,
     }
     disable_calls = [call for call in repo.calls if call[0] == "disable_sources_not_in"]
-    assert disable_calls[-1][1] == ("torznab", {str(site_id)})
+    assert disable_calls[-2][1] == ("torznab", {str(site_id)})
 
 
 def test_sync_sources_disables_jackett_when_backend_disabled():
@@ -507,7 +511,7 @@ def test_sync_sources_disables_jackett_when_backend_disabled():
 
     assert repo.enabled_keys("jackett") == set()
     disable_calls = [call for call in repo.calls if call[0] == "disable_sources_not_in"]
-    assert len(disable_calls) == 3
+    assert len(disable_calls) == 4
     assert disable_calls[0][1] == ("jackett", set())
 
 
@@ -540,7 +544,7 @@ def test_sync_sources_disabling_one_backend_leaves_others_enabled():
             return_value=["j1"],
         ),
         patch(
-            "miramedia.feeds.service.list_native_torznab_sites",
+            "miramedia.feeds.service.list_feed_sites",
             AsyncMock(return_value=[site]),
         ),
     ):
@@ -617,6 +621,7 @@ def test_sync_sources_all_backends_disabled():
         "disable_sources_not_in",
         "disable_sources_not_in",
         "disable_sources_not_in",
+        "disable_sources_not_in",
     ]
 
 
@@ -631,10 +636,10 @@ def test_sync_sources_never_configured_leaves_empty_store_unchanged():
         _run(svc.sync_sources())
 
     assert repo.sources == {}
-    assert len(repo.calls) == 3
+    assert len(repo.calls) == 4
 
 
-def test_poll_once_does_not_claim_disabled_backend_source():
+def test_poll_does_not_claim_disabled_backend_source():
     repo = RecordingFeedRepository()
     stored = repo.seed_source(backend="jackett", indexer_key="idx-a", enabled=False)
     repo.claimed_source = _source(
@@ -651,149 +656,86 @@ def test_poll_once_does_not_claim_disabled_backend_source():
         ),
         patch.object(svc, "_poll_source", AsyncMock()) as poll_source,
     ):
-        _run(svc.poll_once())
+        _run(svc.poll_due_sources())
 
     assert repo.call_names()[-1] == "claim_source"
-    assert repo.call_names().count("disable_sources_not_in") == 3
+    assert repo.call_names().count("disable_sources_not_in") == 4
     poll_source.assert_not_awaited()
 
 
-def test_poll_once_claims_source_and_polls():
+def test_poll_holds_a_source_that_raises_and_continues_with_the_next():
     repo = RecordingFeedRepository()
-    source = _source()
-    repo.claimed_source = source
-    svc = _service(repo)
+    broken, healthy = _source(), _source(indexer_key="idx-b")
+    claims = [broken, healthy]
 
-    with (
-        patch(
-            "miramedia.feeds.service.MiraMediaConfig",
-            return_value=_feed_config(),
-        ),
-        patch.object(FeedRepository, "lease_owner_id", return_value="lease-owner-1"),
-        patch.object(svc, "sync_sources", AsyncMock()) as sync_sources,
-        patch.object(svc, "_poll_source", AsyncMock()) as poll_source,
-    ):
-        _run(svc.poll_once())
+    async def _claim(lease_owner: str) -> FeedSourceClaim | None:
+        return replace(claims.pop(0), lease_owner=lease_owner) if claims else None
 
-    sync_sources.assert_awaited_once()
-    assert repo.calls[0] == ("claim_source", ("lease-owner-1",), {})
-    poll_source.assert_awaited_once()
-    polled = poll_source.await_args.args[0]
-    assert isinstance(polled, FeedSourceClaim)
-    assert polled.id == source.id
-    assert polled.lease_owner == "lease-owner-1"
-
-
-def test_poll_once_records_hold_when_poll_raises():
-    repo = RecordingFeedRepository()
-    source = _source()
-    repo.claimed_source = source
+    repo.claim_source = _claim  # type: ignore[method-assign]
     svc = _service(repo)
     svc.db.rollback = AsyncMock()
+    wanted = FeedMatch("movie", uuid4())
 
-    async def _boom(_claim: FeedSourceClaim) -> None:
-        msg = "poll failed"
-        raise RuntimeError(msg)
-
-    with (
-        patch(
-            "miramedia.feeds.service.MiraMediaConfig",
-            return_value=_feed_config(),
-        ),
-        patch.object(FeedRepository, "lease_owner_id", return_value="lease-owner-1"),
-        patch.object(svc, "sync_sources", AsyncMock()),
-        patch.object(svc, "_poll_source", _boom),
-    ):
-        with pytest.raises(RuntimeError, match="poll failed"):
-            _run(svc.poll_once())
-
-    assert repo.call_names() == ["claim_source", "record_poll_hold"]
-    assert repo.calls[1][2]["lease_owner"] == "lease-owner-1"
-    assert repo.calls[1][2]["reason"] == "RuntimeError"
-    svc.db.rollback.assert_awaited_once()
-    assert svc.db.commit.await_count == 2
-
-
-def test_poll_once_preserves_poll_error_when_recovery_rollbacks_fail():
-    poll_error = RuntimeError("poll failed")
-    recovery_rollback_error = OSError("recovery rollback failed")
-
-    async def _boom(_claim: FeedSourceClaim) -> None:
-        raise poll_error
-
-    repo = RecordingFeedRepository()
-    source = _source()
-    repo.claimed_source = source
-    svc = _service(repo)
-    svc.db.rollback = AsyncMock(side_effect=recovery_rollback_error)
+    async def _poll(claim: FeedSourceClaim) -> set[FeedMatch]:
+        if claim.id == broken.id:
+            msg = "https://tracker.example/?passkey=secret"
+            raise RuntimeError(msg)
+        return {wanted}
 
     with (
-        patch(
-            "miramedia.feeds.service.MiraMediaConfig",
-            return_value=_feed_config(),
-        ),
-        patch.object(FeedRepository, "lease_owner_id", return_value="lease-owner-1"),
-        patch.object(svc, "sync_sources", AsyncMock()),
-        patch.object(svc, "_poll_source", _boom),
-    ):
-        with pytest.raises(RuntimeError) as raised:
-            _run(svc.poll_once())
-
-    assert raised.value is poll_error
-    assert repo.call_names() == ["claim_source"]
-    svc.db.rollback.assert_awaited_once()
-
-    repo = RecordingFeedRepository()
-    source = _source()
-    repo.claimed_source = source
-    svc = _service(repo)
-    svc.db.rollback = AsyncMock(side_effect=[None, recovery_rollback_error])
-    svc.db.commit = AsyncMock(side_effect=[None, RuntimeError("hold commit failed")])
-
-    with (
-        patch(
-            "miramedia.feeds.service.MiraMediaConfig",
-            return_value=_feed_config(),
-        ),
-        patch.object(FeedRepository, "lease_owner_id", return_value="lease-owner-1"),
-        patch.object(svc, "sync_sources", AsyncMock()),
-        patch.object(svc, "_poll_source", _boom),
-    ):
-        with pytest.raises(RuntimeError) as raised:
-            _run(svc.poll_once())
-
-    assert raised.value is poll_error
-    assert repo.call_names() == ["claim_source", "record_poll_hold"]
-    assert svc.db.rollback.await_count == 2
-
-
-def test_poll_once_commits_lease_before_poll():
-    repo = RecordingFeedRepository()
-    source = _source()
-    repo.claimed_source = source
-    svc = _service(repo)
-    order: list[str] = []
-
-    async def _track_commit() -> None:
-        order.append("commit")
-
-    async def _poll(_claim: FeedSourceClaim) -> None:
-        order.append("poll")
-
-    svc.db.commit = AsyncMock(side_effect=_track_commit)
-
-    with (
-        patch(
-            "miramedia.feeds.service.MiraMediaConfig",
-            return_value=_feed_config(),
-        ),
+        patch("miramedia.feeds.service.MiraMediaConfig", return_value=_feed_config()),
+        patch("miramedia.feeds.service.feed_metric_inc") as metric,
         patch.object(svc, "sync_sources", AsyncMock()),
         patch.object(svc, "_poll_source", _poll),
     ):
-        _run(svc.poll_once())
+        matches = _run(svc.poll_due_sources())
 
-    assert order == ["commit", "poll"]
-    assert svc.db.commit.await_count == 1
+    assert matches == [wanted]
+    holds = [call for call in repo.calls if call[0] == "record_poll_hold"]
+    assert [(call[1], call[2]["reason"]) for call in holds] == [
+        ((broken.id,), "RuntimeError")
+    ]
+    metric.assert_called_once_with("feed_poll_errors")
+    svc.db.rollback.assert_awaited_once()
+
+
+def test_poll_ends_when_the_database_does_not_answer():
+    repo = RecordingFeedRepository()
+    repo.claimed_source = _source()
+    svc = _service(repo)
+    svc.db.rollback = AsyncMock(side_effect=OSError("no database"))
+    poll = AsyncMock(side_effect=RuntimeError("poll failed"))
+
+    with (
+        patch("miramedia.feeds.service.MiraMediaConfig", return_value=_feed_config()),
+        patch.object(svc, "sync_sources", AsyncMock()),
+        patch.object(svc, "_poll_source", poll),
+    ):
+        assert _run(svc.poll_due_sources()) == []
+
+    poll.assert_awaited_once()
+    assert "record_poll_hold" not in repo.call_names()
+
+
+def test_poll_commits_the_lease_before_the_fetch():
+    repo = RecordingFeedRepository()
+    repo.claimed_source = _source()
+    svc = _service(repo)
+    commits_at_poll: list[int] = []
+
+    async def _poll(_claim: FeedSourceClaim) -> set[FeedMatch]:
+        commits_at_poll.append(svc.db.commit.await_count)
+        return set()
+
+    with (
+        patch("miramedia.feeds.service.MiraMediaConfig", return_value=_feed_config()),
+        patch.object(svc, "sync_sources", AsyncMock()),
+        patch.object(svc, "_poll_source", _poll),
+    ):
+        _run(svc.poll_due_sources())
+
+    # The sources, then the claim.
+    assert commits_at_poll == [2]
 
 
 def test_poll_source_releases_session_before_fetch():
@@ -942,7 +884,11 @@ def test_poll_source_empty_filtered_envelopes_keeps_watermarks():
         with patch.object(svc, "_fetch_source", _fetch):
             _run(svc._poll_source(source))
 
-    assert repo.call_names() == ["renew_lease", "record_poll_success"]
+    assert repo.call_names() == [
+        "renew_lease",
+        "bulk_insert_observations",
+        "record_poll_success",
+    ]
     assert repo.calls[-1] == (
         "record_poll_success",
         (source.id,),
@@ -1064,7 +1010,9 @@ def test_poll_source_records_matched_would_grab_without_downloads():
         patch.object(svc, "_fetch_source", _fetch),
         patch("miramedia.feeds.service.evaluate_observe_gates", evaluate_gates),
     ):
-        _run(svc._poll_source(source))
+        matches = _run(svc._poll_source(source))
+
+    assert matches == {FeedMatch("movie", movie_id)}
 
     evaluate_gates.assert_awaited_once()
     bulk_calls = [call for call in repo.calls if call[0] == "bulk_insert_observations"]
@@ -1146,11 +1094,31 @@ def test_poll_source_abandons_when_renew_fails():
     assert "bulk_insert_observations" not in repo.call_names()
 
 
+def test_poll_source_drops_its_items_when_another_worker_has_the_source():
+    repo = RecordingFeedRepository()
+    repo.record_poll_success = AsyncMock(return_value=False)  # type: ignore[method-assign]
+    source = _source()
+
+    svc = _poll_with_envelopes(repo, source, [_envelope()])
+
+    svc.db.rollback.assert_awaited_once()
+    assert "purge_stale_items" not in repo.call_names()
+
+
+def test_poll_source_renews_the_lease_while_it_decides():
+    repo = RecordingFeedRepository()
+    with patch("miramedia.feeds.service._LEASE_RENEW_SECONDS", 0):
+        _poll_with_envelopes(repo, _source(), [_envelope(), _envelope(guid="guid-2")])
+
+    # One time after the fetch, then before each item.
+    assert repo.call_names().count("renew_lease") == 3
+
+
 def _poll_with_envelopes(
     repo: RecordingFeedRepository,
     source: FeedSourceClaim,
     envelopes: list[FeedEnvelope],
-) -> None:
+) -> FeedObserveService:
     svc = _service(repo)
     movie_svc, _, _ = build_movie_service()
     show_svc, _, _ = build_show_service()
@@ -1172,6 +1140,7 @@ def _poll_with_envelopes(
         patch.object(svc, "_fetch_source", _fetch),
     ):
         _run(svc._poll_source(source))
+    return svc
 
 
 def test_poll_source_skips_duplicate_guid_from_db():
@@ -1638,7 +1607,9 @@ class SchedulingFeedRepository:
         lease_owner: str,
         watermark_pub_date: datetime | None,
         watermark_guid: str | None,
+        next_poll_in: timedelta,
     ) -> bool:
+        assert timedelta(0) < next_poll_in < timedelta(minutes=15)
         self._record(
             "record_poll_success",
             source_id,
@@ -1712,6 +1683,7 @@ def test_scheduling_repository_failed_source_yields_to_healthy_peer():
             lease_owner="worker",
             watermark_pub_date=None,
             watermark_guid=None,
+            next_poll_in=timedelta(minutes=7),
         )
     )
     assert failed.consecutive_failures == 0

@@ -60,6 +60,7 @@ class SubsPleaseSite(BaseSite):
     # The API also lists the group's anime films (``episode: "Movie"``).
     supports_movies = True
     cloudflare_protected = False
+    has_latest = True
     default_enabled = True
     test_path = f"{_API_PATH}?f=latest&tz=UTC"
 
@@ -90,6 +91,20 @@ class SubsPleaseSite(BaseSite):
             log.exception("SubsPlease search failed")
             return []
 
+        results = self._map_payload(payload, movies_only=movies_only)
+        log.info("SubsPlease returned %s results for: %s", len(results), term)
+        return results
+
+    def latest(self) -> list[IndexerQueryResult]:
+        return self._map_payload(
+            self._fetch_over_mirrors(
+                _API_PATH, params={"f": "latest", "tz": "UTC"}, as_json=True
+            )
+        )
+
+    def _map_payload(
+        self, payload: object, *, movies_only: bool = False
+    ) -> list[IndexerQueryResult]:
         # No results come back as ``[]`` instead of an object.
         if not isinstance(payload, dict):
             return []
@@ -103,7 +118,6 @@ class SubsPleaseSite(BaseSite):
             if movies_only and not is_movie:
                 continue
             results.extend(self._map_entry(entry))
-        log.info("SubsPlease returned %s results for: %s", len(results), term)
         return results
 
     def _map_entry(self, entry: dict[str, object]) -> list[IndexerQueryResult]:

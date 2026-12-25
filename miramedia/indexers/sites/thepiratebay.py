@@ -12,6 +12,7 @@ from miramedia.shows.schemas import Show
 
 log = logging.getLogger(__name__)
 
+_RECENT_PATH = "/precompiled/data_top100_recent.json"
 # A query that ends in a season with no episode number (``... S26``).
 _BARE_SEASON_RE = re.compile(r"\bS\d{1,3}$", re.IGNORECASE)
 
@@ -21,6 +22,7 @@ class ThePirateBaySite(BaseSite):
     url = "https://apibay.org"
     supports_tv = True
     supports_movies = True
+    has_latest = True
     # apibay.org/ 403s behind Cloudflare; the JSON API endpoint serves fine.
     test_path = "/q.php?q=test"
 
@@ -62,6 +64,19 @@ class ThePirateBaySite(BaseSite):
             log.exception("TPB search failed")
             return []
 
+        results = self._map_rows(data)
+        log.info("TPB returned %s results for: %s", len(results), query)
+        return results
+
+    def latest(self) -> list[IndexerQueryResult]:
+        # The newest 100 uploads, the list behind "Recent torrents" on the site.
+        data = self._fetch_over_mirrors(_RECENT_PATH, as_json=True)
+        rows = data if isinstance(data, list) else []
+        return self._map_rows(
+            [row for row in rows if str(row.get("category")).startswith("2")]
+        )
+
+    def _map_rows(self, data: object) -> list[IndexerQueryResult]:
         if not isinstance(data, list):
             return []
 
@@ -104,5 +119,4 @@ class ThePirateBaySite(BaseSite):
                 )
             )
 
-        log.info("TPB returned %s results for: %s", len(results), query)
         return results

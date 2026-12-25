@@ -6,8 +6,9 @@ import asyncio
 import copy
 import logging
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -262,33 +263,7 @@ def test_route_is_session_scoped() -> None:
     assert explain_acquisition.token_scope == TOKEN_SCOPE_SESSION
 
 
-def test_custom_query_with_observer_does_not_search() -> None:
-    movie = make_movie(name="Some Movie", year=2024)
-    service, _movies, indexers = _service(movie, [])
-    observer = ScoringDecisionObserver()
-
-    with pytest.raises(ValueError, match="custom movie query"):
-        asyncio.run(
-            service.get_all_available_torrents_for_movie(
-                movie,
-                "custom",
-                observer=observer,
-            )
-        )
-    with pytest.raises(ValueError, match="custom movie query"):
-        asyncio.run(
-            service.get_all_available_torrents_for_movie(
-                movie,
-                "",
-                observer=observer,
-            )
-        )
-
-    assert indexers.search_calls == 0
-    assert indexers.movie_calls == 0
-
-
-def test_observer_is_forwarded_only_on_the_plain_movie_path(
+def test_observer_is_forwarded_on_both_movie_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     movie = make_movie(name="Some Movie", year=2024)
@@ -311,6 +286,7 @@ def test_observer_is_forwarded_only_on_the_plain_movie_path(
         service.get_all_available_torrents_for_movie(
             movie,
             "custom",
+            observer=observer,
         )
     )
     plain = asyncio.run(
@@ -323,7 +299,7 @@ def test_observer_is_forwarded_only_on_the_plain_movie_path(
     assert plain == []
     assert indexers.search_calls == 1
     assert indexers.movie_calls == 1
-    assert "observer" not in captured[0]
+    assert captured[0]["observer"] is observer
     assert captured[0]["query_override"] == "custom"
     assert captured[1]["observer"] is observer
     assert captured[1].get("query_override") is None
@@ -990,6 +966,13 @@ class _ShowIndexers:
         return []
 
 
+def _returns(value: object) -> Callable[..., Coroutine[Any, Any, object]]:
+    async def _call(*_args: object, **_kwargs: object) -> object:
+        return value
+
+    return _call
+
+
 def _show_service() -> tuple[Any, _ShowIndexers]:
     from miramedia.shows.service import ShowService
 
@@ -1034,25 +1017,86 @@ def test_show_observer_is_forwarded_on_plain_season_and_episode_paths(
     assert [call["observer"] for call in captured] == [observer, observer]
 
 
-def test_show_observer_rejects_custom_query_and_specials() -> None:
+def test_show_observer_is_forwarded_for_a_custom_query_and_a_special(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     service, indexers = _show_service()
+    captured: list[dict[str, object]] = []
+
+    def _evaluate(**kwargs: object) -> list[IndexerQueryResult]:
+        captured.append(kwargs)
+        return []
+
+    _install_release(monkeypatch)
+    monkeypatch.setattr(
+        "miramedia.shows.service.evaluate_indexer_query_results", _evaluate
+    )
+    show = SimpleNamespace(name="Some Show", seasons=[])
+    monkeypatch.setattr(service.show_repository, "get_show_by_id", _returns(show))
     observer = ScoringDecisionObserver()
     show_id = uuid.uuid4()
-    calls = [
-        service.get_all_available_torrents_for_a_season(
+
+    async def _run_all() -> None:
+        await service.get_all_available_torrents_for_a_season(
             1, show_id, "custom", observer=observer
-        ),
-        service.get_all_available_torrents_for_an_episode(
+        )
+        await service.get_all_available_torrents_for_an_episode(
             1, 2, show_id, "custom", observer=observer
-        ),
-        service.get_all_available_torrents_for_an_episode(
+        )
+        await service.get_all_available_torrents_for_an_episode(
             0, 2, show_id, observer=observer
-        ),
+        )
+
+    asyncio.run(_run_all())
+    assert indexers.calls == ["search", "search", "search"]
+    assert [call["observer"] for call in captured] == [observer] * 3
+    assert [call.get("query_override") for call in captured] == [
+        "custom",
+        "custom",
+        None,
     ]
-    for call in calls:
-        with pytest.raises(ValueError, match="observer"):
-            asyncio.run(call)
-    assert indexers.calls == []
+
+
+def test_one_stored_release_is_explained_without_a_search(
+    override_dependency: Callable[[Callable, object], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from miramedia.indexers.dependencies import get_indexer_service
+
+    movie = make_movie(name="Some Movie", year=2024)
+    _install_config(monkeypatch)
+    service, _movies, indexers = _service(movie, [])
+    release = _result("Some Movie 2024 1080p BluRay x264-GRP")
+    release.score = 5000
+
+    class _Stored:
+        async def get_result(self, result_id: object) -> IndexerQueryResult:
+            if result_id != release.id:
+                message = "This search result is not stored any more. Search again."
+                raise NotFoundError(message)
+            return release
+
+    override_dependency(get_indexer_service, _Stored)
+    with _http(override_dependency, service) as client:
+        found = client.post(
+            PATH, json=_body(movie.id, indexer_result_id=str(release.id))
+        )
+        gone = client.post(
+            PATH, json=_body(movie.id, indexer_result_id=str(uuid.uuid4()))
+        )
+
+    assert found.status_code == 200
+    body = found.json()
+    assert body["retrieval_cache_written"] is False
+    (candidate,) = body["candidates"]
+    assert candidate["outcome"] == "accepted"
+    # The score of the first search is not added a second time.
+    assert candidate["final_score"] < 5000
+    assert release.score == 5000
+    assert gone.status_code == 404
+    assert "Search again" in gone.json()["detail"]
+    assert indexers.movie_calls == 0
+    assert indexers.search_calls == 0
 
 
 class _FakeShows:
@@ -1102,8 +1146,8 @@ def test_show_route_runs_the_season_or_episode_search(
     assert season.json()["context"] == "show"
     assert episode.status_code == 200
     assert [(kind, args) for kind, args, _ in shows.calls] == [
-        ("season", (2, show_id)),
-        ("episode", (2, 3, show_id)),
+        ("season", (2, show_id, None)),
+        ("episode", (2, 3, show_id, None)),
     ]
     assert all(isinstance(obs, ScoringDecisionObserver) for _, _, obs in shows.calls)
     assert missing.status_code == 404

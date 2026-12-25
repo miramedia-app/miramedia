@@ -1,115 +1,137 @@
 ---
 title: Release feeds
-description: "Observe-only Torznab/Newznab release feeds: sources, max-age, decisions, and how to turn them off."
+description: "Read the newest releases of your indexers, see which ones fit your library, and optionally start a search at once."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Release feeds are an **opt-in, observe-only** pilot. When enabled, MiraMedia
-polls configured recent-search feeds, scores each item against the library,
-and **records a decision**. It never starts a download from a feed item.
+Release feeds are an **opt-in** feature. MiraMedia reads the newest releases of
+your indexers every few minutes, compares each release with the library, and
+records a **decision**. By default it only records. With a second switch, a
+match starts the automatic search of the title at once, so you do not wait for
+the next scheduled search.
 
-There is **no feeds page** and no Settings tab. Configure `config.toml` (or
-`MIRAMEDIA_MISC__RELEASE_FEEDS_*`) and restart after file edits.
+## Turn on
 
-<Callout type="warn">
+Open **Settings → Indexers → Release Feeds**. A change applies to the next run.
 
-Feeds do **not** auto-grab. `would_grab` means “this item would have been
-chosen if observe-only were not in force.” Downloads stay forbidden.
+| Control | Key | Default | Purpose |
+| ------- | --- | ------- | ------- |
+| Read release feeds | `misc.release_feeds_enabled` | `false` | Master switch |
+| Search at once for a match | `misc.release_feeds_start_downloads` | `false` | Start the automatic search of a matched title |
+| Read interval (minutes) | `misc.release_feeds_poll_interval_minutes` | `15` | How often each feed is read (minimum 1) |
+| Maximum age (days) | `misc.release_feeds_maxage_days` | `2` | Older releases are ignored (minimum 1) |
 
-</Callout>
+The same keys in the configuration file:
 
-## Defaults
+```toml title="config.toml"
+[misc]
+release_feeds_enabled = true
+release_feeds_start_downloads = false
+release_feeds_poll_interval_minutes = 15
+release_feeds_maxage_days = 2
+```
 
-| Key                                      | Default | Purpose |
-| ---------------------------------------- | ------- | ------- |
-| `misc.release_feeds_enabled`             | `false` | Master switch |
-| `misc.release_feeds_poll_interval_minutes` | `15`  | Poll cadence (minimum 1) |
-| `misc.release_feeds_maxage_days`         | `2`     | Absolute age window for **dated** items |
+## Sources
 
-## Prerequisites
+At least one source must be enabled and reachable:
 
-At least one feed source must be enabled and reachable:
-
-| Backend | What is polled |
-| ------- | -------------- |
+| Backend | What is read |
+| ------- | ------------ |
 | Jackett | Each name in `indexers.jackett.indexers` except `all` |
-| Prowlarr | Indexers listed by that Prowlarr instance |
-| Native Torznab | Enabled indexer **sites** whose type is `torznab` (custom Torznab endpoints, not HTML scrapers such as YTS / EZTV) |
+| Prowlarr | The indexers that the Prowlarr instance lists |
+| Torznab sites | Enabled indexer sites of the type `torznab` |
+| Native sites | The enabled sites EZTV, showRSS, SubsPlease, The Pirate Bay, and YTS |
 
-See [Indexers](/docs/configuration/indexers). Native scrapers are **not** feed sources.
+The other native sites have no list of new releases that MiraMedia can read, so
+they are not sources. See [Indexers](/docs/configuration/indexers).
+
+Each source is read **one time per interval**. A source that fails waits longer
+before the next try.
 
 A feed can redirect only to the same host. The one permitted change of scheme or
 port is from HTTP to HTTPS on the standard ports. A redirect to another origin
-fails the poll, because the request can contain your API key. If your Jackett,
+fails the read, because the request can contain your API key. If your Jackett,
 Prowlarr, or Torznab address redirects to another host or port, configure the
-final address. A feed response larger than 32 MiB also fails the poll.
+final address. A feed response larger than 32 MiB also fails the read.
 
-## Max-age and watermarks
+## See the results
 
-When `release_feeds_maxage_days` is greater than `0`:
+Open **System → Status → Release Feeds**. The tab is for superusers. It shows:
 
-- Dated items older than `now − maxage_days` are **rejected**, even if they
-  carry a provider GUID.
-- Items **without** a pub date are kept (undated).
-- A late GUID that is still inside the absolute window is still considered
-  (out-of-order items in-window still apply).
+- The number of releases of the last 14 days, the titles that had a match, and
+  the titles that were downloaded after a match. The last number tells you
+  whether the feeds find the same releases as the scheduled search, and how much
+  earlier.
+- Each source with its last successful read, and the error of a source that fails.
+- Each release with its title in the library, the decision, and the score. Search
+  by name, or filter by decision.
 
-`maxage_days <= 0` disables this age filter entirely (watermark ordering is
-unchanged).
+![Release Feeds tab with two sources, one of them failing, and four releases with their decisions](../../screenshots/release-feeds.png)
 
-After each successful poll, MiraMedia deletes the stored observations of that
-source that are older than 14 days. If more than 5,000 remain, it keeps only the
-newest 5,000.
+Select a score to see why MiraMedia accepted or rejected the release. This
+report scores the stored release again with the current rules. It does not search
+or download.
 
-The poller **commits a source lease before** it performs the external HTTP
-poll, so overlapping workers do not double-fetch the same source.
+| Decision | Meaning |
+| -------- | ------- |
+| Match | The release is wanted and passes all rules |
+| Have it | The library has the file |
+| Downloading | A download of the title is active |
+| Rejected | The scoring rules or the limits reject the release |
+| Not wanted | The title is skipped or not released, or its continuous download is off |
+| Skipped | The season or episode is skipped |
+| Blocked | The release is on the deny-list |
+| Not in library | No title of the library fits the release |
+| Error | The comparison failed. See **System → Logs** |
 
-## Decisions
+## Search at once
 
-Each new item is persisted with a decision such as `would_grab`,
-`unmatched`, `not_wanted`, `already_have`, `active_download`, `deny_listed`,
-`drop_score`, `skipped_destination`, or `error`. Duplicate GUIDs/URLs are
-skipped.
+When **Search at once for a match** is on, a match starts the same automatic
+search that the schedule starts later. The search applies each rule of an
+automatic download, and it selects the best release that it finds. This is not
+always the release in the feed.
 
-Feed URLs can contain a passkey, so MiraMedia stores only the scheme, the host,
-and a fingerprint of each HTTP download URL. A GUID that looks like a URL is
-stored and logged as a fingerprint. After an upgrade from a version that stored
-the original values, an item that is still in the feed can be recorded one more
-time.
+<Callout type="info">
 
-## Observability
+MiraMedia does not download from the address in the feed. It searches the
+indexers again, so all safety checks of an automatic download apply.
 
-There is no operator UI for feed rows. Use:
+</Callout>
+
+A match also ends the waiting time of a title that had only blocked releases,
+because the feed shows a new one. If MiraMedia stops during this work, the
+scheduled search finds the title later.
+
+Release feeds look for **missing** files. They do not start
+[quality upgrades](/docs/configuration/quality-upgrades).
+
+## Age and storage
+
+Releases older than the maximum age are ignored. A release without a date is
+kept.
+
+After each successful read, MiraMedia deletes the records of that source that
+are older than 14 days. If more than 5,000 remain, it keeps only the newest
+5,000. A release that is already recorded is not recorded again.
+
+Feed addresses can contain a passkey, so MiraMedia stores only the scheme, the
+host, and a fingerprint of each HTTP download address. An identifier that looks
+like an address is stored and logged as a fingerprint. Free-leech and other
+indexer flags are not stored, so a later report cannot show the effect of flag
+rules.
+
+## Logs and metrics
 
 - **System → Logs** — `feed_decision`, `feed_poll_ok`, `feed_poll_hold`,
-  `feed_poll_abandoned`.
+  `feed_poll_abandoned`, `feed_search_started`.
 - Prometheus (`GET /api/v1/metrics`) — `feed_items_seen`,
   `feed_items_unmatched`, `feed_would_grab`, `feed_poll_errors`. Superuser
   by default; see [Logging](/docs/configuration/logging) and
   [Performance Tuning](/docs/advanced-features/performance#observability).
-- **System → Status → Scheduled Tasks** — the
-  `observe_release_feeds_task` cron. That tab does **not** show per-item
-  decisions.
 
-![Expanded feed decision with the indexer, score, and would_grab result](../../screenshots/release-feeds.png)
+## Turn off
 
-<Callout type="info">
-
-Persisted observations live in the database (`feed_item` / `feed_source`).
-Browsing them from the dashboard is not shipped.
-
-</Callout>
-
-## Disable / rollback
-
-Set `release_feeds_enabled = false` and restart. Polling stops. Existing
-observation rows remain, because the cleanup runs only after a poll. No torrents
-were started by this pilot, so there is nothing to cancel on disable.
-
-```toml title="config.toml"
-[misc]
-release_feeds_enabled = false
-release_feeds_poll_interval_minutes = 15
-release_feeds_maxage_days = 2
-```
+Turn off **Read release feeds**. MiraMedia reads no more feeds. The records stay
+in the database, because the cleanup runs only after a read. Downloads that a
+search started continue as normal downloads.

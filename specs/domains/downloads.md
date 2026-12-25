@@ -30,7 +30,7 @@ This domain does not own these parts:
 | Shows, movies, seasons, episodes, the file rows `episode_file` and `movie_file`, skip flags, and the code of automatic download in `miramedia/media_service.py` and `miramedia/movies/quality_upgrades.py` | [Library](library.md) |
 | Indexer search, scoring, and the evaluator behind Diagnose | [Indexers](indexers.md) |
 | File import, retry rules per file, and the Imports page | [Imports](imports.md) |
-| Release feeds, which never download | [Feeds](feeds.md) |
+| Release feeds, which can start an automatic search | [Feeds](feeds.md) |
 | The approval and fulfilment of requests | [Requests](requests.md) |
 | Notification providers and the event stream | [Notifications and events](notifications-and-events.md) |
 | The Status page that shows blocked releases and integrity results | [System](system.md) |
@@ -266,16 +266,17 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 
 ### Diagnose a search
 
-`POST /api/v1/torrents/acquisition-explanations` runs one plain search and reports why the evaluator kept or rejected each release. The evaluator and the report are part of [Indexers](indexers.md).
+`POST /api/v1/torrents/acquisition-explanations` runs one search and reports why the evaluator kept or rejected each release. With `indexer_result_id`, it evaluates one stored search result again and sends no search. The evaluator and the report are part of [Indexers](indexers.md).
 
 | ID | Requirement |
 |---|---|
 | REQ-DL-055 | The route must accept only a session: the session cookie or a session JWT as a bearer token. It must reject an API token with 403. |
-| REQ-DL-056 | The request must name a movie, or a show with `season_number` 1 or higher and an optional `episode_number` of 1 or higher. A movie request must not have a season or an episode. |
+| REQ-DL-056 | The request must name a movie, or a show with `season_number` 0 or higher and an optional `episode_number` of 1 or higher. A movie request must not have a season or an episode. `query` can replace the automatic search text. |
 | REQ-DL-057 | A user must have at most one running explanation in one process. A second request must get 429 with `explanation_in_progress`. |
 | REQ-DL-058 | The route must stop after 180 seconds and return 504 with `explanation_timeout`. |
 | REQ-DL-059 | The route must return 500 with `explanation_failed` for other failures, and log only the exception class. An unknown title gets 404, and a client disconnect ends the request with 499. |
 | REQ-DL-060 | The route must never start a download. |
+| REQ-DL-192 | With `indexer_result_id`, the route must not send a request to an indexer. An unknown result must give 404. |
 
 ### Download and link
 
@@ -545,7 +546,7 @@ All routes need a signed-in user. The column "Access" gives the stricter rule.
 | DELETE | `/api/v1/torrents/{torrent_id}` | superuser | Delete a download. Query: `block_hash`, default false. |
 | GET | `/api/v1/torrents/search` | superuser | Search and return all results. Query: `media_type`, `media_id`, `season_number`, `episode_number`, `query_override`, `quality`, `codec`. |
 | GET | `/api/v1/torrents/search/stream` | superuser | The same search as server-sent events. |
-| POST | `/api/v1/torrents/acquisition-explanations` | superuser, browser session only | Explain one search. Body: `context`, `media_id`, `season_number`, `episode_number`, `max_candidates` (1 to 50), `max_events` (1 to 200). |
+| POST | `/api/v1/torrents/acquisition-explanations` | superuser, browser session only | Explain one search. Body: `context`, `media_id`, `season_number`, `episode_number`, `query`, `indexer_result_id`, `max_candidates` (1 to 50), `max_events` (1 to 200). |
 | POST | `/api/v1/torrents/download` | superuser, or API token with `downloads:write` | Download a search result. Body: `indexer_result_id`, `media_type`, `media_id`, `variant`, `quality_override`, `library`. |
 | POST | `/api/v1/torrents/manual/parse` | superuser | Read a magnet link or a `.torrent` file. Form: `magnet_link`, `torrent_file`. |
 | POST | `/api/v1/torrents/manual/download` | superuser | Download a parsed release. Body: `download_token`, `media_type`, `media_id`, `variant`, `quality_override`, `library`. |
@@ -668,7 +669,7 @@ The route `/dashboard/torrents` is in `web/src/app/(dashboard)/dashboard/torrent
 - The user can filter by quality and codec, and can enter a custom query. A custom query is not available for a selection of several items.
 - Results arrive while the search runs. The dialog removes results with the same title and size. It sorts by score, then Usenet first, then seeders or age, then size.
 - A 409 answer shows the advice to use a variant.
-- "Diagnose" opens the report in `web/src/components/acquisition/acquisition-explanation.tsx`. It asks for 50 candidates and 200 events. It is not available for Season 0 and for a selection of several items.
+- "Diagnose" opens the report in `web/src/components/acquisition/acquisition-explanation.tsx`. It asks for 50 candidates and 200 events. It uses the custom search text. It is not available for a selection of several items. The score of each result opens the report for that release.
 
 ### Related screens
 
@@ -756,7 +757,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-05 | Upload of an `.nzb` file of up to 5 MiB in the manual add. The file goes to SABnzbd. | Planned | Design 319 and plan 361 (local plans) |
 | FUT-DL-07 | An override for the executable title check. A superuser confirms it for one download. The request has a field `allow_flagged_title`. Without it, the API returns 422 with the code `executable_title_flagged`. The log records each override. The content checks still apply. Automatic download never uses it. | Candidate | Design 536 (local plan) |
 | FUT-DL-08 | Detection of a native move that always fails. The client reads the failure alert of libtorrent, or counts 5 failed attempts. The torrent gets the status `error`, and the user gets one notification and a way to try again. | Candidate | Design 541 (local plan) |
-| FUT-DL-09 | Replay of one chosen release in Diagnose. The same evaluator explains it. The replay never downloads. | Candidate | Design 577 (local plan) |
 | FUT-DL-10 | Search, sort, and a status filter in the list API, with a matching total. The browser then does not load all rows. | Candidate | Plan 282 (local plan) |
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
 | FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |

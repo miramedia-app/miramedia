@@ -3866,7 +3866,7 @@
           "torrents"
         ],
         "summary": "Explain Acquisition",
-        "description": "Explain one plain movie, season or episode search. It does not download.",
+        "description": "Explain a search, or one release that a search found. It does not download.",
         "operationId": "explain_acquisition_api_v1_torrents_acquisition_explanations_post",
         "requestBody": {
           "content": {
@@ -3896,7 +3896,7 @@
             "description": "Not a session superuser"
           },
           "404": {
-            "description": "Movie not found. / Show not found."
+            "description": "Movie not found. / Show not found. / Release not found."
           },
           "429": {
             "description": "explanation_in_progress"
@@ -13398,6 +13398,215 @@
           }
         }
       }
+    },
+    "/api/v1/feeds": {
+      "get": {
+        "tags": [
+          "feeds"
+        ],
+        "summary": "Get Feed Overview",
+        "description": "The sources with their health, and the results of the last 14 days.",
+        "operationId": "get_feed_overview_api_v1_feeds_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedOverview"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/feeds/items": {
+      "get": {
+        "tags": [
+          "feeds"
+        ],
+        "summary": "List Feed Items",
+        "operationId": "list_feed_items_api_v1_feeds_items_get",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "exclusiveMinimum": 0,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "decision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FeedDecision"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedFeedItems"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feeds/items/{item_id}/explanation": {
+      "get": {
+        "tags": [
+          "feeds"
+        ],
+        "summary": "Explain Feed Item",
+        "description": "Score the stored facts of one release again, with the rules of today.\n\nThe report has the form of Diagnose. It sends no request to an indexer. The\nfeed does not store the indexer flags, so a flag rule never matches here.",
+        "operationId": "explain_feed_item_api_v1_feeds_items__item_id__explanation_get",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionExplanationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such item, or no matched title."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13796,7 +14005,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1.0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -13815,6 +14024,31 @@
               }
             ],
             "title": "Episode Number"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "indexer_result_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indexer Result Id"
           },
           "max_candidates": {
             "type": "integer",
@@ -13838,7 +14072,7 @@
           "media_id"
         ],
         "title": "AcquisitionExplanationRequest",
-        "description": "Movie, show-season or show-episode explanation request.\n\nA show request names a season (1 or higher), and optionally one episode.\nSpecials (season 0) use a title search that the evaluator does not trace."
+        "description": "What to explain: a search, or one release that a search already found.\n\nA show request names a season, and optionally one episode. ``query`` replaces\nthe automatic query. ``indexer_result_id`` sends no search: it evaluates the\nstored release again with the rules of today."
       },
       "AcquisitionExplanationResponse": {
         "properties": {
@@ -17181,6 +17415,314 @@
         ],
         "title": "FeatureFlags"
       },
+      "FeedAccuracy": {
+        "properties": {
+          "matched_titles": {
+            "type": "integer",
+            "title": "Matched Titles"
+          },
+          "downloaded_titles": {
+            "type": "integer",
+            "title": "Downloaded Titles"
+          },
+          "average_lead_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Lead Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "matched_titles",
+          "downloaded_titles",
+          "average_lead_minutes"
+        ],
+        "title": "FeedAccuracy",
+        "description": "What happened after each match. It shows if feeds find releases early."
+      },
+      "FeedDecision": {
+        "type": "string",
+        "enum": [
+          "seen",
+          "unmatched",
+          "drop_score",
+          "not_wanted",
+          "already_have",
+          "active_download",
+          "deny_listed",
+          "would_grab",
+          "skipped_destination",
+          "error"
+        ],
+        "title": "FeedDecision"
+      },
+      "FeedItemRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "indexer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indexer"
+          },
+          "usenet": {
+            "type": "boolean",
+            "title": "Usenet"
+          },
+          "seeders": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seeders"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "show",
+                  "movie"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "media_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Id"
+          },
+          "media_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Name"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/FeedDecision"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source_id",
+          "title",
+          "size",
+          "indexer",
+          "usenet",
+          "seeders",
+          "age",
+          "media_type",
+          "media_id",
+          "media_name",
+          "decision",
+          "score",
+          "first_seen_at"
+        ],
+        "title": "FeedItemRead"
+      },
+      "FeedOverview": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "start_downloads": {
+            "type": "boolean",
+            "title": "Start Downloads"
+          },
+          "poll_interval_minutes": {
+            "type": "integer",
+            "title": "Poll Interval Minutes"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/FeedSourceRead"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "decisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Decisions"
+          },
+          "accuracy": {
+            "$ref": "#/components/schemas/FeedAccuracy"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "start_downloads",
+          "poll_interval_minutes",
+          "sources",
+          "decisions",
+          "accuracy"
+        ],
+        "title": "FeedOverview"
+      },
+      "FeedSourceRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
+          "indexer_key": {
+            "type": "string",
+            "title": "Indexer Key"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "consecutive_failures": {
+            "type": "integer",
+            "title": "Consecutive Failures"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "next_poll_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Poll At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "backend",
+          "indexer_key",
+          "name",
+          "enabled",
+          "consecutive_failures",
+          "last_error",
+          "last_success_at",
+          "next_poll_at"
+        ],
+        "title": "FeedSourceRead"
+      },
       "FileStatus": {
         "type": "string",
         "enum": [
@@ -20449,6 +20991,17 @@
             ],
             "title": "Release Feeds Maxage Days"
           },
+          "release_feeds_start_downloads": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Feeds Start Downloads"
+          },
           "integrity_check_enabled": {
             "anyOf": [
               {
@@ -21773,7 +22326,6 @@
               "season_episode_filter",
               "special_title_overlap",
               "option_filter",
-              "custom_query",
               "streaming_search",
               "synthetic_preview"
             ],
@@ -21785,7 +22337,6 @@
               "before_evaluator",
               "side_effect",
               "not_on_this_path",
-              "rejected",
               "separate_tool"
             ],
             "title": "Relation"
@@ -21880,6 +22431,37 @@
         "type": "object",
         "title": "OwnUserUpdate",
         "description": "``PATCH /users/me``: a new email or password needs the current password."
+      },
+      "PaginatedFeedItems": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedItemRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "title": "PaginatedFeedItems"
       },
       "PaginatedImports": {
         "properties": {

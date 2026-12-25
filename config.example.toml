@@ -50,11 +50,12 @@ auto_download_interval_hours = 1   # how often the continuous-download sweep run
 # Background import sweep interval (minutes). Catches stragglers; manual import is unchanged.
 import_sweep_interval_minutes = 5
 
-# Observe-only release feeds (Torznab/Newznab recent search). Default off —
-# records would_grab / unmatched decisions; never starts a download.
-# Dated items older than now minus maxage_days are dropped even with a GUID.
+# Release feeds: read the newest releases of the indexers and record which ones
+# fit the library. Off by default. Dated releases older than maxage_days are ignored.
 # Docs: /docs/configuration/release-feeds
 release_feeds_enabled = false
+# Start the automatic search of a title at once when a feed shows a match.
+release_feeds_start_downloads = false
 release_feeds_poll_interval_minutes = 15
 release_feeds_maxage_days = 2
 # Drop cached indexer search rows after this many days (nightly purge).

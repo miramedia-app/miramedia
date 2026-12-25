@@ -84,7 +84,7 @@ Default state values:
 | Automatic download | Missing items download on a schedule | Search each hour by default | Uses the configured indexers | On | [downloads](domains/downloads.md) |
 | Release screening | Checks for fake and harmful releases | File-list and name checks, blocks by info-hash | None | On | [downloads](domains/downloads.md) |
 | Quality upgrades | A better resolution for a movie that has a file | `miramedia/movies/quality_upgrades.py` | None | Off, pilot, movies only | [downloads](domains/downloads.md) |
-| Release feeds | A record of what a feed would match | `miramedia/feeds/` | Prowlarr, Jackett, or Torznab feeds | Off, pilot, observe only | [feeds](domains/feeds.md) |
+| Release feeds | A record of new releases that fit the library, and an optional early search | `miramedia/feeds/` | Prowlarr, Jackett, Torznab, or one of five native sites | Off | [feeds](domains/feeds.md) |
 | Import | Finished files appear in the library with correct names | Hard link or copy, archive extraction | None | On, sweep each 5 minutes | [imports](domains/imports.md) |
 | Library scan | Existing files join the library | Disk scan with match confidence | None | On demand. Automatic scan is off. | [imports](domains/imports.md) |
 | Browser playback | Play in the browser with progress | Direct stream, HLS cache, download | None | On | [streaming and playback](domains/streaming-and-playback.md) |
@@ -282,7 +282,7 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 
 | ID | Requirement | Evidence |
 |---|---|---|
-| REQ-PROD-050 | Release feeds must record decisions only. They must not start a download. | `miramedia/feeds/service.py` |
+| REQ-PROD-050 | Release feeds must be off by default. A feed must not download a release itself. With `[misc] release_feeds_start_downloads`, a match can start the normal automatic search. | `miramedia/feeds/service.py`, `miramedia/scheduler_tasks/feeds.py` |
 | REQ-PROD-051 | Viewing sync must only report proposals until the operator turns on a write option. It must never write to the media server. | `miramedia/viewing_sync/service.py` |
 | REQ-PROD-052 | Diagnose must not start a download. | `miramedia/indexers/explanation.py` |
 | REQ-PROD-053 | When `[misc] csp_enabled` and `[misc] csp_enforce` are true, the application must send the content security policy as an enforced policy. | `miramedia/config.py`, `miramedia/core/security_headers.py` |
@@ -340,7 +340,6 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 | Limit | Detail | Evidence |
 |---|---|---|
 | No self-update | MiraMedia reports a new release. The operator updates the containers on the host. | `web/content/docs/configuration/updates.mdx` |
-| No download from feeds | Feeds record decisions. The native scrapers are not feed sources. | `web/content/docs/configuration/release-feeds.mdx`, `miramedia/feeds/service.py` |
 | No write to Jellyfin | Viewing sync reads Jellyfin only, and it creates no users. By default, it also changes nothing in MiraMedia. | `miramedia/viewing_sync/service.py` |
 | Quality upgrades for movies only | Shows have no upgrade path. | `web/content/docs/configuration/quality-upgrades.mdx` |
 | No recycle bin for prune | A deleted file cannot be restored from MiraMedia. | `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx` |
@@ -350,7 +349,7 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 | Archive formats | ZIP, TAR, TAR.GZ, TAR.BZ2, GZIP, and BZIP2 work. RAR, 7z, FreeArc, TAR.XZ, and ZIP64 do not. | `miramedia/imports/archive_extraction.py` |
 | Hard links need one file system | Different mounts cause a copy, which needs more disk space. | `web/content/docs/installation/docker.mdx` |
 | Status is not a repair tool | It does not repair, back up, or restore data. | `web/content/docs/user-guide/admin-tasks.mdx` |
-| Diagnose scope | It does not explain specials, and it covers one season or one episode at a time. | `miramedia/indexers/explanation.py` |
+| Diagnose scope | It covers one season or one episode at a time. | `miramedia/indexers/explanation.py` |
 | Bazarr shim is read-only | It has no SignalR support and accepts no library change. | `miramedia/subtitles/arr_shim/auth.py`, [subtitles](domains/subtitles.md) |
 | One OIDC provider | There is no page to link an existing account. | `web/content/docs/configuration/authentication.mdx` |
 | Preloaded sites stay | A user can disable a preloaded indexer site but cannot delete it. | `web/content/docs/configuration/indexers.mdx` |
@@ -492,7 +491,6 @@ All specs use these names. The names follow the UI and the docs.
 - When watchlists are off, the phone tab bar shows **Torrents** to every user, although it is a superuser page (`web/src/components/nav/mobile-tab-active.ts`).
 - The browser does not send a settings revision. A save from an old browser tab can overwrite the newer change of another administrator without notice (`miramedia/settings/router.py`).
 - An import can replace a library file that has the same target name and a different size. `import_file` in `miramedia/imports/files.py` overwrites by default, and the import gives no preview.
-- The release feed pilot has no settings page. The operator must edit the config file and restart.
 - With a `[misc.naming] movie_file_format` that gives both files the same name, a quality upgrade replaces the old file. This needs an equal extension and a different size. The settings do not check the template (`miramedia/naming.py`).
 - When the connection query fails, the Database tab shows `0` connections. A table size that the database does not return also becomes 0 (`miramedia/diagnostics/database.py`).
 - Some paths keep a database session open during external I/O. Examples are the site test stream (`miramedia/indexers/router.py`), the subtitle search after an automatic import (`miramedia/imports/tasks.py`), and the Seerr actions (`miramedia/requests/sync.py`).
@@ -513,7 +511,6 @@ All specs use these names. The names follow the UI and the docs.
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-PROD-02 | Add quality upgrades for shows. The retain-all rule for files continues to apply. | Planned | Inferred from the trend. Design 309 (local plan) names a later slice for shows. |
-| FUT-PROD-03 | Add a page to browse feed items and their recorded decisions. | Planned | Stated in the repository: `web/content/docs/configuration/release-feeds.mdx` |
 | FUT-PROD-04 | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | Stated in the repository: `miramedia/viewing_sync/config.py` |
 | FUT-PROD-07 | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | Stated in the repository: `pyproject.toml` |
 | FUT-PROD-08 | Reduce the validation cost of long show and movie lists. | Candidate | Stated in the repository: `PERF TODO` in `miramedia/shows/service.py` and `miramedia/movies/service.py` |
@@ -524,7 +521,6 @@ All specs use these names. The names follow the UI and the docs.
 
 These items are not approved work. Do not implement them without a decision of the owner.
 
-- An automatic download from release feeds. Designs 536 and 568 (local plans) keep feeds observe-only.
 - Writes from viewing sync to a media server.
 - Deletion of the old file after a quality upgrade. Design 568 (local plan) keeps all files.
 

@@ -579,15 +579,10 @@ The route `/api/v1/watchlists/upcoming` calls it. [Watchlists](watchlists.md) ow
 
 ### Diagnose
 
-Diagnose explains one plain search and does not start a download.
-It works for a movie, a regular season, or an episode of a regular season.
+Diagnose explains one search or one release and does not start a download.
+It works for a movie, a season, specials, or an episode, also with a custom search text.
 The route `/api/v1/torrents/acquisition-explanations` is part of [Downloads](downloads.md).
 The show and movie services accept an observer in their search functions and pass it to the indexers.
-
-| ID | Requirement |
-|---|---|
-| REQ-LIB-200 | The services must reject an observer together with a custom query. |
-| REQ-LIB-201 | The show service must reject an observer for season 0. |
 
 ## API
 

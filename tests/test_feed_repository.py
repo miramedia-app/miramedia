@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -280,6 +280,7 @@ def test_record_poll_success_sets_next_poll_at():
             lease_owner="owner-a",
             watermark_pub_date=None,
             watermark_guid=None,
+            next_poll_in=timedelta(minutes=7),
         )
     )
     compiled = session.last_update.compile(dialect=postgresql.dialect())

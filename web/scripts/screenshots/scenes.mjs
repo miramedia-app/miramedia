@@ -197,7 +197,6 @@ export const scenes = [
   }),
   shot("indexers.png", "/dashboard/system/indexers", 1450, 577, "https://archive.example.org"),
   shot("logs.png", logs, 1540, 449, "feed_decision"),
-  logEntry("release-feeds.png", "feed_decision", 690),
   logEntry("quality-upgrades.png", "skip_no_candidates", 610),
 
   panel("storage.png", "Storage", "The Circus", 1490, 1070),
@@ -205,6 +204,7 @@ export const scenes = [
   panel("scheduled-tasks.png", "Scheduled Tasks", "Every 15 minutes", 1550, 1160),
   panel("notification-delivery.png", "Notifications", "Suppressed", 1410, 692),
   panel("encode-status.png", "Encodes", "No recent failures.", 1410, 503),
+  panel("release-feeds.png", "Release Feeds", "Public Domain Shorts Volume 4 720p", 1450, 860),
   panel("blocked-releases.png", "Blocked Releases", "Blocked by user", 1450, 374),
   panel("ignored-imports.png", "Ignored Imports", "Stop ignoring", 1450, 374),
 

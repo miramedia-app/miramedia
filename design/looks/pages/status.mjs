@@ -1,7 +1,7 @@
 // Status: storage, database, scheduled tasks, notification delivery, encodes, blocked releases, ignored imports.
 import { badge, btn, card, code, facts, list, pager, progress, section, sideTabs, stat, stats, toolbar } from '../parts.mjs';
 
-const TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports']];
+const TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Release Feeds', 'release-feeds'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports']];
 const tab = (name, body) => () => ({ title: 'Status', nav: 'storage', crumbs: [['Dashboard', 'dashboard'], ['System', 'users'], ['Status']], body: sideTabs(TABS, name, body(), 'Status') });
 const grid = (items, n) => stats(items).replace('class="stats"', `class="stats stats-n" style="--n:${n}"`);
 const lines = (...text) => `<div class="status-text">${text.map((t) => `<p class="tiny">${t}</p>`).join('')}</div>`;
@@ -16,6 +16,8 @@ const workers = ['Tasks', 'Encode', 'Preview'];
 const providers = [['Email', 'Adapter accepted', 'The adapter accepted a message within 15 minutes at the current settings revision.', ['Enabled and built on this server.', 'Last adapter result: Adapter accepted', 'Observed 10/1/2026, 5:56:00 PM (4m before the read)', 'Settings revision 1']], ...['Gotify', 'ntfy', 'Pushover', 'Webhook'].map((p) => [p, 'Disabled', 'No current adapter result.', ['Disabled in settings.', 'Last adapter result: —', 'Not observed']])];
 const blocked = [['The General (1926) 480p', 'Blocked by user', '9/30/2026, 12:00:00 PM', '0000000000000000000000000000000000000001'], ['The Lost World (1925) 720p', 'No video files', '9/30/2026, 10:00:00 AM', '0000000000000000000000000000000000000002'], ['The Circus (1928) 720p', 'Blocked by user', '9/30/2026, 8:00:00 AM', '0000000000000000000000000000000000000003']];
 const ignored = [['/movies/silent/Trailers', '10/1/2026, 5:50:00 AM'], ['/shows/serials/Extras', '10/1/2026, 2:50:00 AM'], ['/movies/silent/Outtakes', '9/30/2026, 11:50:00 PM']];
+const DECISIONS = { would_grab: ['Match', 'solid'], already_have: ['Have it', 'soft'], drop_score: ['Rejected', 'soft'], unmatched: ['Not in library', 'soft'] };
+const releases = [['The Phantom of the Opera 1925 1080p H.264', 'The Phantom of the Opera', 'would_grab', 310, '512 MB', '10/1/2026, 5:56:00 PM'], ['The Great Train Robbery 1903 720p H.264', 'The Great Train Robbery', 'already_have', 210, '266 MB', '10/1/2026, 5:41:00 PM'], ['The Circus 1928 480p', 'The Circus', 'drop_score', -40, '72 MB', '10/1/2026, 5:26:00 PM'], ['Public Domain Shorts Volume 4 720p', '', 'unmatched', '—', '390 MB', '10/1/2026, 5:11:00 PM']];
 
 export default {
   storage: tab('Storage', () => [
@@ -51,6 +53,14 @@ export default {
     '<h3 class="set-h">Running jobs</h3>', `<div class="status-job"><p>movie · 00000000-0000-0000-0002-000000000001</p>${progress(42, 'Encode progress for 00000000-0000-0000-0002-000000000001')}<p class="tiny">42.0% · 1.4x</p></div>`,
     '<h3 class="set-h">Recent failures</h3>', '<p class="muted">No recent failures.</p>',
   ] })]),
+  'release-feeds': tab('Release Feeds', () => [
+    '<p class="muted">Each feed is read every 15 minutes. MiraMedia only records what it would do.</p>',
+    grid([stat('Releases', 224, 'Stored for 14 days'), stat('Matched titles', 5, '6 matching releases'), stat('Downloaded later', 4, '38 minutes after the match on average')], 3),
+    sec('Feeds', `<div class="status-grid">${[['Archive', 'OK', 'Prowlarr · last read 10/1/2026, 5:56:00 PM'], ['EZTV', 'Failing', 'Native · last read 10/1/2026, 5:13:00 PM', 'HTTP 503, 2 in a row. Next try 6:28:00 PM']].map(([t, s, ...text]) => card({ title: t, action: badge(s, s === 'OK' ? 'soft' : 'danger'), body: [`<div class="status-text">${text.map((m) => `<p class="tiny">${m}</p>`).join('')}</div>`] })).join('')}</div>`),
+    toolbar('Search releases…', { filters: [btn('Decision', { v: 'outline', icon: 'layers' })] }),
+    list({ label: 'Feed releases', select: false, cols: [{ label: 'Release', w: 'minmax(0,1.6fr)', m: 'title' }, { label: 'Title', w: 'minmax(0,1fr)', m: 'subtitle' }, { label: 'Decision', w: '130px', m: 'status' }, { label: 'Score', w: '72px', m: 'meta' }, { label: 'Size', w: '80px' }, { label: 'Seen', w: '170px' }], rows: releases.map(([t, m, d, s, z, at]) => ({ cells: [t, m || '—', badge(...DECISIONS[d]), m ? btn(String(s), { v: 'link', href: 'diagnose.html', cls: 'tiny' }) : s, z, at] })) }),
+    pager(4),
+  ]),
   'blocked-releases': tab('Blocked Releases', () => [
     '<p class="muted">Releases on this list are refused when downloaded and skipped by automatic acquisition. Unblock a release to make it eligible again. This action does not start a search or download.</p>', search('Search blocked releases…'),
     `<div class="status-act">${list({ label: 'Blocked releases', select: false, cols: [{ label: 'Title', w: 'minmax(0,1.6fr)', m: 'title' }, { label: 'Reason', w: 'minmax(0,1fr)', m: 'subtitle' }, { label: 'Blocked', w: '170px' }, { label: 'Hash', w: 'minmax(0,1.8fr)' }], actionsW: '96px', rows: blocked.map(([t, r, d, h]) => ({ cells: [t, r, d, `<span class="mono tiny hash">${h}</span>`], actions: [btn('Unblock', { v: 'outline', size: 'sm' })] })) })}</div>`,

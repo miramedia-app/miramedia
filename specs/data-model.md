@@ -635,7 +635,7 @@ A stored search result. A download request refers to its ID, so the client does 
 
 ### `feed_source`
 
-One polled Torznab or Newznab feed, with its cursor and its lease.
+One polled feed, with its cursor and its lease.
 
 - Model: `FeedSource` in `miramedia/feeds/models.py`.
 - Primary key: `id`.
@@ -645,9 +645,10 @@ One polled Torznab or Newznab feed, with its cursor and its lease.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `backend` | varchar(32) | `jackett`, `prowlarr`, or `torznab` |
+| `backend` | varchar(32) | `jackett`, `prowlarr`, `torznab`, or `native` |
 | `indexer_key` | varchar(128) | Indexer identity at the backend |
-| `protocol` | varchar(16) | `torznab` or `newznab` |
+| `name` | varchar(255), null | Name of the indexer |
+| `protocol` | varchar(16) | `torznab`, `newznab`, or `native` |
 | `enabled` | boolean | The poller uses the source. |
 | `watermark_pub_date`, `watermark_guid` | timestamptz and varchar(512), null | Cursor of the newest item |
 | `lease_owner`, `lease_until` | varchar(64) and timestamptz, null | Poll lease |
@@ -659,12 +660,12 @@ One polled Torznab or Newznab feed, with its cursor and its lease.
 
 ### `feed_item`
 
-One observed release and its decision. The feature only observes.
+One observed release and its decision.
 
 - Model: `FeedItem` in `miramedia/feeds/models.py`.
 - Primary key: `id`.
 - Foreign keys: `source_id` to `feed_source.id`, CASCADE. `bound_media_id` is a soft reference.
-- Unique: partial indexes on (`source_id`, `provider_guid`) and on (`source_id`, `info_hash`), each where the second column is not NULL.
+- Unique: partial indexes on (`source_id`, `provider_guid`) and on (`source_id`, `info_hash`), each where the second column is not NULL. `uq_feed_item_source_url` on `source_id` and the MD5 value of `download_url_redacted`, for rows without a GUID and an info-hash.
 - Indexes: (`source_id`, `first_seen_at`).
 
 | Column | Type | Meaning |
@@ -1545,8 +1546,9 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 44 | `c1f07a9e3b64` | Subtitle records | Schema and data | Drops `subtitle_record`. Removes the subtitle paths from `media_file_inventory`. |
 | 45 | `e47b1c9d5a20` | Viewing sync writes | Schema and data | Adds `viewing_sync_proposal.applied_at`. Deletes the proposals with the actions `delete_progress` and `clear_derived_watched`, and all cursors. |
 | 46 | `d73e4107fd34` | Notification inboxes | Schema and data | Creates `notification_receipt` and `notification_mute`. Adds `category`, `user_id`, and `event_key` to `notification` and moves its `read` flag to a receipt for each active superuser. Permits `webhook` in `notification_delivery_health`. |
-| 47 | `c54226fbf26d` | Several seasons of a request | Schema and data | Replaces `season_number` of `media_request` with the list `season_numbers`. The downgrade keeps one season, and it changes several seasons to the whole show. Head. |
+| 47 | `c54226fbf26d` | Several seasons of a request | Schema and data | Replaces `season_number` of `media_request` with the list `season_numbers`. The downgrade keeps one season, and it changes several seasons to the whole show. |
 | 48 | `7a2f0c91be64` | Indexes that match the queries | Schema | Removes the repeated indexes of `media_file_inventory` and `encode_preview_item`, adds `ix_movie_imdb_id`, and makes the rule on list positions deferrable. The downgrade reverses each step. |
+| 49 | `fcdb40fa3dbf` | Feed names and URLs | Schema and data | Adds `feed_source.name` and `uq_feed_item_source_url`. Deletes repeated `feed_item` rows without a GUID and an info-hash. Head. |
 
 ### Downgrade
 

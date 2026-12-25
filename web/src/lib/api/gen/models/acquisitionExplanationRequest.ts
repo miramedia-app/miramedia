@@ -7,16 +7,19 @@
 import type { AcquisitionExplanationRequestContext } from './acquisitionExplanationRequestContext';
 
 /**
- * Movie, show-season or show-episode explanation request.
+ * What to explain: a search, or one release that a search already found.
  *
- * A show request names a season (1 or higher), and optionally one episode.
- * Specials (season 0) use a title search that the evaluator does not trace.
+ * A show request names a season, and optionally one episode. ``query`` replaces
+ * the automatic query. ``indexer_result_id`` sends no search: it evaluates the
+ * stored release again with the rules of today.
  */
 export interface AcquisitionExplanationRequest {
   context: AcquisitionExplanationRequestContext;
   media_id: string;
   season_number?: number | null;
   episode_number?: number | null;
+  query?: string | null;
+  indexer_result_id?: string | null;
   /**
      * @minimum 1
      * @maximum 50
