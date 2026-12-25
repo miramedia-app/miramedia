@@ -1,12 +1,13 @@
-"""Connector-neutral external viewing-state records (design 386 §6)."""
+"""Records of external viewing state, and the responses of the API."""
 
-from __future__ import annotations
-
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
 from uuid import UUID
+
+from pydantic import ConfigDict
+
+from miramedia.core.schemas import ResponseModel
 
 
 class MediaKind(StrEnum):
@@ -26,9 +27,7 @@ class QuarantineReason(StrEnum):
 
 class ProposalAction(StrEnum):
     upsert_progress = "upsert_progress"
-    delete_progress = "delete_progress"
     set_derived_watched = "set_derived_watched"
-    clear_derived_watched = "clear_derived_watched"
     skip_manual = "skip_manual"
     skip_noise_floor = "skip_noise_floor"
     skip_local_newer = "skip_local_newer"
@@ -48,6 +47,7 @@ class ExternalViewingEvent:
     connector_user_id: str
     connector_item_id: str
     media_kind: MediaKind
+    # For an episode, these are the IDs of its series.
     provider_ids: dict[str, str]
     season_number: int | None
     episode_number: int | None
@@ -108,9 +108,10 @@ class QuarantineRecord:
 
 
 @dataclass
-class DryRunMetrics:
+class ViewingSyncMetrics:
     users_mapped: int = 0
     users_seen: int = 0
+    users_missing: int = 0
     items_seen: int = 0
     items_with_play_signal: int = 0
     unique_matches: int = 0
@@ -122,9 +123,9 @@ class DryRunMetrics:
     skipped_noise_floor: int = 0
     skipped_no_op: int = 0
     proposed_progress_upserts: int = 0
-    proposed_progress_deletes: int = 0
     proposed_watched_sets: int = 0
-    proposed_watched_clears: int = 0
+    applied: int = 0
+    apply_errors: int = 0
     multi_episode_quarantine: int = 0
     quarantine_count: int = 0
     errors: int = 0
@@ -140,12 +141,8 @@ class DryRunMetrics:
             self.skipped_no_op += 1
         elif proposal.action == ProposalAction.upsert_progress:
             self.proposed_progress_upserts += 1
-        elif proposal.action == ProposalAction.delete_progress:
-            self.proposed_progress_deletes += 1
         elif proposal.action == ProposalAction.set_derived_watched:
             self.proposed_watched_sets += 1
-        elif proposal.action == ProposalAction.clear_derived_watched:
-            self.proposed_watched_clears += 1
         elif proposal.action == ProposalAction.quarantine:
             self.quarantine_count += 1
 
@@ -168,27 +165,45 @@ class DryRunMetrics:
             self.unmatched_without_ids += 1
 
     def to_dict(self) -> dict[str, int]:
-        return {
-            "users_mapped": self.users_mapped,
-            "users_seen": self.users_seen,
-            "items_seen": self.items_seen,
-            "items_with_play_signal": self.items_with_play_signal,
-            "unique_matches": self.unique_matches,
-            "ambiguous_count": self.ambiguous_count,
-            "unmatched_with_ids": self.unmatched_with_ids,
-            "unmatched_without_ids": self.unmatched_without_ids,
-            "manual_block_count": self.manual_block_count,
-            "skipped_local_newer": self.skipped_local_newer,
-            "skipped_noise_floor": self.skipped_noise_floor,
-            "skipped_no_op": self.skipped_no_op,
-            "proposed_progress_upserts": self.proposed_progress_upserts,
-            "proposed_progress_deletes": self.proposed_progress_deletes,
-            "proposed_watched_sets": self.proposed_watched_sets,
-            "proposed_watched_clears": self.proposed_watched_clears,
-            "multi_episode_quarantine": self.multi_episode_quarantine,
-            "quarantine_count": self.quarantine_count,
-            "errors": self.errors,
-        }
+        return asdict(self)
 
 
-ConnectorName = Literal["jellyfin"]
+class ViewingSyncRunRead(ResponseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    started_at: datetime
+    finished_at: datetime | None
+    status: str
+    metrics: dict[str, int]
+    error_redacted: str | None
+
+
+class ViewingProposalRead(ResponseModel):
+    id: UUID
+    created_at: datetime
+    connector_user_id: str
+    user_email: str | None
+    title: str | None
+    action: str
+    reason: str | None
+    position_ms: int | None
+    duration_ms: int | None
+    remote_at: datetime | None
+    applied_at: datetime | None
+
+
+class ViewingQuarantineRead(ResponseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    created_at: datetime
+    connector_user_id: str
+    reason: str
+    item_type: str
+    title: str
+    year: int | None
+    series_name: str | None
+    season: int | None
+    episode: int | None
+    provider_ids: dict[str, str]

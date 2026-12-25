@@ -22,7 +22,7 @@ import { apiErrorDetail } from "@/lib/api/error-detail";
 import type { RecycledTitle } from "@/lib/api/gen/models";
 import { qk } from "@/lib/query-keys";
 import { formatBytes } from "@/lib/status";
-import { PruneSection } from "./prune-settings";
+import { PolicySection } from "./policy-fields";
 
 /** Titles that prune moved away. Hidden while the bin is off and empty. */
 export function PruneRecycleBin({ active, enabled }: { active: boolean; enabled: boolean }) {
@@ -44,7 +44,7 @@ export function PruneRecycleBin({ active, enabled }: { active: boolean; enabled:
   const titles = bin.data ?? [];
   if (!enabled && titles.length === 0) return null;
   return (
-    <PruneSection
+    <PolicySection
       title="Recycle Bin"
       description="A restored title gets its files back and is not skipped any more. Its waiting time starts again."
     >
@@ -114,6 +114,6 @@ export function PruneRecycleBin({ active, enabled }: { active: boolean; enabled:
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </PruneSection>
+    </PolicySection>
   );
 }

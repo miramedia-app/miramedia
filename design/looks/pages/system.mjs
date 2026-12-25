@@ -111,8 +111,7 @@ const mirrors = () => dialog({
 
 /* ---------- Logs ---------- */
 const LOGS = [
-  ['2026-10-01T17:57:00.000Z', 'miramedia.viewing_sync.service', 'viewing_sync_dry_run_summary'],
-  ['2026-10-01T17:52:00.000Z', 'miramedia.viewing_sync.service', 'viewing_sync_dry_run_item'],
+  ['2026-10-01T17:57:00.000Z', 'miramedia.viewing_sync.service', 'viewing_sync_summary'],
   ['2026-10-01T17:47:00.000Z', 'miramedia.feeds.service', 'feed_poll_ok'],
   ['2026-10-01T17:42:00.000Z', 'miramedia.feeds.service', 'feed_decision'],
   ['2026-10-01T17:37:00.000Z', 'miramedia.media_service', 'Quality upgrade: skip_satisfied movie_id=eee00000-0000-4000-8000-000000000008 name=The Circus best=1080p cutoff=1080p'],

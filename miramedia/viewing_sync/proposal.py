@@ -1,4 +1,4 @@
-"""Dry-run proposal engine — compares remote events to local read-only state."""
+"""Proposal engine: compares external events with the local state. It writes nothing."""
 
 from __future__ import annotations
 
@@ -24,6 +24,18 @@ class LocalViewingSnapshot:
     progress: PlaybackProgress | None
     watch: WatchState | None
 
+    @property
+    def updated_at(self) -> datetime | None:
+        times = [
+            value
+            for value in (
+                self.progress.updated_at if self.progress is not None else None,
+                self.watch.watched_at if self.watch is not None else None,
+            )
+            if value is not None
+        ]
+        return max(times, default=None)
+
 
 def _parse_remote_at(remote_at: datetime | None) -> datetime | None:
     if remote_at is None:
@@ -37,9 +49,12 @@ def _remote_is_newer(
     remote_at: datetime | None,
     local_updated_at: datetime | None,
 ) -> bool:
-    parsed = _parse_remote_at(remote_at)
-    if parsed is None or local_updated_at is None:
+    if local_updated_at is None:
         return True
+    parsed = _parse_remote_at(remote_at)
+    if parsed is None:
+        # Without a date, the external state cannot replace local state.
+        return False
     local = local_updated_at
     if local.tzinfo is None:
         local = local.replace(tzinfo=UTC)
@@ -123,11 +138,9 @@ def build_proposal(
         event.duration_ms > 0 and is_completed(event.position_ms, event.duration_ms)
     )
 
-    if (
-        below_noise_floor(event.position_ms, completed=completed)
-        and not event.remote_played
-        and event.play_count <= 0
-    ):
+    # Jellyfin keeps position 0 after a start that stops early. This is not a sign
+    # that the user marked the title as unplayed: that action removes the date too.
+    if below_noise_floor(event.position_ms, completed=completed):
         return ViewingProposal(
             action=ProposalAction.skip_noise_floor,
             reason="below_noise_floor",
@@ -136,36 +149,21 @@ def build_proposal(
             **base,
         )
 
-    local_updated = local.progress.updated_at if local.progress is not None else None
-    if local.progress is not None and not _remote_is_newer(
-        event.remote_at, local_updated
-    ):
+    if completed and local.watch is not None and local.watch.watched:
+        return ViewingProposal(
+            action=ProposalAction.skip_no_op,
+            reason="already_watched",
+            conflict_reason=None,
+            completed=True,
+            **base,
+        )
+
+    if not _remote_is_newer(event.remote_at, local.updated_at):
         return ViewingProposal(
             action=ProposalAction.skip_local_newer,
             reason="local_newer",
             conflict_reason="local_precedence",
             completed=completed,
-            **base,
-        )
-
-    if not event.remote_played and event.position_ms <= 0:
-        actions: list[ProposalAction] = []
-        if local.progress is not None:
-            actions.append(ProposalAction.delete_progress)
-        if local.watch is not None and local.watch.source == "derived":
-            actions.append(ProposalAction.clear_derived_watched)
-        action = (
-            actions[0]
-            if len(actions) == 1
-            else ProposalAction.delete_progress
-            if ProposalAction.delete_progress in actions
-            else ProposalAction.clear_derived_watched
-        )
-        return ViewingProposal(
-            action=action,
-            reason="remote_unplayed",
-            conflict_reason=None,
-            completed=False,
             **base,
         )
 

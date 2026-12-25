@@ -123,7 +123,7 @@ A rule with the value 0 is off. A title must pass every active rule.
 
 | Rule | A title passes when |
 |---|---|
-| `watched_days` | The qualifying watch is at least this old. With `all`, every user must have a dated watch. With `any`, one user must. Both use the most recent dated watch. For a title with a later import, the time starts at the import. |
+| `watched_days` | The qualifying watch is at least this old. With `all`, every user must have a dated watch. With `any`, one user must. Both use the most recent dated watch. For a title with a later import, the time starts at the import. For a play that viewing sync imported, the time starts when MiraMedia saved it. |
 | `play_count` | The count is at least the value. With `all`, the lowest count of all users is used. With `any`, the highest count is used. At least one qualifying user must have a watch date. The match time is not earlier than the import. |
 | `added_days` | The earliest import date is at least this old. |
 | `released_days` | The movie release date or the episode air date is at least this old. |
@@ -365,7 +365,7 @@ Limits:
 - Recycled files do not count as free space in the preview.
 - `freed_bytes` comes from the plan, not from a new disk measurement. Sidecar sizes are not included.
 - A blocked disk call on a dead network mount can block a run without a limit.
-- Watched state in Jellyfin does not count, because viewing sync does not write `media_watch_state`.
+- A play in Jellyfin counts only when [viewing sync](viewing-sync.md) imports watched titles.
 
 ## Future direction
 

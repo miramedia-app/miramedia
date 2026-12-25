@@ -35,7 +35,7 @@ This spec does not own:
 | Baseline | The values from the TOML file, the environment, and the code defaults, without runtime overrides. |
 | Override | A value that a superuser saves at run time. It is stored in `system_config_override`. |
 | Effective value | The baseline with the overrides applied. The running app uses it. |
-| Editable section | One of the 16 sections that accept overrides. |
+| Editable section | One of the 17 sections that accept overrides. |
 | Revision | A number that increases with each saved change of the overrides. |
 | Mask | The text `********`, which replaces a stored secret in a response. |
 
@@ -45,7 +45,7 @@ This spec does not own:
 
 | Priority | Source | Notes |
 |---|---|---|
-| 1 (highest) | Runtime overrides | Table `system_config_override`. Only for the 16 editable sections. |
+| 1 (highest) | Runtime overrides | Table `system_config_override`. Only for the 17 editable sections. |
 | 2 | Environment variables | `MIRAMEDIA_<SECTION>__<KEY>` |
 | 3 | TOML file | One file |
 | 4 (lowest) | Code defaults | Configuration classes |
@@ -96,7 +96,7 @@ MIRAMEDIA_TORRENTS__QBITTORRENT__ENABLED=true
 | REQ-CFG-022 | `prune.space_enabled = true` must need `target_free_gb >= min_free_gb` and `min_free_gb > 0`. |
 | REQ-CFG-023 | The encode section must refuse a codec, a container, a height, a CRF, or a preset outside the values in the reference table. |
 | REQ-CFG-024 | `encode.window_start` and `encode.window_end` must both be `HH:MM`, or both be empty. |
-| REQ-CFG-025 | When viewing sync is on, each value in `viewing_sync.jellyfin.user_map` must be a UUID, and no two entries can have the same user. The app ignores an entry with an empty Jellyfin user ID. |
+| REQ-CFG-025 | When viewing sync is on, each value in `viewing_sync.jellyfin.user_map` must be a UUID, and no two entries can have the same user. The app ignores an entry with an empty Jellyfin user ID or an empty value. |
 | REQ-CFG-026 | An invalid `misc.timezone` in the file must not stop the start. The app must log a warning and use the process zone, then UTC. |
 
 ### Legacy keys
@@ -283,12 +283,12 @@ Encode is on when `[encode.native] enabled` is on.
 
 ### `[viewing_sync]`
 
-This section is not a runtime settings section. Change it in the file or the environment and restart.
-
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
-| `enabled` | boolean | `false` | Turns on the viewing-state dry run. | [viewing sync](domains/viewing-sync.md) |
-| `poll_interval_minutes` | integer | `60` | Schedule interval of the dry run. The minimum is 1. | [viewing sync](domains/viewing-sync.md) |
+| `enabled` | boolean | `false` | Turns on the runs. | [viewing sync](domains/viewing-sync.md) |
+| `poll_interval_minutes` | integer | `60` | Schedule interval of the runs. The minimum is 1. | [viewing sync](domains/viewing-sync.md) |
+| `apply_progress` | boolean | `false` | Writes playback positions from Jellyfin into MiraMedia. | [viewing sync](domains/viewing-sync.md) |
+| `apply_watched` | boolean | `false` | Writes watched states from Jellyfin into MiraMedia. | [viewing sync](domains/viewing-sync.md) |
 | `retention_days` | integer | `14` | Deletes proposals and quarantine rows that are older than this. `0` or less stops the deletion. | [viewing sync](domains/viewing-sync.md) |
 | `retention_min_rows` | integer | `5000` | No deletion occurs while a table has this number of rows or fewer. | [viewing sync](domains/viewing-sync.md) |
 
@@ -301,7 +301,7 @@ This section is not a runtime settings section. Change it in the file or the env
 | `allow_private_network` | boolean | `true` | Permits a private network address in `url`. | [viewing sync](domains/viewing-sync.md) |
 | `allow_insecure_transport` | boolean | `true` | Permits HTTP in `url`. | [viewing sync](domains/viewing-sync.md) |
 | `timeout_seconds` | integer | `30` | Timeout for a Jellyfin request. | [viewing sync](domains/viewing-sync.md) |
-| `user_map` | table of strings | empty | Table `[viewing_sync.jellyfin.user_map]`. Maps a Jellyfin user GUID to a MiraMedia `user.id`. Two GUIDs cannot map to the same user. | [viewing sync](domains/viewing-sync.md) |
+| `user_map` | table of strings | empty | Table `[viewing_sync.jellyfin.user_map]`. Maps a Jellyfin user GUID to a MiraMedia `user.id`. Two GUIDs cannot map to the same user. An empty value means that the user is not synced. | [viewing sync](domains/viewing-sync.md) |
 
 ### `[database]`
 
@@ -1022,14 +1022,14 @@ Migrations: `alembic/versions/3ae9e0afdc49_initial_schema.py` and `alembic/versi
 | REQ-CFG-040 | The table must have one row or no row. |
 | REQ-CFG-041 | Only a value that differs from the baseline must be stored. |
 | REQ-CFG-042 | A list must be stored and applied as a whole. Lists are not merged. |
-| REQ-CFG-043 | The 16 editable sections must be all root sections except `database` and `viewing_sync`. |
+| REQ-CFG-043 | The 17 editable sections must be all root sections except `database`. |
 | REQ-CFG-044 | `auth.token_secret` and `auth.admin_emails` must not be editable. An update that contains one of them must give 422, and an import must give 400. A stored override of one of them must have no effect, and the next save must remove it. |
 
 ### Read
 
 | ID | Requirement |
 |---|---|
-| REQ-CFG-045 | `GET /api/v1/system/settings` must return the effective values of the 16 sections, the stored `overrides`, and the baseline as `defaults`. The effective values and the defaults must not contain `auth.token_secret` or `auth.admin_emails`. |
+| REQ-CFG-045 | `GET /api/v1/system/settings` must return the effective values of the 17 sections, the stored `overrides`, and the baseline as `defaults`. The effective values and the defaults must not contain `auth.token_secret` or `auth.admin_emails`. |
 | REQ-CFG-046 | The responses of an update, an import, and a cleared path must return `defaults` as null. |
 | REQ-CFG-047 | `GET /api/v1/system/settings/schema` must return a flat list with `path`, `section`, `key`, `label`, `description`, and `type` for each editable key. It must not list `auth.token_secret` or `auth.admin_emails`. |
 
@@ -1039,7 +1039,7 @@ Migrations: `alembic/versions/3ae9e0afdc49_initial_schema.py` and `alembic/versi
 |---|---|
 | REQ-CFG-048 | `PUT /api/v1/system/settings` must accept a partial body. Sections and keys that are not in the body must keep their overrides. Exception: a save removes an override that is now equal to the baseline. |
 | REQ-CFG-049 | A `null` value in the body must remove the override of that key. |
-| REQ-CFG-050 | An unknown section or key, `database`, `viewing_sync`, `auth.token_secret`, `auth.admin_emails`, or an unknown time zone must give 422. |
+| REQ-CFG-050 | An unknown section or key, `database`, `auth.token_secret`, `auth.admin_emails`, or an unknown time zone must give 422. |
 | REQ-CFG-051 | The merged configuration must pass the validation of the real configuration classes before it is stored. A failure must give 400. |
 | REQ-CFG-052 | The save must compare the revision that it read with the stored revision and must write only when they are equal. A difference must give 409 with `Settings revision conflict; retry the mutation`. |
 | REQ-CFG-053 | The first save must insert the row in one statement that is safe against a parallel insert. |
@@ -1072,13 +1072,13 @@ These keys set a job schedule. See [background jobs](background-jobs.md).
 - `imports.auto_scan_interval_hours`
 - `requests.fulfill_interval_hours`
 - `updates.check_interval_hours`
-- `viewing_sync.poll_interval_minutes` (restart necessary)
+- `viewing_sync.poll_interval_minutes`
 
 ### Keys that need a restart
 
 | Keys | Behavior |
 |---|---|
-| `[database]`, `[viewing_sync]`, `auth.token_secret` | Not editable at run time. Change the file or the environment and restart. |
+| `[database]`, `auth.token_secret` | Not editable at run time. Change the file or the environment and restart. |
 | All environment variables | Restart. |
 | `misc.cors_urls`, `misc.trusted_proxy_hosts`, `misc.metrics_public` | Read when `miramedia/main.py` is imported, before the overrides load. An override has no effect, also not after a restart. Use the file or the environment. |
 | `misc.development` | The log level changes only at startup. The update check reads the new value at once. |
@@ -1289,9 +1289,7 @@ Conflicts between the docs and the code:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-CFG-01 | Extend the drift test to all sections of `config.example.toml`, so that a new key cannot be missing from the example file. | Candidate | Plan 566 (local plan) |
-| FUT-CFG-02 | Add controls to the settings page for movie quality upgrades. | Planned | Plan 469 (local plan) |
 | FUT-CFG-03 | Add controls and a list view for release feeds. | Planned | Plan 471 (local plan) |
-| FUT-CFG-04 | Add a settings form and a read-only list for viewing sync, including the user map. The section must become editable at run time. | Planned | Plan 472 (local plan) |
 | FUT-CFG-08 | Add a switch for open registration to the settings page. | Candidate | Plan 515 (local plan) |
 | FUT-CFG-09 | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | Plan 516 (local plan) |
 | FUT-CFG-10 | Add a configuration section for an outbound webhook provider, with a masked secret. | Planned | Design 239 and Plan 360 (local plans) |

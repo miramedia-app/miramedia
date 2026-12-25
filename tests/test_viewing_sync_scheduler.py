@@ -37,7 +37,7 @@ async def test_dry_run_task_logs_failure_without_api_key(
         patch("miramedia.scheduler_tasks.viewing_sync.MiraMediaConfig") as cfg,
         patch("miramedia.database.SessionLocalBackground", session),
         patch(
-            "miramedia.viewing_sync.service.ViewingSyncDryRunService.poll_once",
+            "miramedia.viewing_sync.service.ViewingSyncService.poll_once",
             side_effect=failure,
         ),
     ):
@@ -47,7 +47,7 @@ async def test_dry_run_task_logs_failure_without_api_key(
 
     logged = caplog.text + "".join(str(vars(record)) for record in caplog.records)
     assert "s3cret" not in logged
-    assert "Jellyfin viewing-state dry-run failed" in caplog.text
+    assert "Viewing sync failed" in caplog.text
     assert "RuntimeError: run not stored" in caplog.text
     db.rollback.assert_awaited_once()
     db.commit.assert_not_awaited()

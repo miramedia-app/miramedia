@@ -2,16 +2,16 @@
 
 | | |
 |---|---|
-| Status | Shipped, off by default. Dry run only. The write stage is not built. |
+| Status | Shipped, off by default. The write options are off by default. |
 | Code | `miramedia/viewing_sync/`, `miramedia/scheduler_tasks/viewing_sync.py` |
-| API prefix | None |
+| API prefix | `/api/v1/viewing-sync` |
 | Baseline | Version 1.2.0 |
 
 ## Purpose
 
-Viewing sync compares the Jellyfin play state of mapped users with the playback state in MiraMedia. Each run stores what a later write stage could change. These records are proposals. The run also stores the items that it could not match.
+Viewing sync compares the Jellyfin play state of mapped users with the playback state in MiraMedia. Each run stores a proposal for each play, and the items that it could not match.
 
-The dry run changes no progress and no watched state. It gives the operator data to judge the match quality before any write exists. The owner policy keeps viewing sync in dry-run mode until the owner decides otherwise.
+By default, a run changes no progress and no watched state. It gives the operator data to judge the match quality. Two options then let a run write playback positions and watched states into MiraMedia.
 
 ## Scope and ownership
 
@@ -24,19 +24,18 @@ This domain owns:
 
 This domain does not own:
 
-- `playback_progress` and `media_watch_state`. It reads both tables through `PlaybackRepository`. See [streaming and playback](streaming-and-playback.md).
+- `playback_progress` and `media_watch_state`. It reads both tables through `PlaybackRepository` and writes them through `PlaybackService.import_play`. See [streaming and playback](streaming-and-playback.md).
 - The movie, show, season, and episode tables. See [library](library.md).
 - The outbound URL rules. It uses `validate_webhook_url` from `miramedia/notifications/destination_policy.py`. See [notifications and events](notifications-and-events.md).
 - The task runtime and the scheduler. See [background jobs](../background-jobs.md).
 
 ### What a run never does
 
-- It never writes `playback_progress` or `media_watch_state`.
+- It never writes `playback_progress` or `media_watch_state` while both write options are off.
+- It never changes a manual watched state, and it never deletes progress or clears a watched state.
 - It never writes to Jellyfin. The client sends only `GET` requests.
 - It never creates a user, a movie, a show, an episode, or a file.
 - It never matches a title by name, year, path, or duration.
-- It never removes an item from a watchlist.
-- It has no HTTP router, no settings tab, and no page.
 
 ## Concepts
 
@@ -48,7 +47,8 @@ This domain does not own:
 | Viewing event | One Jellyfin item with its play state for one user (`ExternalViewingEvent`). |
 | Play signal | A sign that the user played the item: a last played date, a play count above 0, or a position above 0. |
 | Match | The result of the search for the event in the MiraMedia library: `unique`, `ambiguous`, or `unmatched`. |
-| Proposal | A stored record of the action that a write stage could take for one event. |
+| Proposal | A stored record of the action for one event. With the matching write option, the run also applies it. |
+| Write option | `apply_progress` or `apply_watched`. |
 | Skip | A proposal that says that nothing must change, with a reason. |
 | Quarantine | A stored record of an event that the run could not match or could not trust. |
 | Cursor | The last played date up to which a run already read the items of one Jellyfin user. |
@@ -64,12 +64,12 @@ One row for each connector and Jellyfin user.
 
 | Column | Type | Meaning | Constraints |
 |---|---|---|---|
-| `connector` | string(32) | Connector name | Primary key, part 1 |
+| `connector` | string(32) | Connector name and the write options of the run: `jellyfin`, `jellyfin+progress`, `jellyfin+watched`, or `jellyfin+progress+watched` | Primary key, part 1 |
 | `connector_user_id` | string(64) | Jellyfin user ID | Primary key, part 2 |
 | `min_last_played_date` | timestamp with time zone | Lower limit for the next read | Nullable |
 | `updated_at` | timestamp with time zone | Time of the last write | Not null, default now |
 
-The migration `alembic/versions/s7t8u9v0w1x2_add_per_user_viewing_sync_cursors.py` replaced one shared cursor with one cursor for each user. It copied the old value to each user in the configured map.
+The migration `alembic/versions/s7t8u9v0w1x2_add_per_user_viewing_sync_cursors.py` replaced one shared cursor with one cursor for each user. It copied the old value to each user in the configured map. The migration `alembic/versions/e47b1c9d5a20_add_viewing_sync_applied_at.py` deleted all cursors, because an episode event now has different IDs.
 
 ### `viewing_sync_run`
 
@@ -87,13 +87,14 @@ One row for each run.
 
 | `status` | Meaning | Allowed next states | Changed by |
 |---|---|---|---|
-| `running` | The run started and has no result | `success`, `error` | `ViewingSyncRepository.start_run` |
-| `success` | The run finished and every user fetch succeeded | None | `ViewingSyncRepository.finish_run` |
-| `error` | The run failed, or at least one user fetch failed | None | `ViewingSyncRepository.finish_run` |
+| `running` | The run started and has no result | `success`, `partial`, `error` | `ViewingSyncRepository.start_run` |
+| `success` | The run finished without a problem | None | `ViewingSyncRepository.finish_run` |
+| `partial` | The run read at least one user, but a mapped user is missing, a user could not be read, or an item could not be written | None | `ViewingSyncRepository.finish_run` |
+| `error` | The run failed, or it could not read any user | None | `ViewingSyncRepository.finish_run` |
 
 ### `viewing_sync_proposal`
 
-One row for each uniquely matched event of a run, skips included.
+One row for each uniquely matched event of a run, skips included. An event that did not change since the last proposal gets no row.
 
 | Column | Type | Meaning | Constraints |
 |---|---|---|---|
@@ -116,8 +117,9 @@ One row for each uniquely matched event of a run, skips included.
 | `completed` | boolean | Computed completed flag | Nullable |
 | `remote_at` | timestamp with time zone | Remote last played date | Nullable |
 | `created_at` | timestamp with time zone | Insert time | Not null, default now |
+| `applied_at` | timestamp with time zone | Time at which the run wrote the change | Nullable |
 
-An index on `connector`, `connector_user_id`, and `connector_item_id` supports the search for the previous digest. A proposal has no state that changes after the insert.
+An index on `connector`, `connector_user_id`, and `connector_item_id` supports the search for the previous digest. Only `applied_at` changes after the insert.
 
 ### `viewing_sync_quarantine`
 
@@ -142,9 +144,9 @@ One row for each event that the run did not trust.
 
 ## Behavior
 
-### Run the dry run
+### Do a run
 
-`ViewingSyncDryRunService.poll_once` in `miramedia/viewing_sync/service.py` does the work. The task calls it with a background database session.
+`ViewingSyncService.poll_once` in `miramedia/viewing_sync/service.py` does the work. The task calls it with a background database session.
 
 1. Stop when `enabled` is false.
 2. Validate the user map. Stop when it is invalid or empty.
@@ -153,51 +155,53 @@ One row for each event that the run did not trust.
 5. Commit and release the database session.
 6. Read Jellyfin in a worker thread.
 7. Match each event and build a proposal or a quarantine record.
-8. Insert the records.
-9. Move the cursors.
-10. Purge old records.
-11. Write the status, the counters, and the redacted error to the run.
-12. The task commits.
+8. Insert the records and commit.
+9. Apply the proposals of the write options that are on.
+10. Move the cursors.
+11. Purge old records.
+12. Write the status, the counters, and the redacted error to the run.
+13. The task commits.
 
 | ID | Requirement |
 |---|---|
 | REQ-VS-001 | The task must stop without a run and without a request when `[viewing_sync] enabled` is false. |
 | REQ-VS-002 | The service must stop without a run when the user map is empty, and must log `viewing_sync_disabled_no_user_map`. |
 | REQ-VS-003 | The service must stop without a run when the user map is invalid, and must log `viewing_sync_config_error`. |
-| REQ-VS-004 | A run must not call a write method of the playback repository. |
+| REQ-VS-004 | While `apply_progress` and `apply_watched` are false, a run must not change progress or a watched state. |
 | REQ-VS-005 | A run must release its database session before it calls Jellyfin. |
 | REQ-VS-006 | A run must call Jellyfin in a worker thread, so that the event loop stays free. |
 | REQ-VS-007 | A run must load the library catalog one time, for any number of events. |
-| REQ-VS-008 | A run must read progress, watched states, files, and previous digests in batches of at most 200 keys. |
-| REQ-VS-009 | The records and the cursor changes of a run must commit in one transaction. |
+| REQ-VS-008 | A run must read progress, watched states, files, and previous digests in batches of at most 200 keys, one statement at a time. |
+| REQ-VS-009 | The records of a run must commit before the first write to the playback state. The cursor changes must commit after the last write. |
 | REQ-VS-010 | The playback package must not import the viewing sync package. |
 
 ### Map users
 
-The operator writes the map by hand in `[viewing_sync.jellyfin.user_map]`. A key is a Jellyfin user ID. A value is a MiraMedia user ID.
+The operator selects an account for each Jellyfin user on the Settings page, or writes the map in `[viewing_sync.jellyfin.user_map]`. A key is a Jellyfin user ID. A value is a MiraMedia user ID.
 
 | ID | Requirement |
 |---|---|
 | REQ-VS-020 | A value in the user map must be a valid UUID. |
 | REQ-VS-021 | Two Jellyfin users must not map to the same MiraMedia user. |
-| REQ-VS-022 | When `enabled` is true, an invalid UUID or a duplicate target must fail the configuration load. |
-| REQ-VS-023 | The service must ignore a map entry with an empty key. |
+| REQ-VS-022 | When `enabled` is true, an invalid UUID or a duplicate target must fail the configuration load and a save of the settings. |
+| REQ-VS-023 | The service must ignore a map entry with an empty key or an empty value. The settings page writes an empty value for a user that must not be synced. |
 | REQ-VS-024 | The service must read the Jellyfin user list first, and must read items only for mapped users in that list. |
-| REQ-VS-025 | A mapped user who is not in the Jellyfin list must be logged as `viewing_sync_user_missing` and skipped. The run must continue with the other users. |
+| REQ-VS-025 | A mapped user who is not in the Jellyfin list must be logged as `viewing_sync_user_missing` and counted in the run. The run must continue with the other users. |
 | REQ-VS-026 | The service must not match users by name or email. |
 
-The Jellyfin ID must be equal to the `Id` value of the Jellyfin API, character by character. The code removes only spaces at both ends of the key.
+The comparison of Jellyfin IDs ignores hyphens, upper case, and spaces at both ends (`guid_key`).
 
 ### Read Jellyfin
 
-The client is `JellyfinClient` in `miramedia/viewing_sync/jellyfin/client.py`. It sends two kinds of requests:
+The client is `JellyfinClient` in `miramedia/viewing_sync/jellyfin/client.py`. It sends three kinds of requests:
 
 | Request | Use |
 |---|---|
 | `GET /Users` | List of user IDs and names |
 | `GET /Items` | Movies and episodes with user data for one user |
+| `GET /Items` with `ids` | Provider IDs of the series of the played episodes, 50 in each request |
 
-The item request is recursive, asks for `Movie` and `Episode`, and uses pages of 100 items. It asks for provider IDs, user data, season and episode numbers, runtime, series ID, type, name, production year, and series name. When the user has a cursor, the request sends it as `minLastPlayedDate` in UTC.
+The item request is recursive, asks for `Movie` and `Episode`, and uses pages of 100 items. It asks for provider IDs, user data, season and episode numbers, runtime, series ID, type, name, production year, and series name. Jellyfin has no filter for the played date. The request thus sorts by `DatePlayed`, the newest date first, and the client stops the read at the first item that is older than the cursor minus 1 day. Items without a date come last.
 
 | ID | Requirement |
 |---|---|
@@ -209,10 +213,13 @@ The item request is recursive, asks for `Movie` and `Episode`, and uses pages of
 | REQ-VS-035 | The client must send the API key only in the `Authorization` header. |
 | REQ-VS-036 | The client must try a request at most 3 times, with waits of 0.5 and 1 second, after a transport error or the status 408, 429, 500, 502, 503, or 504. |
 | REQ-VS-037 | The client must raise an error for any other status of 400 or higher without a retry. |
-| REQ-VS-038 | The client must read pages until it has `TotalRecordCount` items or gets an empty page. A missing `TotalRecordCount` must count as 0, so the read stops after the first page. |
+| REQ-VS-038 | The client must read pages until it has `TotalRecordCount` items, gets an empty page, or reaches the limit of the cursor. A missing `TotalRecordCount` must count as 0, so the read stops after the first page. |
 | REQ-VS-039 | The service must drop an item without a play signal, and an item that is not a movie or an episode. |
 | REQ-VS-040 | The service must convert Jellyfin ticks to milliseconds with 10,000 ticks for each millisecond. |
 | REQ-VS-041 | The service must read a last played date without a time zone as UTC. An invalid date must count as no date for the proposal and the cursor. Exception: any text that is not empty in the date field still counts as a play signal (REQ-VS-039). |
+| REQ-VS-042 | With a cursor, the client must stop the read at the first item with a last played date more than 1 day before the cursor, or without a date. |
+| REQ-VS-043 | An episode event must have the provider IDs of its series. The IDs of the episode item must not be used. A run must read the IDs of each series at most one time. |
+| REQ-VS-044 | When a page change makes the read return an item two times, the run must use only the first one. |
 
 ### Match a title
 
@@ -228,7 +235,7 @@ For an episode:
 
 1. Reject an item that covers more than one episode.
 2. Reject an item without a season number or an episode number.
-3. Match the show with the same three steps. The code uses the provider IDs of the episode item, not the IDs of the series. See "Known gaps".
+3. Match the show with the same three steps and the provider IDs of the series.
 4. Find the episode by the season number and the episode number.
 
 | ID | Requirement |
@@ -263,39 +270,60 @@ Progress belongs to a file, but Jellyfin state belongs to a title. The run choos
 |---|---|---|---|
 | 1 | The remote date is more than 1 hour in the future | `quarantine` | `clock_skew` |
 | 2 | The title has a manual watched state | `skip_manual` | `manual_watch_state` |
-| 3 | The digest equals the previous digest of the same user and item | `skip_no_op` | `same_digest` |
-| 4 | The position is below 5 seconds, the item is not completed, and the play count is 0 | `skip_noise_floor` | `below_noise_floor` |
-| 5 | Local progress exists, and the remote date is not more than 5 seconds newer | `skip_local_newer` | `local_newer` |
-| 6 | The item is not played and has no position | `delete_progress` or `clear_derived_watched` | `remote_unplayed` |
+| 3 | The digest equals the previous digest of the same user and item | `skip_no_op`, not stored | `same_digest` |
+| 4 | The position is below 5 seconds and the item is not completed | `skip_noise_floor` | `below_noise_floor` |
+| 5 | The item is completed and the title is already watched | `skip_no_op` | `already_watched` |
+| 6 | Local state exists, and the remote date is not more than 5 seconds newer | `skip_local_newer` | `local_newer` |
 | 7 | The item is completed | `set_derived_watched` | `remote_completed` |
 | 8 | All other events | `upsert_progress` | `remote_in_progress` |
 
 An event is completed when Jellyfin says that it is played, or when the position reaches the completion threshold of MiraMedia. See [streaming and playback](streaming-and-playback.md) for the threshold.
 
+The local time is the later one of the progress time for the chosen file and the watched date of the title.
+
+Jellyfin keeps position 0 and a new date after a start that stops early. The action "mark unplayed" removes the date, the play count, and the position, so the item has no play signal. For this reason, no event can tell that a user marked a title as unplayed, and no action deletes local state.
+
 | ID | Requirement |
 |---|---|
 | REQ-VS-070 | A manual watched state must block every proposal to change the title, for progress and for the watched state. |
-| REQ-VS-071 | A uniquely matched event with a playable file and the same digest as the latest proposal of the same user and item must give `skip_no_op`, also in the same run. The checks for clock skew and for a manual watched state come first. After a purge of the earlier proposal, the event can give a change proposal again. |
+| REQ-VS-071 | An event with the same digest as the latest proposal of the same user and item must give `skip_no_op`. The checks for clock skew and for a manual watched state come first. While a write option is on, a proposal that this option would write and that was not applied must not count as the latest proposal. After a purge of the earlier proposal, the event can give a change proposal again. |
 | REQ-VS-072 | A play count alone must not mark an event as completed. |
-| REQ-VS-073 | An event without a remote date must count as newer than the local progress. |
-| REQ-VS-074 | When local progress exists for the chosen file, a remote date that is not more than 5 seconds newer than its `updated_at` must give `skip_local_newer`, unless one of the rules 1 to 4 in the table above applies first. |
-| REQ-VS-075 | For `remote_unplayed`, the action must be `delete_progress` when local progress exists, and `clear_derived_watched` otherwise. |
-| REQ-VS-076 | A run must store skips as proposal rows. |
+| REQ-VS-073 | An event without a remote date must not replace local state. Without local state, it can give a proposal, but the run must not apply it. |
+| REQ-VS-074 | When local state exists, a remote date that is not more than 5 seconds newer must give `skip_local_newer`, unless one of the rules 1 to 5 in the table above applies first. |
+| REQ-VS-076 | A run must store skips as proposal rows, except for `same_digest`. |
 | REQ-VS-077 | A uniquely matched event with a playable file and a remote date more than 1 hour in the future must be stored in the quarantine as `clock_skew`, and must not be stored as a proposal. An event that fails the match or has no playable file keeps that quarantine reason. |
+
+### Apply a proposal
+
+`_apply_proposals` in `miramedia/viewing_sync/service.py` writes through `PlaybackService.import_play`. The same rules as for a local play apply, so a completed title can also leave the watchlists of the user. See [watchlists](watchlists.md).
+
+| Option | Applied action | Effect |
+|---|---|---|
+| `apply_progress` | `upsert_progress` | Saves the position for the chosen file. |
+| `apply_watched` | `set_derived_watched` | Saves completed progress, sets the derived watched state, and adds one play. |
+
+| ID | Requirement |
+|---|---|
+| REQ-VS-110 | A run must apply only the actions of the options that are on. |
+| REQ-VS-111 | The time of the written progress and the watched date must be the date of the play in Jellyfin, and never a later time than now. |
+| REQ-VS-112 | The write must check the local progress again under the lock of the user. Local progress with the same or a newer time must stay. A write that runs again must thus change nothing. |
+| REQ-VS-113 | An applied proposal must get `applied_at`. |
+| REQ-VS-114 | A write that fails must not stop the other writes. The run must count it, log `viewing_sync_apply_failed`, and keep the cursor of that user, so that the next run reads the item again. |
+| REQ-VS-115 | Each set of write options must have its own cursors. The first run with a new option must read all plays again. |
 
 ### Quarantine reasons
 
 | Reason | Cause |
 |---|---|
 | `unmapped_user` | The event has a user who is not in the user map. The run reads only mapped users, so this is a second check. |
-| `missing_provider_ids` | The item has no provider ID. |
+| `missing_provider_ids` | The movie or the series has no provider ID. |
 | `zero_matches` | No title or no episode fits, or the episode has no season number or no episode number. |
 | `ambiguous_matches` | More than one title or episode fits. |
 | `multi_episode` | The item covers more than one episode. |
 | `no_playable_file` | The title has no imported file. |
 | `clock_skew` | The remote date is more than 1 hour in the future. |
 
-A quarantine row is a report. No code reads it, retries it, or resolves it.
+A quarantine row is a report. No code retries it or resolves it.
 
 ### Move the cursor
 
@@ -305,43 +333,45 @@ The cursor of a user is the newest last played date that a run read for that use
 |---|---|
 | REQ-VS-080 | Each Jellyfin user must have an independent cursor. |
 | REQ-VS-081 | A user without a cursor must get a full read. |
-| REQ-VS-082 | When the run reaches the cursor step, the cursor of each user with a successful read must move to the newest valid last played date of the movies and episodes that the run read. The service does not compare this date with the stored cursor. An error that stops the run before that step must not move a cursor. |
+| REQ-VS-082 | When the run reaches the cursor step, the cursor of each user with a successful read and without a failed write must move to the newest valid last played date of the movies and episodes that the run read. The service does not compare this date with the stored cursor. An error that stops the run before that step must not move a cursor. |
 | REQ-VS-083 | A date more than 1 hour in the future must not move the cursor. The check uses the time at the start of the read. |
 | REQ-VS-084 | A read that returns no valid date must not change the cursor. |
 | REQ-VS-085 | A failed read of a user must not move the cursor of that user. |
 | REQ-VS-086 | A user who is missing in Jellyfin must keep the cursor. |
 | REQ-VS-087 | A quarantined event with a valid date must still move the cursor. |
+| REQ-VS-088 | A stored cursor more than 1 hour in the future must count as no cursor. |
 
-The consequence of REQ-VS-087 is that a quarantined item returns only when its last played date reaches the cursor again. A fix of the provider IDs in Jellyfin does not bring the item back on its own.
+The consequence of REQ-VS-087 is that a quarantined item returns only when its last played date is not older than 1 day before the cursor. A fix of the provider IDs in Jellyfin does not bring the item back on its own.
 
 ### Report failures
 
 | Failure | Run status | Effect |
 |---|---|---|
-| A Jellyfin error during the item read of one user | `error` | The run stores the results of the other users and moves their cursors. The counter `errors` goes up by 1 for each failed user. |
-| A Jellyfin error during the start or the user list | `error` | The run stores no events. `error_redacted` holds the error text. |
-| Any other error during the read, for example invalid JSON | `error` | The run stores no events and moves no cursor. |
-| Any other error in the process step | `error` | See "Failure handling and invariants". |
-| A mapped user is missing | `success` | The run logs a warning. |
+| Any error during the item read of one user | `partial`, or `error` when no user could be read | The run stores the results of the other users and moves their cursors. The counter `errors` goes up by 1 for each failed user. |
+| An error during the start or the user list | `error` | The run stores no events. `error_redacted` holds the reason. |
+| An error in the process step | `error` | See "Failure handling and invariants". |
+| An error during the write of one item | `partial` | The counter `apply_errors` goes up by 1. |
+| A mapped user is missing | `partial`, or `error` when no mapped user exists in Jellyfin | The counter `users_missing` goes up by 1. |
 
 | ID | Requirement |
 |---|---|
-| REQ-VS-090 | A Jellyfin error during the item read of one user must not stop the read of the other users. Any other error, for example invalid JSON, must stop the read for all users. |
-| REQ-VS-091 | A run with at least one failed user must have the status `error`. |
+| REQ-VS-090 | An error during the item read of one user must not stop the read of the other users. |
+| REQ-VS-091 | A run with a missing user, a failed user, or a failed write must not have the status `success`. `error_redacted` must tell the operator what failed, with the reason of the first failed user. |
 | REQ-VS-092 | The service must remove the API key, authorization values, and token values from the error text and the tracebacks that it stores or logs. It must remove an authorization value up to the end of the line, and it must also remove quoted values. |
-| REQ-VS-093 | The service must log one `viewing_sync_dry_run_item` line for each proposal and one `viewing_sync_dry_run_summary` line for each run. A run whose final status write fails has no summary line. |
+| REQ-VS-093 | The service must log one `viewing_sync_summary` line for each run. A run whose final status write fails has no summary line. |
 
 ### Counters of a run
 
-`metrics` holds these keys (`DryRunMetrics` in `miramedia/viewing_sync/schemas.py`):
+`metrics` holds these keys (`ViewingSyncMetrics` in `miramedia/viewing_sync/schemas.py`):
 
 | Group | Keys |
 |---|---|
-| Users | `users_mapped`, `users_seen` |
+| Users | `users_mapped`, `users_seen`, `users_missing` |
 | Items | `items_seen`, `items_with_play_signal`, `unique_matches` |
 | Match failures | `ambiguous_count`, `unmatched_with_ids`, `unmatched_without_ids`, `multi_episode_quarantine`, `quarantine_count` |
 | Skips | `manual_block_count`, `skipped_local_newer`, `skipped_noise_floor`, `skipped_no_op` |
-| Proposed changes | `proposed_progress_upserts`, `proposed_progress_deletes`, `proposed_watched_sets`, `proposed_watched_clears` |
+| Proposed changes | `proposed_progress_upserts`, `proposed_watched_sets` |
+| Writes | `applied`, `apply_errors` |
 | Errors | `errors` |
 
 `miramedia/viewing_sync/metrics.py` also defines process counters for Prometheus: `viewing_sync_items_seen`, `viewing_sync_unique_matches`, `viewing_sync_quarantined`, `viewing_sync_poll_errors`, `viewing_sync_users_missing`, and `viewing_sync_user_fetch_errors`.
@@ -354,16 +384,34 @@ The consequence of REQ-VS-087 is that a quarantined item returns only when its l
 | REQ-VS-101 | A purge must not change a table that has at most `retention_min_rows` rows. |
 | REQ-VS-102 | A purge must not run when `retention_days` is zero or negative. |
 | REQ-VS-103 | A purge must run only inside a run that read Jellyfin without a run-level failure. |
+| REQ-VS-104 | The daily clean-up must delete a run with all its rows 180 days after the start. See [data model](../data-model.md). |
 
 ## API
 
-None. The domain has no HTTP route.
+All routes are in `miramedia/viewing_sync/router.py` and need a superuser.
+
+| Method | Path | Token scope | Result |
+|---|---|---|---|
+| GET | `/api/v1/viewing-sync/runs` | `ops:read` | The last runs with status, counters, and error. `limit` 1 to 100, default 10. |
+| GET | `/api/v1/viewing-sync/proposals` | `ops:read` | Proposals, newest first, with the email of the user and the name of the title. Filter `action`. |
+| GET | `/api/v1/viewing-sync/quarantine` | `ops:read` | Items without a match, newest first. Filter `reason`. |
+| GET | `/api/v1/viewing-sync/jellyfin-users` | `ops:read` | ID and name of each user of the configured Jellyfin server. |
+| POST | `/api/v1/viewing-sync/run` | `library:write` | Puts a run in the queue. 202. |
+
+| ID | Requirement |
+|---|---|
+| REQ-VS-120 | Only a superuser must have access to the routes. |
+| REQ-VS-121 | The proposal and quarantine lists must have pages of at most 200 rows and the total in `X-Total-Count`. |
+| REQ-VS-122 | A failed request to Jellyfin must give 502 with a reason that contains no API key. |
+| REQ-VS-123 | The run route must answer 409 when viewing sync is off. |
 
 ## Background tasks
 
 | Task | Lane | Schedule | Purpose | Safe to repeat because |
 |---|---|---|---|---|
-| `jellyfin_viewing_state_dry_run_task` | background | From `poll_interval_minutes`. Default hourly (`0 */1 * * *`) | Run the dry run | It changes no playback data. An interrupted run rolls back its records and cursors, so the next run reads the same items again. The digest turns a repeated event into `skip_no_op`. |
+| `jellyfin_viewing_state_dry_run_task` | background | From `poll_interval_minutes`. Default hourly (`0 */1 * * *`) | Do a run | A repeated write changes nothing, because its date is not newer than the local state. An interrupted run does not move the cursors, so the next run reads the same items again. |
+
+The name of the task is from the time before the write options. A new name would leave jobs of the old name in the queue.
 
 Schedule rules in `miramedia/scheduler.py` (`get_dynamic_schedule_targets`):
 
@@ -376,8 +424,10 @@ Schedule rules in `miramedia/scheduler.py` (`get_dynamic_schedule_targets`):
 
 | Key | Default | Effect |
 |---|---|---|
-| `[viewing_sync] enabled` | `false` | Allows the dry run. |
+| `[viewing_sync] enabled` | `false` | Allows the runs. |
 | `[viewing_sync] poll_interval_minutes` | `60` | Time between runs. |
+| `[viewing_sync] apply_progress` | `false` | Writes playback positions into MiraMedia. |
+| `[viewing_sync] apply_watched` | `false` | Writes derived watched states into MiraMedia. |
 | `[viewing_sync] retention_days` | `14` | Age limit of proposals and quarantine rows. |
 | `[viewing_sync] retention_min_rows` | `5000` | Row count at or below which the purge skips a table. |
 | `[viewing_sync.jellyfin] url` | empty | Base URL of Jellyfin. `config.example.toml` shows `http://jellyfin:8096`. |
@@ -387,35 +437,43 @@ Schedule rules in `miramedia/scheduler.py` (`get_dynamic_schedule_targets`):
 | `[viewing_sync.jellyfin] timeout_seconds` | `30` | Timeout of a Jellyfin request. |
 | `[viewing_sync.jellyfin] user_map` | empty | Map of Jellyfin user IDs to MiraMedia user IDs. |
 
-The settings API does not include this section. An operator changes the file or the `MIRAMEDIA_VIEWING_SYNC__` environment variables and restarts the app. See [configuration](../configuration.md).
+The section is a runtime settings section. A change applies to the next run. See [configuration](../configuration.md).
 
 ## User interface
 
-None for proposals, quarantine rows, or runs. An operator can use these sources:
+The tab "Viewing Sync" of the Settings page (`web/src/app/(dashboard)/dashboard/system/settings/tabs/viewing-sync-tab.tsx`) has the switch, the write options, the connection with a test, and the map of the users. It has no field for `timeout_seconds` and `retention_min_rows`.
 
-- The system logs show the log lines of a run.
-- The Status page shows the schedule of the task. See [system](system.md).
-- The database holds the four tables.
+The card "Results" (`viewing-sync-results.tsx`) shows the last run, the proposals, and the items without a match.
+
+| ID | Requirement |
+|---|---|
+| REQ-VS-130 | The page must say that with both write options off a run changes nothing. |
+| REQ-VS-131 | A proposal must show if it was written, is a proposal only, or needs no change. |
+| REQ-VS-132 | "Load users" and "Run now" must wait until the changes are saved, because the server uses the saved settings. |
+| REQ-VS-133 | A mapped user that Jellyfin does not have must stay in the list, so that the operator can remove it. |
+
+The system logs show the log lines of a run. The Status page shows the schedule of the task. See [system](system.md).
 
 ## Failure handling and invariants
 
-- The playback state is the same before and after a run.
+- With both write options off, the playback state is the same before and after a run.
 - A run never guesses. An unclear match always goes to the quarantine.
-- A crash after the start leaves a run with the status `running`. The service commits that row before it calls Jellyfin. No code repairs it.
-- A crash before the final commit loses the records and cursor changes of the run. The next run reads the items again.
+- A crash after the start leaves a run with the status `running`. The first run that starts at least 6 hours later sets it to `error`.
+- A crash before the cursor step does not move the cursors. The next run reads the items again.
 - A database error in the process step can also make the final status write fail. The task then rolls back, and the run stays `running`.
 - The task catches every error of the service, rolls back, and logs it. A failed run does not fail the task.
-- When viewing sync is turned off, the stored rows stay.
+- When viewing sync is turned off, the stored rows stay. Imported progress and watched states also stay.
 - A deleted MiraMedia user, title, or file does not remove the proposals that name it.
 
 ## Security
 
 - The API key comes from the configuration. The service removes it from an error text before it stores or logs the text.
 - The Jellyfin URL passes the outbound address rules. `allow_private_network` and `allow_insecure_transport` are on by default, because Jellyfin is usually on the same local network.
-- The domain has no route, so no user can read the viewing history of another user through it.
+- Only a superuser can read the results, because they show the viewing history of other users.
+- An imported play can make a title a [prune](prune.md) candidate. The waiting time of prune starts at the import, not at the date of the play.
 - The tables hold the viewing history of mapped users and the titles of quarantined items. A person with database access can read them.
 - The tables do not hold Jellyfin file paths.
-- The API key needs read access only.
+- Jellyfin has no read-only API keys. The client sends only `GET` requests.
 
 ## Tests
 
@@ -426,64 +484,41 @@ None for proposals, quarantine rows, or runs. An operator can use these sources:
 | Proposal rules | `tests/test_viewing_sync_proposal.py` |
 | Batches, digests, file choice, package boundary | `tests/test_viewing_sync_repository.py` |
 | Run flow, cursors, user failures, no playback writes | `tests/test_viewing_sync_service.py` |
+| Writes, repeated writes, manual states, and cursors on PostgreSQL | `tests/integration/test_viewing_sync_apply.py` |
+| Routes | `tests/test_viewing_sync_router.py` |
+| Settings tab and results | `web/src/app/(dashboard)/dashboard/system/settings/tabs/viewing-sync-tab.test.ts`, `web/e2e/viewing-sync.spec.ts` |
 | Task registration and default | `tests/test_viewing_sync_scheduler.py` |
 
 Test gaps:
 
-- No test uses a real PostgreSQL session for a run.
-- No test uses a recorded Jellyfin response for an episode with episode-level provider IDs.
+- No test uses a recorded response of a real Jellyfin server.
 - No test runs `purge_stale_rows`. The service tests replace it with a mock.
 
 ## Known gaps
 
-Defects:
-
-- Episode events use only the provider IDs of the episode item to find the show. `jellyfin_item_to_event` in `miramedia/viewing_sync/jellyfin/client.py` copies `ProviderIds` of the item. `match_episode` in `miramedia/viewing_sync/matcher.py` compares these IDs with the provider IDs of the shows. The client asks for `SeriesId`, but no code reads it, and no request gets the provider IDs of the series. The design requires the IDs of the series.
-  - An episode item that holds only its own episode IDs ends as `zero_matches`.
-  - An episode item without provider IDs ends as `missing_provider_ids`.
-  - An episode item matches its show only when its `ProviderIds` hold an ID of the series.
-  - An episode ID that is equal to the ID of another show in the same provider matches the wrong show, when that show has the same season and episode number.
-  - Movies are not affected. The IDs that a real Jellyfin server sends for an episode are not verified, so the share of episodes in quarantine is not known.
-- The `remote_unplayed` rule gives `clear_derived_watched` when there is no local progress and no derived watched state. The proposal then changes nothing.
-- An item that the user set to unplayed, with no position and a play count of 0, gives `skip_noise_floor`. The rule for unplayed items applies only when the play count is above 0.
-- `remote_unplayed` stores one action. When progress and a derived watched state both exist, only `delete_progress` is stored.
-
 Limits:
 
-- `ViewingSyncProposal.created_at` in `miramedia/viewing_sync/models.py` uses the start time of the transaction. When one run stores two proposals for the same user and item, both have the same time. The next run can then use the digest of either proposal as the latest one.
-- `_resolve_matched_events` in `miramedia/viewing_sync/service.py` runs three reads at the same time on one database session. SQLAlchemy does not support concurrent tasks on one session. The effect on a real database is not verified.
-- Old rows in `viewing_sync_run` are never deleted.
-- The number of missing users is only in the logs and in a process counter. The run row does not store it, and the run can still be `success`.
-- A failed user read stores no reason. The log line has the user ID only.
-- The Prometheus counters live in the process that runs the task. The dedicated scheduler process has no HTTP server, so nothing can read its counters.
+- A title that a user marks as unplayed in Jellyfin stays watched in MiraMedia. Jellyfin sends no date for this change.
 - A change that does not give Jellyfin a newer last played date can stay invisible after the first full read, because of the cursor.
-- Not verified. The client sends the cursor as `minLastPlayedDate` and does not filter the items again. If the Jellyfin server ignores this parameter, every run reads all items of the user.
-- A cursor in the future that was stored before the current check existed is not repaired. Not verified whether such rows exist.
-- The local time check uses the progress time only. It does not use the time of a derived watched state.
+- `ViewingSyncProposal.created_at` in `miramedia/viewing_sync/models.py` uses the start time of the transaction. When two items of one Jellyfin user belong to one title, both proposals have the same time.
+- Two copies of a title in Jellyfin give two events for one MiraMedia title. The newer play wins.
+- The Prometheus counters live in the process that runs the task. The dedicated scheduler process has no HTTP server, so nothing can read its counters.
 - Jellyfin is the only connector. `_CONNECTOR` in the service and the client import are fixed.
 
 Differences from the design:
 
 - The design says that the played flag of Jellyfin must not force the completed flag when the duration is known. The code treats the played flag as completed at any position. Plan 595 (local plan) made this change on purpose, and `tests/test_viewing_sync_proposal.py` covers it.
 
-Conflicts between the docs and the code:
-
-- `web/content/docs/configuration/viewing-sync.mdx` says that duplicate targets abort the run. With `enabled = true`, they fail the configuration load.
-
 ## Future direction
 
-The owner started and shipped only the dry run. Design 386 describes later stages. No research source records an owner approval for the write stage. It is a candidate, not approved work.
+Design 386 describes later stages. None of them is started.
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-VS-01 | Settings form and review screen | Planned | Plan 472 (local plan) |
-| FUT-VS-02 | Write stage for progress (slice B) | Candidate | Design 386 (local plan) |
-| FUT-VS-03 | Write stage for watched states (slice C) | Candidate | Design 386 (local plan) |
 | FUT-VS-04 | Jellyfin webhook (slice D) | Candidate | Design 386 (local plan) |
 | FUT-VS-05 | Trakt history import (slice E) | Candidate | Design 386 (local plan) |
 | FUT-VS-06 | Two-way sync (slice F) | Candidate | Design 386 (local plan) |
 | FUT-VS-07 | Second connector for Emby or Plex | Candidate | Plan 517 (local plan) |
-| FUT-VS-08 | Match episodes with the provider IDs of the series | Proposal | Gap in this spec, and a rule of Design 386 |
 
 ### Rules for every later stage
 
@@ -496,26 +531,6 @@ The owner started and shipped only the dry run. Design 386 describes later stage
 - An item that is missing from a Jellyfin read never deletes local state.
 - Logs contain no API key, webhook secret, or server URL.
 - Each connector produces the same `ExternalViewingEvent` record and uses the same match and conflict rules.
-
-### FUT-VS-01: Settings form and review screen
-
-- **Intent.** An operator can configure viewing sync and inspect its results without file edits or SQL.
-- **Behavior.** The settings API gets a `viewing_sync` section with all keys of this spec and a masked API key. A new router under the planned prefix `viewing-sync` gives superusers read access to runs, proposals, quarantine rows, and the Jellyfin user list. Lists have pages. Proposals have filters for the run and the action. A page shows the counters of the last run, both tables, and an editor for the user map.
-- **Constraints.** The routes are read-only. There is no **Apply** control. The page says that nothing is marked as watched. The user list returns the ID and the name only. The server releases the database session before it asks Jellyfin. An empty user map during setup must not delete cursors.
-
-### FUT-VS-02: Write stage for progress
-
-- **Intent.** Progress from Jellyfin appears in Continue Watching.
-- **Behavior.** The stage applies `upsert_progress` and `delete_progress` for matched events. The first rollout uses one mapped user. Conflicts use the rules of this spec: the remote date must be more than 5 seconds newer than the local time.
-- **Constraints.** The design sets a gate before the stage can start. At least 95 percent of the items with a provider ID must have a unique match. Fewer than 5 percent of those items can be unmatched. No ambiguous item can be classified as unique. All mapped users must be found. The stage writes nothing to Jellyfin. The rollback is to turn off the connector. A user can also clear all viewing activity.
-- **Needed first.** A later plan must define the accuracy thresholds, the conflict policy, safe repetition, and the rollback. It must store the last applied digest of each item. The defects in "Known gaps" affect the gate results.
-
-### FUT-VS-03: Write stage for watched states
-
-- **Intent.** A title that a user finished in Jellyfin counts as watched in MiraMedia.
-- **Behavior.** The stage applies `set_derived_watched` and `clear_derived_watched`. It uses the existing service path, so the automatic removal from watchlists also applies.
-- **Constraints.** It writes derived states only. It never uses the route that clears a manual state. It handles each episode on its own, also when a user marks a season in Jellyfin.
-- **Effect on other domains.** The [prune](prune.md) domain reads `media_watch_state`. After this stage, a Jellyfin play could make a title a prune candidate. The owner must accept this effect first.
 
 ### FUT-VS-04: Jellyfin webhook
 
@@ -535,21 +550,10 @@ The owner started and shipped only the dry run. Design 386 describes later stage
 
 ### FUT-VS-07: Second connector
 
-- **Intent.** Households with Emby or Plex can also produce dry-run proposals.
+- **Intent.** Households with Emby or Plex can also use viewing sync.
 - **Behavior.** One new client maps its data to `ExternalViewingEvent`. The service chooses the client by connector. The work covers one server type, chosen by how close its API is to the current record.
-- **Constraints.** Dry run only and off by default. The Jellyfin path does not change. Plex webhooks stay out, because their documentation gives no signature.
-
-### FUT-VS-08: Episode match with series IDs
-
-- **Intent.** Episode events match the show that the design names.
-- **Behavior.** The client reads the provider IDs of the series through `SeriesId` and gives them to the show match. The season and episode numbers stay the second key.
-- **Constraints.** The read must stay limited, for example one lookup for each series in a run.
+- **Constraints.** Off by default. The Jellyfin path does not change. Plex webhooks stay out, because their documentation gives no signature.
 
 ### Open questions
 
-- Does the owner approve a write stage at all? The current policy is dry run only.
-- Does a manual watched state also block progress import? The current code and the design say yes.
-- Which file gets the progress when a title has several files? The design recommends the current rule.
 - Is a webhook with a header secret acceptable, or does the sync stay poll-only?
-- Must missing IMDb IDs be filled in before the match results count?
-- Does Jellyfin or MiraMedia decide when a title is completed? The design and the code differ.

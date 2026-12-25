@@ -129,26 +129,75 @@ def test_local_newer_skips() -> None:
     assert proposal.action == ProposalAction.skip_local_newer
 
 
-def test_remote_unplayed_proposes_delete_progress() -> None:
-    file_id = uuid4()
-    proposal = build_proposal(
-        _event(position_ms=0, duration_ms=100_000, remote_played=False),
+def _progress(**overrides: object) -> PlaybackProgress:
+    values: dict[str, object] = {
+        "file_id": uuid4(),
+        "media_kind": "movie",
+        "position_ms": 10_000,
+        "duration_ms": 100_000,
+        "completed": False,
+        "updated_at": datetime.now(UTC) - timedelta(hours=1),
+    }
+    return PlaybackProgress(**{**values, **overrides})  # type: ignore[arg-type]
+
+
+def _propose(event: ExternalViewingEvent, **local: object) -> ProposalAction:
+    snapshot = LocalViewingSnapshot(
+        progress=local.get("progress"),  # type: ignore[arg-type]
+        watch=local.get("watch"),  # type: ignore[arg-type]
+    )
+    return build_proposal(
+        event,
         miramedia_user_id=uuid4(),
         match=_match(),
-        file_id=file_id,
-        local=LocalViewingSnapshot(
-            progress=PlaybackProgress(
-                file_id=file_id,
-                media_kind="movie",
-                position_ms=10_000,
-                duration_ms=100_000,
-                completed=False,
-                updated_at=datetime.now(UTC) - timedelta(hours=1),
-            ),
-            watch=None,
-        ),
+        file_id=uuid4(),
+        local=snapshot,
+    ).action
+
+
+def test_start_that_stops_early_keeps_local_state() -> None:
+    """Jellyfin keeps position 0 and a new date after a start of some seconds."""
+    event = _event(
+        position_ms=0,
+        remote_played=False,
+        play_count=2,
+        remote_at=datetime.now(UTC),
     )
-    assert proposal.action == ProposalAction.delete_progress
+    assert _propose(event, progress=_progress()) == ProposalAction.skip_noise_floor
+
+
+def test_event_without_a_date_does_not_replace_local_state() -> None:
+    event = _event(position_ms=40_000, remote_played=False, remote_at=None)
+    assert _propose(event, progress=_progress()) == ProposalAction.skip_local_newer
+
+
+def test_newer_watched_date_wins_without_progress() -> None:
+    watched_at = datetime.now(UTC)
+    watch = WatchState(
+        media_kind="movie",
+        media_id=uuid4(),
+        watched=True,
+        source="derived",
+        watched_at=watched_at,
+    )
+    event = _event(
+        position_ms=40_000,
+        remote_played=False,
+        remote_at=watched_at - timedelta(hours=1),
+    )
+    assert _propose(event, watch=watch) == ProposalAction.skip_local_newer
+
+
+def test_title_that_is_watched_needs_no_change() -> None:
+    watch = WatchState(
+        media_kind="movie",
+        media_id=uuid4(),
+        watched=True,
+        source="derived",
+        watched_at=datetime.now(UTC) - timedelta(days=9),
+    )
+    event = _event(remote_played=True, remote_at=datetime.now(UTC))
+    assert _propose(event, watch=watch) == ProposalAction.skip_no_op
 
 
 def test_remote_at_too_far_in_future_rejects_beyond_one_hour() -> None:

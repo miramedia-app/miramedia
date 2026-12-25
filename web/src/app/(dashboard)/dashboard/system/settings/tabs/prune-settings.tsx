@@ -19,7 +19,7 @@ import { qk } from "@/lib/query-keys";
 import { formatBytes } from "@/lib/status";
 import { Switch } from "@/components/ui/switch";
 import type { AnyObj, SetPath } from "../_shared";
-import { PolicyField, PolicySwitchRow } from "./policy-fields";
+import { PolicyField, PolicySection, PolicySwitchRow } from "./policy-fields";
 import { PruneRecycleBin } from "./prune-recycle-bin";
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
@@ -162,7 +162,7 @@ export function PruneSettings({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <PruneSection
+          <PolicySection
             title="Automatic Prune"
             description="Every night, check the library against the saved Rules and Deletion Triggers. Until Delete files is on, each run is only a preview and deletes nothing."
             action={
@@ -189,9 +189,9 @@ export function PruneSettings({
               onEnable={() => setConfirm("apply")}
             />
             {toggle("notify", "Notify after each run", true)}
-          </PruneSection>
+          </PolicySection>
 
-          <PruneSection
+          <PolicySection
             title="Rules"
             description="A title can be deleted only when it matches every rule that is set. A rule set to 0 is off. With no rules set, nothing is deleted."
           >
@@ -213,9 +213,9 @@ export function PruneSettings({
                 description: "Extra days after a title first matches the rules.",
               })}
             </div>
-          </PruneSection>
+          </PolicySection>
 
-          <PruneSection
+          <PolicySection
             title="Deletion Triggers"
             description="Choose what makes a run delete matching titles. Turn on at least one trigger. With both off, runs select nothing."
           >
@@ -239,9 +239,9 @@ export function PruneSettings({
                 })}
               </div>
             )}
-          </PruneSection>
+          </PolicySection>
 
-          <PruneSection
+          <PolicySection
             title="Protections"
             description="Titles set to Keep forever, titles that still have a download, and titles that are playing are never deleted."
           >
@@ -264,9 +264,9 @@ export function PruneSettings({
                   "0 deletes files at once. Recycled files use disk space until the time ends or a disk is below the minimum free space.",
               })}
             </div>
-          </PruneSection>
+          </PolicySection>
 
-          <PruneSection
+          <PolicySection
             title="Preview"
             description={
               dirty
@@ -351,7 +351,7 @@ export function PruneSettings({
                 {run.error.message}
               </p>
             )}
-          </PruneSection>
+          </PolicySection>
           <PruneRecycleBin active={active} enabled={recycles} />
         </CardContent>
       </Card>
@@ -416,27 +416,3 @@ export function PruneSettings({
   );
 }
 /** Bordered sub-section inside the Prune Settings card, in the Imports tab style. */
-export function PruneSection({
-  title,
-  description,
-  action,
-  children,
-}: {
-  title: string;
-  description: React.ReactNode;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="min-w-0 space-y-3 rounded-md border px-4 py-3">
-      <div className="flex items-center justify-between gap-4">
-        <div className="space-y-0.5">
-          <h3 className="text-sm font-medium">{title}</h3>
-          <p className="text-xs text-muted-foreground">{description}</p>
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}

@@ -19,6 +19,7 @@ import type { StreamsSettingsSchema } from './streamsSettingsSchema';
 import type { SubtitleSettingsSchema } from './subtitleSettingsSchema';
 import type { TorrentSettingsSchema } from './torrentSettingsSchema';
 import type { UpdateSettingsSchema } from './updateSettingsSchema';
+import type { ViewingSyncSettingsSchema } from './viewingSyncSettingsSchema';
 import type { WatchlistsSettingsSchema } from './watchlistsSettingsSchema';
 
 /**
@@ -41,5 +42,6 @@ export interface SystemSettingsUpdate {
   playback?: PlaybackSettingsSchema | null;
   prune?: PruneSettingsSchema | null;
   encode?: EncodeSettingsSchema | null;
+  viewing_sync?: ViewingSyncSettingsSchema | null;
   revision?: number | null;
 }

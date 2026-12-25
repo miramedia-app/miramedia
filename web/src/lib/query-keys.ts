@@ -47,6 +47,15 @@ export const qk = {
     runs: () => ["prune", "runs"] as const,
     recycleBin: () => ["prune", "recycle-bin"] as const,
   },
+  viewingSync: {
+    all: ["viewing-sync"] as const,
+    runs: () => ["viewing-sync", "runs"] as const,
+    // Not below `all`: a refresh of the results must not ask Jellyfin.
+    users: () => ["viewing-sync-users"] as const,
+    lists: () => ["viewing-sync", "list"] as const,
+    list: (kind: string, page: number, pageSize: number) =>
+      ["viewing-sync", "list", kind, page, pageSize] as const,
+  },
   encode: {
     all: ["encode"] as const,
     list: (tab: string, page: number, pageSize: number) =>

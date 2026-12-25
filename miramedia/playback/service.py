@@ -143,6 +143,37 @@ class PlaybackService:
         )
         return written.progress
 
+    async def import_play(
+        self,
+        *,
+        user_id: UUID,
+        file_id: UUID,
+        media_kind: MediaKind,
+        position_ms: int,
+        duration_ms: int,
+        completed: bool,
+        played_at: datetime,
+    ) -> bool:
+        """Save a play from a different server. Return False when local state is newer.
+
+        The rules for a local play apply: a manual state stays, and a completed
+        title can leave the lists of the user.
+        """
+        await self._resolve_file(file_id, media_kind)
+        written = await self.repository.upsert_progress(
+            user_id=user_id,
+            file_id=file_id,
+            media_kind=media_kind,
+            position_ms=position_ms,
+            duration_ms=duration_ms,
+            completed=completed,
+            played_at=played_at,
+            on_completed=lambda media_id: self._remove_from_lists(
+                user_id, media_kind.value, [media_id]
+            ),
+        )
+        return written.progress.updated_at == played_at
+
     async def _real_duration_ms(self, data: PlaybackProgressUpsert) -> int:
         """Return the length of the file when the player reports a shorter one.
 

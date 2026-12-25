@@ -19,10 +19,13 @@ class JellyfinViewingSyncConfig(SettingsSection):
 
 
 class ViewingSyncConfig(SettingsSection):
-    """Connector-neutral viewing-state dry-run settings (design 386 Slice A)."""
+    """Read viewing state from an external server. By default, nothing is applied."""
 
     enabled: bool = False
     poll_interval_minutes: int = 60
+    # Write the external state into MiraMedia. Without these, a run stores proposals only.
+    apply_progress: bool = False
+    apply_watched: bool = False
     retention_days: int = 14
     retention_min_rows: int = 5000
     jellyfin: JellyfinViewingSyncConfig = JellyfinViewingSyncConfig()
@@ -34,7 +37,9 @@ class ViewingSyncConfig(SettingsSection):
         seen_targets: dict[UUID, str] = {}
         for jellyfin_id, miramedia_id in user_map.items():
             jellyfin_key = jellyfin_id.strip()
-            if not jellyfin_key:
+            # The settings page keeps a removed user with an empty value, because a
+            # save merges maps and cannot delete a key.
+            if not jellyfin_key or not str(miramedia_id).strip():
                 continue
             try:
                 target = UUID(str(miramedia_id).strip())

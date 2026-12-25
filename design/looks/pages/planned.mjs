@@ -15,14 +15,14 @@ const lab = (text) => `<span class="pl-lab">${text}</span>`;
 const mono = (text) => `<span class="mono">${text}</span>`;
 
 /* ---------- Frames ---------- */
-const SET_TABS = [['General', 'set-general'], ['Updates', 'set-updates'], ['Metadata', 'set-metadata'], ['Torrents', 'set-torrents'], ['Indexers', 'set-indexers'], ['Scores', 'set-scores'], ['Subtitles', 'set-subtitles'], ['Imports', 'set-imports'], ['Libraries', 'set-libraries'], ['Playback', 'set-playback'], ['Encodes', 'set-encodes'], ['Watchlists', 'set-watchlists'], ['Requests', 'set-requests'], ['Notifications', 'set-notifications'], ['Authentication', 'set-authentication']];
+const SET_TABS = [['General', 'set-general'], ['Updates', 'set-updates'], ['Metadata', 'set-metadata'], ['Torrents', 'set-torrents'], ['Indexers', 'set-indexers'], ['Scores', 'set-scores'], ['Subtitles', 'set-subtitles'], ['Imports', 'set-imports'], ['Libraries', 'set-libraries'], ['Playback', 'set-playback'], ['Encodes', 'set-encodes'], ['Viewing Sync', 'set-viewing-sync'], ['Watchlists', 'set-watchlists'], ['Requests', 'set-requests'], ['Notifications', 'set-notifications'], ['Authentication', 'set-authentication']];
 const settingsBar = toolbar('Search settings…', { count: 0, actions: [btn('Export', { v: 'outline', icon: 'download' }), btn('Import', { v: 'outline', icon: 'upload' }), btn('Reset All', { v: 'outline', icon: 'rotate-ccw' })], primary: btn('Save', { v: 'secondary', icon: 'check', off: true }) });
 const settingsFoot = `<p class="tiny">Saved values override ${code('config.toml')}. Fields with an ${badge('overridden', 'line')} badge differ from the file default — hover for the original or click the reset icon to revert. Changes apply immediately, no restart required.</p>`;
 const settings = (tab, title, cards) => app(title, 'set-general', [['System', 'users'], ['Settings']], [settingsBar, sideTabs(SET_TABS, tab, [...cards, settingsFoot], 'Settings')]);
 const T = (label, value = '', hint = '', ph = '') => field(label, input({ value, label, placeholder: ph }), hint);
 const S = (label, value, hint = '') => field(label, select(value, { label }), hint);
 
-const STATUS_TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports'], ['Release Feeds', 'release-feeds'], ['Viewing Sync', 'sync-review'], ['Recovery', 'recovery']];
+const STATUS_TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports'], ['Release Feeds', 'release-feeds'], ['Recovery', 'recovery']];
 const status = (tab, body, over = '') => app('Status', 'storage', [['System', 'users'], ['Status']], sideTabs(STATUS_TABS, tab, body, 'Status'), { over });
 const sec = (title, body) => section(title, body).replace('<h2>', '<h2 class="is-small">');
 const tiny = (text) => `<p class="tiny">${text}</p>`;
@@ -84,7 +84,7 @@ const upgrades = () => settings('Torrents', 'Settings', [
   ] }),
 ]);
 
-/* ---------- Release feeds, mirror health, viewing sync ---------- */
+/* ---------- Release feeds, mirror health ---------- */
 const DECISIONS = { would_grab: ['Would grab', 'solid'], already_have: ['Already have', 'soft'], active_download: ['Active download', 'soft'], drop_score: ['Score too low', 'line'], deny_listed: ['Blocked', 'danger'], unmatched: ['Unmatched', 'line'] };
 const decision = (key) => badge(...DECISIONS[key]);
 const SOURCES = [['Archive', 'torznab', 'Due', '0', '10/1/2026, 5:57:00 PM', '10/1/2026, 6:12:00 PM'], ['Silent cinema', 'torznab', 'Holding', '3', '9/30/2026, 11:42:00 PM', '10/1/2026, 6:20:00 PM'], ['Serials', 'torznab', 'Due', '0', '10/1/2026, 5:57:00 PM', '10/1/2026, 6:12:00 PM'], ['Short films', 'torznab', 'Disabled', '0', '—', '—']];
@@ -122,31 +122,6 @@ const mirrorHealth = () => dialog({
   ],
   foot: [cancel, btn('Save')],
 });
-
-const PROPOSALS = [
-  ['The Circus (1928)', 'alex', 'Set watched', 'remote_completed', 'Completed', '10/1/2026, 5:31 PM'],
-  ['The Exploits of Elaine S01E03', 'sam', 'Save progress', 'remote_in_progress', '12m 40s of 28m 5s', '10/1/2026, 4:02 PM'],
-  ['The Lost World (1925)', 'sam', 'Clear progress', 'remote_unplayed', '0s', '10/1/2026, 3:20 PM'],
-  ['The General (1926)', 'casey', 'Skip', 'manual_watch_state', '—', '9/30/2026, 9:15 PM'],
-  ['The Lightning Raider S01E02', 'alex', 'Skip', 'local_newer', '4m 2s of 27m 50s', '9/30/2026, 8:40 PM'],
-];
-const QUARANTINE = [
-  ['The Phantom of the Opera (1925)', 'casey', 'no_playable_file', 'The title has no imported file.'],
-  ['The Exploits of Elaine S01E09–E10', 'sam', 'multi_episode', 'The item covers more than one episode.'],
-  ['The Circus (1928)', 'alex', 'ambiguous_matches', 'More than one title fits.'],
-  ['The Lost World (1925)', 'alex', 'clock_skew', 'The remote date is more than 1 hour in the future.'],
-];
-const user = (name) => `${name}@film.test`;
-const syncReview = () => status('Viewing Sync', [
-  note('Dry run. MiraMedia changes no progress and no watched state. These are the changes that a later write stage could make.'),
-  facts([['Connector', 'Jellyfin'], ['Last run', '10/1/2026, 5:57:00 PM'], ['Mode', 'Dry run']]),
-  stats([stat('Events', '009', 'Seen in the last run'), stat('Proposed', '003', 'Changes to progress or watched state'), stat('Skipped', '002', 'Nothing to change'), stat('Quarantined', '004', 'Not matched or not trusted')]),
-  sec('Proposed changes', list({ label: 'Proposed changes', select: false, cols: [{ label: 'Title', w: 'minmax(0,2fr)', m: 'title' }, { label: 'Action', w: 'minmax(0,1.3fr)', m: 'subtitle' }, { label: 'Remote position', w: '160px' }, { label: 'Remote date', w: '150px', m: 'meta' }],
-    rows: PROPOSALS.map(([title, who, action, reason, pos, at]) => ({ cells: [two(title, user(who)), two(action, reason), `${lab('Position ')}${pos}`, `${lab('Remote date ')}${at}`] })) })),
-  sec('Quarantined items', list({ label: 'Quarantined items', select: false, cols: [{ label: 'Item', w: 'minmax(0,2fr)', m: 'title' }, { label: 'Reason', w: '180px', m: 'status' }, { label: 'Detail', w: 'minmax(0,2fr)', m: 'subtitle' }],
-    rows: QUARANTINE.map(([title, who, reason, text]) => ({ cells: [two(title, user(who)), badge(reason, 'line'), text] })) })),
-  tiny('A quarantined item is a report. It is not retried or resolved.'),
-]);
 
 /* ---------- Release search: flagged title and Usenet ---------- */
 const chips = (labels) => `<div class="chips">${labels.map((l) => btn(l, { v: 'outline', size: 'sm' })).join('')}</div>`;
@@ -287,7 +262,6 @@ export default {
   usenet: () => onMovie('Search releases', usenet()),
   'my-notifications': myNotifications,
   webhook,
-  'sync-review': syncReview,
   'storage-repair': () => status('Storage', storageBody(), repair()),
   recovery,
   sessions,

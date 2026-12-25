@@ -17,7 +17,7 @@ import { qk } from "@/lib/query-keys";
 import type { SystemSettingsUpdate } from "@/lib/api/gen/models";
 type SettingsUpdate = SystemSettingsUpdate;
 import type { AnyObj, SetPath } from "./_shared";
-import { newRowKey } from "./_shared";
+import { getAt, newRowKey } from "./_shared";
 
 export const LIBRARY_MISC_KEYS = new Set([
   "show_directory",
@@ -103,7 +103,9 @@ export type SettingsEditorSections = {
   playback: AnyObj;
   prune: AnyObj;
   encode: AnyObj;
+  viewing_sync: AnyObj;
 };
+type SectionName = keyof SettingsEditorSections;
 
 export type SettingsSnapshot = Partial<SettingsEditorSections> & {
   overrides?: AnyObj;
@@ -205,6 +207,7 @@ export function computeDirtyTabs(
   )
     dirty.add("libraries");
   if (isSectionDirty(local.encode, server.encode)) dirty.add("encodes");
+  if (isSectionDirty(local.viewing_sync, server.viewing_sync)) dirty.add("viewing_sync");
   if (
     isSectionDirty(local.torrents, server.torrents) ||
     isSectionDirty(splitMisc(local.misc, "torrents"), splitMisc(server.misc, "torrents"))
@@ -265,6 +268,7 @@ export function composeSavePayload(
     ) as SettingsUpdate["misc"];
   if (dirtyTabs.has("libraries")) payload.prune = local.prune;
   if (dirtyTabs.has("encodes")) payload.encode = local.encode;
+  if (dirtyTabs.has("viewing_sync")) payload.viewing_sync = local.viewing_sync;
   if (dirtyTabs.has("auth")) payload.auth = local.auth;
   if (dirtyTabs.has("notifications")) payload.notifications = local.notifications;
   if (dirtyTabs.has("torrents")) payload.torrents = local.torrents;
@@ -282,6 +286,25 @@ export function composeSavePayload(
   if (dirtyTabs.has("imports")) payload.imports = local.imports;
   if (dirtyTabs.has("updates")) payload.updates = local.updates;
   return payload;
+}
+
+/** The path that a click opens in this tab, when it leaves the settings page. */
+export function unsavedNavigationTarget(
+  event: Pick<
+    MouseEvent,
+    "target" | "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "defaultPrevented"
+  >,
+  location: Pick<Location, "origin" | "pathname">,
+): string | null {
+  if (event.defaultPrevented || event.button !== 0) return null;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+  const link = event.target instanceof Element ? event.target.closest("a") : null;
+  if (!link?.href || link.hasAttribute("download")) return null;
+  if (link.target && link.target !== "_self") return null;
+  const url = new URL(link.href, location.origin);
+  const trim = (path: string) => path.replace(/\/$/, "");
+  if (url.origin !== location.origin || trim(url.pathname) === trim(location.pathname)) return null;
+  return url.pathname + url.search + url.hash;
 }
 
 export type ParseImportResult = { ok: true; overrides: AnyObj } | { ok: false; error: string };
@@ -349,47 +372,13 @@ export async function resetAllSettings(
   }
 }
 
-/** Draft setter for user edits; rejected at call time while a settings write is pending. */
-function makeNested<T extends AnyObj>(
-  setter: React.Dispatch<React.SetStateAction<T>>,
-  locked: React.RefObject<boolean>,
-): SetPath {
-  return (path, value) => {
-    if (locked.current) return;
-    setter((prev) => {
-      const next = structuredClone(prev) as AnyObj;
-      let node: AnyObj = next;
-      for (let i = 0; i < path.length - 1; i++) {
-        const k = path[i]!;
-        if (typeof node[k] !== "object" || node[k] == null) node[k] = {};
-        node = node[k] as AnyObj;
-      }
-      node[path[path.length - 1]!] = value;
-      return next as T;
-    });
-  };
-}
-
-export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: boolean }) {
-  const { settings, loaded } = args;
-  const qc = useQueryClient();
-
-  const [misc, setMisc] = React.useState<AnyObj>({ naming: {} });
-  const [auth, setAuth] = React.useState<AnyObj>({ openid_connect: {} });
-  const [notifications, setNotifications] = React.useState<AnyObj>({
-    smtp_config: {},
-    email_notifications: {},
-    gotify: {},
-    ntfy: {},
-    pushover: {},
-  });
-  const [torrents, setTorrents] = React.useState<AnyObj>({
-    qbittorrent: {},
-    transmission: {},
-    sabnzbd: {},
-    native: {},
-  });
-  const [indexers, setIndexers] = React.useState<AnyObj>({
+/** The sections before the first read, so each tab can render. */
+const EMPTY_SECTIONS: SettingsEditorSections = {
+  misc: { naming: {} },
+  auth: { openid_connect: {} },
+  notifications: { smtp_config: {}, email_notifications: {}, gotify: {}, ntfy: {}, pushover: {} },
+  torrents: { qbittorrent: {}, transmission: {}, sabnzbd: {}, native: {} },
+  indexers: {
     prowlarr: {},
     jackett: {},
     native: {},
@@ -398,20 +387,10 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
     title_scoring_rules: [],
     indexer_flag_scoring_rules: [],
     scoring_rule_sets: [],
-  });
-  const [cloudflare, setCloudflare] = React.useState<AnyObj>({});
-  const [metadata, setMetadata] = React.useState<AnyObj>({
-    native: { tvmaze: {}, cinemeta: {} },
-    tmdb: {},
-    tvdb: {},
-  });
-  const [requests, setRequests] = React.useState<AnyObj>({ seerr: {} });
-  const [watchlists, setWatchlists] = React.useState<AnyObj>({ native: {} });
-  const [streams, setStreams] = React.useState<AnyObj>({});
-  const [prune, setPrune] = React.useState<AnyObj>({});
-  const [encode, setEncode] = React.useState<AnyObj>({ native: { enabled: false } });
-  const [playback, setPlayback] = React.useState<AnyObj>({});
-  const [subtitles, setSubtitles] = React.useState<AnyObj>({
+  },
+  metadata: { native: { tvmaze: {}, cinemeta: {} }, tmdb: {}, tvdb: {} },
+  requests: { seerr: {} },
+  subtitles: {
     native: {
       gestdown: {},
       tvsubtitles: {},
@@ -427,143 +406,93 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
       subtitulamos: {},
     },
     bazarr: {},
-  });
-  const [imports, setImports] = React.useState<AnyObj>({});
-  const [updates, setUpdates] = React.useState<AnyObj>({});
+  },
+  imports: {},
+  updates: {},
+  cloudflare: {},
+  watchlists: { native: {} },
+  streams: {},
+  playback: {},
+  prune: {},
+  encode: { native: { enabled: false } },
+  viewing_sync: { jellyfin: {} },
+};
+const SECTION_NAMES = Object.keys(EMPTY_SECTIONS) as SectionName[];
 
-  // Sync local state when query reloads — one effect per section so an edit
-  // in one tab doesn't re-clone the other ten. React Query's structural
-  // sharing keeps slice identity stable across refetches when values match.
-  const previousMisc = React.useRef<AnyObj | undefined>(undefined);
+function sectionFromServer(name: SectionName, server: AnyObj): AnyObj {
+  if (name === "misc") return initMiscFromServer(server);
+  if (name === "indexers") return initIndexersFromServer(server);
+  return structuredClone(server);
+}
+
+/** Take a new server value, but keep a draft that the administrator did not save. */
+function reconcileSection(
+  name: SectionName,
+  local: AnyObj,
+  previous: AnyObj | undefined,
+  next: AnyObj,
+): AnyObj {
+  if (name === "misc") return reconcileMisc(local, previous, next);
+  return previous && isSectionDirty(local, previous) ? local : sectionFromServer(name, next);
+}
+
+function withValueAt(section: AnyObj, path: string[], value: unknown): AnyObj {
+  const next = structuredClone(section);
+  let node = next;
+  for (const key of path.slice(0, -1)) {
+    if (typeof node[key] !== "object" || node[key] == null) node[key] = {};
+    node = node[key] as AnyObj;
+  }
+  node[path.at(-1)!] = value;
+  return next;
+}
+
+export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: boolean }) {
+  const { settings, loaded } = args;
+  const qc = useQueryClient();
+
+  const [sections, setSections] = React.useState<SettingsEditorSections>(EMPTY_SECTIONS);
+  // The server value that each draft started from.
+  const base = React.useRef<Partial<SettingsEditorSections>>({});
+  // A background read must not delete a draft. React Query keeps the identity of
+  // a section that did not change.
   React.useEffect(() => {
-    if (settings.misc) {
-      const previous = previousMisc.current;
-      setMisc((local) => reconcileMisc(local, previous, settings.misc!));
-      previousMisc.current = settings.misc;
-    }
-  }, [settings.misc]);
-  React.useEffect(() => {
-    if (settings.prune) setPrune(structuredClone(settings.prune));
-  }, [settings.prune]);
-  React.useEffect(() => {
-    if (settings.encode) setEncode(structuredClone(settings.encode));
-  }, [settings.encode]);
-  React.useEffect(() => {
-    if (settings.auth) setAuth(structuredClone(settings.auth));
-  }, [settings.auth]);
-  React.useEffect(() => {
-    if (settings.notifications) setNotifications(structuredClone(settings.notifications));
-  }, [settings.notifications]);
-  React.useEffect(() => {
-    if (settings.torrents) setTorrents(structuredClone(settings.torrents));
-  }, [settings.torrents]);
-  React.useEffect(() => {
-    if (settings.indexers) setIndexers(initIndexersFromServer(settings.indexers));
-  }, [settings.indexers]);
-  React.useEffect(() => {
-    if (settings.metadata) setMetadata(structuredClone(settings.metadata));
-  }, [settings.metadata]);
-  React.useEffect(() => {
-    if (settings.requests) setRequests(structuredClone(settings.requests));
-  }, [settings.requests]);
-  React.useEffect(() => {
-    if (settings.watchlists) setWatchlists(structuredClone(settings.watchlists));
-  }, [settings.watchlists]);
-  React.useEffect(() => {
-    if (settings.streams) setStreams(structuredClone(settings.streams));
-  }, [settings.streams]);
-  React.useEffect(() => {
-    if (settings.playback) setPlayback(structuredClone(settings.playback));
-  }, [settings.playback]);
-  React.useEffect(() => {
-    if (settings.subtitles) setSubtitles(structuredClone(settings.subtitles));
-  }, [settings.subtitles]);
-  React.useEffect(() => {
-    if (settings.imports) setImports(structuredClone(settings.imports));
-  }, [settings.imports]);
-  React.useEffect(() => {
-    if (settings.updates) setUpdates(structuredClone(settings.updates));
-  }, [settings.updates]);
-  React.useEffect(() => {
-    if (settings.cloudflare) setCloudflare(structuredClone(settings.cloudflare));
-  }, [settings.cloudflare]);
+    const before = base.current;
+    const changed = SECTION_NAMES.filter(
+      (name) => settings[name] && settings[name] !== before[name],
+    );
+    if (changed.length === 0) return;
+    base.current = { ...before };
+    for (const name of changed) base.current[name] = settings[name];
+    setSections((local) => {
+      const next = { ...local };
+      for (const name of changed)
+        next[name] = reconcileSection(name, local[name], before[name], settings[name]!);
+      return next;
+    });
+  }, [settings]);
+
+  /** Replace drafts with the values of a snapshot. */
+  function adopt(snapshot: SettingsSnapshot, names: readonly SectionName[]) {
+    base.current = { ...base.current };
+    for (const name of names) base.current[name] = snapshot[name];
+    setSections((local) => {
+      const next = { ...local };
+      for (const name of names) next[name] = sectionFromServer(name, snapshot[name] ?? {});
+      return next;
+    });
+  }
+
+  /** Read the settings again. Undefined when the read failed. */
+  async function refreshSettings(): Promise<SettingsSnapshot | undefined> {
+    await qc.invalidateQueries({ queryKey: SETTINGS_QUERY_KEY });
+    if (qc.getQueryState(SETTINGS_QUERY_KEY)?.isInvalidated) return undefined;
+    return qc.getQueryData<SettingsSnapshot>(SETTINGS_QUERY_KEY);
+  }
 
   const dirtyTabs = React.useMemo(
-    () =>
-      computeDirtyTabs(
-        loaded,
-        {
-          misc,
-          auth,
-          notifications,
-          torrents,
-          indexers,
-          metadata,
-          requests,
-          watchlists,
-          streams,
-          playback,
-          prune,
-          encode,
-          subtitles,
-          imports,
-          updates,
-          cloudflare,
-        },
-        {
-          misc: settings.misc,
-          auth: settings.auth,
-          notifications: settings.notifications,
-          torrents: settings.torrents,
-          indexers: settings.indexers,
-          metadata: settings.metadata,
-          requests: settings.requests,
-          watchlists: settings.watchlists,
-          streams: settings.streams,
-          playback: settings.playback,
-          prune: settings.prune,
-          encode: settings.encode,
-          subtitles: settings.subtitles,
-          imports: settings.imports,
-          updates: settings.updates,
-          cloudflare: settings.cloudflare,
-        },
-      ),
-    [
-      loaded,
-      misc,
-      auth,
-      notifications,
-      torrents,
-      indexers,
-      metadata,
-      requests,
-      watchlists,
-      streams,
-      playback,
-      prune,
-      encode,
-      subtitles,
-      imports,
-      updates,
-      cloudflare,
-      settings.misc,
-      settings.auth,
-      settings.notifications,
-      settings.torrents,
-      settings.indexers,
-      settings.metadata,
-      settings.requests,
-      settings.watchlists,
-      settings.streams,
-      settings.playback,
-      settings.prune,
-      settings.encode,
-      settings.subtitles,
-      settings.imports,
-      settings.updates,
-      settings.cloudflare,
-    ],
+    () => computeDirtyTabs(loaded, sections, settings),
+    [loaded, sections, settings],
   );
 
   const isDirty = dirtyTabs.size > 0;
@@ -628,27 +557,13 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
         toast.error("Failed to reset field");
         return;
       }
-      if (path[0] === "misc") {
-        setMisc((local) => {
-          const next = structuredClone(local);
-          let node = next;
-          let fallback: unknown = defaults.misc;
-          for (const key of path.slice(1, -1)) {
-            if (!node[key] || typeof node[key] !== "object") node[key] = {};
-            node = node[key] as AnyObj;
-            fallback =
-              fallback && typeof fallback === "object" ? (fallback as AnyObj)[key] : undefined;
-          }
-          const key = path.at(-1)!;
-          const value =
-            fallback && typeof fallback === "object" ? (fallback as AnyObj)[key] : undefined;
-          if (value === undefined) delete node[key];
-          else node[key] = structuredClone(value);
-          return next;
-        });
-      }
       toast.success("Field reset to default");
-      await qc.invalidateQueries({ queryKey: ["system", "settings"] });
+      const fresh = await refreshSettings();
+      const [name, ...rest] = path as [SectionName, ...string[]];
+      if (fresh?.[name] && rest.length > 0) {
+        const value = structuredClone(getAt(fresh[name], rest));
+        setSections((local) => ({ ...local, [name]: withValueAt(local[name], rest, value) }));
+      }
       await qc.invalidateQueries({ queryKey: ["features"] });
     } catch {
       toast.error("Failed to reset field");
@@ -661,27 +576,7 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
     if (!acquireMutation()) return;
     setSaving(true);
     try {
-      const body = composeSavePayload(
-        {
-          misc,
-          auth,
-          notifications,
-          torrents,
-          indexers,
-          metadata,
-          requests,
-          watchlists,
-          streams,
-          playback,
-          prune,
-          encode,
-          subtitles,
-          imports,
-          updates,
-          cloudflare,
-        },
-        dirtyTabs,
-      );
+      const body = composeSavePayload(sections, dirtyTabs);
       await cancelSettingsRead();
       try {
         await updateSystemSettings({ ...body, revision: settings.revision });
@@ -692,9 +587,12 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
       }
       toast.success("Settings saved.");
       await qc.invalidateQueries({ queryKey: qk.prune.all });
+      await qc.invalidateQueries({ queryKey: qk.viewingSync.all });
       await qc.invalidateQueries({ queryKey: qk.encode.all });
       await qc.invalidateQueries({ queryKey: qk.diagnostics.encode() });
-      await qc.invalidateQueries({ queryKey: ["system", "settings"] });
+      // A saved draft becomes the server value, also where the server changed it.
+      const fresh = await refreshSettings();
+      if (fresh) adopt(fresh, Object.keys(body) as SectionName[]);
       await qc.invalidateQueries({ queryKey: ["features"] });
     } catch {
       toast.error("Failed to save settings");
@@ -707,25 +605,7 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
   async function resetAll() {
     if (!acquireMutation()) return;
     try {
-      await resetAllSettings(qc, setResetting, (snapshot) => {
-        previousMisc.current = snapshot.misc as AnyObj | undefined;
-        setMisc(initMiscFromServer((snapshot.misc ?? {}) as AnyObj));
-        setAuth(structuredClone((snapshot.auth ?? {}) as AnyObj));
-        setNotifications(structuredClone((snapshot.notifications ?? {}) as AnyObj));
-        setTorrents(structuredClone((snapshot.torrents ?? {}) as AnyObj));
-        setIndexers(initIndexersFromServer((snapshot.indexers ?? {}) as AnyObj));
-        setMetadata(structuredClone((snapshot.metadata ?? {}) as AnyObj));
-        setRequests(structuredClone((snapshot.requests ?? {}) as AnyObj));
-        setWatchlists(structuredClone((snapshot.watchlists ?? {}) as AnyObj));
-        setStreams(structuredClone((snapshot.streams ?? {}) as AnyObj));
-        setPlayback(structuredClone((snapshot.playback ?? {}) as AnyObj));
-        setPrune(structuredClone((snapshot.prune ?? {}) as AnyObj));
-        setEncode(structuredClone((snapshot.encode ?? {}) as AnyObj));
-        setSubtitles(structuredClone((snapshot.subtitles ?? {}) as AnyObj));
-        setImports(structuredClone((snapshot.imports ?? {}) as AnyObj));
-        setUpdates(structuredClone((snapshot.updates ?? {}) as AnyObj));
-        setCloudflare(structuredClone((snapshot.cloudflare ?? {}) as AnyObj));
-      });
+      await resetAllSettings(qc, setResetting, (snapshot) => adopt(snapshot, SECTION_NAMES));
     } finally {
       releaseMutation();
     }
@@ -814,39 +694,33 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
     input.click();
   }
 
+  /** Draft setter for user edits; rejected at call time while a settings write is pending. */
+  const setPath =
+    (name: SectionName): SetPath =>
+    (path, value) => {
+      if (mutationLock.current) return;
+      setSections((local) => ({ ...local, [name]: withValueAt(local[name], path, value) }));
+    };
+
   return {
-    misc,
-    setMiscPath: makeNested(setMisc, mutationLock),
-    auth,
-    setAuthPath: makeNested(setAuth, mutationLock),
-    notifications,
-    setNotificationsPath: makeNested(setNotifications, mutationLock),
-    torrents,
-    setTorrentsPath: makeNested(setTorrents, mutationLock),
-    indexers,
-    setIndexersPath: makeNested(setIndexers, mutationLock),
-    metadata,
-    setMetadataPath: makeNested(setMetadata, mutationLock),
-    requests,
-    setRequestsPath: makeNested(setRequests, mutationLock),
-    watchlists,
-    setWatchlistsPath: makeNested(setWatchlists, mutationLock),
-    streams,
-    setStreamsPath: makeNested(setStreams, mutationLock),
-    prune,
-    setPrunePath: makeNested(setPrune, mutationLock),
-    encode,
-    setEncodePath: makeNested(setEncode, mutationLock),
-    playback,
-    setPlaybackPath: makeNested(setPlayback, mutationLock),
-    subtitles,
-    setSubtitlesPath: makeNested(setSubtitles, mutationLock),
-    imports,
-    setImportsPath: makeNested(setImports, mutationLock),
-    updates,
-    setUpdatesPath: makeNested(setUpdates, mutationLock),
-    cloudflare,
-    setCloudflarePath: makeNested(setCloudflare, mutationLock),
+    ...sections,
+    setMiscPath: setPath("misc"),
+    setAuthPath: setPath("auth"),
+    setNotificationsPath: setPath("notifications"),
+    setTorrentsPath: setPath("torrents"),
+    setIndexersPath: setPath("indexers"),
+    setMetadataPath: setPath("metadata"),
+    setRequestsPath: setPath("requests"),
+    setWatchlistsPath: setPath("watchlists"),
+    setStreamsPath: setPath("streams"),
+    setPrunePath: setPath("prune"),
+    setEncodePath: setPath("encode"),
+    setPlaybackPath: setPath("playback"),
+    setSubtitlesPath: setPath("subtitles"),
+    setImportsPath: setPath("imports"),
+    setUpdatesPath: setPath("updates"),
+    setCloudflarePath: setPath("cloudflare"),
+    setViewingSyncPath: setPath("viewing_sync"),
     dirtyTabs,
     isDirty,
     saving,

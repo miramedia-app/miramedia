@@ -334,13 +334,8 @@ const explanation = {
 const logItems = [
   [
     "viewing_sync.service",
-    "viewing_sync_dry_run_summary",
-    { connector: "jellyfin", items_seen: 1, unique_matches: 1 },
-  ],
-  [
-    "viewing_sync.service",
-    "viewing_sync_dry_run_item",
-    { action: "propose", mira_media_id: train.id },
+    "viewing_sync_summary",
+    { connector: "jellyfin", status: "success", items_seen: 1, unique_matches: 1 },
   ],
   [
     "feeds.service",
@@ -666,6 +661,44 @@ const data = {
     })),
     suppression: { state: "suppressed", observed_at: ago(2), age_seconds: 120 },
   },
+  "viewing-sync/runs": [
+    {
+      id: id(1200),
+      started_at: ago(3),
+      finished_at: ago(2),
+      status: "success",
+      metrics: {
+        users_mapped: 2,
+        users_seen: 2,
+        items_seen: 4,
+        unique_matches: 3,
+        quarantine_count: 1,
+        proposed_progress_upserts: 1,
+        proposed_watched_sets: 1,
+        applied: 1,
+      },
+      error_redacted: null,
+    },
+  ],
+  "viewing-sync/proposals": [
+    [train.name, users[1], "upsert_progress", ago(2)],
+    [circus.name, users[2], "set_derived_watched", null],
+    [world.name, users[1], "skip_local_newer", null],
+  ].map(([title, user, action, applied_at], i) => ({
+    id: id(1210 + i),
+    created_at: ago(2),
+    connector_user_id: user.id,
+    user_email: user.email,
+    title,
+    action,
+    reason: null,
+    position_ms: 260_000,
+    duration_ms: 700_000,
+    remote_at: ago(60 * (i + 1)),
+    applied_at,
+  })),
+  "viewing-sync/quarantine": [],
+  "viewing-sync/jellyfin-users": users.slice(1, 3).map((u) => ({ id: u.id, name: u.email })),
   "diagnostics/scheduler": {
     generated_at: ago(0),
     tasks: [

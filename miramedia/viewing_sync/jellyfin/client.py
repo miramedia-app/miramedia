@@ -1,11 +1,12 @@
-"""Jellyfin UserData HTTP adapter (design 386 Slice A — read-only)."""
+"""Read-only HTTP client for the user data of Jellyfin."""
 
 from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any, Self, cast
 
 import httpx2
@@ -23,6 +24,9 @@ _PAGE_SIZE = 100
 _MAX_ATTEMPTS = 3
 _RETRYABLE_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 _RETRY_BACKOFF_S = (0.5, 1.0)
+_SERIES_PAGE_SIZE = 50
+# Progress can arrive with an older date than the newest item of the last read.
+_READ_OVERLAP = timedelta(days=1)
 
 _ITEM_FIELDS = (
     "ProviderIds,UserData,ParentIndexNumber,IndexNumber,IndexNumberEnd,"
@@ -49,7 +53,7 @@ class JellyfinClient:
         *,
         url: str,
         api_key: str,
-        timeout_seconds: int = 30,
+        timeout_seconds: float = 30,
         allow_private_network: bool = True,
         allow_insecure_transport: bool = True,
     ) -> None:
@@ -104,6 +108,10 @@ class JellyfinClient:
         *,
         min_last_played_date: datetime | None = None,
     ) -> list[dict[str, Any]]:
+        """Read the items of a user, the newest played date first.
+
+        With ``min_last_played_date``, the read stops at older items.
+        """
         params: dict[str, str | int | bool] = {
             "userId": user_id,
             "recursive": "true",
@@ -111,11 +119,16 @@ class JellyfinClient:
             "fields": _ITEM_FIELDS,
             "enableUserData": "true",
             "limit": _PAGE_SIZE,
+            # The server has no filter for the played date. Items without a date
+            # come last in this order.
+            "sortBy": "DatePlayed",
+            "sortOrder": "Descending",
         }
-        if min_last_played_date is not None:
-            params["minLastPlayedDate"] = min_last_played_date.astimezone(
-                UTC
-            ).isoformat()
+        oldest = (
+            min_last_played_date.astimezone(UTC) - _READ_OVERLAP
+            if min_last_played_date is not None
+            else None
+        )
 
         items: list[dict[str, Any]] = []
         start_index = 0
@@ -126,12 +139,39 @@ class JellyfinClient:
             batch = page_dict.get("Items", []) if isinstance(page_dict, dict) else []
             if not batch:
                 break
-            items.extend(batch)
+            for item in batch:
+                if oldest is not None and _is_before(item, oldest):
+                    return items
+                items.append(item)
             total = int(page_dict.get("TotalRecordCount") or 0)
             start_index += len(batch)
             if start_index >= total:
                 break
         return items
+
+    def series_provider_ids(
+        self, user_id: str, series_ids: Iterable[str]
+    ) -> dict[str, dict[str, str]]:
+        """Return the provider IDs of each series, by the ID of the series."""
+        wanted = sorted({guid_key(series_id) for series_id in series_ids})
+        found: dict[str, dict[str, str]] = {}
+        for start in range(0, len(wanted), _SERIES_PAGE_SIZE):
+            page = self._request(
+                "GET",
+                "/Items",
+                params={
+                    "userId": user_id,
+                    "ids": ",".join(wanted[start : start + _SERIES_PAGE_SIZE]),
+                    "fields": "ProviderIds",
+                    "limit": _SERIES_PAGE_SIZE,
+                },
+            )
+            rows = page.get("Items", []) if isinstance(page, dict) else []
+            for row in cast(list[dict[str, Any]], rows):
+                found[guid_key(str(row.get("Id") or ""))] = normalize_provider_ids(
+                    row.get("ProviderIds") or {}
+                )
+        return found
 
     def _request(
         self,
@@ -175,6 +215,16 @@ class JellyfinClient:
         raise JellyfinError(msg)
 
 
+def guid_key(value: str) -> str:
+    """Return one form of a Jellyfin ID. The server sends it without hyphens."""
+    return value.replace("-", "").strip().lower()
+
+
+def _is_before(raw: dict[str, Any], oldest: datetime) -> bool:
+    played_at = _parse_remote_at((raw.get("UserData") or {}).get("LastPlayedDate"))
+    return played_at is None or played_at < oldest
+
+
 def _auth_header(api_key: str) -> str:
     return (
         'MediaBrowser Client="MiraMedia", Device="MiraMedia", '
@@ -198,7 +248,8 @@ def _parse_remote_at(value: str | None) -> datetime | None:
     return parsed.astimezone(UTC)
 
 
-def _has_play_signal(user_data: dict[str, Any]) -> bool:
+def has_play_signal(raw: dict[str, Any]) -> bool:
+    user_data = raw.get("UserData") or {}
     if user_data.get("LastPlayedDate"):
         return True
     if int(user_data.get("PlayCount") or 0) > 0:
@@ -211,10 +262,16 @@ def jellyfin_item_to_event(
     raw: dict[str, Any],
     *,
     connector_user_id: str,
+    series_ids: dict[str, dict[str, str]] | None = None,
 ) -> ExternalViewingEvent | None:
-    user_data = raw.get("UserData") or {}
-    if not _has_play_signal(user_data):
+    """Return the event of an item, or None when the user did not play it.
+
+    ``series_ids`` holds the provider IDs of each series. An episode has its own
+    IDs too, but these can be equal to the ID of a different show.
+    """
+    if not has_play_signal(raw):
         return None
+    user_data = raw.get("UserData") or {}
 
     item_type = str(raw.get("Type") or "")
     if item_type == "Movie":
@@ -223,6 +280,11 @@ def jellyfin_item_to_event(
         media_kind = MediaKind.episode
     else:
         return None
+
+    provider_ids = normalize_provider_ids(raw.get("ProviderIds") or {})
+    if media_kind == MediaKind.episode:
+        series_key = guid_key(str(raw.get("SeriesId") or ""))
+        provider_ids = (series_ids or {}).get(series_key, {})
 
     ticks = int(user_data.get("PlaybackPositionTicks") or 0)
     runtime_ticks = int(raw.get("RunTimeTicks") or 0)
@@ -234,7 +296,7 @@ def jellyfin_item_to_event(
         connector_user_id=connector_user_id,
         connector_item_id=str(raw.get("Id") or ""),
         media_kind=media_kind,
-        provider_ids=normalize_provider_ids(raw.get("ProviderIds") or {}),
+        provider_ids=provider_ids,
         season_number=_optional_int(raw.get("ParentIndexNumber")),
         episode_number=_optional_int(raw.get("IndexNumber")),
         episode_number_end=_optional_int(raw.get("IndexNumberEnd")),
@@ -248,29 +310,7 @@ def jellyfin_item_to_event(
         series_name=str(raw.get("SeriesName") or "") or None,
         play_count=int(user_data.get("PlayCount") or 0),
     )
-    return _with_digest(event)
-
-
-def _with_digest(event: ExternalViewingEvent) -> ExternalViewingEvent:
-    return ExternalViewingEvent(
-        connector=event.connector,
-        connector_user_id=event.connector_user_id,
-        connector_item_id=event.connector_item_id,
-        media_kind=event.media_kind,
-        provider_ids=event.provider_ids,
-        season_number=event.season_number,
-        episode_number=event.episode_number,
-        episode_number_end=event.episode_number_end,
-        position_ms=event.position_ms,
-        duration_ms=event.duration_ms,
-        remote_played=event.remote_played,
-        remote_at=event.remote_at,
-        payload_digest=payload_digest_for_event(event),
-        title=event.title,
-        year=event.year,
-        series_name=event.series_name,
-        play_count=event.play_count,
-    )
+    return replace(event, payload_digest=payload_digest_for_event(event))
 
 
 def _optional_int(value: object) -> int | None:

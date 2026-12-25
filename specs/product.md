@@ -283,7 +283,7 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 | ID | Requirement | Evidence |
 |---|---|---|
 | REQ-PROD-050 | Release feeds must record decisions only. They must not start a download. | `miramedia/feeds/service.py` |
-| REQ-PROD-051 | Viewing sync must report proposals only. It must not write watch state. | `miramedia/viewing_sync/service.py` |
+| REQ-PROD-051 | Viewing sync must only report proposals until the operator turns on a write option. It must never write to the media server. | `miramedia/viewing_sync/service.py` |
 | REQ-PROD-052 | Diagnose must not start a download. | `miramedia/indexers/explanation.py` |
 | REQ-PROD-053 | When `[misc] csp_enabled` and `[misc] csp_enforce` are true, the application must send the content security policy as an enforced policy. | `miramedia/config.py`, `miramedia/core/security_headers.py` |
 
@@ -341,10 +341,10 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 |---|---|---|
 | No self-update | MiraMedia reports a new release. The operator updates the containers on the host. | `web/content/docs/configuration/updates.mdx` |
 | No download from feeds | Feeds record decisions. The native scrapers are not feed sources. | `web/content/docs/configuration/release-feeds.mdx`, `miramedia/feeds/service.py` |
-| No write from viewing sync | The sync does not change local or Jellyfin state, and it creates no users. | `miramedia/viewing_sync/service.py` |
+| No write to Jellyfin | Viewing sync reads Jellyfin only, and it creates no users. By default, it also changes nothing in MiraMedia. | `miramedia/viewing_sync/service.py` |
 | Quality upgrades for movies only | Shows have no upgrade path. | `web/content/docs/configuration/quality-upgrades.mdx` |
 | No recycle bin for prune | A deleted file cannot be restored from MiraMedia. | `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx` |
-| Prune uses local watch history only | It does not call viewing sync or a media server. | `CLAUDE.md`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx` |
+| Prune uses the watch history in MiraMedia only | It does not call viewing sync or a media server. Plays that viewing sync imported count. | `CLAUDE.md`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx` |
 | Native encode only | No external encoder, no tone mapping, and no embedded subtitle streams in the output. | `web/content/docs/features/encode.mdx` |
 | Browser playback is not guaranteed | It depends on the codecs of the browser. Download is the fallback. | `web/content/docs/features/streaming.mdx` |
 | Archive formats | ZIP, TAR, TAR.GZ, TAR.BZ2, GZIP, and BZIP2 work. RAR, 7z, FreeArc, TAR.XZ, and ZIP64 do not. | `miramedia/imports/archive_extraction.py` |
@@ -465,7 +465,7 @@ All specs use these names. The names follow the UI and the docs.
 | Upcoming | The release calendar in **Watchlists**. |
 | Variant | A free tag that lets two files of the same quality exist together. |
 | Verified | An account that an administrator approved, or that OIDC login marked as verified. |
-| Viewing sync | The dry-run comparison of Jellyfin watch data with local progress. |
+| Viewing sync | The comparison of Jellyfin plays with local progress, with an optional import. |
 | Watch Next | The queue of the next episode for each started show of a user. |
 | Watched | The finished state of a movie or an episode for one user. |
 | Watchlist | A private list of titles for one user. |
@@ -492,7 +492,7 @@ All specs use these names. The names follow the UI and the docs.
 - When watchlists are off, the phone tab bar shows **Torrents** to every user, although it is a superuser page (`web/src/components/nav/mobile-tab-active.ts`).
 - The browser does not send a settings revision. A save from an old browser tab can overwrite the newer change of another administrator without notice (`miramedia/settings/router.py`).
 - An import can replace a library file that has the same target name and a different size. `import_file` in `miramedia/imports/files.py` overwrites by default, and the import gives no preview.
-- The three pilots (quality upgrades, release feeds, and viewing sync) have no settings page. The operator must edit the config file and restart.
+- The release feed pilot has no settings page. The operator must edit the config file and restart.
 - With a `[misc.naming] movie_file_format` that gives both files the same name, a quality upgrade replaces the old file. This needs an equal extension and a different size. The settings do not check the template (`miramedia/naming.py`).
 - When the connection query fails, the Database tab shows `0` connections. A table size that the database does not return also becomes 0 (`miramedia/diagnostics/database.py`).
 - Some paths keep a database session open during external I/O. Examples are the site test stream (`miramedia/indexers/router.py`), the subtitle search after an automatic import (`miramedia/imports/tasks.py`), and the Seerr actions (`miramedia/requests/sync.py`).
@@ -512,7 +512,6 @@ All specs use these names. The names follow the UI and the docs.
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-PROD-01 | Add settings and a control per movie for quality upgrades. Today the pilot has one global key. | Planned | Stated in the repository: `web/content/docs/configuration/quality-upgrades.mdx`. Design 309 (local plan) |
 | FUT-PROD-02 | Add quality upgrades for shows. The retain-all rule for files continues to apply. | Planned | Inferred from the trend. Design 309 (local plan) names a later slice for shows. |
 | FUT-PROD-03 | Add a page to browse feed items and their recorded decisions. | Planned | Stated in the repository: `web/content/docs/configuration/release-feeds.mdx` |
 | FUT-PROD-04 | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | Stated in the repository: `miramedia/viewing_sync/config.py` |
@@ -528,7 +527,7 @@ All specs use these names. The names follow the UI and the docs.
 These items are not approved work. Do not implement them without a decision of the owner.
 
 - An automatic download from release feeds. Designs 536 and 568 (local plans) keep feeds observe-only.
-- Writes from viewing sync, to MiraMedia or to a media server.
+- Writes from viewing sync to a media server.
 - Deletion of the old file after a quality upgrade. Design 568 (local plan) keeps all files.
 
 ### Open questions

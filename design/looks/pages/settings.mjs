@@ -90,7 +90,7 @@ const free = [['Embedded Subtitles', 'Extracts subtitle tracks already inside th
 const account = (title, hint, body, tag = '') => box(`${title}${tag}`, hint, [g(...body)], toggle(title));
 const url = (label, value) => `<div class="set-url"><div><p class="tiny">${label}</p>${code(value)}</div>${btn(`Copy ${label}`, { v: 'outline', icon: 'copy', only: true, size: 'sm' })}</div>`;
 
-const TABS = [['General', 'set-general'], ['Updates', 'set-updates'], ['Metadata', 'set-metadata'], ['Torrents', 'set-torrents'], ['Indexers', 'set-indexers'], ['Scores', 'set-scores'], ['Subtitles', 'set-subtitles'], ['Imports', 'set-imports'], ['Libraries', 'set-libraries'], ['Playback', 'set-playback'], ['Encodes', 'set-encodes'], ['Watchlists', 'set-watchlists'], ['Requests', 'set-requests'], ['Notifications', 'set-notifications'], ['Authentication', 'set-authentication']];
+const TABS = [['General', 'set-general'], ['Updates', 'set-updates'], ['Metadata', 'set-metadata'], ['Torrents', 'set-torrents'], ['Indexers', 'set-indexers'], ['Scores', 'set-scores'], ['Subtitles', 'set-subtitles'], ['Imports', 'set-imports'], ['Libraries', 'set-libraries'], ['Playback', 'set-playback'], ['Encodes', 'set-encodes'], ['Viewing Sync', 'set-viewing-sync'], ['Watchlists', 'set-watchlists'], ['Requests', 'set-requests'], ['Notifications', 'set-notifications'], ['Authentication', 'set-authentication']];
 const foot = `<p class="tiny set-foot">Saved values override ${code('config.toml')}. Fields with an ${badge('overridden', 'line')} badge differ from the file default — hover for the original or click the reset icon to revert. Changes apply immediately, no restart required.</p>`;
 const bar = toolbar('Search settings…', { count: 0, actions: [btn('Export', { v: 'outline', icon: 'download' }), btn('Import', { v: 'outline', icon: 'upload' }), btn('Reset All', { v: 'outline', icon: 'rotate-ccw' }), '<i class="bar" aria-hidden="true"></i>'], primary: btn('Save', { v: 'secondary', icon: 'check', off: true, cls: 'set-save' }) });
 const tab = (name, html) => () => ({ title: 'Settings', nav: 'set-general', crumbs: [['Dashboard', 'dashboard'], ['System', 'users'], ['Settings']], body: [bar, sideTabs(TABS, name, [html(), foot], 'Settings')] });
@@ -204,6 +204,27 @@ const pages = {
       g(S('First report', 'Select a stored report', '', true), S('Second report', 'Select a stored report', '', true)),
       `<div class="line">${btn('Swap left and right', { v: 'outline', size: 'sm', off: true })}${btn('Cancel', { v: 'outline', size: 'sm', off: true })}${btn('Retry', { v: 'outline', size: 'sm', off: true })}</div>`, '<p class="muted">Select two stored reports.</p>',
     ]],
+  ])),
+  'set-viewing-sync': tab('Viewing Sync', () => cards([
+    ['Viewing Sync', 'Read what your users played in Jellyfin. MiraMedia never changes Jellyfin.', [
+      box('Write to MiraMedia', 'With both options off, a run only stores proposals and changes nothing. After you turn on an option, the next run reads all plays again.', [
+        switchRow('Import playback positions', 'Show titles from Jellyfin in Continue Watching. A newer position in MiraMedia stays.', true),
+        switchRow('Import watched titles', 'Mark titles as watched. A state that a user set by hand stays. Prune can then select these titles, but it waits the full time first.'),
+      ]),
+      box('Jellyfin', 'Use an API key of the server. Jellyfin has no read-only keys, so keep it private.', [
+        g(T('URL', 'http://jellyfin:8096'), T('API Key', '', '', { ph: 'unchanged' }), N('Interval (minutes)', 60, 'From 60 minutes, the interval is rounded down to full hours.'), N('Keep results (days)', 14, '0 keeps the results for 180 days.')),
+        switchRow('Allow a private address', 'Permit an address in your own network.', true),
+        switchRow('Allow HTTP', 'Without HTTPS, other devices in the network can read the API key.', true),
+      ], btn('Test', { v: 'outline', icon: 'flask-conical', size: 'sm' })),
+      box('Users', 'Select the MiraMedia account of each Jellyfin user. Each account can belong to one Jellyfin user only.', [
+        g(S('Alex', 'alex@film.test'), S('Sam', 'sam@film.test')),
+      ], btn('Load users', { v: 'outline', size: 'sm' })),
+    ], toggle('Viewing Sync', true)],
+    ['Results', 'What the runs found, the newest result first.', [
+      `<p class="line">${badge('Success', 'line')}<span class="tiny">10/1/2026, 5:57:00 PM</span></p><p class="muted">2 of 2 users read · 9 plays · 5 matched · 4 without a match · 3 changes proposed · 2 written</p>`,
+      list({ label: 'Proposals', select: false, cols: [{ label: 'Title', w: 'minmax(0,2fr)', m: 'title' }, { label: 'User', w: 'minmax(0,1.5fr)', m: 'subtitle' }, { label: 'Change', w: 'minmax(0,1.5fr)', m: 'meta' }, { label: 'Result', w: '120px', m: 'meta' }],
+        rows: [['The Great Train Robbery', 'alex@film.test', 'Save the position', 'Written'], ['The Circus', 'sam@film.test', 'Mark as watched', 'Proposal only'], ['The Lightning Raider S01E02', 'alex@film.test', 'No change: MiraMedia is newer', 'Nothing to do']].map((cells) => ({ cells })) }),
+    ], `<div class="line">${btn('Refresh', { v: 'outline', size: 'sm' })}${btn('Run now', { v: 'outline', size: 'sm' })}</div>`],
   ])),
   'set-watchlists': tab('Watchlists', () => cards([
     ['Watchlist Settings', 'Shared options for custom lists, Watch Next, and Upcoming. Watchlists are active whenever Native Watchlists below is enabled.', [

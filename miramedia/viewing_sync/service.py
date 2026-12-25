@@ -1,11 +1,11 @@
-"""Jellyfin viewing-state dry-run orchestration (design 386 Slice A)."""
+"""Read viewing state from Jellyfin, propose changes, and apply them when enabled."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -13,14 +13,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.config import MiraMediaConfig
 from miramedia.database import release_session_before_external_io
+from miramedia.movies.repository import MovieRepository
 from miramedia.playback.bulk import UserMediaKey
 from miramedia.playback.repository import PlaybackRepository, UserFileKey
 from miramedia.playback.schemas import MediaKind as PlaybackMediaKind
-from miramedia.viewing_sync.config import ViewingSyncConfig
+from miramedia.playback.service import PlaybackService
+from miramedia.shows.repository import ShowRepository
+from miramedia.viewing_sync.config import (
+    JellyfinViewingSyncConfig,
+    ViewingSyncConfig,
+)
 from miramedia.viewing_sync.files import bulk_pick_playable_files
 from miramedia.viewing_sync.jellyfin.client import (
     JellyfinClient,
     JellyfinError,
+    guid_key,
+    has_play_signal,
     jellyfin_item_to_event,
 )
 from miramedia.viewing_sync.matcher import (
@@ -40,7 +48,6 @@ from miramedia.viewing_sync.repository import (
     ViewingSyncRepository,
 )
 from miramedia.viewing_sync.schemas import (
-    DryRunMetrics,
     ExternalViewingEvent,
     MatchConfidence,
     MediaMatchResult,
@@ -48,6 +55,7 @@ from miramedia.viewing_sync.schemas import (
     QuarantineReason,
     QuarantineRecord,
     ViewingProposal,
+    ViewingSyncMetrics,
 )
 
 log = logging.getLogger(__name__)
@@ -63,53 +71,73 @@ class _MatchedEvent:
     match: MediaMatchResult
 
 
+@dataclass(slots=True)
 class _FetchResult:
-    __slots__ = (
-        "events",
-        "user_max_remote_at",
-        "users_fetch_failed",
-        "users_missing",
-        "users_seen",
-    )
-
-    def __init__(
-        self,
-        *,
-        events: list[ExternalViewingEvent],
-        users_seen: int,
-        user_max_remote_at: dict[str, datetime | None] | None = None,
-        users_missing: int = 0,
-        users_fetch_failed: int = 0,
-    ) -> None:
-        self.events = events
-        self.users_seen = users_seen
-        self.user_max_remote_at = user_max_remote_at or {}
-        self.users_missing = users_missing
-        self.users_fetch_failed = users_fetch_failed
+    events: list[ExternalViewingEvent]
+    users_seen: int = 0
+    users_missing: int = 0
+    users_fetch_failed: int = 0
+    # The reason of the first user that failed, without credentials.
+    first_error: str | None = None
+    user_max_remote_at: dict[str, datetime | None] = field(default_factory=dict)
 
 
-class _PartialJellyfinFetchError(Exception):
-    __slots__ = ("result",)
-
-    def __init__(self, result: _FetchResult) -> None:
-        self.result = result
-
-
-def _log_poll_failure(api_key: str) -> None:
+def _log_failure(event: str, api_key: str) -> None:
     # exc_info would write the raw text of each chained exception.
     log.error(
-        "viewing_sync_poll_failed\n%s",
-        redact_secret_text(traceback.format_exc(), api_key=api_key),
+        "%s\n%s", event, redact_secret_text(traceback.format_exc(), api_key=api_key)
     )
 
 
-class ViewingSyncDryRunService:
+def _enabled_writes(cfg: ViewingSyncConfig) -> frozenset[ProposalAction]:
+    writes = set()
+    if cfg.apply_progress:
+        writes.add(ProposalAction.upsert_progress)
+    if cfg.apply_watched:
+        writes.add(ProposalAction.set_derived_watched)
+    return frozenset(writes)
+
+
+def _cursor_key(cfg: ViewingSyncConfig) -> str:
+    """Each set of write options has its own cursors.
+
+    The first run with a new option thus reads all plays again, and applies the
+    plays that were proposals only.
+    """
+    return (
+        _CONNECTOR
+        + ("+progress" if cfg.apply_progress else "")
+        + ("+watched" if cfg.apply_watched else "")
+    )
+
+
+def _run_result(
+    fetched: _FetchResult, metrics: ViewingSyncMetrics
+) -> tuple[str, str | None]:
+    """Return the status of a run and the text that explains a problem."""
+    problems: list[str] = []
+    if fetched.users_missing:
+        problems.append(f"{fetched.users_missing} mapped users are not in Jellyfin.")
+    if fetched.users_fetch_failed:
+        problems.append(
+            f"{fetched.users_fetch_failed} users could not be read: "
+            f"{fetched.first_error}."
+        )
+    if metrics.apply_errors:
+        problems.append(f"{metrics.apply_errors} items could not be written.")
+    if not problems:
+        return "success", None
+    complete = fetched.users_seen > fetched.users_fetch_failed
+    return "partial" if complete else "error", " ".join(problems)
+
+
+class ViewingSyncService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.repository = ViewingSyncRepository(db)
         self.playback = PlaybackRepository(db)
 
-    async def poll_once(self) -> DryRunMetrics | None:
+    async def poll_once(self) -> ViewingSyncMetrics | None:
         cfg = MiraMediaConfig().viewing_sync
         if not cfg.enabled:
             return None
@@ -126,96 +154,80 @@ class ViewingSyncDryRunService:
             log.warning("viewing_sync_disabled_no_user_map")
             return None
 
-        run = await self.repository.start_run(_CONNECTOR)
-        metrics = DryRunMetrics(users_mapped=len(user_map))
+        writes = _enabled_writes(cfg)
+        cursor_key = _cursor_key(cfg)
+        run_id = (await self.repository.start_run(_CONNECTOR)).id
+        metrics = ViewingSyncMetrics(users_mapped=len(user_map))
         error_redacted: str | None = None
-        status = "success"
+        status = "error"
 
         try:
             catalog = await self.repository.load_media_catalog()
-            user_cursors = await self.repository.get_user_cursors(
-                _CONNECTOR, list(user_map.keys())
+            stored_cursors = await self.repository.get_user_cursors(
+                cursor_key, list(user_map.keys())
             )
+            # A cursor in the future would hide every later play.
+            user_cursors = {
+                user: None if remote_at_too_far_in_future(cursor) else cursor
+                for user, cursor in stored_cursors.items()
+            }
             await release_session_before_external_io(self.db)
 
-            jellyfin_cfg = cfg.jellyfin
             fetch_result = await asyncio.to_thread(
-                self._fetch_jellyfin_events,
-                jellyfin_cfg.url,
-                jellyfin_cfg.api_key,
-                jellyfin_cfg.timeout_seconds,
-                jellyfin_cfg.allow_private_network,
-                jellyfin_cfg.allow_insecure_transport,
-                user_map,
-                user_cursors,
+                self._fetch_jellyfin_events, cfg.jellyfin, user_map, user_cursors
             )
             metrics.users_seen = fetch_result.users_seen
-            if fetch_result.users_fetch_failed:
-                status = "error"
-                metrics.errors += fetch_result.users_fetch_failed
+            metrics.users_missing = fetch_result.users_missing
+            metrics.errors += fetch_result.users_fetch_failed
 
-            outcomes = await self._process_events_batch(
-                run_id=run.id,
+            rows = await self._process_events_batch(
+                run_id=run_id,
                 events=fetch_result.events,
                 user_map=user_map,
                 catalog=catalog,
                 metrics=metrics,
+                writes=writes,
             )
-            for outcome in outcomes:
-                if outcome is not None:
-                    log.info(
-                        "viewing_sync_dry_run_item",
-                        extra={
-                            "action": outcome.action.value,
-                            "reason": outcome.reason,
-                            "mira_media_id": str(outcome.media_id)
-                            if outcome.media_id
-                            else None,
-                            "jellyfin_item_id": outcome.connector_item_id,
-                            "payload_digest": outcome.payload_digest,
-                        },
-                    )
+            await self.db.commit()
+            failed_users = await self._apply_proposals(
+                [(row_id, item) for row_id, item in rows if item.action in writes],
+                metrics=metrics,
+            )
 
             for (
                 connector_user_id,
                 max_remote_at,
             ) in fetch_result.user_max_remote_at.items():
-                if max_remote_at is not None:
+                if max_remote_at is not None and connector_user_id not in failed_users:
                     await self.repository.set_user_cursor(
-                        _CONNECTOR, connector_user_id, max_remote_at
+                        cursor_key, connector_user_id, max_remote_at
                     )
             await self.repository.purge_stale_rows(
                 retention_days=cfg.retention_days,
                 retention_min_rows=cfg.retention_min_rows,
             )
-        except _PartialJellyfinFetchError as exc:
-            status = "error"
-            partial = exc.result
-            metrics.users_seen = partial.users_seen
-            metrics.errors += partial.users_fetch_failed + 1
-            viewing_metric_inc("viewing_sync_poll_errors")
-            _log_poll_failure(cfg.jellyfin.api_key)
+            status, error_redacted = _run_result(fetch_result, metrics)
         except JellyfinError as exc:
-            status = "error"
             metrics.errors += 1
             error_redacted = redact_secret_text(str(exc), api_key=cfg.jellyfin.api_key)
             viewing_metric_inc("viewing_sync_poll_errors")
             log.warning("viewing_sync_poll_error", extra={"reason": error_redacted})
-        except Exception:
-            status = "error"
+        except Exception as exc:
+            await self.db.rollback()
             metrics.errors += 1
+            error_redacted = f"Unexpected error: {type(exc).__name__}"
             viewing_metric_inc("viewing_sync_poll_errors")
-            _log_poll_failure(cfg.jellyfin.api_key)
+            _log_failure("viewing_sync_poll_failed", cfg.jellyfin.api_key)
         finally:
             await self.repository.finish_run(
-                run.id,
+                run_id,
                 status=status,
                 metrics=metrics.to_dict(),
                 error_redacted=error_redacted,
             )
             log.info(
-                "viewing_sync_dry_run_summary",
-                extra={"connector": _CONNECTOR, **metrics.to_dict()},
+                "viewing_sync_summary",
+                extra={"connector": _CONNECTOR, "status": status, **metrics.to_dict()},
             )
 
         return metrics
@@ -227,12 +239,12 @@ class ViewingSyncDryRunService:
         events: list[ExternalViewingEvent],
         user_map: dict[str, UUID],
         catalog: MediaCatalog,
-        metrics: DryRunMetrics,
-    ) -> list[ViewingProposal | None]:
+        metrics: ViewingSyncMetrics,
+        writes: frozenset[ProposalAction] = frozenset(),
+    ) -> list[tuple[UUID, ViewingProposal]]:
+        """Match the events and store the results. Return the stored proposals."""
         quarantine_records: list[QuarantineRecord] = []
         matched_events: list[_MatchedEvent] = []
-        matched_indices: list[int] = []
-        outcomes: list[ViewingProposal | None] = []
 
         for event in events:
             metrics.items_seen += 1
@@ -256,7 +268,6 @@ class ViewingSyncDryRunService:
                 quarantine_records.append(record)
                 metrics.record_quarantine(record)
                 viewing_metric_inc("viewing_sync_quarantined")
-                outcomes.append(None)
                 continue
 
             match = match_event_media(event, catalog=catalog)
@@ -266,7 +277,6 @@ class ViewingSyncDryRunService:
                     quarantine_records.append(record)
                     metrics.record_quarantine(record)
                     viewing_metric_inc("viewing_sync_quarantined")
-                outcomes.append(None)
                 continue
 
             metrics.unique_matches += 1
@@ -286,31 +296,27 @@ class ViewingSyncDryRunService:
                     match=match,
                 )
             )
-            matched_indices.append(len(outcomes))
-            outcomes.append(None)
 
         proposals: list[ViewingProposal] = []
         if matched_events:
-            resolved, matched_quarantines = await self._resolve_matched_events(
+            proposals, matched_quarantines = await self._resolve_matched_events(
                 matched_events=matched_events,
                 metrics=metrics,
+                writes=writes,
             )
             quarantine_records.extend(matched_quarantines)
-            for index, proposal in zip(matched_indices, resolved, strict=True):
-                outcomes[index] = proposal
-                if proposal is not None:
-                    proposals.append(proposal)
 
         await self.repository.insert_quarantines_batch(run_id, quarantine_records)
-        await self.repository.insert_proposals_batch(run_id, proposals)
-        return outcomes
+        row_ids = await self.repository.insert_proposals_batch(run_id, proposals)
+        return list(zip(row_ids, proposals, strict=True))
 
     async def _resolve_matched_events(
         self,
         *,
         matched_events: list[_MatchedEvent],
-        metrics: DryRunMetrics,
-    ) -> tuple[list[ViewingProposal | None], list[QuarantineRecord]]:
+        metrics: ViewingSyncMetrics,
+        writes: frozenset[ProposalAction],
+    ) -> tuple[list[ViewingProposal], list[QuarantineRecord]]:
         media_keys = [
             UserMediaKey(
                 user_id=item.miramedia_user_id,
@@ -348,14 +354,14 @@ class ViewingSyncDryRunService:
             is not None
         ]
 
-        progress_map, watch_map, digest_map = await asyncio.gather(
-            self.playback.bulk_get_progress(file_keys),
-            self.playback.bulk_get_watched(media_keys),
-            self.repository.bulk_get_prior_digests(connector_keys),
+        # One session cannot run two statements at the same time.
+        progress_map = await self.playback.bulk_get_progress(file_keys)
+        watch_map = await self.playback.bulk_get_watched(media_keys)
+        prior_digests = await self.repository.bulk_get_prior_digests(
+            connector_keys, writes=writes
         )
 
-        running_digests = dict(digest_map)
-        resolved: list[ViewingProposal | None] = []
+        resolved: list[ViewingProposal] = []
         quarantine_records: list[QuarantineRecord] = []
 
         for item in matched_events:
@@ -384,7 +390,6 @@ class ViewingSyncDryRunService:
                 quarantine_records.append(record)
                 metrics.record_quarantine(record)
                 viewing_metric_inc("viewing_sync_quarantined")
-                resolved.append(None)
                 continue
 
             connector_key = ConnectorItemKey(
@@ -399,7 +404,7 @@ class ViewingSyncDryRunService:
             )
             local_progress = progress_map.get(file_key)
             local_watch = watch_map.get(media_key)
-            prior_digest = running_digests.get(connector_key)
+            prior_digest = prior_digests.get(connector_key)
 
             proposal = build_proposal(
                 event,
@@ -430,94 +435,154 @@ class ViewingSyncDryRunService:
                 quarantine_records.append(record)
                 metrics.record_quarantine(record)
                 viewing_metric_inc("viewing_sync_quarantined")
-                resolved.append(None)
                 continue
 
             metrics.record_proposal(proposal)
-            running_digests[connector_key] = proposal.payload_digest
-            resolved.append(proposal)
+            # An unchanged item needs no new row.
+            if proposal.reason != "same_digest":
+                resolved.append(proposal)
 
         return resolved, quarantine_records
 
+    async def _apply_proposals(
+        self,
+        rows: list[tuple[UUID, ViewingProposal]],
+        *,
+        metrics: ViewingSyncMetrics,
+    ) -> set[str]:
+        """Write the proposals. Return the external users with a failed write.
+
+        A write that runs again changes nothing, because its date is not newer.
+        """
+        playback = PlaybackService(
+            self.playback, MovieRepository(self.db), ShowRepository(self.db)
+        )
+        api_key = MiraMediaConfig().viewing_sync.jellyfin.api_key
+        applied: list[UUID] = []
+        failed_users: set[str] = set()
+        for row_id, proposal in rows:
+            if (
+                proposal.miramedia_user_id is None
+                or proposal.file_id is None
+                or proposal.media_kind is None
+                or proposal.remote_at is None
+            ):
+                continue
+            completed = proposal.action == ProposalAction.set_derived_watched
+            duration_ms = proposal.duration_ms or 0
+            try:
+                await playback.import_play(
+                    user_id=proposal.miramedia_user_id,
+                    file_id=proposal.file_id,
+                    media_kind=PlaybackMediaKind(proposal.media_kind.value),
+                    # Jellyfin sets the position of a completed title to 0.
+                    position_ms=duration_ms if completed else proposal.position_ms or 0,
+                    duration_ms=duration_ms,
+                    completed=completed,
+                    played_at=proposal.remote_at,
+                )
+            except Exception:
+                await self.db.rollback()
+                metrics.apply_errors += 1
+                failed_users.add(proposal.connector_user_id)
+                _log_failure("viewing_sync_apply_failed", api_key)
+            else:
+                applied.append(row_id)
+        await self.repository.mark_applied(applied)
+        await self.db.commit()
+        metrics.applied += len(applied)
+        return failed_users
+
     @staticmethod
     def _fetch_jellyfin_events(
-        url: str,
-        api_key: str,
-        timeout_seconds: int,
-        allow_private_network: bool,
-        allow_insecure_transport: bool,
+        cfg: JellyfinViewingSyncConfig,
         user_map: dict[str, UUID],
         user_cursors: dict[str, datetime | None],
     ) -> _FetchResult:
-        events: list[ExternalViewingEvent] = []
-        users_seen = 0
-        users_missing = 0
-        users_fetch_failed = 0
-        user_max_remote_at: dict[str, datetime | None] = {}
+        result = _FetchResult(events=[])
         fetch_now = datetime.now(UTC)
+        series_ids: dict[str, dict[str, str]] = {}
         with JellyfinClient(
-            url=url,
-            api_key=api_key,
-            timeout_seconds=timeout_seconds,
-            allow_private_network=allow_private_network,
-            allow_insecure_transport=allow_insecure_transport,
+            url=cfg.url,
+            api_key=cfg.api_key,
+            timeout_seconds=cfg.timeout_seconds,
+            allow_private_network=cfg.allow_private_network,
+            allow_insecure_transport=cfg.allow_insecure_transport,
         ) as client:
-            known_users = {user.id for user in client.list_users()}
+            known_users = {guid_key(user.id) for user in client.list_users()}
             for jellyfin_user_id in user_map:
-                if jellyfin_user_id not in known_users:
-                    users_missing += 1
+                if guid_key(jellyfin_user_id) not in known_users:
+                    result.users_missing += 1
                     viewing_metric_inc("viewing_sync_users_missing")
                     log.warning(
                         "viewing_sync_user_missing",
                         extra={"connector_user_id": jellyfin_user_id},
                     )
                     continue
-                users_seen += 1
-                min_last_played = user_cursors.get(jellyfin_user_id)
-                max_remote_at: datetime | None = None
+                result.users_seen += 1
                 try:
-                    for raw in client.iter_user_items(
+                    events = _read_user_events(
+                        client,
                         jellyfin_user_id,
-                        min_last_played_date=min_last_played,
-                    ):
-                        event = jellyfin_item_to_event(
-                            raw, connector_user_id=jellyfin_user_id
-                        )
-                        if event is not None:
-                            events.append(event)
-                            if (
-                                event.remote_at is not None
-                                and not remote_at_too_far_in_future(
-                                    event.remote_at, now=fetch_now
-                                )
-                            ):
-                                if (
-                                    max_remote_at is None
-                                    or event.remote_at > max_remote_at
-                                ):
-                                    max_remote_at = event.remote_at
-                    user_max_remote_at[jellyfin_user_id] = max_remote_at
-                except JellyfinError:
-                    users_fetch_failed += 1
-                    viewing_metric_inc("viewing_sync_user_fetch_errors")
-                    log.warning(
-                        "viewing_sync_user_fetch_error",
-                        extra={"connector_user_id": jellyfin_user_id},
+                        since=user_cursors.get(jellyfin_user_id),
+                        series_ids=series_ids,
                     )
                 except Exception as exc:
-                    raise _PartialJellyfinFetchError(
-                        _FetchResult(
-                            events=events,
-                            users_seen=users_seen,
-                            user_max_remote_at=user_max_remote_at,
-                            users_missing=users_missing,
-                            users_fetch_failed=users_fetch_failed,
+                    # One user must not stop the others.
+                    result.users_fetch_failed += 1
+                    viewing_metric_inc("viewing_sync_user_fetch_errors")
+                    if isinstance(exc, JellyfinError):
+                        reason = redact_secret_text(str(exc), api_key=cfg.api_key)
+                    else:
+                        reason = type(exc).__name__
+                        _log_failure("viewing_sync_poll_failed", cfg.api_key)
+                    result.first_error = result.first_error or reason
+                    log.warning(
+                        "viewing_sync_user_fetch_error",
+                        extra={
+                            "connector_user_id": jellyfin_user_id,
+                            "reason": reason,
+                        },
+                    )
+                    continue
+                result.events.extend(events)
+                result.user_max_remote_at[jellyfin_user_id] = max(
+                    (
+                        event.remote_at
+                        for event in events
+                        if event.remote_at is not None
+                        and not remote_at_too_far_in_future(
+                            event.remote_at, now=fetch_now
                         )
-                    ) from exc
-        return _FetchResult(
-            events=events,
-            users_seen=users_seen,
-            user_max_remote_at=user_max_remote_at,
-            users_missing=users_missing,
-            users_fetch_failed=users_fetch_failed,
+                    ),
+                    default=None,
+                )
+        return result
+
+
+def _read_user_events(
+    client: JellyfinClient,
+    jellyfin_user_id: str,
+    *,
+    since: datetime | None,
+    series_ids: dict[str, dict[str, str]],
+) -> list[ExternalViewingEvent]:
+    """Read the played items of a user. ``series_ids`` keeps the series of the run."""
+    played = [
+        raw
+        for raw in client.iter_user_items(jellyfin_user_id, min_last_played_date=since)
+        if has_play_signal(raw)
+    ]
+    unknown = {guid_key(str(raw["SeriesId"])) for raw in played if raw.get("SeriesId")}
+    unknown -= series_ids.keys()
+    if unknown:
+        series_ids.update(client.series_provider_ids(jellyfin_user_id, unknown))
+    events: dict[str, ExternalViewingEvent] = {}
+    for raw in played:
+        event = jellyfin_item_to_event(
+            raw, connector_user_id=jellyfin_user_id, series_ids=series_ids
         )
+        # A play during the read can move an item to a second page.
+        if event is not None:
+            events.setdefault(event.connector_item_id, event)
+    return list(events.values())

@@ -37,7 +37,11 @@ import {
 } from "@/lib/api/gen/endpoints/system/system";
 import { OverrideCtx, type AnyObj, type OverrideCtxValue } from "./_shared";
 import { retrySettingsReads, settingsReadViewState } from "./settings-read-state";
-import { settingsTabForPath, useSettingsEditor } from "./use-settings-editor";
+import {
+  settingsTabForPath,
+  unsavedNavigationTarget,
+  useSettingsEditor,
+} from "./use-settings-editor";
 
 // Mimics the settings page layout (toolbar + sidebar tab list + form area)
 // so the load state doesn't shift the page when content arrives.
@@ -125,6 +129,7 @@ const TAB_DEFS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "libraries", label: "Libraries" },
   { value: "playback", label: "Playback" },
   { value: "encodes", label: "Encodes" },
+  { value: "viewing_sync", label: "Viewing Sync" },
   { value: "watchlists", label: "Watchlists" },
   { value: "requests", label: "Requests" },
   { value: "notifications", label: "Notifications" },
@@ -176,6 +181,10 @@ const LibrariesTab = React.lazy(() =>
 );
 const EncodesTab = React.lazy(() =>
   import("./tabs/encodes-tab").then((m) => ({ default: m.EncodesTab })),
+);
+
+const ViewingSyncTab = React.lazy(() =>
+  import("./tabs/viewing-sync-tab").then((m) => ({ default: m.ViewingSyncTab })),
 );
 
 // Keys that navigate or dismiss rather than edit stay usable while a write is pending.
@@ -286,6 +295,21 @@ export default function SystemSettingsPage() {
     // Leave the focus alone if the user moved it during the reset.
     if (document.activeElement === document.body) resetButtonRef.current?.focus();
   }, [pending]);
+
+  // The browser asks before a page unload. A link inside the app does not unload.
+  const [leaveTo, setLeaveTo] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!editor.isDirty) return;
+    const onClick = (event: MouseEvent) => {
+      const href = unsavedNavigationTarget(event, window.location);
+      if (!href) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setLeaveTo(href);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [editor.isDirty]);
 
   const blockWhilePending = (event: React.SyntheticEvent) => {
     if (!pending) return;
@@ -554,6 +578,13 @@ export default function SystemSettingsPage() {
                       <TabsContent value="encodes" className="mt-0">
                         <EncodesTab encode={editor.encode} setEncodePath={editor.setEncodePath} />
                       </TabsContent>
+                      <TabsContent value="viewing_sync">
+                        <ViewingSyncTab
+                          viewingSync={editor.viewing_sync}
+                          setViewingSyncPath={editor.setViewingSyncPath}
+                          dirty={editor.dirtyTabs.has("viewing_sync")}
+                        />
+                      </TabsContent>
                       <TabsContent value="playback">
                         <PlaybackTab
                           streams={editor.streams}
@@ -639,6 +670,29 @@ export default function SystemSettingsPage() {
               }}
             >
               Reset All
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={leaveTo !== null} onOpenChange={(open) => !open && setLeaveTo(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your changes to the settings are not saved. They are lost when you leave this page.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Stay</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (leaveTo) router.push(leaveTo);
+                setLeaveTo(null);
+              }}
+            >
+              Leave
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

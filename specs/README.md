@@ -21,7 +21,7 @@ This folder states what MiraMedia does now and where it goes next. A maintainer 
 | [product.md](product.md) | PROD | What MiraMedia is, users and roles, the capability map, the main user journeys, product principles, non-goals, release history, glossary |
 | [roadmap.md](roadmap.md) | ROAD | Themes, the status of each design plan, the owner decision register, the defect backlog, proposed horizons, the index of all future items |
 | [architecture.md](architecture.md) | ARCH | Processes and containers, the module map, layering, the request lifecycle, owned work and cancellation, startup and shutdown, deployment |
-| [data-model.md](data-model.md) | DATA | The persistence stack, all 47 tables with keys, relations, and columns, entity relation diagrams, migrations |
+| [data-model.md](data-model.md) | DATA | The persistence stack, all 48 tables with keys, relations, and columns, entity relation diagrams, migrations |
 | [background-jobs.md](background-jobs.md) | JOB | The DBOS runtime, lanes, the catalog of all scheduled tasks, cron schedules, leadership, worker health, repeat-safety |
 | [api.md](api.md) | API | HTTP conventions, access levels, the error model, pagination, OpenAPI and the generated client, all route groups, the core routes |
 | [configuration.md](configuration.md) | CFG | Every `config.toml` section and key with its code default, environment variables, runtime settings and their routes |
@@ -70,7 +70,7 @@ A future item has the ID `FUT-<PREFIX>-NN` and one of three status values.
 | Candidate | A design, a plan, or a recorded idea exists. No part of it is in the code. |
 | Proposal | No earlier record exists. A spec writer suggests the item because the code shows a gap. |
 
-No item has a priority, a date, or a version. The owner sets them. Four changes are owner decisions and not future items: downloads from release feeds, writes from viewing sync, deletion of files that a quality upgrade replaces, and a change of the opt-in defaults for encode and prune. The [roadmap](roadmap.md) holds the full decision register.
+No item has a priority, a date, or a version. The owner sets them. Three changes are owner decisions and not future items: downloads from release feeds, deletion of files that a quality upgrade replaces, and a change of the opt-in defaults for encode and prune. The [roadmap](roadmap.md) holds the full decision register.
 
 ### Known gaps
 
@@ -90,9 +90,9 @@ The specs use Simplified Technical English: short sentences, active voice, one n
 
 ## How the specs were checked
 
-1. **Coverage.** `specs/check_specs.py` builds an inventory from the code: 31 module directories, 34 top-level Python files, 47 tables, 185 OpenAPI paths, 28 scheduled tasks, 63 config sections, 33 frontend routes, 5 workflows, and 9 deployment and build files. Each of the 435 items appears in a spec. The script also checks that each cited path exists, that each link resolves, and that each ID is unique.
+1. **Coverage.** `specs/check_specs.py` builds an inventory from the code: 31 module directories, 34 top-level Python files, 48 tables, 195 OpenAPI paths, 28 scheduled tasks, 63 config sections, 33 frontend routes, 5 workflows, and 9 deployment and build files. Each of the 435 items appears in a spec. The script also checks that each cited path exists, that each link resolves, and that each ID is unique.
 2. **Fact check.** Readers who did not write the spec checked each spec against the code, in three passes:
-   - First pass: every "Known gaps" claim, every row of the API, configuration, data model, and background task tables, and a fixed random sample of 30 requirements for each spec (all requirements for `architecture.md` and `background-jobs.md`). For `data-model.md`, a script compared all 47 tables with the SQLAlchemy metadata, and all 34 revisions with `alembic/versions/`. For `configuration.md`, a script compared all 73 sections and 320 keys with the config classes.
+   - First pass: every "Known gaps" claim, every row of the API, configuration, data model, and background task tables, and a fixed random sample of 30 requirements for each spec (all requirements for `architecture.md` and `background-jobs.md`). For `data-model.md`, a script compared all 48 tables with the SQLAlchemy metadata, and all 34 revisions with `alembic/versions/`. For `configuration.md`, a script compared all 73 sections and 320 keys with the config classes.
    - Second pass: a strict check of the 1,450 requirements that were not in the sample. The reader found the code that enforces each statement, checked each number, and looked for a missing condition, a second code path, and an exception for one backend, one site, or one media type.
    - Third pass: the same strict check for the 760 requirements of the first pass.
 3. **Result.** Each of the 2,210 requirements had a strict check against the code.

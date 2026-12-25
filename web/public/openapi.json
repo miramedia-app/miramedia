@@ -8389,6 +8389,296 @@
         ]
       }
     },
+    "/api/v1/viewing-sync/runs": {
+      "get": {
+        "tags": [
+          "viewing-sync"
+        ],
+        "summary": "List Viewing Sync Runs",
+        "operationId": "list_viewing_sync_runs_api_v1_viewing_sync_runs_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ViewingSyncRunRead"
+                  },
+                  "title": "Response List Viewing Sync Runs Api V1 Viewing Sync Runs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/viewing-sync/proposals": {
+      "get": {
+        "tags": [
+          "viewing-sync"
+        ],
+        "summary": "List Viewing Sync Proposals",
+        "description": "List the stored proposals, newest first. ``X-Total-Count`` has the total.",
+        "operationId": "list_viewing_sync_proposals_api_v1_viewing_sync_proposals_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ProposalAction"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ViewingProposalRead"
+                  },
+                  "title": "Response List Viewing Sync Proposals Api V1 Viewing Sync Proposals Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/viewing-sync/quarantine": {
+      "get": {
+        "tags": [
+          "viewing-sync"
+        ],
+        "summary": "List Viewing Sync Quarantine",
+        "description": "List the items without a match, newest first. ``X-Total-Count`` has the total.",
+        "operationId": "list_viewing_sync_quarantine_api_v1_viewing_sync_quarantine_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/QuarantineReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ViewingQuarantineRead"
+                  },
+                  "title": "Response List Viewing Sync Quarantine Api V1 Viewing Sync Quarantine Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/viewing-sync/jellyfin-users": {
+      "get": {
+        "tags": [
+          "viewing-sync"
+        ],
+        "summary": "List Jellyfin Users",
+        "description": "Ask the configured Jellyfin server for its users.",
+        "operationId": "list_jellyfin_users_api_v1_viewing_sync_jellyfin_users_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExternalUserRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Jellyfin Users Api V1 Viewing Sync Jellyfin Users Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/viewing-sync/run": {
+      "post": {
+        "tags": [
+          "viewing-sync"
+        ],
+        "summary": "Enqueue Viewing Sync",
+        "operationId": "enqueue_viewing_sync_api_v1_viewing_sync_run_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/system/version": {
       "get": {
         "tags": [
@@ -16025,6 +16315,24 @@
         ],
         "title": "ErrorModel"
       },
+      "ExternalUserRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ExternalUserRead"
+      },
       "FeatureFlags": {
         "properties": {
           "encodes": {
@@ -17828,6 +18136,84 @@
         "additionalProperties": false,
         "type": "object",
         "title": "JackettSettingsSchema"
+      },
+      "JellyfinViewingSyncSettingsSchema": {
+        "properties": {
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "allow_private_network": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Private Network"
+          },
+          "allow_insecure_transport": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Insecure Transport"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 300.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "user_map": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Map"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "JellyfinViewingSyncSettingsSchema"
       },
       "LibraryItemSchema": {
         "properties": {
@@ -21355,6 +21741,19 @@
         ],
         "title": "ProgressStatus"
       },
+      "ProposalAction": {
+        "type": "string",
+        "enum": [
+          "upsert_progress",
+          "set_derived_watched",
+          "skip_manual",
+          "skip_noise_floor",
+          "skip_local_newer",
+          "skip_no_op",
+          "quarantine"
+        ],
+        "title": "ProposalAction"
+      },
       "ProwlarrSettingsSchema": {
         "properties": {
           "enabled": {
@@ -23040,6 +23439,19 @@
         },
         "type": "object",
         "title": "QualityUpgradesBody"
+      },
+      "QuarantineReason": {
+        "type": "string",
+        "enum": [
+          "unmapped_user",
+          "missing_provider_ids",
+          "zero_matches",
+          "ambiguous_matches",
+          "multi_episode",
+          "no_playable_file",
+          "clock_skew"
+        ],
+        "title": "QuarantineReason"
       },
       "QueuedResponse": {
         "properties": {
@@ -25516,6 +25928,11 @@
             "type": "object",
             "title": "Encode"
           },
+          "viewing_sync": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Viewing Sync"
+          },
           "overrides": {
             "additionalProperties": true,
             "type": "object",
@@ -25563,6 +25980,7 @@
           "playback",
           "prune",
           "encode",
+          "viewing_sync",
           "overrides",
           "defaults",
           "revision"
@@ -25726,6 +26144,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/EncodeSettingsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "viewing_sync": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewingSyncSettingsSchema"
               },
               {
                 "type": "null"
@@ -27118,6 +27546,363 @@
           "base_path"
         ],
         "title": "VersionInfo"
+      },
+      "ViewingProposalRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "connector_user_id": {
+            "type": "string",
+            "title": "Connector User Id"
+          },
+          "user_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Email"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "position_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Ms"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "remote_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote At"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "connector_user_id",
+          "user_email",
+          "title",
+          "action",
+          "reason",
+          "position_ms",
+          "duration_ms",
+          "remote_at",
+          "applied_at"
+        ],
+        "title": "ViewingProposalRead"
+      },
+      "ViewingQuarantineRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "connector_user_id": {
+            "type": "string",
+            "title": "Connector User Id"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "item_type": {
+            "type": "string",
+            "title": "Item Type"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "series_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Name"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "provider_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Provider Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "connector_user_id",
+          "reason",
+          "item_type",
+          "title",
+          "year",
+          "series_name",
+          "season",
+          "episode",
+          "provider_ids"
+        ],
+        "title": "ViewingQuarantineRead"
+      },
+      "ViewingSyncRunRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Metrics"
+          },
+          "error_redacted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Redacted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "started_at",
+          "finished_at",
+          "status",
+          "metrics",
+          "error_redacted"
+        ],
+        "title": "ViewingSyncRunRead"
+      },
+      "ViewingSyncSettingsSchema": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "poll_interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10080.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poll Interval Minutes"
+          },
+          "apply_progress": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apply Progress"
+          },
+          "apply_watched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apply Watched"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Days"
+          },
+          "retention_min_rows": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Min Rows"
+          },
+          "jellyfin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JellyfinViewingSyncSettingsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ViewingSyncSettingsSchema"
       },
       "WatchState": {
         "properties": {

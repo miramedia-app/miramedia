@@ -19,6 +19,7 @@ type Integration =
   | "ntfy"
   | "pushover"
   | "seerr"
+  | "jellyfin"
   | "oidc";
 
 type Props = {
