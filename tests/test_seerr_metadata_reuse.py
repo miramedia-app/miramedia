@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 
+import pytest
+
 from miramedia.requests.backends.seerr import (
     SEERR_REQ_APPROVED,
     SEERR_REQ_PENDING,
@@ -25,6 +27,8 @@ from tests.test_seerr_sync import (
     SeerrSyncFakeRepository,
     _seerr_request,
 )
+
+pytestmark = pytest.mark.usefixtures("free_request_locks")
 
 
 @dataclass

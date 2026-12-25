@@ -94,7 +94,7 @@ function pendingRequest(id: string, title: string): MediaRequest {
     metadata_provider: "tmdb",
     movie_id: null,
     show_id: null,
-    season_number: null,
+    season_numbers: [],
     status: "pending",
     wanted_quality: null,
     requested_by_id: null,
@@ -192,8 +192,8 @@ describe("request transport recovery", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Failed to submit request")).toBeTruthy();
+      expect(isDisabled(submitButton())).toBe(false);
     });
-    expect(isDisabled(submitButton())).toBe(false);
     expect(noteField().value).toBe("Need the 1080p cut");
     expect(qualityInput().value).toBe("2");
     expect(screen.getByText("Request Movie")).toBeTruthy();
@@ -223,10 +223,10 @@ describe("request transport recovery", () => {
         externalId="83867"
         metadataProvider="tmdb"
         showId="show-1"
-        seasonNumber={2}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Request" }));
+    fireEvent.change(screen.getByLabelText("Seasons (optional)"), { target: { value: "2" } });
     await fillRequest("Season two only", "4K");
     fireEvent.click(submitButton());
 
@@ -242,6 +242,10 @@ describe("request transport recovery", () => {
     fireEvent.click(submitButton());
     await waitFor(() => {
       expect(screen.getByText('Request for "Andor" submitted')).toBeTruthy();
+    });
+    expect(api.callsTo("POST /api/v1/requests").at(-1)?.body).toMatchObject({
+      season_numbers: [2],
+      show_id: "show-1",
     });
     expect(screen.queryByRole("button", { name: "Submit Request" })).toBeNull();
 
@@ -330,7 +334,7 @@ describe("request transport recovery", () => {
 
     renderWithQuery(<RequestsPage />);
     const row = await screen.findByRole("row", { name: /Contact/ });
-    fireEvent.mouseDown(within(row).getByRole("button", { name: "" }));
+    fireEvent.mouseDown(within(row).getByRole("button", { name: "Actions for Contact" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
     await waitFor(() => {
@@ -344,7 +348,9 @@ describe("request transport recovery", () => {
       return { status: 204 };
     };
     fireEvent.mouseDown(
-      within(screen.getByRole("row", { name: /Contact/ })).getByRole("button", { name: "" }),
+      within(screen.getByRole("row", { name: /Contact/ })).getByRole("button", {
+        name: "Actions for Contact",
+      }),
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     await waitFor(() => {
@@ -352,5 +358,54 @@ describe("request transport recovery", () => {
       expect(screen.queryByRole("row", { name: /Contact/ })).toBeNull();
     });
     expect(screen.getByText("No requests yet")).toBeTruthy();
+  });
+
+  it("shows the reason of a refused request and does not send wrong seasons", async () => {
+    const api = stubApiFetch({
+      "POST /api/v1/requests": () => ({
+        status: 409,
+        body: { detail: "You already have an open request for Andor." },
+      }),
+    });
+
+    renderWithQuery(<RequestMediaDialog mediaType="show" title="Andor" externalId="83867" />);
+    fireEvent.click(screen.getByRole("button", { name: "Request" }));
+    const seasons = screen.getByLabelText("Seasons (optional)");
+    fireEvent.change(seasons, { target: { value: "two" } });
+    expect(isDisabled(submitButton())).toBe(true);
+    fireEvent.change(seasons, { target: { value: "" } });
+    fireEvent.click(submitButton());
+
+    expect(await screen.findByText("You already have an open request for Andor.")).toBeTruthy();
+    expect(api.callsTo("POST /api/v1/requests")).toHaveLength(1);
+  });
+
+  it("lets a regular user edit and delete an own request, but not decide", async () => {
+    const rows = [{ ...pendingRequest("req-own", "Metropolis"), note: "Long cut" }];
+    const api = stubApiFetch({
+      "GET /api/v1/requests": () => listReply(rows),
+      "PUT /api/v1/requests/req-own": () => ({ body: rows[0] }),
+      "DELETE /api/v1/requests/req-own": () => ({ status: 204 }),
+    });
+
+    renderWithQuery(<RequestsPage />);
+    const row = await screen.findByRole("row", { name: /Metropolis/ });
+    expect(within(row).queryByRole("button", { name: "Approve" })).toBeNull();
+    const menu = () => within(row).getByRole("button", { name: "Actions for Metropolis" });
+
+    fireEvent.mouseDown(menu());
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    expect(noteField().value).toBe("Long cut");
+    fireEvent.change(noteField(), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Request saved")).toBeTruthy();
+    expect(api.callsTo("PUT /api/v1/requests/req-own")[0]?.body).toEqual({
+      wanted_quality: null,
+      note: null,
+    });
+
+    fireEvent.mouseDown(menu());
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText("Request deleted")).toBeTruthy();
   });
 });

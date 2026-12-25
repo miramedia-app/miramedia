@@ -1,4 +1,4 @@
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from miramedia.settings.normalize import migrate_requests_section
 from miramedia.settings_base import SettingsSection
@@ -17,6 +17,8 @@ class NativeRequestsConfig(SettingsSection):
 class RequestsConfig(SettingsSection):
     auto_approve_users: bool = False
     fulfill_interval_hours: int = 2
+    # Open requests that one regular user can have. 0 means no limit.
+    max_open_per_user: int = Field(default=100, ge=0)
     native: NativeRequestsConfig = NativeRequestsConfig()
     seerr: SeerrConfig = SeerrConfig()
 

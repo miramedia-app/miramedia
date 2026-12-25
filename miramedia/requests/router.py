@@ -111,17 +111,29 @@ async def get_pending_count(
 # --------------------------------
 
 
+async def _start_fulfillment() -> None:
+    try:
+        from miramedia.scheduler import fulfill_approved_requests_task
+
+        await fulfill_approved_requests_task.enqueue()
+    except Exception:
+        log.warning("Could not trigger immediate request fulfillment task")
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_request(
     data: MediaRequestCreate,
     request_service: request_service_dep,
     user: CurrentUserDep,
 ) -> MediaRequest:
-    return await request_service.create_request(
+    result = await request_service.create_request(
         data=data,
         requested_by_id=UUID(str(user.id)),
         is_superuser=user.is_superuser,
     )
+    if result.status == RequestStatus.approved:
+        await _start_fulfillment()
+    return result
 
 
 async def _authorize_owner(
@@ -188,12 +200,7 @@ async def approve_request(
     user: SuperuserDep,
 ) -> MediaRequest:
     result = await request_service.approve_request(request_id, UUID(str(user.id)))
-    try:
-        from miramedia.scheduler import fulfill_approved_requests_task
-
-        await fulfill_approved_requests_task.enqueue()
-    except Exception:
-        log.warning("Could not trigger immediate request fulfillment task")
+    await _start_fulfillment()
     return result
 
 

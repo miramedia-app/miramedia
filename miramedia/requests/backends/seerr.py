@@ -121,6 +121,14 @@ class SeerrClient:
     async def get_status(self) -> dict:
         return await self._get("/status")
 
+    async def request_is_gone(self, request_id: int) -> bool:
+        """Whether Seerr answers that it does not have the request."""
+        try:
+            await self._get(f"/request/{request_id}")
+        except httpx2.HTTPStatusError as error:
+            return error.response.status_code == 404
+        return False
+
     async def iter_requests(self, page_size: int = 50) -> list[SeerrRequest]:
         """Page through every request and normalise to SeerrRequest."""
         out: list[SeerrRequest] = []
@@ -302,6 +310,7 @@ class SeerrClient:
         await self._post(f"/request/{request_id}/decline")
 
     async def delete_request(self, request_id: int) -> None:
+        await self._check_target()
         r = await self._client.delete(f"/request/{request_id}")
         if r.status_code not in (200, 204, 404):
             r.raise_for_status()

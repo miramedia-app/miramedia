@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 from miramedia.requests.schemas import (
@@ -25,6 +25,7 @@ class TrackingRequestService:
     approved: list[MediaRequest] = field(default_factory=list)
     mark_downloading_ids: list[MediaRequestId] = field(default_factory=list)
     mark_downloaded_ids: list[MediaRequestId] = field(default_factory=list)
+    rejected_ids: list[MediaRequestId] = field(default_factory=list)
     heal_calls: int = 0
     heal_result: MediaRequest | None = None
 
@@ -37,6 +38,13 @@ class TrackingRequestService:
 
     async def mark_downloaded(self, request_id: MediaRequestId) -> MediaRequest:
         self.mark_downloaded_ids.append(request_id)
+        return _find_request(self.approved, request_id)
+
+    async def reject_request(
+        self, request_id: MediaRequestId, decided_by_id: UUID | None
+    ) -> MediaRequest:
+        assert decided_by_id is None
+        self.rejected_ids.append(request_id)
         return _find_request(self.approved, request_id)
 
     async def heal_missing_imdb_id(self, request: MediaRequest) -> MediaRequest:
@@ -64,7 +72,7 @@ def make_request(
     imdb_id: str | None = None,
     metadata_provider: str = "native",
     title: str = "Test Title",
-    season_number: int | None = None,
+    season_numbers: list[int] | None = None,
 ) -> MediaRequest:
     return MediaRequest(
         id=MediaRequestId(uuid.uuid4()),
@@ -74,7 +82,7 @@ def make_request(
         imdb_id=imdb_id,
         metadata_provider=metadata_provider,
         status=status,
-        season_number=season_number,
+        season_numbers=season_numbers or [],
     )
 
 
@@ -94,6 +102,14 @@ class FakeMovieService:
         self.downloaded = downloaded
         self.add_raises = add_raises
         self.add_movie_calls: list[tuple[str, Any]] = []
+        self.quality_calls: list[list[str]] = []
+        self.movie_repository: Any = SimpleNamespace(movie_exists_by_imdb_id=self._find)
+
+    async def _find(self, _external_id: str) -> Any:
+        return self.movie
+
+    async def set_movie_preferred_quality(self, _movie: Any, names: list[str]) -> None:
+        self.quality_calls.append(names)
 
     async def add_movie(self, *, external_id: str, metadata_provider: Any) -> Any:
         self.add_movie_calls.append((external_id, metadata_provider))
@@ -117,6 +133,10 @@ class FakeShowService:
         self.downloaded_episodes = downloaded_episodes or set()
         self.path_by_row_id = path_by_row_id or {}
         self.add_show_calls: list[tuple[str, Any]] = []
+        self.show_repository: Any = SimpleNamespace(show_exists_by_imdb_id=self._find)
+
+    async def _find(self, _external_id: str) -> Any:
+        return self.show
 
     async def add_show(self, *, external_id: str, metadata_provider: Any) -> Show:
         self.add_show_calls.append((external_id, metadata_provider))
@@ -192,7 +212,7 @@ class FakeMoviePathService:
 def bg_request_service_factory(
     request_service: TrackingRequestService,
 ) -> Any:
-    request_repository = MagicMock()
+    request_repository = AsyncMock()
 
     @asynccontextmanager
     async def _bg_request_service():

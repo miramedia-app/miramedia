@@ -259,6 +259,7 @@ allow_insecure_transport = false  # true permits http
 [requests]
 auto_approve_users = false        # when true, regular user requests skip approval (superusers always auto-approve)
 fulfill_interval_hours = 2        # how often to check approved requests for auto-download
+max_open_per_user = 100           # requests that are not complete, for each regular user. 0 = no limit
 
 # Native requests (built-in fulfillment via configured indexers + torrent clients)
 [requests.native]

@@ -14,10 +14,12 @@ control. Enable and tune them in [Requests](/docs/configuration/requests).
 2. **Approval** — superuser requests are always auto-approved. Regular users
    are auto-approved only if `requests.auto_approve_users` is on; otherwise a
    superuser approves them.
-3. **Fulfillment** — a background job (`requests.fulfill_interval_hours`,
-   default every 2 h) takes approved requests, adds the media, and downloads
-   it through the normal [search & scoring](/docs/features/search-and-scoring) path. The
-   request is marked downloaded once a file exists.
+3. **Fulfillment** — a background job starts at the approval and then runs
+   every `requests.fulfill_interval_hours` (default 2 h). It adds the title and
+   downloads it through the normal
+   [search & scoring](/docs/features/search-and-scoring) path. For a request
+   with seasons, it searches only these seasons. The request is marked
+   downloaded once a file exists.
 
 ![Requests grouped by pending, approved, downloading, and downloaded status](../../screenshots/requests.png)
 

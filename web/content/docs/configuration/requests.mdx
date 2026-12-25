@@ -17,14 +17,26 @@ there is no separate master toggle.
 - `auto_approve_users` — when `true`, regular users' requests skip approval.
   Superusers' requests are always auto-approved. Default `false`.
 - `fulfill_interval_hours` — how often approved requests are checked and
-  auto-downloaded. Default `2`.
+  auto-downloaded. Default `2`. An approval also starts a check immediately.
+- `max_open_per_user` — how many requests a regular user can have that are not
+  complete (pending, approved, or downloading). Default `100`. `0` means no
+  limit. The limit does not apply to superusers.
 
 ## Native backend (`[requests.native]`)
 
-Built-in fulfillment using your indexers + download client. Enabled in the
-shipped `config.example.toml`.
+Requests without an external service. Enabled in the shipped
+`config.example.toml`.
 
 - `enabled`
+
+<Callout type="info">
+
+This switch turns the requests feature on. It is not a switch for the
+fulfillment. MiraMedia adds and downloads the approved titles when either
+backend is on, so with only Seerr on it also downloads the titles that you
+approve in Seerr.
+
+</Callout>
 
 When a request is created, the server backfills the IMDb id (TMDB/TVDB search
 results don't include it) so the native indexer can fulfill it later.
@@ -47,6 +59,11 @@ fulfillment:
 - **Push** — requests created/approved/deleted in MiraMedia are forwarded
   to Seerr. A decline is forwarded for a request that Seerr knows already. IMDb-only requests are resolved to a TMDB id via
   Seerr's own lookup (no separate TMDB key needed) and cached.
+- **Seasons** — a show request keeps its seasons in both directions. MiraMedia
+  searches only these seasons for the request.
+- **Delete** — when a request that was made in Seerr is deleted there, MiraMedia
+  also deletes its copy at the next sync. A request of a MiraMedia user stays,
+  and the user or a superuser can delete it.
 - **Availability** — once the file exists, the request is marked available
   in Seerr. A request that is downloaded stays downloaded, also when Seerr later
   reports that the title is not available.
@@ -71,6 +88,7 @@ fulfillment engine.
 [requests]
 auto_approve_users = false
 fulfill_interval_hours = 2
+max_open_per_user = 100
 
 [requests.native]
 enabled = true

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, EllipsisVertical, Inbox, Trash2, TriangleAlert, X } from "lucide-react";
+import { Check, EllipsisVertical, Inbox, Pencil, Trash2, TriangleAlert, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,10 +31,13 @@ import type {
   SortOption,
 } from "@/components/data-list";
 import { useUser } from "@/components/providers/user-provider";
+import { EditRequestDialog } from "@/components/request-media-dialog";
 import { apiFetchResponse } from "@/lib/api/fetch";
 import * as requestsApi from "@/lib/api/gen/endpoints/requests/requests";
 import type { MediaRequest } from "@/lib/api/gen/models";
+import { apiErrorDetail } from "@/lib/api/error-detail";
 import { bulkMutate } from "@/lib/bulk-mutate";
+import { requestQualityLabel, seasonsLabel } from "@/lib/request-form";
 
 const ACTION_DONE = { approve: "approved", reject: "rejected", delete: "deleted" } as const;
 type RequestAction = keyof typeof ACTION_DONE;
@@ -49,22 +52,6 @@ function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-function qualityLabel(q: number | null | undefined): string {
-  if (q == null) return "Default";
-  switch (q) {
-    case 1:
-      return "4K";
-    case 2:
-      return "1080p";
-    case 3:
-      return "720p";
-    case 4:
-      return "SD";
-    default:
-      return "Unknown";
-  }
-}
-
 const STATUS_ORDER: Record<string, number> = {
   pending: 0,
   approved: 1,
@@ -74,6 +61,11 @@ const STATUS_ORDER: Record<string, number> = {
 };
 
 const REQUEST_PAGE_SIZE = 100;
+
+/** The quality and the note have no effect after the download starts. */
+function canEdit(request: MediaRequest): boolean {
+  return request.status === "pending" || request.status === "approved";
+}
 
 const STATUS_FILTERS = [
   { value: "all", label: "All statuses" },
@@ -132,6 +124,7 @@ export default function RequestsPage() {
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
   const [typeFilter, setTypeFilter] = React.useState<TypeFilter>("all");
+  const [editing, setEditing] = React.useState<MediaRequest | null>(null);
   const [listPage, setListPage] = React.useState({ page: 1, pageSize: REQUEST_PAGE_SIZE });
 
   const onPaginationChange = React.useCallback((next: { page: number; pageSize: number }) => {
@@ -172,8 +165,8 @@ export default function RequestsPage() {
   async function runRequestAction(id: string, action: RequestAction) {
     try {
       await callRequestAction(id, action);
-    } catch {
-      toast.error(`Failed to ${action} request`);
+    } catch (error) {
+      toast.error(apiErrorDetail(error, `Failed to ${action} request`));
       return;
     }
     toast.success(`Request ${ACTION_DONE[action]}`);
@@ -208,7 +201,16 @@ export default function RequestsPage() {
         header: "Title",
         width: "minmax(0,1fr)",
         mobile: { role: "title" },
-        render: (r) => <span className="truncate text-sm font-medium">{r.title}</span>,
+        render: (r) => (
+          <span className="truncate text-sm font-medium">
+            {r.title}
+            {r.season_numbers?.length ? (
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                {seasonsLabel(r.season_numbers)}
+              </span>
+            ) : null}
+          </span>
+        ),
       },
       {
         id: "type",
@@ -223,7 +225,9 @@ export default function RequestsPage() {
         width: "88px",
         hideBelow: "sm",
         mobile: { role: "meta", order: 2 },
-        render: (r) => <MetaPill className="font-mono">{qualityLabel(r.wanted_quality)}</MetaPill>,
+        render: (r) => (
+          <MetaPill className="font-mono">{requestQualityLabel(r.wanted_quality)}</MetaPill>
+        ),
       },
       {
         id: "requested_by",
@@ -298,7 +302,7 @@ export default function RequestsPage() {
           { value: "Default", label: "Default" },
         ],
         predicate: (r, values, op) => {
-          const hit = values.includes(qualityLabel(r.wanted_quality));
+          const hit = values.includes(requestQualityLabel(r.wanted_quality));
           return op === "excludes" ? !hit : hit;
         },
       },
@@ -355,6 +359,17 @@ export default function RequestsPage() {
     [],
   );
 
+  const deleteAction = React.useMemo<BulkAction<MediaRequest>>(
+    () => ({
+      id: "delete",
+      label: "Delete",
+      icon: <Trash2 className="h-3.5 w-3.5" />,
+      variant: "destructive",
+      onRun: (items) => bulkRun(items, "delete"),
+    }),
+    [bulkRun],
+  );
+
   const bulkActions = React.useMemo<BulkAction<MediaRequest>[]>(
     () =>
       user?.is_superuser
@@ -381,23 +396,16 @@ export default function RequestsPage() {
                   "reject",
                 ),
             },
-            {
-              id: "delete",
-              label: "Delete",
-              icon: <Trash2 className="h-3.5 w-3.5" />,
-              variant: "destructive",
-              onRun: (items) => bulkRun(items, "delete"),
-            },
+            deleteAction,
           ]
-        : [],
-    [user?.is_superuser, bulkRun],
+        : [deleteAction],
+    [user?.is_superuser, bulkRun, deleteAction],
   );
 
   const mobileActions = React.useCallback(
     (r: MediaRequest): MobileAction[] => {
-      if (!user?.is_superuser) return [];
       const out: MobileAction[] = [];
-      if (r.status === "pending") {
+      if (user?.is_superuser && r.status === "pending") {
         out.push(
           {
             id: "approve",
@@ -413,6 +421,14 @@ export default function RequestsPage() {
           },
         );
       }
+      if (canEdit(r)) {
+        out.push({
+          id: "edit",
+          label: "Edit",
+          icon: <Pencil />,
+          onSelect: () => setEditing(r),
+        });
+      }
       out.push({
         id: "delete",
         label: "Delete",
@@ -427,51 +443,61 @@ export default function RequestsPage() {
   );
 
   const renderRowActions = React.useCallback(
-    (r: MediaRequest) =>
-      user?.is_superuser ? (
-        <>
-          {r.status === "pending" && (
-            <>
+    (r: MediaRequest) => (
+      <>
+        {user?.is_superuser && r.status === "pending" && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground hover:text-green-800 dark:hover:text-green-400"
+              title="Approve"
+              onClick={() => void runRequestAction(r.id, "approve")}
+            >
+              <Check className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground hover:text-destructive"
+              title="Reject"
+              onClick={() => void runRequestAction(r.id, "reject")}
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 text-muted-foreground hover:text-green-800 dark:hover:text-green-400"
-                title="Approve"
-                onClick={() => void runRequestAction(r.id, "approve")}
+                className="h-7 w-7 text-muted-foreground"
+                aria-label={`Actions for ${r.title}`}
               >
-                <Check className="h-3.5 w-3.5" />
+                <EllipsisVertical className="h-4 w-4" />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                title="Reject"
-                onClick={() => void runRequestAction(r.id, "reject")}
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
-                  <EllipsisVertical className="h-4 w-4" />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                className="text-destructive"
-                onClick={() => void runRequestAction(r.id, "delete")}
-              >
-                <Trash2 className="mr-2 h-4 w-4" />
-                Delete
+            }
+          />
+          <DropdownMenuContent align="end">
+            {canEdit(r) && (
+              <DropdownMenuItem onClick={() => setEditing(r)}>
+                <Pencil className="mr-2 h-4 w-4" />
+                Edit
               </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </>
-      ) : null,
+            )}
+            <DropdownMenuItem
+              className="text-destructive"
+              onClick={() => void runRequestAction(r.id, "delete")}
+            >
+              <Trash2 className="mr-2 h-4 w-4" />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </>
+    ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [user?.is_superuser],
   );
@@ -543,6 +569,9 @@ export default function RequestsPage() {
           />
         )}
       </main>
+      {editing ? (
+        <EditRequestDialog key={editing.id} request={editing} onClose={() => setEditing(null)} />
+      ) : null}
     </>
   );
 }

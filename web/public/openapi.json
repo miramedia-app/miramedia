@@ -18952,16 +18952,12 @@
             ],
             "title": "Show Id"
           },
-          "season_number": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season Number"
+          "season_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Season Numbers"
           },
           "status": {
             "$ref": "#/components/schemas/RequestStatus",
@@ -19082,7 +19078,7 @@
           "metadata_provider",
           "movie_id",
           "show_id",
-          "season_number",
+          "season_numbers",
           "status",
           "wanted_quality",
           "requested_by_id",
@@ -19169,21 +19165,22 @@
             ],
             "title": "Show Id"
           },
-          "season_number": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season Number"
+          "season_numbers": {
+            "items": {
+              "type": "integer",
+              "maximum": 9999.0,
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Season Numbers"
           },
           "wanted_quality": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 4.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -19217,7 +19214,9 @@
           "wanted_quality": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 4.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -23732,6 +23731,18 @@
               }
             ],
             "title": "Fulfill Interval Hours"
+          },
+          "max_open_per_user": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Open Per User"
           },
           "native": {
             "anyOf": [

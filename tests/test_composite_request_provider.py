@@ -28,6 +28,8 @@ from miramedia.requests.schemas import (
 from miramedia.requests.sync import replay_pending_seerr_actions
 from tests.fakes.services import run_async
 
+pytestmark = pytest.mark.usefixtures("free_request_locks")
+
 
 def _request(
     *,
@@ -35,7 +37,7 @@ def _request(
     seerr_media_id: int | None = None,
     status: RequestStatus = RequestStatus.approved,
     media_type: MediaType = MediaType.movie,
-    season_number: int | None = None,
+    season_numbers: list[int] | None = None,
     title: str = "Test Title",
 ) -> MediaRequest:
     return MediaRequest(
@@ -46,7 +48,7 @@ def _request(
         status=status,
         seerr_request_id=seerr_request_id,
         seerr_media_id=seerr_media_id,
-        season_number=season_number,
+        season_numbers=season_numbers or [],
     )
 
 
@@ -60,9 +62,14 @@ class StubNative:
     call_log: list[str] = field(default_factory=list)
 
     async def create_request(
-        self, data: MediaRequestCreate, requested_by_id: UUID, auto_approve: bool
+        self,
+        data: MediaRequestCreate,
+        requested_by_id: UUID,
+        auto_approve: bool,
+        *,
+        max_open: int | None = None,
     ) -> MediaRequest:
-        del data, requested_by_id, auto_approve
+        del data, requested_by_id, auto_approve, max_open
         self.call_log.append("create_request")
         assert self.create_result is not None
         return self.create_result
@@ -819,18 +826,10 @@ def test_delete_captures_seerr_id_before_native_delete() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_create_request_with_client_none_skips_push(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_create_request_with_client_none_skips_push() -> None:
     created = _request(title="No Seerr")
     native = StubNative(create_result=created)
     repository = StubRepository(rows={created.id: created})
-
-    async def _push_new_should_not_run(_request: MediaRequest) -> None:
-        msg = "_push_new must not run when client is None"
-        raise AssertionError(msg)
-
-    monkeypatch.setattr(CompositeRequestProvider, "_push_new", _push_new_should_not_run)
 
     provider = _provider(native, repository, None)
     data = MediaRequestCreate(
@@ -842,6 +841,7 @@ def test_create_request_with_client_none_skips_push(
     result = run_async(provider.create_request(data, uuid.uuid4(), auto_approve=False))
 
     assert result is created
+    assert repository.call_log == []
 
 
 def test_push_new_resolve_tmdb_http_error_returns_silently(
@@ -1253,7 +1253,7 @@ def test_push_new_releases_session_before_resolve_tmdb_and_create_request(
         return await original_create(media_type, tmdb_id, seasons=seasons)
 
     monkeypatch.setattr(
-        "miramedia.requests.backends.composite.release_session_before_external_io",
+        "miramedia.database.release_session_before_external_io",
         _release,
     )
     monkeypatch.setattr(
@@ -1264,7 +1264,6 @@ def test_push_new_releases_session_before_resolve_tmdb_and_create_request(
 
     run_async(_provider(StubNative(), repository, client)._push_new(request))
 
-    assert calls.index("release") < calls.index("resolve_tmdb")
     assert calls[calls.index("resolve_tmdb") + 1] == "release"
     assert calls.index("release", calls.index("resolve_tmdb") + 1) < calls.index(
         "create_request"

@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 48 application tables in the `public` schema |
-| Migrations | 46 revisions. The head is `d73e4107fd34`. |
+| Migrations | 47 revisions. The head is `c54226fbf26d`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -161,6 +161,8 @@ PostgreSQL advisory locks coordinate work between processes.
 |---|---|---|---|
 | 4871260042 | Session | Scheduler leadership | `miramedia/scheduler_leadership.py` |
 | 4871260046 | Transaction | Changes to the import queue tables | `miramedia/imports/queue/tickets.py` |
+| 4871260048 | Session | One fulfillment of the requests at a time | `miramedia/scheduler_tasks/media.py` |
+| 4871260049 | Session | One sender of new requests to Seerr at a time | `miramedia/requests/repository.py` |
 | 4871260043 | Transaction | Promotion of `admin_emails` | `miramedia/auth/startup_migrations.py` |
 | 4871260047 | Session | Creation of the `dbos` schema | `miramedia/task_runtime.py` |
 | 4871260044 | Transaction | Encode preview retention | `miramedia/encode/preview_repository.py` |
@@ -1070,7 +1072,7 @@ A request for a movie or a show, native or from Seerr.
 | `title`, `external_id`, `metadata_provider` | varchar | Requested title. The API accepts at most 1,000 characters for the title and 255 for the other two. |
 | `imdb_id` | varchar, null | IMDb ID |
 | `movie_id`, `show_id` | uuid, null | Library title after fulfilment |
-| `season_number` | integer, null | One season of a show |
+| `season_numbers` | json, not null, default `[]` | Seasons of a show. An empty list means the whole show |
 | `status` | varchar(20) | See the state table. |
 | `wanted_quality` | integer, null | Requested quality number |
 | `requested_by_id`, `decided_by_id` | uuid, null | Users |
@@ -1542,7 +1544,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 43 | `52d2c1e81c75` | Release age | Schema and data | Lets `indexer_query_result.age` be null and changes stored ages to days. Clears the age of torrents in `feed_item`. Removes dead keys from the settings overrides. |
 | 44 | `c1f07a9e3b64` | Subtitle records | Schema and data | Drops `subtitle_record`. Removes the subtitle paths from `media_file_inventory`. |
 | 45 | `e47b1c9d5a20` | Viewing sync writes | Schema and data | Adds `viewing_sync_proposal.applied_at`. Deletes the proposals with the actions `delete_progress` and `clear_derived_watched`, and all cursors. |
-| 46 | `d73e4107fd34` | Notification inboxes | Schema and data | Creates `notification_receipt` and `notification_mute`. Adds `category`, `user_id`, and `event_key` to `notification` and moves its `read` flag to a receipt for each active superuser. Permits `webhook` in `notification_delivery_health`. Head. |
+| 46 | `d73e4107fd34` | Notification inboxes | Schema and data | Creates `notification_receipt` and `notification_mute`. Adds `category`, `user_id`, and `event_key` to `notification` and moves its `read` flag to a receipt for each active superuser. Permits `webhook` in `notification_delivery_health`. |
+| 47 | `c54226fbf26d` | Several seasons of a request | Schema and data | Replaces `season_number` of `media_request` with the list `season_numbers`. The downgrade keeps one season, and it changes several seasons to the whole show. Head. |
 
 ### Downgrade
 

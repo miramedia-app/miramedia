@@ -37,7 +37,7 @@ def _seed_request() -> tuple[FakeRequestRepository, MediaRequest]:
         title="Test Movie",
         external_id="tt1234567",
         status=RequestStatus.pending,
-        wanted_quality=1080,
+        wanted_quality=2,
         note="initial note",
         requested_by_id=_USER_ID,
         decided_by_id=_DECIDED_BY,
@@ -50,14 +50,14 @@ def _seed_request() -> tuple[FakeRequestRepository, MediaRequest]:
 
 
 _UPDATE_CASES: list[tuple[dict[str, Any], int | None, str | None]] = [
-    ({}, 1080, "initial note"),
-    ({"wanted_quality": 720}, 720, "initial note"),
-    ({"note": "updated note"}, 1080, "updated note"),
+    ({}, 2, "initial note"),
+    ({"wanted_quality": 3}, 3, "initial note"),
+    ({"note": "updated note"}, 2, "updated note"),
     ({"wanted_quality": None}, None, "initial note"),
-    ({"note": None}, 1080, None),
+    ({"note": None}, 2, None),
     ({"wanted_quality": None, "note": None}, None, None),
-    ({"wanted_quality": 2160, "note": "4k please"}, 2160, "4k please"),
-    ({"note": ""}, 1080, ""),
+    ({"wanted_quality": 1, "note": "4k please"}, 1, "4k please"),
+    ({"note": ""}, 2, ""),
 ]
 
 

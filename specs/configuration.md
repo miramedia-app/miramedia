@@ -418,6 +418,7 @@ Requests are on when `[requests.native]` or `[requests.seerr]` is on. A legacy k
 |---|---|---|---|---|
 | `auto_approve_users` | boolean | `false` | Approves requests from regular users without a review. Superuser requests are always approved. | [requests](domains/requests.md) |
 | `fulfill_interval_hours` | integer | `2` | Schedule interval of the task that fulfills approved requests. | [requests](domains/requests.md) |
+| `max_open_per_user` | integer | `100` | Open requests that a regular user can have. 0 means no limit. | [requests](domains/requests.md) |
 
 ### `[requests.native]`
 

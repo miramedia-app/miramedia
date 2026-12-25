@@ -29,6 +29,8 @@ from miramedia.requests.schemas import (
 from miramedia.requests.sync import SeerrSyncService, replay_pending_seerr_actions
 from tests.fakes.services import run_async
 
+pytestmark = pytest.mark.usefixtures("free_request_locks")
+
 
 @dataclass
 class ActionRow:
@@ -68,6 +70,9 @@ class ActionFakeRepository:
 
     async def get_request(self, request_id: MediaRequestId) -> MediaRequest:
         return self.rows[request_id]
+
+    async def list_mirrored_seerr_ids(self) -> list[int]:
+        return []
 
     async def approve_with_seerr_action(
         self, request_id: MediaRequestId, decided_by_id: UUID, *, seerr_request_id: int
@@ -884,6 +889,7 @@ def _orm_request(
     return OrmMediaRequest(
         id=request_id,
         media_type=MediaType.movie,
+        season_numbers=[],
         title="Repo Link",
         external_id="tt1234567",
         metadata_provider="",

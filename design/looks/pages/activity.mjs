@@ -22,7 +22,7 @@ const REQUESTS = [
 ];
 const request = (state) => ([m, kind, quality, user, date, note]) => ({
   cells: [
-    strong(m.name), badge(kind, 'line'), badge(quality, 'line'),
+    m === cross ? `${strong(m.name)} <span class="tiny">Season 1</span>` : strong(m.name), badge(kind, 'line'), badge(quality, 'line'),
     `${wide(`<span class="tiny">${user}@film.test</span>`)}${touch(`Requested by ${user}@film.test${note ? ` · “${note}”` : ''}`)}`,
     `<span class="tiny">${date}</span>`, `<span class="tiny">${note}</span>`, status(state),
   ],

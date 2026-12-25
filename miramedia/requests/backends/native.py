@@ -19,7 +19,12 @@ class NativeRequestProvider(AbstractRequestProvider):
         self.repository = repository
 
     async def create_request(
-        self, data: MediaRequestCreate, requested_by_id: UUID, auto_approve: bool
+        self,
+        data: MediaRequestCreate,
+        requested_by_id: UUID,
+        auto_approve: bool,
+        *,
+        max_open: int | None = None,
     ) -> MediaRequest:
         request = MediaRequest(
             media_type=data.media_type,
@@ -29,13 +34,13 @@ class NativeRequestProvider(AbstractRequestProvider):
             metadata_provider=data.metadata_provider,
             movie_id=data.movie_id,
             show_id=data.show_id,
-            season_number=data.season_number,
+            season_numbers=data.season_numbers,
             wanted_quality=data.wanted_quality,
             note=data.note,
             requested_by_id=requested_by_id,
             status=RequestStatus.approved if auto_approve else RequestStatus.pending,
         )
-        return await self.repository.save_request(request)
+        return await self.repository.create_request(request, max_open=max_open)
 
     async def list_requests(
         self,
@@ -92,7 +97,7 @@ class NativeRequestProvider(AbstractRequestProvider):
         )
 
     async def reject_request(
-        self, request_id: MediaRequestId, decided_by_id: UUID
+        self, request_id: MediaRequestId, decided_by_id: UUID | None
     ) -> MediaRequest:
         return await self.repository.update_request(
             request_id,

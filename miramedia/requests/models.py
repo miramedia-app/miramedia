@@ -3,6 +3,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -67,7 +68,10 @@ class MediaRequest(Base):
     show_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("show.id", ondelete="SET NULL"), default=None, index=True
     )
-    season_number: Mapped[int | None] = mapped_column(Integer, default=None)
+    # An empty list means the whole show.
+    season_numbers: Mapped[list[int]] = mapped_column(
+        JSON, default=list, server_default="[]"
+    )
 
     status: Mapped[RequestStatus] = mapped_column(
         String(20), default=RequestStatus.pending

@@ -26,6 +26,8 @@ from miramedia.encode.preflight_schemas import (
 # 4871260045 — first administrator account (miramedia/auth/db.py)
 # 4871260046 — import queue writes (miramedia/imports/queue/tickets.py)
 # 4871260047 — task schema creation (miramedia/task_runtime.py)
+# 4871260048 — fulfillment of requests (miramedia/scheduler_tasks/media.py)
+# 4871260049 — new requests for Seerr (miramedia/requests/sync.py)
 # 4871260100+ — Seerr request-action locks (miramedia/requests/repository.py)
 ENCODE_PREVIEW_RETENTION_ADVISORY_LOCK_KEY = 4871260044
 

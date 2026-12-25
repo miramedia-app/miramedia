@@ -55,6 +55,12 @@ def fake_scheduler_config(
     """Config stub for scheduler task bodies."""
     return SimpleNamespace(
         requests=SimpleNamespace(enabled=requests_enabled),
+        indexers=SimpleNamespace(
+            quality_options=[
+                SimpleNamespace(name="1080p", enabled=True),
+                SimpleNamespace(name="4K", enabled=True),
+            ]
+        ),
         misc=SimpleNamespace(
             integrity_check_enabled=integrity_check_enabled,
             integrity_check_interval_hours=24,

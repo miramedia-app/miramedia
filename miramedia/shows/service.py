@@ -3,7 +3,7 @@ import os
 import pprint
 import re
 import shutil
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from functools import partial
@@ -2759,18 +2759,15 @@ class ShowService(MediaService[Show, ShowId]):
 
 
 async def _auto_download_for_show_impl(
-    show: Show, max_downloads: int, *, season_number: int | None = None
+    show: Show, max_downloads: int, *, season_numbers: Collection[int] = ()
 ) -> None:
     from miramedia.media_service import _auto_download_for_show_impl as _impl
 
-    if season_number is None:
-        await _impl(show, max_downloads)
-    else:
-        await _impl(show, max_downloads, season_number=season_number)
+    await _impl(show, max_downloads, season_numbers=season_numbers)
 
 
 async def _try_auto_download_show_id_impl(
-    show_id: ShowId, max_downloads: int = 5, *, season_number: int | None = None
+    show_id: ShowId, max_downloads: int = 5, *, season_numbers: Collection[int] = ()
 ) -> None:
     from miramedia.background_services import bg_show_service
     from miramedia.media_service import (
@@ -2778,17 +2775,6 @@ async def _try_auto_download_show_id_impl(
         _auto_download_for_show_impl,
         _try_auto_download_media_id_impl,
     )
-
-    if season_number is None:
-        run_for_media = _auto_download_for_show_impl
-    else:
-
-        async def _run_for_media(show: Show, max_dl: int) -> None:
-            await _auto_download_for_show_impl(
-                show, max_dl, season_number=season_number
-            )
-
-        run_for_media = _run_for_media
 
     await _try_auto_download_media_id_impl(
         show_id,
@@ -2798,7 +2784,9 @@ async def _try_auto_download_show_id_impl(
             media_noun="show",
             lock_key_prefix="auto_dl_show",
             get_media=lambda svc, sid: svc.show_repository.get_show_by_id(show_id=sid),
-            run_for_media=run_for_media,
+            run_for_media=partial(
+                _auto_download_for_show_impl, season_numbers=season_numbers
+            ),
         ),
     )
 

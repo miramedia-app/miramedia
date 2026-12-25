@@ -16,13 +16,13 @@ from uuid import UUID
 import httpx2
 
 from miramedia.database import release_session_before_external_io
-from miramedia.exceptions import ConflictError
+from miramedia.media_mutation_lock import advisory_lock
 from miramedia.requests.backends.abstract_request_provider import (
     AbstractRequestProvider,
 )
 from miramedia.requests.backends.native import NativeRequestProvider
 from miramedia.requests.backends.seerr import SeerrClient
-from miramedia.requests.repository import RequestRepository
+from miramedia.requests.repository import SEERR_PUSH_LOCK_KEY, RequestRepository
 from miramedia.requests.schemas import (
     MediaRequest,
     MediaRequestCreate,
@@ -86,11 +86,17 @@ class CompositeRequestProvider(AbstractRequestProvider):
     # ---- writes (local first, Seerr write-through) --------------------
 
     async def create_request(
-        self, data: MediaRequestCreate, requested_by_id: UUID, auto_approve: bool
+        self,
+        data: MediaRequestCreate,
+        requested_by_id: UUID,
+        auto_approve: bool,
+        *,
+        max_open: int | None = None,
     ) -> MediaRequest:
-        request = await self.native.create_request(data, requested_by_id, auto_approve)
-        if self.client is not None:
-            await self._push_new(request)
+        request = await self.native.create_request(
+            data, requested_by_id, auto_approve, max_open=max_open
+        )
+        await self._push_new(request)
         return request
 
     async def update_request(
@@ -114,7 +120,7 @@ class CompositeRequestProvider(AbstractRequestProvider):
         return await self.native.approve_request(request_id, decided_by_id)
 
     async def reject_request(
-        self, request_id: MediaRequestId, decided_by_id: UUID
+        self, request_id: MediaRequestId, decided_by_id: UUID | None
     ) -> MediaRequest:
         row = await self.repository.get_request(request_id)
         if row.seerr_request_id is not None:
@@ -170,41 +176,15 @@ class CompositeRequestProvider(AbstractRequestProvider):
 
     async def _push_new(self, request: MediaRequest) -> None:
         """Forward an MM-originated request to Seerr (best effort)."""
-        from miramedia.requests.sync import resolve_tmdb
-
-        try:
-            # resolve_tmdb may call Seerr; release so the conn isn't held
-            # idle-in-TX through provider latency.
-            await release_session_before_external_io(self.repository.db)
-            tmdb_id = await resolve_tmdb(self.repository, self.client, request)
-        except httpx2.HTTPError:
-            tmdb_id = None
-        if tmdb_id is None:
+        if self.client is None:
             return
-        media_type = "movie" if request.media_type == MediaType.movie else "tv"
-        seasons = [request.season_number] if request.season_number is not None else None
-        try:
-            # Release before create_request so the conn isn't held
-            # idle-in-TX through Seerr latency.
-            await release_session_before_external_io(self.repository.db)
-            created = await self.client.create_request(
-                media_type, tmdb_id, seasons=seasons
-            )
-            if created is None:
-                return
-            await self.repository.link_initial_seerr_request(
-                request.id,
-                seerr_request_id=created.request_id,
-                seerr_media_id=created.media_id,
-            )
-            await release_session_before_external_io(self.repository.db)
-            await self._replay_seerr_actions(seerr_request_id=created.request_id)
-        except (httpx2.HTTPError, ConflictError):
-            log.warning(
-                "Seerr push failed for new request %s",
-                request.title,
-                exc_info=True,
-            )
+        from miramedia.requests.sync import push_request
+
+        await release_session_before_external_io(self.repository.db)
+        async with advisory_lock(SEERR_PUSH_LOCK_KEY) as acquired:
+            # The push that holds the lock, or the next one, sends this request.
+            if acquired:
+                await push_request(self.repository, self.client, request.id)
 
     async def _replay_seerr_actions(
         self, *, seerr_request_id: int | None = None

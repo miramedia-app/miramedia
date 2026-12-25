@@ -14,9 +14,14 @@ from miramedia.requests.schemas import (
 class AbstractRequestProvider(ABC):
     @abstractmethod
     async def create_request(
-        self, data: MediaRequestCreate, requested_by_id: UUID, auto_approve: bool
+        self,
+        data: MediaRequestCreate,
+        requested_by_id: UUID,
+        auto_approve: bool,
+        *,
+        max_open: int | None = None,
     ) -> MediaRequest:
-        """Create a new media request."""
+        """Create a request. ``max_open`` limits the open requests of the user."""
 
     @abstractmethod
     async def list_requests(
@@ -57,9 +62,9 @@ class AbstractRequestProvider(ABC):
 
     @abstractmethod
     async def reject_request(
-        self, request_id: MediaRequestId, decided_by_id: UUID
+        self, request_id: MediaRequestId, decided_by_id: UUID | None
     ) -> MediaRequest:
-        """Reject a pending request."""
+        """Reject a request. ``decided_by_id`` is None when the server decides."""
 
     @abstractmethod
     async def delete_request(self, request_id: MediaRequestId) -> None:

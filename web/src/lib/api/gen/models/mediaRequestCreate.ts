@@ -17,7 +17,12 @@ export interface MediaRequestCreate {
   metadata_provider?: string;
   movie_id?: string | null;
   show_id?: string | null;
-  season_number?: number | null;
+  /**
+     * @maxItems 200
+     * @items.minimum 0
+     * @items.maximum 9999
+     */
+  season_numbers?: number[];
   wanted_quality?: number | null;
   note?: string | null;
 }

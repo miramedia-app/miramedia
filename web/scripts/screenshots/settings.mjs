@@ -25,6 +25,7 @@ const demo = {
   requests: {
     auto_approve_users: false,
     fulfill_interval_hours: 2,
+    max_open_per_user: 100,
     native: { enabled: true },
     seerr: { enabled: false },
   },
