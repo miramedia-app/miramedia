@@ -4,8 +4,8 @@
 |---|---|
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
-| Tables | 48 application tables in the `public` schema |
-| Migrations | 43 revisions. The head is `52d2c1e81c75`. |
+| Tables | 47 application tables in the `public` schema |
+| Migrations | 44 revisions. The head is `c1f07a9e3b64`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -170,7 +170,7 @@ PostgreSQL advisory locks coordinate work between processes.
 
 ### The `dbos` schema
 
-The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos` of the same database. Alembic does not manage it. `ensure_task_schema` creates or upgrades it under an advisory lock. It runs in the API startup before the first request, and again when the scheduler leader starts the runtime. The 48 application tables have no foreign key into this schema. [Background jobs](background-jobs.md) owns the runtime and the retention of finished jobs.
+The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos` of the same database. Alembic does not manage it. `ensure_task_schema` creates or upgrades it under an advisory lock. It runs in the API startup before the first request, and again when the scheduler leader starts the runtime. The 47 application tables have no foreign key into this schema. [Background jobs](background-jobs.md) owns the runtime and the retention of finished jobs.
 
 ### Requirements for sessions
 
@@ -204,7 +204,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | [Streaming and playback](domains/streaming-and-playback.md) | `playback_progress`, `media_watch_state` |
 | [Watchlists](domains/watchlists.md) | `watchlist`, `watchlist_item` |
 | [Viewing sync](domains/viewing-sync.md) | `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine` |
-| [Subtitles](domains/subtitles.md) | `subtitle_record`, `arr_id_map` |
+| [Subtitles](domains/subtitles.md) | `arr_id_map` |
 | [Auth](domains/auth.md) | `user`, `oauth_account`, `revoked_session`, `user_api_tokens`, `auth_startup_migration` |
 | [Requests](domains/requests.md) | `media_request`, `seerr_request_action` |
 | [Encode](domains/encode.md) | `encode_job`, `encode_queue_state`, `encode_preview_run`, `encode_preview_item` |
@@ -248,8 +248,6 @@ erDiagram
     movie ||--o{ movie_file : "CASCADE"
     torrent |o--o{ episode_file : "SET NULL"
     torrent |o--o{ movie_file : "SET NULL"
-    episode |o--o{ subtitle_record : "CASCADE"
-    movie |o--o{ subtitle_record : "CASCADE"
     episode_file ||..o{ media_file_inventory : "soft file_id"
     movie_file ||..o{ media_file_inventory : "soft file_id"
     show {
@@ -941,26 +939,6 @@ An external item that viewing sync cannot match.
 | `year`, `season`, `episode` | integer, null | Display data |
 | `created_at` | timestamptz | Row creation |
 
-### `subtitle_record`
-
-A subtitle file that the app stored for an episode or a movie.
-
-- Model: `SubtitleRecord` in `miramedia/subtitles/models.py`.
-- Primary key: `id`.
-- Foreign keys: `episode_id` to `episode.id` and `movie_id` to `movie.id`. Both CASCADE.
-- Unique: None.
-- Checks: `subtitle_record_episode_xor_movie`. Exactly one media column has a value.
-- Indexes: `episode_id`, `movie_id`, (`episode_id`, `language`), (`movie_id`, `language`).
-
-| Column | Type | Meaning |
-|---|---|---|
-| `media_type` | varchar | `movie` or `episode` |
-| `episode_id`, `movie_id` | uuid, null | Media |
-| `language` | varchar | ISO 639-1 code |
-| `source` | varchar | Origin. The code writes `native`. The model comment also names `bazarr`, `torrent_import`, and `manual`. |
-| `provider` | varchar, null | Subtitle provider |
-| `downloaded_at` | timestamptz | Time of the download |
-
 ### `arr_id_map`
 
 A stable integer ID for a MiraMedia UUID. The Sonarr and Radarr compatible API needs integers.
@@ -1371,7 +1349,7 @@ Application log records for the Logs page.
 | REQ-DATA-026 | Two files of one episode or one movie must not have the same `quality`, `codec`, `variant`, and `extra`. |
 | REQ-DATA-027 | A BitTorrent row must have a hash of 40 characters. A Usenet row must have a job ID that is not empty. |
 | REQ-DATA-028 | `torrent_history` must have at most one row for each info hash and must survive deletion of the torrent and the title. |
-| REQ-DATA-029 | A `playback_progress`, `media_watch_state`, `watchlist_item`, or `subtitle_record` row must refer to exactly one media row. |
+| REQ-DATA-029 | A `playback_progress`, `media_watch_state`, or `watchlist_item` row must refer to exactly one media row. |
 | REQ-DATA-030 | A user must have at most one progress row for each file and at most one watch state for each movie or episode. |
 | REQ-DATA-031 | A watchlist must not contain the same movie, show, or episode twice. Two items must not have the same position. |
 | REQ-DATA-032 | One library file must have at most one encode job in `pending` or `running`. |
@@ -1531,7 +1509,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 40 | `d07c5e92a1b4` | Import queue order | Schema | Creates `import_queue_write` and the sequence `import_queue_ticket_seq`. Adds `import_queue_bootstrap.ticket`. |
 | 41 | `e93a5c07b2d1` | Title folder name | Schema | Adds `show.folder_name` and `movie.folder_name`. |
 | 42 | `b81f4c6d09e7` | Library defaults | Schema and data | Gives the library name `Default` to titles without one. Sets the progress `skipped`. Adds an index on `last_metadata_check` to `show` and `movie`. |
-| 43 | `52d2c1e81c75` | Release age | Schema and data | Lets `indexer_query_result.age` be null and changes stored ages to days. Clears the age of torrents in `feed_item`. Removes dead keys from the settings overrides. Head. |
+| 43 | `52d2c1e81c75` | Release age | Schema and data | Lets `indexer_query_result.age` be null and changes stored ages to days. Clears the age of torrents in `feed_item`. Removes dead keys from the settings overrides. |
+| 44 | `c1f07a9e3b64` | Subtitle records | Schema and data | Drops `subtitle_record`. Removes the subtitle paths from `media_file_inventory`. Head. |
 
 ### Downgrade
 

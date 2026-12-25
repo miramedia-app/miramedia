@@ -11,7 +11,25 @@ toggle.
 
 ## Shared settings (`[subtitles]`)
 
-- `desired_languages` — ISO 639-1 codes to fetch. Default `["en"]`.
+- `desired_languages` — ISO 639-1 codes to fetch. Default `["en"]`. A code can
+  have a region or a script, for example `pt-BR` or `zh-Hant`. A show or a movie
+  can have its own list, see
+  [Managing a show](/docs/user-guide/managing-a-show).
+
+### File names
+
+MiraMedia reads the language from the name of the subtitle file. The file must
+be next to the video and must start with the name of the video:
+
+| Name after the video name | Meaning |
+|---|---|
+| `.en.srt`, `.eng.srt` | English |
+| `.pt-BR.srt` | Portuguese (Brazil). It also counts for `pt`, but `.pt.srt` does not count for `pt-BR`. |
+| `.en.sdh.srt`, `.en.cc.srt`, `.en.hi.srt` | English for people who are hard of hearing |
+| `.en.forced.srt` | Only the foreign parts of the dialogue. The language stays missing. |
+| `.en.2.srt` | A second English file |
+
+A file without a language in the name does not count.
 
 ## Native search (`[subtitles.native]`)
 
@@ -39,8 +57,9 @@ multi-language web sources. `embeddedsubtitles` is special: it extracts
 subtitle tracks already embedded in the local video file via ffmpeg, so it
 works fully offline.
 
-**Account required, off by default** (set credentials and `enabled = true`):
-`opensubtitlescom`, `addic7ed`, `subdl`, `subsource`.
+**Account required, off by default** (set `enabled = true` and the credentials):
+`opensubtitlescom` and `addic7ed` need `username` and `password`. `subdl` and
+`subsource` need `api_key`. The search skips a provider without its credentials.
 
 **Language-specific, off by default:** `napiprojekt`, `subtis`,
 `subtitulamos`.
@@ -77,7 +96,7 @@ next periodic sync.
 
 ### Settings
 
-- `enabled` — default `false`.
+- `enabled` — sends the **Download** webhooks to Bazarr. Default `false`.
 - `url` — Bazarr's own base URL (outbound from MiraMedia to Bazarr). Set the
   final address, because MiraMedia does not follow a redirect from Bazarr.
 - `api_key` — Bazarr's API key (outbound).
@@ -87,14 +106,14 @@ next periodic sync.
 
 ### Setup in Bazarr
 
-1. Enable `[subtitles.bazarr]` in MiraMedia and set `shim_api_key` (generate a
-   random hex string).
+1. Set `shim_api_key` in MiraMedia (generate a random hex string). The shim
+   works as soon as the key is set.
 2. In Bazarr, add a **Sonarr** instance with URL
    `<your-miramedia-origin>/sonarr` and API key = `shim_api_key`.
 3. Add a **Radarr** instance with URL `<your-miramedia-origin>/radarr` and the
    same shim key.
-4. Set `url` and `api_key` in MiraMedia to Bazarr's address and API key so
-   import webhooks can reach Bazarr.
+4. Set `enabled = true`, and set `url` and `api_key` to Bazarr's address and API
+   key, so import webhooks can reach Bazarr.
 5. Configure subtitle providers and language profiles in Bazarr as usual.
 
 Use the **Test** button in MiraMedia Settings → Subtitles to verify outbound
@@ -140,7 +159,6 @@ enabled = true
 enabled = false
 username = ""
 password = ""
-api_key = ""
 
 [subtitles.bazarr]
 enabled = false
@@ -150,5 +168,4 @@ shim_api_key = ""
 ```
 
 Subtitle language badges appear on movie and season detail pages. Subtitles
-are also streamable in the browser player, with SRT converted to WebVTT on
-the fly — see [Streaming](/docs/features/streaming).
+are also streamable in the browser player, which gets each text format as WebVTT — see [Streaming](/docs/features/streaming).

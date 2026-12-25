@@ -3,13 +3,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import re
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from miramedia.config import MiraMediaConfig
+from miramedia.database import release_sessions_before_external_io
+from miramedia.exceptions import NotFoundError
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import files_matching_stem
 from miramedia.movies.schemas import Movie, MovieId
@@ -22,7 +23,13 @@ from miramedia.naming import (
 from miramedia.shows.schemas import Episode, EpisodeId, Season, Show, ShowId
 from miramedia.shows.service import ShowService
 from miramedia.subtitles.bazarr_client import BazarrClient
-from miramedia.subtitles.repository import SubtitleRepository
+from miramedia.subtitles.file_names import (
+    SubtitleName,
+    belongs_to,
+    missing_languages,
+    normalize_language,
+    parse_subtitle_name,
+)
 from miramedia.subtitles.schemas import (
     EpisodeSubtitleStatus,
     ShowSubtitleStatus,
@@ -35,8 +42,6 @@ from miramedia.torrents.schemas import Quality
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
-
-    from miramedia.subtitles.models import SubtitleRecord
 
 log = logging.getLogger(__name__)
 
@@ -57,8 +62,6 @@ def _bulk_subtitle_scan_concurrency_limit() -> int:
 
 _BULK_SUBTITLE_SCAN_CONCURRENCY = _bulk_subtitle_scan_concurrency_limit()
 _BULK_SUBTITLE_SCAN_CHUNK_SIZE = 200
-
-SUBTITLE_EXTENSIONS = {".srt", ".vtt", ".ass", ".ssa", ".sub"}
 
 # Maps config field name → subliminal provider registry name
 PROVIDER_MAP: dict[str, str] = {
@@ -153,64 +156,60 @@ async def _enumerate_subtitle_scan_targets(
 class SubtitleService:
     def __init__(
         self,
-        subtitle_repository: SubtitleRepository,
         show_service: ShowService | None = None,
         movie_service: MovieService | None = None,
     ) -> None:
-        self.subtitle_repository = subtitle_repository
         self.show_service = show_service
         self.movie_service = movie_service
 
     def _get_config(self) -> MiraMediaConfig:
         return MiraMediaConfig()
 
-    def _get_desired_languages(self) -> list[str]:
-        return self._get_config().subtitles.desired_languages
+    def _desired_languages(self, title: Show | Movie) -> list[str]:
+        """The languages of the title. An empty list means the global list."""
+        return (
+            title.subtitle_languages or self._get_config().subtitles.desired_languages
+        )
 
-    async def _release_session_before_external_io(self) -> None:
-        """Thin wrapper around :func:`release_session_before_external_io`."""
-        from miramedia.database import release_session_before_external_io
+    async def _release_sessions(self) -> None:
+        """Hold no connection during slow disk or network work.
 
-        await release_session_before_external_io(self.subtitle_repository.db)
+        The show and movie services can have separate sessions.
+        """
+        sessions = []
+        if self.show_service is not None:
+            sessions.append(self.show_service.show_repository.db)
+        if self.movie_service is not None:
+            sessions.append(self.movie_service.movie_repository.db)
+        await release_sessions_before_external_io(*sessions)
 
     # --- Disk scanning ---
 
-    def get_existing_subtitle_languages(
-        self, directory: Path, file_stem: str
-    ) -> list[SubtitleFile]:
-        """Scan a directory for subtitle files matching the given file stem."""
+    @staticmethod
+    def _scan_subtitle_names(directory: Path) -> list[SubtitleName]:
+        """List the subtitle files of a directory. Blocks: run it in a thread."""
         if not directory.exists():
             return []
+        names = [
+            parse_subtitle_name(path.name)
+            for path in sorted(directory.iterdir())
+            if path.is_file()
+        ]
+        return [name for name in names if name is not None]
 
-        results: list[SubtitleFile] = []
-        # Match patterns like "filename.en.srt", "filename - 1080P.en.srt", "filename.eng.srt"
-        pattern = re.compile(
-            re.escape(file_stem) + r".*\.([a-zA-Z]{2,3})\.\w+$", re.IGNORECASE
-        )
+    @staticmethod
+    def _match_names(
+        file_stems: list[str], names: list[SubtitleName]
+    ) -> list[SubtitleName]:
+        """Keep the names that belong to a title. The stems have no quality part."""
+        return [
+            name
+            for name in names
+            if any(belongs_to(name.video_name, stem) for stem in file_stems)
+        ]
 
-        for f in directory.iterdir():
-            if not f.is_file():
-                continue
-            if f.suffix.lower() not in SUBTITLE_EXTENSIONS:
-                continue
-            match = pattern.match(f.name)
-            if match:
-                lang = match.group(1).lower()
-                results.append(SubtitleFile(language=lang, file_name=f.name))
-        return results
-
-    def get_existing_subtitle_languages_for_stems(
-        self, directory: Path, file_stems: list[str]
-    ) -> list[SubtitleFile]:
-        seen: set[str] = set()
-        results: list[SubtitleFile] = []
-        for stem in file_stems:
-            for subtitle in self.get_existing_subtitle_languages(directory, stem):
-                if subtitle.file_name in seen:
-                    continue
-                seen.add(subtitle.file_name)
-                results.append(subtitle)
-        return results
+    def _find_names(self, directory: Path, file_stems: list[str]) -> list[SubtitleName]:
+        return self._match_names(file_stems, self._scan_subtitle_names(directory))
 
     def _unlink_subtitle_if_candidate(
         self,
@@ -218,27 +217,15 @@ class SubtitleService:
         file_stems: list[str],
         file_name: str,
     ) -> bool:
-        """Scan, membership-check, and unlink one subtitle basename off the event loop."""
-        if not file_name or file_name in {".", ".."}:
-            log.warning(
-                "Rejected subtitle delete with invalid file_name: %r", file_name
-            )
-            return False
-        if Path(file_name).suffix.lower() not in SUBTITLE_EXTENSIONS:
-            log.warning(
-                "Rejected subtitle delete with unsupported extension: %r", file_name
-            )
-            return False
+        """Delete one listed subtitle file. Blocks: run it in a thread.
 
-        candidate_names = {
-            s.file_name
-            for s in self.get_existing_subtitle_languages_for_stems(
-                media_dir, file_stems
-            )
-        }
-        if file_name not in candidate_names:
+        ``file_name`` comes from the request. Only a name that the listing of
+        this title gives can match, so it cannot leave the directory.
+        """
+        names = self._find_names(media_dir, file_stems)
+        if file_name not in {name.file_name for name in names}:
             log.warning(
-                "Rejected subtitle delete: %r is not a listed candidate", file_name
+                "Rejected subtitle delete: %r is not a file of this title", file_name
             )
             return False
 
@@ -246,47 +233,36 @@ class SubtitleService:
         if target.is_symlink():
             log.warning("Rejected subtitle delete on symlink: %s", target)
             return False
-        if not target.exists():
-            log.warning("Subtitle file not found: %s", target)
-            return False
-        if not target.is_file():
-            log.warning("Rejected subtitle delete on non-file: %s", target)
-            return False
-
         try:
             target.unlink()
         except FileNotFoundError:
-            log.warning("Subtitle file not found: %s", target)
             return False
         return True
 
-    async def get_episode_subtitle_status(
+    async def _load_episode(
         self, episode_id: EpisodeId
-    ) -> SubtitleStatus:
-        """Get subtitle status for a specific episode."""
-        try:
-            episode = await self.show_service.get_episode(episode_id=episode_id)
-            season = await self.show_service.get_season_by_episode(
-                episode_id=episode_id
-            )
-            show = await self.show_service.show_repository.get_show_by_season_id(
-                season_id=season.id
-            )
-        except Exception:
-            return SubtitleStatus(
-                media_type="episode",
-                media_id=episode_id,
-                desired_languages=self._get_desired_languages(),
-                available_languages=[],
-                missing_languages=self._get_desired_languages(),
-            )
+    ) -> tuple[Episode, Season, Show]:
+        episode = await self.show_service.get_episode(episode_id=episode_id)
+        season = await self.show_service.get_season_by_episode(episode_id=episode_id)
+        show = await self.show_service.show_repository.get_show_by_season_id(
+            season_id=season.id
+        )
+        return episode, season, show
 
+    async def _episode_location(
+        self, episode: Episode, season: Season, show: Show
+    ) -> tuple[Path, list[str]]:
+        """Give the season directory and the stems of an episode without a quality."""
         season_dir = await asyncio.to_thread(
             self.show_service.get_root_season_directory,
             show=show,
             season_number=season.number,
         )
-        file_stems = episode_file_stem_candidates(
+        return season_dir, self._episode_stems(show, season, episode)
+
+    @staticmethod
+    def _episode_stems(show: Show, season: Season, episode: Episode) -> list[str]:
+        return episode_file_stem_candidates(
             show,
             season_number=season.number,
             episode_number=episode.number,
@@ -294,20 +270,42 @@ class SubtitleService:
             parts=NameParts(),
         )
 
-        existing = await asyncio.to_thread(
-            self.get_existing_subtitle_languages_for_stems, season_dir, file_stems
+    async def _movie_location(self, movie: Movie) -> tuple[Path, list[str]]:
+        movie_root = await asyncio.to_thread(
+            self.movie_service.get_movie_root_path, movie=movie
         )
-        available = sorted({s.language for s in existing})
-        desired = self._get_desired_languages()
-        missing = [lang for lang in desired if lang not in available]
+        return movie_root, movie_file_stem_candidates(
+            movie, Quality.unknown, NameParts()
+        )
 
+    @staticmethod
+    def _status(
+        media_type: str,
+        media_id: uuid.UUID,
+        desired: list[str],
+        names: list[SubtitleName],
+    ) -> SubtitleStatus:
         return SubtitleStatus(
-            media_type="episode",
-            media_id=episode_id,
+            media_type=media_type,
+            media_id=media_id,
             desired_languages=desired,
-            available_languages=available,
-            missing_languages=missing,
+            available_languages=sorted({n.language for n in names if not n.forced}),
+            missing_languages=missing_languages(desired, names),
         )
+
+    async def get_episode_subtitle_status(
+        self, episode_id: EpisodeId
+    ) -> SubtitleStatus:
+        """Get subtitle status for a specific episode."""
+        episode, season, show = await self._load_episode(episode_id)
+        return await self._episode_status(episode, season, show)
+
+    async def _episode_status(
+        self, episode: Episode, season: Season, show: Show
+    ) -> SubtitleStatus:
+        season_dir, file_stems = await self._episode_location(episode, season, show)
+        names = await asyncio.to_thread(self._find_names, season_dir, file_stems)
+        return self._status("episode", episode.id, self._desired_languages(show), names)
 
     async def get_show_subtitle_status(
         self,
@@ -322,13 +320,8 @@ class SubtitleService:
         (one for video files + one for subtitles) and dispatched concurrently
         so the dashboard doesn't pay per-episode iterdir cost.
         """
-        desired = self._get_desired_languages()
-        try:
-            show = await self.show_service.get_show_by_id(show_id=show_id)
-        except Exception:
-            return ShowSubtitleStatus(
-                show_id=show_id, desired_languages=desired, episodes=[]
-            )
+        show = await self.show_service.get_show_by_id(show_id=show_id)
+        desired = self._desired_languages(show)
 
         seasons_in_scope = [
             s
@@ -344,7 +337,7 @@ class SubtitleService:
             *(
                 asyncio.gather(
                     asyncio.to_thread(ShowService._scan_season_video_files, d),
-                    asyncio.to_thread(self._scan_season_subtitle_files, d),
+                    asyncio.to_thread(self._scan_subtitle_names, d),
                 )
                 for d in season_dirs.values()
             )
@@ -363,16 +356,9 @@ class SubtitleService:
             for episode in season.episodes:
                 if episode_number is not None and episode.number != episode_number:
                     continue
-                file_stems = episode_file_stem_candidates(
-                    show,
-                    season_number=season.number,
-                    episode_number=episode.number,
-                    quality=Quality.unknown,
-                    parts=NameParts(),
+                names = self._match_names(
+                    self._episode_stems(show, season, episode), sub_files
                 )
-                existing = self._match_subtitles_from_cache(file_stems, sub_files)
-                available = sorted({s.language for s in existing})
-                missing = [lang for lang in desired if lang not in available]
                 downloaded = ShowService._episode_downloaded_from_cache(
                     show=show,
                     episode=episode,
@@ -387,13 +373,7 @@ class SubtitleService:
                         episode_number=episode.number,
                         title=episode.title,
                         downloaded=downloaded,
-                        status=SubtitleStatus(
-                            media_type="episode",
-                            media_id=episode.id,
-                            desired_languages=desired,
-                            available_languages=available,
-                            missing_languages=missing,
-                        ),
+                        status=self._status("episode", episode.id, desired, names),
                     )
                 )
 
@@ -401,104 +381,25 @@ class SubtitleService:
             show_id=show_id, desired_languages=desired, episodes=episodes_out
         )
 
-    @staticmethod
-    def _scan_season_subtitle_files(directory: Path) -> list[tuple[str, str]]:
-        """Sync helper: list (filename, suffix-lower) for subtitle files."""
-        if not directory.exists():
-            return []
-        return [
-            (f.name, f.suffix.lower())
-            for f in directory.iterdir()
-            if f.is_file() and f.suffix.lower() in SUBTITLE_EXTENSIONS
-        ]
-
-    @staticmethod
-    def _match_subtitles_from_cache(
-        file_stems: list[str], sub_files: list[tuple[str, str]]
-    ) -> list[SubtitleFile]:
-        """Match cached subtitle files against episode stem candidates."""
-        seen: set[str] = set()
-        results: list[SubtitleFile] = []
-        patterns = [
-            re.compile(re.escape(stem) + r".*\.([a-zA-Z]{2,3})\.\w+$", re.IGNORECASE)
-            for stem in file_stems
-        ]
-        for name, _suffix in sub_files:
-            if name in seen:
-                continue
-            for pattern in patterns:
-                match = pattern.match(name)
-                if match:
-                    seen.add(name)
-                    results.append(
-                        SubtitleFile(language=match.group(1).lower(), file_name=name)
-                    )
-                    break
-        return results
-
     async def get_movie_subtitle_status(self, movie_id: MovieId) -> SubtitleStatus:
         """Get subtitle status for a specific movie."""
-        try:
-            movie = await self.movie_service.get_movie_by_id(movie_id=movie_id)
-        except Exception:
-            return SubtitleStatus(
-                media_type="movie",
-                media_id=movie_id,
-                desired_languages=self._get_desired_languages(),
-                available_languages=[],
-                missing_languages=self._get_desired_languages(),
-            )
+        movie = await self.movie_service.get_movie_by_id(movie_id=movie_id)
+        return await self._movie_status(movie)
 
-        movie_root = await asyncio.to_thread(
-            self.movie_service.get_movie_root_path, movie=movie
-        )
-        file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
-
-        existing = await asyncio.to_thread(
-            self.get_existing_subtitle_languages_for_stems, movie_root, file_stems
-        )
-        available = sorted({s.language for s in existing})
-        desired = self._get_desired_languages()
-        missing = [lang for lang in desired if lang not in available]
-
-        return SubtitleStatus(
-            media_type="movie",
-            media_id=movie_id,
-            desired_languages=desired,
-            available_languages=available,
-            missing_languages=missing,
-        )
+    async def _movie_status(self, movie: Movie) -> SubtitleStatus:
+        movie_root, file_stems = await self._movie_location(movie)
+        names = await asyncio.to_thread(self._find_names, movie_root, file_stems)
+        return self._status("movie", movie.id, self._desired_languages(movie), names)
 
     async def get_episode_subtitle_files(
         self, episode_id: EpisodeId
     ) -> list[SubtitleFile]:
         """List all subtitle files for an episode."""
-        try:
-            episode = await self.show_service.get_episode(episode_id=episode_id)
-            season = await self.show_service.get_season_by_episode(
-                episode_id=episode_id
-            )
-            show = await self.show_service.show_repository.get_show_by_season_id(
-                season_id=season.id
-            )
-        except Exception:
-            return []
-
-        season_dir = await asyncio.to_thread(
-            self.show_service.get_root_season_directory,
-            show=show,
-            season_number=season.number,
+        season_dir, file_stems = await self._episode_location(
+            *await self._load_episode(episode_id)
         )
-        file_stems = episode_file_stem_candidates(
-            show,
-            season_number=season.number,
-            episode_number=episode.number,
-            quality=Quality.unknown,
-            parts=NameParts(),
-        )
-        return await asyncio.to_thread(
-            self.get_existing_subtitle_languages_for_stems, season_dir, file_stems
-        )
+        names = await asyncio.to_thread(self._find_names, season_dir, file_stems)
+        return [SubtitleFile.from_name(name) for name in names]
 
     async def get_show_subtitle_files(
         self, show_id: ShowId
@@ -509,17 +410,14 @@ class SubtitleService:
         once per season (off the event loop, in parallel) and matched per
         episode from that cache. Episodes with no subtitle files are omitted.
         """
-        try:
-            show = await self.show_service.get_show_by_id(show_id=show_id)
-        except Exception:
-            return {}
+        show = await self.show_service.get_show_by_id(show_id=show_id)
 
         season_dirs = await asyncio.to_thread(
             self.show_service.season_directories, show, show.seasons
         )
         scans = await asyncio.gather(
             *(
-                asyncio.to_thread(self._scan_season_subtitle_files, d)
+                asyncio.to_thread(self._scan_subtitle_names, d)
                 for d in season_dirs.values()
             )
         )
@@ -531,158 +429,80 @@ class SubtitleService:
             if not sub_files:
                 continue
             for episode in season.episodes:
-                file_stems = episode_file_stem_candidates(
-                    show,
-                    season_number=season.number,
-                    episode_number=episode.number,
-                    quality=Quality.unknown,
-                    parts=NameParts(),
+                names = self._match_names(
+                    self._episode_stems(show, season, episode), sub_files
                 )
-                matched = self._match_subtitles_from_cache(file_stems, sub_files)
-                if matched:
-                    out[str(episode.id)] = matched
+                if names:
+                    out[str(episode.id)] = [
+                        SubtitleFile.from_name(name) for name in names
+                    ]
         return out
 
     async def delete_episode_subtitle_file(
         self, episode_id: EpisodeId, file_name: str
     ) -> None:
         """Delete a specific subtitle file for an episode."""
-        try:
-            episode = await self.show_service.get_episode(episode_id=episode_id)
-            season = await self.show_service.get_season_by_episode(
-                episode_id=episode_id
-            )
-            show = await self.show_service.show_repository.get_show_by_season_id(
-                season_id=season.id
-            )
-        except Exception:
-            log.warning(
-                "Could not resolve episode %s for subtitle deletion", episode_id
-            )
-            return
-        if Path(file_name).name != file_name:
-            # file_name is a user-supplied query param joined to the media dir
-            # and unlinked. Reject anything that isn't a bare basename so
-            # "../../config.toml" can't escape the season dir and delete an
-            # arbitrary file.
-            log.warning("Rejected subtitle delete with unsafe file_name: %r", file_name)
-            return
-        await self._release_session_before_external_io()
-        season_dir = await asyncio.to_thread(
-            self.show_service.get_root_season_directory,
-            show=show,
-            season_number=season.number,
+        episode, season, show = await self._load_episode(episode_id)
+        await self._release_sessions()
+        await self._delete_file(
+            *await self._episode_location(episode, season, show), file_name
         )
-        file_stems = episode_file_stem_candidates(
-            show,
-            season_number=season.number,
-            episode_number=episode.number,
-            quality=Quality.unknown,
-            parts=NameParts(),
-        )
-        if await asyncio.to_thread(
-            self._unlink_subtitle_if_candidate, season_dir, file_stems, file_name
-        ):
-            log.info("Deleted subtitle file: %s", season_dir / file_name)
 
     async def get_movie_subtitle_files(self, movie_id: MovieId) -> list[SubtitleFile]:
         """List all subtitle files for a movie."""
-        try:
-            movie = await self.movie_service.get_movie_by_id(movie_id=movie_id)
-        except Exception:
-            return []
-
-        movie_root = await asyncio.to_thread(
-            self.movie_service.get_movie_root_path, movie=movie
-        )
-        file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
-        return await asyncio.to_thread(
-            self.get_existing_subtitle_languages_for_stems, movie_root, file_stems
-        )
+        movie = await self.movie_service.get_movie_by_id(movie_id=movie_id)
+        movie_root, file_stems = await self._movie_location(movie)
+        names = await asyncio.to_thread(self._find_names, movie_root, file_stems)
+        return [SubtitleFile.from_name(name) for name in names]
 
     async def delete_movie_subtitle_file(
         self, movie_id: MovieId, file_name: str
     ) -> None:
         """Delete a specific subtitle file for a movie."""
-        try:
-            movie = await self.movie_service.get_movie_by_id(movie_id=movie_id)
-        except Exception:
-            log.warning("Could not resolve movie %s for subtitle deletion", movie_id)
-            return
-        if Path(file_name).name != file_name:
-            # Reject non-basename input — see delete_episode_subtitle_file.
-            log.warning("Rejected subtitle delete with unsafe file_name: %r", file_name)
-            return
-        await self._release_session_before_external_io()
-        movie_root = await asyncio.to_thread(
-            self.movie_service.get_movie_root_path, movie=movie
+        movie = await self.movie_service.get_movie_by_id(movie_id=movie_id)
+        await self._release_sessions()
+        await self._delete_file(*await self._movie_location(movie), file_name)
+
+    async def _delete_file(
+        self, directory: Path, file_stems: list[str], file_name: str
+    ) -> None:
+        deleted = await asyncio.to_thread(
+            self._unlink_subtitle_if_candidate, directory, file_stems, file_name
         )
-        file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
-        if await asyncio.to_thread(
-            self._unlink_subtitle_if_candidate, movie_root, file_stems, file_name
-        ):
-            log.info("Deleted subtitle file: %s", movie_root / file_name)
+        if not deleted:
+            msg = "Subtitle file not found"
+            raise NotFoundError(msg)
+        log.info("Deleted subtitle file: %s", directory / file_name)
 
     # --- Native subtitle search (subliminal) ---
 
     async def search_episode_subtitles(self, episode_id: EpisodeId) -> list[str]:
         """Search and download missing subtitles for an episode using subliminal.
 
-        The session bound to this service instance is held only across the
-        pre-flight DB reads (episode/season/show + status). It is COMMITTED
-        and released before the slow ``asyncio.to_thread`` subliminal call so
-        we don't sit ``idle in transaction`` for the multi-minute provider
-        round-trip. The post-download record-save uses the same session (still
-        valid — the AsyncSession survives across awaits as long as the
-        underlying connection can be checked back out).
-
-        Callers that need stricter isolation per-episode (e.g. bulk scans)
-        should construct a fresh ``bg_subtitle_service()`` per call instead.
+        The database reads come first. The sessions are released before the
+        provider search, because it can take minutes. A bulk scan must use a
+        fresh ``bg_subtitle_service()`` for each item.
         """
         config = self._get_config()
         if not config.subtitles.native.enabled:
             log.warning("Native subtitle search is disabled")
             return []
 
-        status = await self.get_episode_subtitle_status(episode_id)
+        episode, season, show = await self._load_episode(episode_id)
+        status = await self._episode_status(episode, season, show)
         if not status.missing_languages:
             log.debug("No missing subtitles for episode %s", episode_id)
             return []
 
-        try:
-            episode = await self.show_service.get_episode(episode_id=episode_id)
-            season = await self.show_service.get_season_by_episode(
-                episode_id=episode_id
-            )
-            show = await self.show_service.show_repository.get_show_by_season_id(
-                season_id=season.id
-            )
-        except Exception:
-            log.exception("Failed to resolve episode %s", episode_id)
-            return []
-
-        season_dir = await asyncio.to_thread(
-            self.show_service.get_root_season_directory,
-            show=show,
-            season_number=season.number,
-        )
+        season_dir, file_stems = await self._episode_location(episode, season, show)
         video_path = await self._resolve_episode_video_for_subtitles(
-            episode_id,
-            show=show,
-            season=season,
-            episode=episode,
-            season_dir=season_dir,
+            episode_id, season_dir=season_dir, file_stems=file_stems
         )
         if not video_path:
             return []
 
-        # Commit + release the connection before the slow subliminal call so
-        # the pool stays healthy under provider timeouts / auth retries. The
-        # AsyncSession remains usable after commit — SQLAlchemy will check
-        # out a fresh connection for the post-download record save.
-        await self._release_session_before_external_io()
-
-        downloaded = await asyncio.to_thread(
+        await self._release_sessions()
+        return await asyncio.to_thread(
             self._download_subtitles_subliminal,
             video_path,
             status.missing_languages,
@@ -691,19 +511,6 @@ class SubtitleService:
             series_imdb_id=show.imdb_id,
         )
 
-        # Record downloads
-        for lang in downloaded:
-            await self.subtitle_repository.save_record(
-                _make_subtitle_record_model(
-                    media_type="episode",
-                    episode_id=episode_id,
-                    language=lang,
-                    source="native",
-                )
-            )
-
-        return downloaded
-
     async def search_movie_subtitles(self, movie_id: MovieId) -> list[str]:
         """Search and download missing subtitles for a movie using subliminal."""
         config = self._get_config()
@@ -711,34 +518,22 @@ class SubtitleService:
             log.warning("Native subtitle search is disabled")
             return []
 
-        status = await self.get_movie_subtitle_status(movie_id)
+        movie = await self.movie_service.get_movie_by_id(movie_id=movie_id)
+        status = await self._movie_status(movie)
         if not status.missing_languages:
             log.debug("No missing subtitles for movie %s", movie_id)
             return []
 
-        try:
-            movie = await self.movie_service.get_movie_by_id(movie_id=movie_id)
-        except Exception:
-            log.exception("Failed to resolve movie %s", movie_id)
-            return []
-
-        movie_root = await asyncio.to_thread(
-            self.movie_service.get_movie_root_path, movie=movie
-        )
-        file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
-
+        movie_root, file_stems = await self._movie_location(movie)
+        await self._release_sessions()
         video_path = await asyncio.to_thread(
             self._find_first_video_file, movie_root, file_stems
         )
         if not video_path:
-            log.warning("No video file found for movie %s", movie_id)
+            log.debug("No video file found for movie %s", movie_id)
             return []
 
-        # See ``search_episode_subtitles`` for the rationale: release the
-        # connection before the slow subliminal call.
-        await self._release_session_before_external_io()
-
-        downloaded = await asyncio.to_thread(
+        return await asyncio.to_thread(
             self._download_subtitles_subliminal,
             video_path,
             status.missing_languages,
@@ -746,18 +541,6 @@ class SubtitleService:
             year=movie.year,
             imdb_id=movie.imdb_id,
         )
-
-        for lang in downloaded:
-            await self.subtitle_repository.save_record(
-                _make_subtitle_record_model(
-                    media_type="movie",
-                    movie_id=movie_id,
-                    language=lang,
-                    source="native",
-                )
-            )
-
-        return downloaded
 
     def _download_subtitles_subliminal(
         self,
@@ -797,12 +580,11 @@ class SubtitleService:
         lang_set = set()
         for lang_code in languages:
             try:
-                lang_set.add(Language.fromalpha2(lang_code))
+                lang_set.add(
+                    Language.fromietf(normalize_language(lang_code) or lang_code)
+                )
             except Exception:
-                try:
-                    lang_set.add(Language(lang_code))
-                except Exception:
-                    log.warning("Invalid language code: %s", lang_code)
+                log.warning("Invalid language code: %s", lang_code)
 
         if not lang_set:
             return []
@@ -891,6 +673,9 @@ class SubtitleService:
             return []
 
         try:
+            for subtitle in subtitles[video]:
+                # Text that has no known encoding stays as it is.
+                subtitle.reencode()
             subliminal.save_subtitles(video, subtitles[video])
         except Exception:
             log.exception("Failed to save subtitles")
@@ -906,33 +691,29 @@ class SubtitleService:
         return downloaded
 
     def _find_video_file(self, directory: Path, file_stem: str) -> Path | None:
-        """Find a video file in directory matching the stem (exact or with suffix)."""
+        """Find the video with this stem, or with this stem and a quality suffix."""
         if not directory.exists():
             return None
-        video_exts = {".mp4", ".mkv", ".avi", ".webm", ".mov", ".m4v", ".ts", ".wmv"}
-        # Try exact match first
-        for ext in video_exts:
-            candidate = directory / f"{file_stem}{ext}"
-            if candidate.exists():
-                return candidate
-        # Try glob match for files with a suffix (e.g. "Name (2024) - 720P.mp4")
-        for f in directory.iterdir():
-            if (
-                f.is_file()
-                and f.suffix.lower() in video_exts
-                and f.name.lower().startswith(file_stem.lower())
-            ):
-                return f
-        return None
+        stem = file_stem.casefold()
+        matches = [
+            path
+            for path in directory.iterdir()
+            if is_video_file(path)
+            and belongs_to(path.stem, file_stem)
+            and path.is_file()
+        ]
+        return min(
+            matches,
+            key=lambda path: (path.stem.casefold() != stem, path.name),
+            default=None,
+        )
 
     async def _resolve_episode_video_for_subtitles(
         self,
         episode_id: EpisodeId,
         *,
-        show: Show,
-        season: Season,
-        episode: Episode,
         season_dir: Path,
+        file_stems: list[str],
     ) -> Path | None:
         """Prefer the imported library file path; fall back to stem search.
 
@@ -953,13 +734,6 @@ class SubtitleService:
                 if resolved is not None:
                     return resolved
 
-        file_stems = episode_file_stem_candidates(
-            show,
-            season_number=season.number,
-            episode_number=episode.number,
-            quality=Quality.unknown,
-            parts=NameParts(),
-        )
         video_path = await asyncio.to_thread(
             self._find_first_video_file, season_dir, file_stems
         )
@@ -981,15 +755,8 @@ class SubtitleService:
     async def scan_all_missing_subtitles(self) -> None:
         """Scan all media for missing subtitles and download them.
 
-        NOTE: this used to call ``self.search_episode_subtitles`` /
-        ``self.search_movie_subtitles`` directly per item, which meant the
-        SubtitleService's bound DB session stayed open the entire walk while
-        each item paused on subliminal HTTP. Under provider auth errors /
-        timeouts the per-episode wall could climb into the minutes,
-        accumulating ``idle in transaction`` sessions and draining the pool.
-        Now: fetch the work-list once with a short-lived session, then for
-        EACH item open a fresh ``bg_subtitle_service()`` so the DB connection
-        is released for the duration of the subliminal call.
+        The list of items comes from one short session. Each item then gets its
+        own ``bg_subtitle_service()``, so no connection waits for a provider.
         """
         from miramedia.background_services import bg_subtitle_service
 
@@ -1020,6 +787,8 @@ class SubtitleService:
             try:
                 async with sem, bg_subtitle_service() as svc:
                     await svc.search_episode_subtitles(episode_id)
+            except NotFoundError:
+                log.debug("Episode %s was deleted during the scan", episode_id)
             except Exception:
                 log.exception("Failed to scan subtitles for episode %s", episode_id)
 
@@ -1027,6 +796,8 @@ class SubtitleService:
             try:
                 async with sem, bg_subtitle_service() as svc:
                     await svc.search_movie_subtitles(movie_id)
+            except NotFoundError:
+                log.debug("Movie %s was deleted during the scan", movie_id)
             except Exception:
                 log.exception("Failed to scan subtitles for movie %s", movie_id)
 
@@ -1069,7 +840,6 @@ class SubtitleService:
             return
 
         try:
-            from miramedia.database import release_session_before_external_io
             from miramedia.subtitles.arr_ids import get_or_create_arr_ids
 
             file_uuids = [file_uuid for file_uuid, _ in pairs]
@@ -1087,7 +857,7 @@ class SubtitleService:
                 )
                 return
 
-            await release_session_before_external_io(db)
+            await release_sessions_before_external_io(db)
 
             with BazarrClient(
                 url=config.subtitles.bazarr.url,
@@ -1126,7 +896,6 @@ class SubtitleService:
             return
 
         try:
-            from miramedia.database import release_session_before_external_io
             from miramedia.subtitles.arr_ids import get_or_create_arr_ids
 
             file_map = await get_or_create_arr_ids(db, "movie_file", [movie_file_uuid])
@@ -1140,7 +909,7 @@ class SubtitleService:
                 )
                 return
 
-            await release_session_before_external_io(db)
+            await release_sessions_before_external_io(db)
 
             with BazarrClient(
                 url=config.subtitles.bazarr.url,
@@ -1162,25 +931,3 @@ class SubtitleService:
                 movie_file_uuid,
                 exc_info=True,
             )
-
-
-def _make_subtitle_record_model(
-    media_type: str,
-    language: str,
-    source: str,
-    episode_id: EpisodeId | None = None,
-    movie_id: MovieId | None = None,
-    provider: str | None = None,
-) -> SubtitleRecord:
-    """Create a SubtitleRecord ORM model instance."""
-    from miramedia.subtitles.models import SubtitleRecord as SubtitleRecordModel
-
-    return SubtitleRecordModel(
-        id=uuid.uuid4(),
-        media_type=media_type,
-        episode_id=episode_id,
-        movie_id=movie_id,
-        language=language,
-        source=source,
-        provider=provider,
-    )

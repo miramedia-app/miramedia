@@ -19,9 +19,9 @@ from miramedia.shows.schemas import EpisodeFile, EpisodeId
 from miramedia.streams.router import (
     _resolve_episode_video_file,
     _resolve_movie_video_file,
-    _resolve_subtitle_file,
     _resolve_video_file,
     _serve_file,
+    _subtitle_vtt,
     _validate_media_path,
     stream_movie_subtitle,
 )
@@ -332,79 +332,6 @@ def test_resolve_movie_video_file_builds_allowed_roots_and_delegates(
     assert kwargs["allowed_roots"] == [config.misc.movie_directory]
 
 
-def test_resolve_subtitle_file_cached_hit_outside_root_raises_404(
-    media_roots: tuple[Path, Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    allowed, outside = media_roots
-    cached = outside / "escaped.vtt"
-    cached.write_text("WEBVTT\n", encoding="utf-8")
-    remember = AsyncMock()
-
-    monkeypatch.setattr(
-        "miramedia.streams.router._find_indexed_file",
-        AsyncMock(return_value=cached),
-    )
-    monkeypatch.setattr(
-        "miramedia.streams.router._remember_indexed_file",
-        remember,
-    )
-
-    with pytest.raises(HTTPException) as exc_info:
-        _run(
-            _resolve_subtitle_file(
-                MagicMock(),
-                file_id=uuid.uuid4(),
-                media_type="movie",
-                language="en",
-                directory=allowed,
-                stems=["show"],
-                allowed_roots=[allowed],
-            )
-        )
-
-    assert exc_info.value.status_code == 404
-    remember.assert_not_awaited()
-
-
-def test_resolve_subtitle_file_miss_upserts_once(
-    media_roots: tuple[Path, Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    allowed, _outside = media_roots
-    sub = allowed / "show.en.vtt"
-    sub.write_text("WEBVTT\n", encoding="utf-8")
-    remember = AsyncMock()
-
-    monkeypatch.setattr(
-        "miramedia.streams.router._find_indexed_file",
-        AsyncMock(return_value=None),
-    )
-    monkeypatch.setattr(
-        "miramedia.streams.router._remember_indexed_file",
-        remember,
-    )
-    monkeypatch.setattr(
-        "miramedia.streams.router._find_first_subtitle_file",
-        lambda _directory, _stems, _language: sub,
-    )
-
-    result = _run(
-        _resolve_subtitle_file(
-            MagicMock(),
-            file_id=uuid.uuid4(),
-            media_type="episode",
-            language="en",
-            directory=allowed,
-            stems=["show"],
-            allowed_roots=[allowed],
-        )
-    )
-
-    assert result == sub
-    remember.assert_awaited_once()
-
-
 @pytest.mark.parametrize(
     "name",
     ['a"; filename="evil.html.mkv', "a\r\nX-Injected: 1.mkv", "\u6620\u753b.mkv"],
@@ -426,17 +353,24 @@ def test_download_header_holds_any_file_name(tmp_path: Path, name: str) -> None:
 @pytest.mark.parametrize(
     ("name", "content"),
     [
-        ("movie.en.srt", "1\n00:00:01,000 --> 00:00:02,000\nHi\n"),
-        ("movie.en.vtt", "WEBVTT\n"),
-        ("movie.en.ass", "[Script Info]\n"),
+        ("movie.en.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n"),
+        ("movie.en.vtt", b"WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n"),
+        ("movie.en.sdh.sub", b"{24}{48}Hi\n"),
+        (
+            "movie.en.ass",
+            (
+                b"[Script Info]\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                b"Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi\n"
+            ),
+        ),
     ],
 )
-def test_subtitle_answer_is_never_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, content: str
+def test_each_subtitle_format_is_sent_as_webvtt_and_never_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, content: bytes
 ) -> None:
     config = _config_stub(tmp_path)
-    subtitle = config.misc.movie_directory / name
-    subtitle.write_text(content, encoding="utf-8")
+    video = config.misc.movie_directory / "movie.mkv"
+    (config.misc.movie_directory / name).write_bytes(content)
     movie = make_movie(name="Subtitle Movie")
     movie_file = MovieFile(
         id=uuid.uuid4(),
@@ -448,8 +382,7 @@ def test_subtitle_answer_is_never_stored(
     movie_service.get_movie_file_by_id = AsyncMock(return_value=movie_file)
     monkeypatch.setattr("miramedia.streams.router.MiraMediaConfig", lambda: config)
     monkeypatch.setattr(
-        "miramedia.streams.router._find_indexed_file",
-        AsyncMock(return_value=subtitle),
+        "miramedia.streams.router._find_indexed_file", AsyncMock(return_value=video)
     )
     monkeypatch.setattr(
         "miramedia.streams.router.release_session_before_external_io", AsyncMock()
@@ -465,4 +398,21 @@ def test_subtitle_answer_is_never_stored(
         )
     )
 
+    text = bytes(response.body).decode()
+    assert text.startswith("WEBVTT")
+    assert "Hi" in text
+    assert response.headers["content-type"] == "text/vtt; charset=utf-8"
     assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_subtitle_link_out_of_the_library_is_not_served(
+    media_roots: tuple[Path, Path],
+) -> None:
+    allowed, outside = media_roots
+    (outside / "secret.srt").write_text("secret")
+    (allowed / "movie.en.srt").symlink_to(outside / "secret.srt")
+
+    with pytest.raises(HTTPException) as exc_info:
+        _subtitle_vtt(allowed / "movie.mkv", "en")
+
+    assert exc_info.value.status_code == 404

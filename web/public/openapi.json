@@ -10121,7 +10121,7 @@
           "streams"
         ],
         "summary": "Stream Movie Subtitle",
-        "description": "Stream a subtitle file for a movie.",
+        "description": "Give the subtitle of a movie file as WebVTT.",
         "operationId": "stream_movie_subtitle_api_v1_streams_subtitles_movies__movie_id___language__get",
         "security": [
           {
@@ -10193,7 +10193,7 @@
           "streams"
         ],
         "summary": "Stream Episode Subtitle",
-        "description": "Stream a subtitle file for an episode.",
+        "description": "Give the subtitle of an episode file as WebVTT.",
         "operationId": "stream_episode_subtitle_api_v1_streams_subtitles_episodes__episode_id___language__get",
         "security": [
           {
@@ -10830,10 +10830,10 @@
           "subtitles"
         ],
         "summary": "Scan All Subtitles",
-        "description": "Trigger a full scan for all missing subtitles.",
+        "description": "Queue the scan for missing subtitles. It is the same job as the scheduled scan.",
         "operationId": "scan_all_subtitles_api_v1_subtitles_scan_post",
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -25212,12 +25212,24 @@
           "file_name": {
             "type": "string",
             "title": "File Name"
+          },
+          "forced": {
+            "type": "boolean",
+            "title": "Forced",
+            "default": false
+          },
+          "hearing_impaired": {
+            "type": "boolean",
+            "title": "Hearing Impaired",
+            "default": false
           }
         },
         "type": "object",
         "required": [
           "language",
-          "file_name"
+          "file_name",
+          "forced",
+          "hearing_impaired"
         ],
         "title": "SubtitleFile"
       },
@@ -25276,9 +25288,9 @@
         "properties": {
           "status": {
             "type": "string",
-            "const": "scan complete",
+            "const": "scan queued",
             "title": "Status",
-            "default": "scan complete"
+            "default": "scan queued"
           }
         },
         "type": "object",

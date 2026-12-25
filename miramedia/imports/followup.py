@@ -48,11 +48,9 @@ async def run_post_import_completion(
 
     # Native subtitle search (search_* methods self-gate on config).
     try:
-        from miramedia.subtitles.repository import SubtitleRepository
         from miramedia.subtitles.service import SubtitleService
 
         subtitle_service = SubtitleService(
-            subtitle_repository=SubtitleRepository(db),
             show_service=show_service,
             movie_service=movie_service,
         )

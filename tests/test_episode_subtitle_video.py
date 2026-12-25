@@ -39,16 +39,14 @@ def test_resolve_episode_video_prefers_imported_file_path(tmp_path: Path) -> Non
         return_value=[imported]
     )
     show_service.resolve_episode_file_path = AsyncMock(return_value=video)
-    svc = SubtitleService(subtitle_repository=MagicMock(), show_service=show_service)
+    svc = SubtitleService(show_service=show_service)
     svc._find_first_video_file = MagicMock(side_effect=AssertionError("stem fallback"))
 
     path = asyncio.run(
         svc._resolve_episode_video_for_subtitles(
             episode_id,
-            show=MagicMock(),
-            season=MagicMock(number=1),
-            episode=MagicMock(number=1),
             season_dir=tmp_path,
+            file_stems=["Show S01E01"],
         )
     )
     assert path == video
@@ -64,17 +62,15 @@ def test_resolve_episode_video_missing_logs_debug_not_warning(
     show_service.show_repository.get_episode_files_by_episode_id = AsyncMock(
         return_value=[]
     )
-    svc = SubtitleService(subtitle_repository=MagicMock(), show_service=show_service)
+    svc = SubtitleService(show_service=show_service)
     svc._find_first_video_file = MagicMock(return_value=None)
 
     with caplog.at_level(logging.DEBUG):
         path = asyncio.run(
             svc._resolve_episode_video_for_subtitles(
                 episode_id,
-                show=MagicMock(name="Show", year=2020),
-                season=MagicMock(number=1),
-                episode=MagicMock(number=1),
                 season_dir=tmp_path,
+                file_stems=["Show S01E01"],
             )
         )
 

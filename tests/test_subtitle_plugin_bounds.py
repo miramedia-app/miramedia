@@ -27,7 +27,7 @@ from miramedia.subtitles.bounded_decode import (
     ResponseReadLimitError,
     read_bounded_stream,
 )
-from miramedia.subtitles.plugins import PLUGIN_PROVIDER_IDS
+from miramedia.subtitles.plugins import PLUGIN_PROVIDER_IDS, adapter
 from miramedia.subtitles.plugins.adapter import (
     _OFFLINE_PLUGINS,
     PluginSubtitle,
@@ -82,7 +82,7 @@ class TestVendoredHttpBounds:
         impl = _fake_http_plugin("fake_plugin_big")
         assert _apply_plugin_http_bounds(impl) == ["urlopen"]
         big = _response(lambda _amt=-1: b"x" * (MAX_SUBTITLE_RESPONSE_BYTES + 1))
-        monkeypatch.setattr(urllib.request, "urlopen", MagicMock(return_value=big))
+        monkeypatch.setattr(adapter, "_open_url", MagicMock(return_value=big))
 
         with pytest.raises(ResponseReadLimitError):
             impl._http_get("http://example.com/subtitle.zip")
@@ -93,7 +93,7 @@ class TestVendoredHttpBounds:
         impl = _fake_http_plugin("fake_plugin_small")
         _apply_plugin_http_bounds(impl)
         small = _response([_RAW_SRT, b""])
-        monkeypatch.setattr(urllib.request, "urlopen", MagicMock(return_value=small))
+        monkeypatch.setattr(adapter, "_open_url", MagicMock(return_value=small))
 
         assert impl._http_get("http://example.com/subtitle.srt") == _RAW_SRT
 
@@ -104,7 +104,8 @@ class TestVendoredHttpBounds:
         # plugin call; concurrent calls could restore a wrapper and leave the
         # subtitle byte cap on every urlopen in the process.
         real = MagicMock(side_effect=lambda *_a, **_k: _response([_RAW_SRT, b""]))
-        monkeypatch.setattr(urllib.request, "urlopen", real)
+        monkeypatch.setattr(adapter, "_open_url", real)
+        original = urllib.request.urlopen
         plugins = [_fake_http_plugin(f"fake_plugin_thread_{i}") for i in range(4)]
         for plugin in plugins:
             _apply_plugin_http_bounds(plugin)
@@ -121,8 +122,30 @@ class TestVendoredHttpBounds:
             bodies = list(pool.map(run, plugins))
 
         assert bodies == [_RAW_SRT] * len(plugins)
-        assert all(fn is real for fn in seen)
-        assert urllib.request.urlopen is real
+        assert all(fn is original for fn in seen)
+        assert urllib.request.urlopen is original
+
+    def test_a_redirect_is_followed_without_its_body(self) -> None:
+        opener = urllib.request.build_opener()
+        adapter._skip_redirect_bodies(opener)
+        opener.open = MagicMock(return_value="next page")
+        body = MagicMock()
+        read = body.read
+        redirect = next(
+            h
+            for h in opener.handlers
+            if isinstance(h, urllib.request.HTTPRedirectHandler)
+        )
+
+        for code in (301, 302, 303, 307, 308):
+            request = urllib.request.Request("http://a.example/x")
+            request.timeout = 5
+            answer = getattr(redirect, f"http_error_{code}")(
+                request, body, code, "", {"location": "http://a.example/y"}
+            )
+            assert answer == "next page"
+
+        read.assert_not_called()
 
 
 class _FakeOpener:

@@ -1908,14 +1908,7 @@ class ShowService(MediaService[Show, ShowId]):
         if subtitle_files and not source_in_place:
 
             def _episode_subtitle_target(sub_info: SubtitleInfo, n: int) -> Path:
-                lang_part = f".{sub_info.language}" if sub_info.language else ""
-                flag_part = (
-                    ".forced" if sub_info.forced else (".sdh" if sub_info.sdh else "")
-                )
-                ordinal = "" if n == 1 else f".{n}"
-                return target_video.with_suffix(
-                    f"{lang_part}{flag_part}{ordinal}.{sub_info.container}"
-                )
+                return target_video.with_suffix(sub_info.suffix(n))
 
             await release_session_before_external_io(self.show_repository.db)
             await asyncio.to_thread(
@@ -1979,11 +1972,9 @@ class ShowService(MediaService[Show, ShowId]):
         if not (config.subtitles.enabled and config.subtitles.native.enabled):
             return
         try:
-            from miramedia.subtitles.repository import SubtitleRepository
             from miramedia.subtitles.service import SubtitleService
 
             subtitle_service = SubtitleService(
-                subtitle_repository=SubtitleRepository(self.show_repository.db),
                 show_service=self,
             )
             downloaded = await subtitle_service.search_episode_subtitles(episode_id)
@@ -2007,11 +1998,9 @@ class ShowService(MediaService[Show, ShowId]):
         No-op unless Bazarr is enabled. Never raises into the import flow.
         """
         try:
-            from miramedia.subtitles.repository import SubtitleRepository
             from miramedia.subtitles.service import SubtitleService
 
             subtitle_service = SubtitleService(
-                subtitle_repository=SubtitleRepository(self.show_repository.db),
                 show_service=self,
             )
             await subtitle_service.notify_bazarr_episode_imported(

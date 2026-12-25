@@ -87,6 +87,7 @@ small NAS, raise them on bigger hardware.
 | `MIRAMEDIA_AUTH_CACHE_TTL_SECONDS` / `_MAXSIZE`                        | `30` / `2048`    | Token → user lookup cache.                             |
 | `MIRAMEDIA_LIBRARY_WATCHER` / `_INTERVAL`                              | `false` / `120`  | Periodic library-state refresh loop and its interval (s, min 30). |
 | `MIRAMEDIA_LOG_POOL_SIZE` / `MIRAMEDIA_LOG_QUEUE_MAX`                  | `5` / `20000`    | DB log-handler write pool and bounded queue size.      |
+| `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY`                              | `4`              | Titles that the subtitle scan searches at the same time. |
 | `MIRAMEDIA_VITALS_RATE_LIMIT_PER_MIN`                                  | `60`             | Per-client rate limit on the Web Vitals ingest endpoint. |
 | `MIRAMEDIA_HLS_CACHE`                                                  | `/app/images/hls`| Directory for transcoded HLS stream bundles.           |
 

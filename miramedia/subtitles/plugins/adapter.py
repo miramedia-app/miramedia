@@ -35,6 +35,7 @@ import hashlib
 import io
 import logging
 import re
+import ssl
 import sys
 import urllib
 import urllib.request
@@ -165,9 +166,42 @@ class _ModuleView:
         return getattr(self._module, name)
 
 
-def _bounded_urlopen(*args: object, **kwargs: object) -> _BoundedHTTPResponse:
-    # Look up the real function at call time, so test doubles still apply.
-    return _BoundedHTTPResponse(urllib.request.urlopen(*args, **kwargs))  # noqa: S310
+def _skip_redirect_bodies(opener: urllib.request.OpenerDirector) -> None:
+    """Follow redirects without a read of their bodies.
+
+    ``urllib`` reads the full body of a redirect to use the connection again.
+    It sends ``Connection: close``, so the body has no use.
+    """
+
+    def without_body(follow: Callable[..., object]) -> Callable[..., object]:
+        @functools.wraps(follow)
+        def wrapped(req: object, fp: Any, *args: object) -> object:  # noqa: ANN401
+            fp.read = lambda *_args: b""
+            return follow(req, fp, *args)
+
+        return wrapped
+
+    for handler in getattr(opener, "handlers", ()):
+        if isinstance(handler, urllib.request.HTTPRedirectHandler):
+            for code in (301, 302, 303, 307, 308):
+                method = f"http_error_{code}"
+                setattr(handler, method, without_body(getattr(handler, method)))
+
+
+def _open_url(
+    url: str | urllib.request.Request,
+    data: bytes | None = None,
+    timeout: float = 30,
+    *,
+    context: ssl.SSLContext | None = None,
+) -> Any:  # noqa: ANN401 - urllib gives a different type for each scheme
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
+    _skip_redirect_bodies(opener)
+    return opener.open(url, data, timeout)
+
+
+def _bounded_urlopen(*args: Any, **kwargs: Any) -> _BoundedHTTPResponse:  # noqa: ANN401
+    return _BoundedHTTPResponse(_open_url(*args, **kwargs))
 
 
 def _bound_module_urlopen(module: ModuleType) -> bool:
@@ -202,6 +236,7 @@ def _bound_opener(impl: object) -> bool:
         return False
     if getattr(original, "_bounded_http", False):
         return True
+    _skip_redirect_bodies(opener)
 
     @functools.wraps(original)
     def bounded_open(*args: object, **kwargs: object) -> _BoundedHTTPResponse:

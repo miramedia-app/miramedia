@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -96,10 +97,11 @@ async def _resolve_show_context(
         )
 
     layout = IntegrityPathLayout.from_config()
-    show_path = shim_paths.show_root_path(layout, show)
-    raw_paths = shim_paths.batch_episode_file_paths_for_show(layout, show)
-
     await release_session_before_external_io(db)
+    show_path = await asyncio.to_thread(shim_paths.show_root_path, layout, show)
+    raw_paths = await asyncio.to_thread(
+        shim_paths.batch_episode_file_paths_for_show, layout, show
+    )
     sizes = await shim_paths.batch_video_sizes(
         db,
         file_ids=list(raw_paths.keys()),
@@ -136,12 +138,17 @@ async def _resolve_episode_file_context(
     file_map = await get_or_create_arr_ids(db, "episode_file", imported_file_ids)
 
     layout = IntegrityPathLayout.from_config()
-    show_path = shim_paths.show_root_path_from_scalar_columns(layout, show)
-    raw_paths = shim_paths.batch_episode_file_paths_for_episode(
-        layout, show, episode, episode_files
-    )
-
     await release_session_before_external_io(db)
+    show_path = await asyncio.to_thread(
+        shim_paths.show_root_path_from_scalar_columns, layout, show
+    )
+    raw_paths = await asyncio.to_thread(
+        shim_paths.batch_episode_file_paths_for_episode,
+        layout,
+        show,
+        episode,
+        episode_files,
+    )
     sizes = await shim_paths.batch_video_sizes(
         db,
         file_ids=list(raw_paths.keys()),
@@ -188,7 +195,9 @@ async def list_series(db: AsyncSession) -> list[dict]:
     series_map = await get_or_create_arr_ids(db, "series", [show.id for show in shows])
     layout = IntegrityPathLayout.from_config()
     await release_session_before_external_io(db)
-    show_paths = shim_paths.batch_show_root_paths(layout, shows)
+    show_paths = await asyncio.to_thread(
+        shim_paths.batch_show_root_paths, layout, shows
+    )
     return [
         sonarr_schemas.series_json(
             show,

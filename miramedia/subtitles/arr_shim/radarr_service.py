@@ -70,10 +70,11 @@ async def _resolve_movie_context(
         movie_map, file_map = movie_arr_ids, movie_file_arr_ids
 
     layout = IntegrityPathLayout.from_config()
-    movie_path = shim_paths.movie_root_path(layout, movie)
-    raw_paths = shim_paths.batch_movie_file_paths_for_movie(layout, movie)
-
     await release_session_before_external_io(db)
+    movie_path = await asyncio.to_thread(shim_paths.movie_root_path, layout, movie)
+    raw_paths = await asyncio.to_thread(
+        shim_paths.batch_movie_file_paths_for_movie, layout, movie
+    )
     sizes = await shim_paths.batch_video_sizes(
         db,
         file_ids=list(raw_paths.keys()),

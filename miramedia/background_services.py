@@ -158,7 +158,6 @@ async def bg_subtitle_service() -> AsyncGenerator[SubtitleService]:
     from miramedia.notifications.service import NotificationService
     from miramedia.shows.repository import ShowRepository
     from miramedia.shows.service import ShowService
-    from miramedia.subtitles.repository import SubtitleRepository
     from miramedia.subtitles.service import SubtitleService
     from miramedia.torrents.repository import TorrentRepository
     from miramedia.torrents.service import TorrentService
@@ -180,7 +179,6 @@ async def bg_subtitle_service() -> AsyncGenerator[SubtitleService]:
             notification_service=notif,
         )
         yield SubtitleService(
-            subtitle_repository=SubtitleRepository(db),
             show_service=show_svc,
             movie_service=movie_svc,
         )

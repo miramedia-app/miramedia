@@ -49,6 +49,12 @@ from miramedia.streams.transcode import (
     schedule_hls_warm,
     segment_dir,
 )
+from miramedia.subtitles.convert import SubtitleConversionError, to_vtt
+from miramedia.subtitles.file_names import (
+    SubtitleName,
+    best_subtitle,
+    parse_subtitle_name,
+)
 from miramedia.torrents.parsing import VIDEO_EXTENSIONS
 from miramedia.torrents.paths import resolve_within
 from miramedia.torrents.quality_naming import NameParts
@@ -108,12 +114,11 @@ router = APIRouter(
     dependencies=[Depends(current_active_user)],
 )
 
-SUBTITLE_EXTENSIONS = {".srt", ".vtt", ".ass", ".ssa", ".sub"}
 _VTT_CACHE: TTLCache = TTLCache(maxsize=512, ttl=3600)
 # TTLCache is not thread-safe and _convert_srt_to_vtt runs in to_thread
 # workers; guard every access (matches metadata/cache.py).
 _VTT_CACHE_LOCK = threading.Lock()
-_MAX_SRT_BYTES = 5 * 1024 * 1024
+_MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
 
 FileIdQuery = Annotated[UUID, Query()]
 DownloadQuery = Annotated[bool, Query()]
@@ -203,13 +208,10 @@ def _serve_file(file_path: Path, download: bool = False) -> FileResponse:
     if content_type is None:
         content_type = "application/octet-stream"
 
-    is_subtitle = file_path.suffix.lower() in SUBTITLE_EXTENSIONS
     return FileResponse(
         path=str(file_path),
         media_type=content_type,
-        headers=_NO_STORE_HEADERS
-        if is_subtitle
-        else {"Cache-Control": "private, max-age=3600"},
+        headers={"Cache-Control": "private, max-age=3600"},
         filename=file_path.name if download else None,
     )
 
@@ -634,104 +636,52 @@ async def stream_episode(
     return _serve_file(video_file, download=download)
 
 
-def _find_subtitle_file(directory: Path, file_stem: str, language: str) -> Path | None:
-    """Find a subtitle file matching the given stem and language."""
-    if not directory.exists():
-        return None
-    for ext in SUBTITLE_EXTENSIONS:
-        candidate = directory / f"{file_stem}.{language}{ext}"
-        if candidate.exists():
-            return candidate
-    return None
+def _find_subtitle(video_file: Path, language: str) -> SubtitleName | None:
+    """Select the subtitle of one video. The file is in the directory of the video."""
+    names = [
+        parse_subtitle_name(path.name)
+        for path in video_file.parent.iterdir()
+        # A link can point out of the library.
+        if path.is_file() and not path.is_symlink()
+    ]
+    return best_subtitle(
+        [name for name in names if name is not None], video_file.stem, language
+    )
 
 
-def _find_first_subtitle_file(
-    directory: Path, file_stems: list[str], language: str
-) -> Path | None:
-    for stem in file_stems:
-        match = _find_subtitle_file(directory, stem, language)
-        if match is not None:
-            return match
-    return None
-
-
-def _reject_unsafe_subtitle_language(language: str) -> None:
-    """Belt-and-braces guard when language is not route-validated."""
-    if (
-        "/" in language
-        or "\\" in language
-        or ".." in language
-        or any(ch.isspace() for ch in language)
-    ):
+def _subtitle_vtt(video_file: Path, language: str) -> str:
+    """Read the subtitle of a video as WebVTT. Blocks: run it in a thread."""
+    name = _find_subtitle(video_file, language)
+    if name is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Subtitle file not found"
         )
-
-
-async def _resolve_subtitle_file(
-    db: DbSessionDependency,
-    *,
-    file_id: UUID,
-    media_type: str,
-    language: str,
-    directory: Path,
-    stems: list[str],
-    allowed_roots: list[Path],
-) -> Path:
-    """Resolve an on-disk subtitle file, validate it, and seed the inventory.
-
-    Mirrors :func:`_resolve_video_file`: an inventory hit is validated and
-    returned without a DB write, while a miss scans disk, validates, and
-    upserts the row exactly once.
-    """
-    _reject_unsafe_subtitle_language(language)
-    cached = await _find_indexed_file(
-        db,
-        file_id=file_id,
-        kind="subtitle",
-        language=language,
-    )
-    if cached is not None:
-        await asyncio.to_thread(_validate_media_path, cached, allowed_roots)
-        return cached
-
-    sub_file = await asyncio.to_thread(
-        _find_first_subtitle_file, directory, stems, language
-    )
-    if sub_file is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Subtitle file not found"
-        )
-    await asyncio.to_thread(_validate_media_path, sub_file, allowed_roots)
-    await _remember_indexed_file(
-        db,
-        file_id=file_id,
-        kind="subtitle",
-        media_type=media_type,
-        language=language,
-        path=sub_file,
-    )
-    return sub_file
-
-
-def _convert_srt_to_vtt(srt_path: Path) -> str:
-    """Convert SRT subtitle content to WebVTT format."""
-    import re
-
-    stat = srt_path.stat()
-    if stat.st_size > _MAX_SRT_BYTES:
+    path = video_file.parent / name.file_name
+    stat = path.stat()
+    if stat.st_size > _MAX_SUBTITLE_BYTES:
         raise HTTPException(status_code=413, detail="Subtitle file too large")
-    cache_key = (str(srt_path), stat.st_mtime_ns, stat.st_size)
+    cache_key = (str(path), stat.st_mtime_ns, stat.st_size)
     with _VTT_CACHE_LOCK:
         cached = _VTT_CACHE.get(cache_key)
     if cached is not None:
         return cached
-    content = srt_path.read_text(encoding="utf-8", errors="replace")
-    vtt = "WEBVTT\n\n"
-    vtt += re.sub(r"(\d{2}:\d{2}:\d{2}),(\d{3})", r"\1.\2", content)
+    try:
+        vtt = to_vtt(path.read_bytes(), name.extension, name.language)
+    except SubtitleConversionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
     with _VTT_CACHE_LOCK:
         _VTT_CACHE[cache_key] = vtt
     return vtt
+
+
+async def _serve_subtitle(
+    db: DbSessionDependency, video_file: Path, language: str
+) -> Response:
+    await release_session_before_external_io(db)
+    vtt = await asyncio.to_thread(_subtitle_vtt, video_file, language)
+    return Response(content=vtt, media_type="text/vtt", headers=_NO_STORE_HEADERS)
 
 
 @router.get(
@@ -745,34 +695,14 @@ async def stream_movie_subtitle(
     language: LanguageSegment,
     file_id: FileIdQuery,
 ) -> Response:
-    """Stream a subtitle file for a movie."""
-    config = MiraMediaConfig()
+    """Give the subtitle of a movie file as WebVTT."""
     movie_file = await _load_movie_file(
         movie_service=movie_service, movie_id=movie.id, file_id=file_id
     )
-    movie_root = await asyncio.to_thread(movie_service.get_movie_root_path, movie=movie)
-    parts = NameParts.from_row(movie_file)
-    movie_file_names = movie_file_stem_candidates(movie, movie_file.quality, parts)
-    allowed_roots = [config.misc.movie_directory]
-    allowed_roots.extend(Path(lib.path) for lib in config.misc.movie_libraries)
-    sub_file = await _resolve_subtitle_file(
-        db,
-        file_id=movie_file.id,
-        media_type="movie",
-        language=language,
-        directory=movie_root,
-        stems=movie_file_names,
-        allowed_roots=allowed_roots,
+    video_file = await _resolve_movie_video_file(
+        movie=movie, movie_service=movie_service, movie_file=movie_file, db=db
     )
-    await release_session_before_external_io(db)
-
-    if sub_file.suffix.lower() == ".srt":
-        vtt_content = await asyncio.to_thread(_convert_srt_to_vtt, sub_file)
-        return Response(
-            content=vtt_content, media_type="text/vtt", headers=_NO_STORE_HEADERS
-        )
-
-    return _serve_file(sub_file)
+    return await _serve_subtitle(db, video_file, language)
 
 
 @router.get(
@@ -786,51 +716,11 @@ async def stream_episode_subtitle(
     language: LanguageSegment,
     file_id: FileIdQuery,
 ) -> Response:
-    """Stream a subtitle file for an episode."""
-    config = MiraMediaConfig()
+    """Give the subtitle of an episode file as WebVTT."""
     episode_file = await _load_episode_file(
         show_service=show_service, episode_id=episode_id, file_id=file_id
     )
-
-    try:
-        episode = await show_service.get_episode(episode_id=episode_file.episode_id)
-        season = await show_service.get_season_by_episode(
-            episode_id=episode_file.episode_id
-        )
-        show = await show_service.get_show_by_season_id(season_id=season.id)
-    except NotFoundError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Episode not found"
-        ) from None
-
-    season_dir = await asyncio.to_thread(
-        show_service.get_root_season_directory, show=show, season_number=season.number
+    video_file = await _resolve_episode_video_file(
+        show_service=show_service, episode_file=episode_file, db=db
     )
-    parts = NameParts.from_row(episode_file)
-    episode_file_names = episode_file_stem_candidates(
-        show,
-        season_number=season.number,
-        episode_number=episode.number,
-        quality=episode_file.quality,
-        parts=parts,
-    )
-    allowed_roots = [config.misc.show_directory]
-    allowed_roots.extend(Path(lib.path) for lib in config.misc.show_libraries)
-    sub_file = await _resolve_subtitle_file(
-        db,
-        file_id=episode_file.id,
-        media_type="episode",
-        language=language,
-        directory=season_dir,
-        stems=episode_file_names,
-        allowed_roots=allowed_roots,
-    )
-    await release_session_before_external_io(db)
-
-    if sub_file.suffix.lower() == ".srt":
-        vtt_content = await asyncio.to_thread(_convert_srt_to_vtt, sub_file)
-        return Response(
-            content=vtt_content, media_type="text/vtt", headers=_NO_STORE_HEADERS
-        )
-
-    return _serve_file(sub_file)
+    return await _serve_subtitle(db, video_file, language)

@@ -97,7 +97,6 @@ def test_bg_subtitle_service_shares_session_across_repos(
 ) -> None:
     async def _run() -> None:
         async with background_services.bg_subtitle_service() as svc:
-            assert svc.subtitle_repository.db is mock_bg_sessionmaker
             assert svc.show_service.show_repository.db is mock_bg_sessionmaker
             assert svc.movie_service.movie_repository.db is mock_bg_sessionmaker
 

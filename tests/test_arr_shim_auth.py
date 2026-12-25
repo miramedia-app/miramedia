@@ -205,7 +205,7 @@ def test_unimplemented_shim_path_is_json_404(shim_client: TestClient) -> None:
     )
     assert response.status_code == 404, response.text
     assert response.headers["content-type"].startswith("application/json")
-    assert response.json() == {"detail": "Not Found"}
+    assert response.json() == {"detail": "Sonarr shim does not implement this endpoint"}
 
 
 def test_radarr_unimplemented_shim_path_is_json_404(shim_client: TestClient) -> None:
@@ -213,7 +213,7 @@ def test_radarr_unimplemented_shim_path_is_json_404(shim_client: TestClient) -> 
         "/radarr/api/v3/nonexistent", params={"apikey": "test-shim-key"}
     )
     assert response.status_code == 404, response.text
-    assert response.json() == {"detail": "Not Found"}
+    assert response.json() == {"detail": "Radarr shim does not implement this endpoint"}
 
 
 def test_quality_profile_returns_one_profile(shim_client: TestClient) -> None:

@@ -34,7 +34,6 @@ from miramedia.requests.models import MediaRequest  # noqa: F401
 from miramedia.settings.models import SystemConfigOverride  # noqa: F401
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show  # noqa: F401
 from miramedia.subtitles.arr_ids import ArrIdMap  # noqa: F401
-from miramedia.subtitles.models import SubtitleRecord  # noqa: F401
 from miramedia.torrents.models import (  # noqa: F401
     ManualParseToken,
     Torrent,

@@ -52,7 +52,17 @@ export const LANGUAGES: ReadonlyArray<Language> = [
   { code: "zh", name: "Chinese", native: "中文" },
 ];
 
-const LANGUAGE_MAP: Map<string, Language> = new Map(LANGUAGES.map((l) => [l.code, l]));
+/** Subtitles also have regional versions. Releases and metadata do not name them. */
+export const SUBTITLE_LANGUAGES: ReadonlyArray<Language> = [
+  ...LANGUAGES,
+  { code: "pt-BR", name: "Portuguese (Brazil)", native: "Português (Brasil)" },
+  { code: "zh-Hans", name: "Chinese (Simplified)", native: "简体中文" },
+  { code: "zh-Hant", name: "Chinese (Traditional)", native: "繁體中文" },
+].sort((a, b) => a.name.localeCompare(b.name));
+
+const LANGUAGE_MAP: Map<string, Language> = new Map(
+  SUBTITLE_LANGUAGES.map((l) => [l.code.toLowerCase(), l]),
+);
 const LANGUAGE_NAME_MAP: Map<string, Language> = new Map(
   LANGUAGES.map((l) => [l.name.toLowerCase(), l]),
 );

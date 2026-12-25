@@ -689,11 +689,13 @@ def _is_static_asset_request(path: str) -> bool:
 
 
 @app.exception_handler(404)
-async def not_found_handler(request: Request, _exc: Exception) -> Response:
+async def not_found_handler(request: Request, exc: Exception) -> Response:
     path = request.url.path
-    # Arr clients parse every response body as JSON — answer the shims in kind.
-    if path.startswith(SHIM_PATH_PREFIXES):
-        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    # An API client parses each body as JSON and shows the reason of the route.
+    if path.startswith(("/api/", *SHIM_PATH_PREFIXES)):
+        return JSONResponse(
+            {"detail": getattr(exc, "detail", "Not Found")}, status_code=404
+        )
     if DISABLE_FRONTEND_MOUNT:
         return Response(content="Not Found", status_code=404)
     # Serve the dynamic route's exported RSC payload before anything else —
@@ -715,13 +717,8 @@ async def not_found_handler(request: Request, _exc: Exception) -> Response:
             shell = f"{FRONTEND_FILES_DIR}/dashboard/{media_type}/_shell/index.html"
         if Path(shell).is_file():  # noqa: ASYNC240 — cheap stat, intentional
             return _spa_page(shell)
-    # Generic SPA fallback for anything that isn't an API route. The arr shims
-    # count as API surface: an arr client parses every response as JSON, so
-    # handing Bazarr the SPA shell for an unimplemented endpoint reads as a
-    # successful, malformed reply instead of an honest 404.
-    if not path.startswith(("/api/", *SHIM_PATH_PREFIXES)) and not (
-        _is_static_asset_request(path)
-    ):
+    # Generic SPA fallback for anything that isn't an API route.
+    if not _is_static_asset_request(path):
         fallback = f"{FRONTEND_FILES_DIR}/index.html"
         if Path(fallback).is_file():  # noqa: ASYNC240 — cheap stat, intentional
             return _spa_page(fallback)

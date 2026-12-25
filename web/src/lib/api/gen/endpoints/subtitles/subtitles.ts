@@ -296,7 +296,7 @@ export const getScanAllSubtitlesUrl = () => {
 }
 
 /**
- * Trigger a full scan for all missing subtitles.
+ * Queue the scan for missing subtitles. It is the same job as the scheduled scan.
  * @summary Scan All Subtitles
  */
 export const scanAllSubtitles = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SubtitleScanResult> => {

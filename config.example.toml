@@ -440,7 +440,7 @@ rule_names = ["avoid_cam", "avoid_exe", "prefer_freeleech"]
 # Subtitles — automatic subtitle downloading.
 # Subtitles are enabled if any backend below is enabled (native OR bazarr).
 [subtitles]
-desired_languages = ["en"]  # ISO 639-1 language codes
+desired_languages = ["en"]  # ISO 639-1 codes, with an optional region: "pt-BR"
 
 # Native subtitle search (subliminal) — works out of the box, no account needed
 [subtitles.native]
@@ -456,9 +456,6 @@ enabled = true
 
 [subtitles.native.yifysubtitles]
 enabled = true
-
-[subtitles.native.subsource]
-enabled = false
 
 # Keyless catalog providers (vendored scrapers, no account needed): broad,
 # multi-language web sources. subf2m = Subscene successor.
@@ -478,6 +475,35 @@ enabled = true
 [subtitles.native.embeddedsubtitles]
 enabled = true
 
+# Providers with an account. The search skips a provider without its key.
+[subtitles.native.opensubtitlescom]
+enabled = false
+username = ""
+password = ""
+
+[subtitles.native.addic7ed]
+enabled = false
+username = ""
+password = ""
+
+[subtitles.native.subdl]
+enabled = false
+api_key = ""
+
+[subtitles.native.subsource]
+enabled = false
+api_key = ""
+
+# Providers for one language: Polish, and Spanish for the other two.
+[subtitles.native.napiprojekt]
+enabled = false
+
+[subtitles.native.subtis]
+enabled = false
+
+[subtitles.native.subtitulamos]
+enabled = false
+
 # Bazarr integration (external) — alternative to native search.
 # MiraMedia exposes read-only Sonarr/Radarr shims at /sonarr and /radarr;
 # Bazarr syncs the library through them and writes subtitle files to disk.
@@ -486,7 +512,7 @@ enabled = true
 enabled = false
 url = ""           # Bazarr's own base URL (outbound)
 api_key = ""         # Bazarr's API key (outbound)
-shim_api_key = ""    # API key Bazarr uses to call MiraMedia's Sonarr/Radarr shim
+shim_api_key = ""    # API key Bazarr uses to call MiraMedia's shim. It works without enabled = true.
 
 # Metadata Providers
 # Native provider (TVmaze + Cinemeta) works out of the box with no API key

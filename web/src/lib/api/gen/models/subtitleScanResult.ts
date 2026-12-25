@@ -6,6 +6,6 @@
  */
 
 export const SubtitleScanResultValue = {
-  status: 'scan complete',
+  status: 'scan queued',
 } as const;
 export type SubtitleScanResult = typeof SubtitleScanResultValue;

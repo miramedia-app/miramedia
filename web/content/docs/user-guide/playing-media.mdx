@@ -48,7 +48,9 @@ from the browser-side fallback in step 2 above.
 
 ## Subtitles
 
-Each fetched subtitle language appears as a selectable track in the player.
+Each subtitle language of the video file appears as a selectable track in the
+player. The player prefers the full text over a forced file. Picture subtitles
+(VobSub `.sub` with `.idx`) do not work in the browser.
 `.srt` is converted to WebVTT on the fly so browsers accept it. Manage which
 languages are fetched in [Subtitles](/docs/configuration/subtitles), or pull
 them on demand with the subtitle-search button on the detail page. Language

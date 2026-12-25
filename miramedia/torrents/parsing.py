@@ -16,6 +16,7 @@ from pathlib import Path
 
 from guessit import guessit
 
+from miramedia.subtitles.file_names import parse_subtitle_name
 from miramedia.torrents.schemas import Quality
 
 log = logging.getLogger(__name__)
@@ -214,11 +215,18 @@ class ReleaseInfo:
 class SubtitleInfo:
     """Normalised metadata for a subtitle file."""
 
-    language: str | None  # ISO 639-1 (2-char)
+    language: str | None  # ISO 639-1, with a region when the name has one: "pt-BR"
     container: str  # extension without dot, lowercase: "srt"/"ass"/...
     forced: bool = False
     sdh: bool = False
     cc: bool = False
+
+    def suffix(self, number: int) -> str:
+        """The end of the library file name, as ``subtitles.file_names`` reads it."""
+        language = f".{self.language}" if self.language else ""
+        flag = ".forced" if self.forced else (".sdh" if self.sdh or self.cc else "")
+        ordinal = "" if number == 1 else f".{number}"
+        return f"{language}{flag}{ordinal}.{self.container}"
 
 
 def _coerce_int_list(value: object) -> list[int]:
@@ -432,13 +440,19 @@ def parse_subtitle_filename(filename: str) -> SubtitleInfo | None:
         if re.search(rf"[. _-]{flag}\b", stem, re.IGNORECASE):
             flags[flag] = True
 
-    language = None
+    # A name in the library form also gives the region. The other release names
+    # need the looser token search.
+    named = parse_subtitle_name(filename)
+    language = (
+        named.language if named and len(named.language.split("-")[0]) == 2 else None
+    )
+    tokens = [] if language else reversed(re.split(r"[. _-]+", stem))
     # Try a 3-letter ISO 639-2 code first ("eng", "spa", ...) then a
     # 2-letter ISO 639-1 ("en", "es"). Anchor near the end so we don't
     # mistake show name fragments for language tags. The 2-letter fallback
     # is gated on a known ISO 639-1 set so tokens like "HD"/"BD" don't
     # masquerade as languages.
-    for token in reversed(re.split(r"[. _-]+", stem)):
+    for token in tokens:
         token_lower = token.lower()
         if len(token_lower) == 3 and token_lower in _THREE_TO_TWO_LANG:
             language = _THREE_TO_TWO_LANG[token_lower]
