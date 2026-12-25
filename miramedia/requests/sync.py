@@ -16,6 +16,7 @@ import uuid
 from dataclasses import replace
 
 import httpx2
+from cachetools import TTLCache
 
 from miramedia.advisory_locks import SEERR_PUSH_LOCK_KEY
 from miramedia.exceptions import ConflictError, NotFoundError
@@ -181,6 +182,11 @@ async def resolve_tmdb(
 # Each check is one request to Seerr. The next pull continues.
 _MAX_GONE_CHECKS = 50
 
+# A provider can rename a title. Each known title is looked up again one time a
+# day, a few in each pull. After a restart the check starts again.
+_MAX_TITLE_CHECKS = 10
+_CHECKED_TITLES: TTLCache = TTLCache(maxsize=10_000, ttl=24 * 60 * 60)
+
 
 async def _dispatch_seerr_action(
     client: SeerrClient, action: ClaimedSeerrAction
@@ -339,6 +345,13 @@ class SeerrSyncService:
     def __init__(self, repository: RequestRepository, client: SeerrClient) -> None:
         self.repository = repository
         self.client = client
+        self.title_checks_left = 0
+
+    def _title_check_is_due(self, key: tuple[str, int]) -> bool:
+        if self.title_checks_left <= 0 or key in _CHECKED_TITLES:
+            return False
+        self.title_checks_left -= 1
+        return True
 
     # ---- pull: Seerr -> mirror ----------------------------------------
 
@@ -360,6 +373,7 @@ class SeerrSyncService:
 
         metadata_cache: MetadataPassCache = {}
         tv_season_cache: TvSeasonAvailabilityPassCache = {}
+        self.title_checks_left = _MAX_TITLE_CHECKS
         synced = 0
         for sr in seerr_requests:
             try:
@@ -422,13 +436,17 @@ class SeerrSyncService:
         imdb_id = effective_sr.imdb_id
         title: str | None = None
         if effective_sr.tmdb_id is not None:
-            if _local_metadata_complete(
+            cache_key = (effective_sr.media_type, effective_sr.tmdb_id)
+            complete = _local_metadata_complete(
                 existing, effective_sr.media_type, effective_sr.tmdb_id
+            )
+            if complete:
+                imdb_id = imdb_id or existing.imdb_id
+            if complete and not (
+                cache_key in metadata_cache or self._title_check_is_due(cache_key)
             ):
                 title = existing.title
-                imdb_id = imdb_id or existing.imdb_id
             else:
-                cache_key = (effective_sr.media_type, effective_sr.tmdb_id)
                 resolved = metadata_cache.get(cache_key)
                 if resolved is None:
                     await release_session_before_external_io(self.repository.db)
@@ -443,6 +461,7 @@ class SeerrSyncService:
                         ),
                     )
                     metadata_cache[cache_key] = resolved
+                    _CHECKED_TITLES[cache_key] = True
                 if resolved.is_fallback and _preserve_known_title_on_failed_lookup(
                     existing, effective_sr.media_type, effective_sr.tmdb_id
                 ):

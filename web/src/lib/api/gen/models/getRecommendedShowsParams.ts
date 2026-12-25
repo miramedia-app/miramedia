@@ -6,6 +6,9 @@
  */
 
 export type GetRecommendedShowsParams = {
-  /** @minimum 0 */
+  /**
+   * @minimum 0
+   * @maximum 5000
+   */
   skip?: number;
 };

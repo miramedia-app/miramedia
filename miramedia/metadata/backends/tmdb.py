@@ -134,6 +134,15 @@ def _discovery_poster_url(poster_path: str) -> str:
     return f"{TMDB_IMAGE_BASE}/{TMDB_DISCOVERY_POSTER_SIZE}{poster_path}"
 
 
+def _trending_page(skip: int) -> int:
+    """The page after ``skip`` titles. TMDB has 20 titles on a page.
+
+    A title that TMDB sent without a necessary field is not in the result, so
+    the last page counts as complete.
+    """
+    return -(-skip // 20) + 1
+
+
 class TmdbMetadataProvider(AbstractMetadataProvider):
     name = "tmdb"
 
@@ -223,12 +232,12 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
             ),
         )
 
-    def __get_trending_tv(self) -> dict:
+    def __get_trending_tv(self, page: int = 1) -> dict:
         return _tmdb_api_call(
             "get trending TV",
             "Failed to fetch trending TV shows from TMDB.",
             lambda: tmdbsimple.Trending(media_type="tv").info(
-                language=self.default_language
+                language=self.default_language, page=page
             ),
         )
 
@@ -275,12 +284,12 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
             ),
         )
 
-    def __get_trending_movies(self) -> dict:
+    def __get_trending_movies(self, page: int = 1) -> dict:
         return _tmdb_api_call(
             "get trending movies",
             "Failed to fetch trending movies from TMDB.",
             lambda: tmdbsimple.Trending(media_type="movie").info(
-                language=self.default_language
+                language=self.default_language, page=page
             ),
         )
 
@@ -473,7 +482,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         """
         results = []
         if query is None:
-            results = self.__get_trending_tv()["results"]
+            results = self.__get_trending_tv(_trending_page(skip))["results"]
         else:
             for page_number in range(1, max_pages + 1):
                 result_page = self.__search_tv(query=query, page=page_number)
@@ -589,7 +598,7 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         """
         results = []
         if query is None:
-            results = self.__get_trending_movies()["results"]
+            results = self.__get_trending_movies(_trending_page(skip))["results"]
         else:
             for page_number in range(1, max_pages + 1):
                 result_page = self.__search_movie(query=query, page=page_number)

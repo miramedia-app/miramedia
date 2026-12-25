@@ -135,7 +135,7 @@ async def lookup_movie_by_imdb(
 async def get_popular_movies(
     response: Response,
     movie_service: movie_service_dep,
-    skip: Annotated[int, Query(ge=0)] = 0,
+    skip: Annotated[int, Query(ge=0, le=5000)] = 0,
 ) -> list[MetaDataProviderSearchResult]:
     """Recommended/popular movies across enabled providers in precedence order
     (TMDB → TVDB → Cinemeta). Provider search cached 1h server-side; the

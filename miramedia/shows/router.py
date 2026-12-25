@@ -151,7 +151,7 @@ async def search_metadata_providers_for_a_show(
 async def get_recommended_shows(
     response: Response,
     show_service: show_service_dep,
-    skip: Annotated[int, Query(ge=0)] = 0,
+    skip: Annotated[int, Query(ge=0, le=5000)] = 0,
 ) -> list[MetaDataProviderSearchResult]:
     """Recommended/popular shows across enabled providers in precedence order
     (TMDB → TVDB → Cinemeta → TVMaze).

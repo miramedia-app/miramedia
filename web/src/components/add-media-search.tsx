@@ -1,195 +1,155 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
+import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { AddMediaCard } from "@/components/add-media-card";
+import { MEDIA_ADD_COLUMNS_CLASS, MediaGridSkeleton } from "@/components/media-grid-skeleton";
+import { MediaSearchInput } from "@/components/media-search-input";
+import { Button } from "@/components/ui/button";
 import { getPopularMovies, searchForMovie } from "@/lib/api/gen/endpoints/movies/movies";
 import {
   getRecommendedShows,
   searchMetadataProvidersForAShow,
 } from "@/lib/api/gen/endpoints/shows/shows";
-import { MediaSearchInput } from "@/components/media-search-input";
 import type { MetaDataProviderSearchResult } from "@/lib/api/gen/models";
 
-type SearchResult = MetaDataProviderSearchResult;
+/** The smallest full page of a provider. A shorter page is the last one. */
+const MIN_PAGE_SIZE = 10;
 
-const PAGE_SIZE = 10;
+type MediaType = "show" | "movie";
 
-function handleQueryNotificationToast(count: number, query: string) {
-  if (count > 0 && query.length > 0) {
-    toast.success(`Found ${count} ${count > 1 ? "results" : "result"} for search term "${query}".`);
-  } else if (count === 0 && query.length > 0) {
-    toast.info(`No results found for "${query}".`);
+/** The provider can repeat a title on the next page. */
+function uniqueResults(pages: MetaDataProviderSearchResult[][]): MetaDataProviderSearchResult[] {
+  const byId = new Map<string, MetaDataProviderSearchResult>();
+  for (const result of pages.flat()) {
+    const id = String(result.external_id);
+    if (!byId.has(id)) byId.set(id, result);
   }
+  return [...byId.values()];
 }
 
-async function fetchMedia(
-  mediaType: "show" | "movie",
-  query: string,
-  skip: number,
-  signal?: AbortSignal,
-): Promise<SearchResult[]> {
-  // Provider precedence (TMDB → TVDB → Cinemeta → TVMaze) is resolved
-  // server-side; the client no longer pins a single provider.
-  try {
-    if (query.length > 0) {
-      return mediaType === "show"
-        ? await searchMetadataProvidersForAShow({ query }, { signal })
-        : await searchForMovie({ query }, { signal });
-    }
-    return mediaType === "show"
-      ? await getRecommendedShows({ skip }, { signal })
-      : await getPopularMovies({ skip }, { signal });
-  } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") throw err;
-    throw new Error("Metadata provider request failed");
-  }
-}
-
-const PROVIDER_ERROR =
-  "Unable to reach the metadata provider. Check your configuration and try again.";
-
+/** Trending titles, or the result of a search, with View, Add, or Request on each title. */
 export function AddMediaSearch({
-  mediaType = "show",
-  onResultsChange,
-  onLoadingChange,
-  onHasMoreChange,
-  onErrorMessageChange,
+  mediaType,
+  query,
+  onQueryChange,
 }: {
-  mediaType?: "show" | "movie";
-  results: SearchResult[] | null;
-  onResultsChange: (v: SearchResult[] | null) => void;
-  isLoading: boolean;
-  onLoadingChange: (v: boolean) => void;
-  hasMore: boolean;
-  onHasMoreChange: (v: boolean) => void;
-  errorMessage: string | null;
-  onErrorMessageChange: (v: string | null) => void;
+  mediaType: MediaType;
+  /** The submitted search. An empty text shows the trending titles. */
+  query: string;
+  onQueryChange: (query: string) => void;
 }) {
-  const [searchTerm, setSearchTerm] = React.useState("");
-  const [submittedQuery, setSubmittedQuery] = React.useState("");
+  const [searchTerm, setSearchTerm] = React.useState(query);
+  React.useEffect(() => setSearchTerm(query), [query]);
 
-  const mediaLabel = mediaType === "show" ? "Show" : "Movie";
-  const browseMode = submittedQuery.length === 0;
+  const isShow = mediaType === "show";
+  const browsing = query.length === 0;
 
-  // Browse mode = paginated "recommended". useInfiniteQuery dedups the
-  // StrictMode double-mount and caches pages across back/forward navigation.
-  const browseQuery = useInfiniteQuery({
+  // The `added` and `id` values show the library of now, so a page that opens
+  // again gets them again.
+  const browse = useInfiniteQuery({
     queryKey: ["media-browse", mediaType],
-    queryFn: ({ pageParam, signal }) => fetchMedia(mediaType, "", pageParam, signal),
+    queryFn: ({ pageParam: skip, signal }) =>
+      isShow ? getRecommendedShows({ skip }, { signal }) : getPopularMovies({ skip }, { signal }),
     initialPageParam: 0,
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.length < PAGE_SIZE ? undefined : allPages.reduce((n, p) => n + p.length, 0),
-    enabled: browseMode,
-    staleTime: 60 * 1000,
-    // The `added`/`id` flags reflect current library membership, recomputed
-    // server-side per request. Re-fetch whenever the page is (re)opened so a
-    // show added/imported elsewhere shows "View" instead of a stale "Add".
-    refetchOnMount: "always",
-  });
-
-  // Search mode = single (non-paginated) lookup keyed on the submitted query.
-  const searchQuery = useQuery({
-    queryKey: ["media-search", mediaType, submittedQuery],
-    queryFn: ({ signal }) => fetchMedia(mediaType, submittedQuery, 0, signal),
-    enabled: !browseMode,
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.length < MIN_PAGE_SIZE ||
+      uniqueResults(pages).length === uniqueResults(pages.slice(0, -1)).length
+        ? undefined
+        : pages.reduce((sum, page) => sum + page.length, 0),
+    enabled: browsing,
     staleTime: 60 * 1000,
     refetchOnMount: "always",
   });
+  const search = useQuery({
+    queryKey: ["media-search", mediaType, query],
+    queryFn: ({ signal }) =>
+      isShow
+        ? searchMetadataProvidersForAShow({ query }, { signal })
+        : searchForMovie({ query }, { signal }),
+    enabled: !browsing,
+    staleTime: 60 * 1000,
+    refetchOnMount: "always",
+  });
 
-  // Flatten browse pages and dedup by external_id (provider paging can repeat).
-  const browseResults = React.useMemo(() => {
-    const seen = new Set<SearchResult["external_id"]>();
-    const out: SearchResult[] = [];
-    for (const page of browseQuery.data?.pages ?? []) {
-      for (const r of page) {
-        if (seen.has(r.external_id)) continue;
-        seen.add(r.external_id);
-        out.push(r);
-      }
-    }
-    return out;
-  }, [browseQuery.data]);
-
+  const active = browsing ? browse : search;
   const results = React.useMemo(
-    () => (browseMode ? browseResults : (searchQuery.data ?? [])),
-    [browseMode, browseResults, searchQuery.data],
+    () => (browsing ? uniqueResults(browse.data?.pages ?? []) : search.data),
+    [browsing, browse.data, search.data],
   );
-  const isFetching = browseMode ? browseQuery.isFetching : searchQuery.isFetching;
-  const isError = browseMode ? browseQuery.isError : searchQuery.isError;
-  const hasMore = browseMode ? (browseQuery.hasNextPage ?? false) : false;
 
-  // Sync derived state up to the parent, which owns the results grid render.
+  const endRef = React.useRef<HTMLDivElement>(null);
+  const { fetchNextPage, isFetching: browseFetching, isFetchNextPageError } = browse;
+  const canLoadMore = browsing && browse.hasNextPage && !browseFetching && !isFetchNextPageError;
   React.useEffect(() => {
-    onResultsChange(results.length > 0 ? results : null);
-  }, [results, onResultsChange]);
-  React.useEffect(() => {
-    onLoadingChange(isFetching);
-  }, [isFetching, onLoadingChange]);
-  React.useEffect(() => {
-    onHasMoreChange(hasMore);
-  }, [hasMore, onHasMoreChange]);
-  React.useEffect(() => {
-    onErrorMessageChange(isError ? PROVIDER_ERROR : null);
-  }, [isError, onErrorMessageChange]);
-
-  // Toast once per successful search (not per cache hit / refetch).
-  const toastedFor = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (browseMode) {
-      toastedFor.current = null;
-      return;
-    }
-    if (searchQuery.isSuccess && toastedFor.current !== submittedQuery) {
-      toastedFor.current = submittedQuery;
-      handleQueryNotificationToast(searchQuery.data?.length ?? 0, submittedQuery);
-    }
-  }, [browseMode, searchQuery.isSuccess, searchQuery.data, submittedQuery]);
-
-  const loadMore = React.useCallback(() => {
-    if (browseMode && browseQuery.hasNextPage && !browseQuery.isFetchingNextPage) {
-      void browseQuery.fetchNextPage();
-    }
-  }, [browseMode, browseQuery]);
-
-  // Attach the scroll listener once; the handler reads latest values via ref
-  // so re-rendering for search-state changes doesn't re-bind it.
-  const scrollStateRef = React.useRef({ browseMode, hasMore, isFetching, loadMore });
-  scrollStateRef.current = { browseMode, hasMore, isFetching, loadMore };
-  React.useEffect(() => {
-    function handleScroll() {
-      const s = scrollStateRef.current;
-      if (!s.browseMode || !s.hasMore || s.isFetching) return;
-      const scrollBottom = window.innerHeight + window.scrollY;
-      const docHeight = document.documentElement.scrollHeight;
-      if (docHeight - scrollBottom < 400) s.loadMore();
-    }
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  function search(query: string) {
-    setSubmittedQuery(query);
-  }
-
-  function handleSuggestionSelect(result: SearchResult) {
-    const q = result.name + (result.year != null ? ` (${result.year})` : "");
-    setSearchTerm(q);
-    setSubmittedQuery(result.name);
-  }
+    if (!canLoadMore || !endRef.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void fetchNextPage();
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(endRef.current);
+    return () => observer.disconnect();
+  }, [canLoadMore, fetchNextPage]);
 
   return (
-    <div className="w-full">
+    <>
       <MediaSearchInput
         value={searchTerm}
-        onValueChange={setSearchTerm}
+        onValueChange={(value) => {
+          setSearchTerm(value);
+          if (!value) onQueryChange("");
+        }}
         mediaType={mediaType}
-        placeholder={`Search for a ${mediaLabel.toLowerCase()}…`}
-        onSelect={handleSuggestionSelect}
-        onSubmit={(q) => search(q)}
-        onSubmitClick={() => search(searchTerm)}
-        submitLoading={isFetching}
+        placeholder={`Search for a ${mediaType}…`}
+        onSelect={(result) => onQueryChange(result.name)}
+        onSubmit={(value) => onQueryChange(value.trim())}
+        onSubmitClick={() => onQueryChange(searchTerm.trim())}
+        submitLoading={active.isFetching}
       />
-    </div>
+
+      {active.isPending ? (
+        <MediaGridSkeleton columnsClass={MEDIA_ADD_COLUMNS_CLASS} />
+      ) : !results?.length && active.isError ? (
+        <div className="flex min-h-80 flex-col items-center justify-center gap-3 rounded-lg border border-dashed p-6 text-center">
+          <TriangleAlert className="h-8 w-8 text-muted-foreground" />
+          <p className="max-w-xs text-sm text-muted-foreground">
+            Unable to reach the metadata provider. Check your configuration and try again.
+          </p>
+          <Button variant="outline" onClick={() => void active.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : !results?.length ? (
+        <p className="mx-auto py-8 text-muted-foreground">
+          {browsing
+            ? "Nothing is trending right now."
+            : `No ${isShow ? "shows" : "movies"} found for "${query}".`}
+        </p>
+      ) : (
+        <div className={`grid w-full gap-3 md:gap-4 ${MEDIA_ADD_COLUMNS_CLASS}`}>
+          {results.map((result) => (
+            <AddMediaCard key={String(result.external_id)} result={result} isShow={isShow} />
+          ))}
+        </div>
+      )}
+
+      {browsing && browse.isFetchingNextPage && (
+        <div className="flex w-full justify-center py-8">
+          <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" />
+        </div>
+      )}
+      {browsing && isFetchNextPageError && !browse.isFetchingNextPage && (
+        <div className="flex w-full items-center justify-center gap-3 py-8 text-sm text-muted-foreground">
+          The next titles did not load.
+          <Button variant="outline" size="sm" onClick={() => void fetchNextPage()}>
+            Retry
+          </Button>
+        </div>
+      )}
+      <div ref={endRef} />
+    </>
   );
 }

@@ -114,7 +114,8 @@ The match uses the IMDb ID first, then the external ID with the provider name. T
 | REQ-META-013 | Discovery must return an empty list when no provider is enabled. |
 | REQ-META-014 | The service must compute `added` and `id` from the database for each response, also for cached results. |
 | REQ-META-015 | A TMDB search with a query must read up to 5 result pages and stop at the first empty page. |
-| REQ-META-016 | A TMDB request without a query must return the daily trending list. |
+| REQ-META-016 | A TMDB request without a query must return a page of the daily trending list. `skip` is the number of titles that the client has. A page has 20 titles, and an incomplete page counts as complete. |
+| REQ-META-130 | Each provider with a list of popular titles must return other titles for a higher `skip`, until the list ends. Cinemeta accepts each value. It counts the titles before REQ-META-022 and REQ-META-023 remove some, so a page can repeat titles of the page before. The client must drop the repeated titles. `skip` must be from 0 to 5000. |
 | REQ-META-017 | A TVDB movie search must read only the first 20 results and keep only the type `movie`. |
 | REQ-META-018 | A TVDB request without a query must return an empty list, because TVDB has no list of popular titles. The next provider then answers. |
 | REQ-META-019 | The native show search with a query must ask Cinemeta first. It must ask TVmaze when Cinemeta is off, has no result, or fails. It must not call a source that is off. A request for popular shows uses only Cinemeta. |
@@ -347,7 +348,7 @@ The process reads both variables at import. A change needs a restart. The `[meta
 | Route | Component | What the user can do |
 |---|---|---|
 | `/dashboard` | `web/src/components/recommended-media-carousel.tsx` | See 5 recommended shows and 5 recommended movies. |
-| `/dashboard/shows/add`, `/dashboard/movies/add` | `web/src/components/add-media-search.tsx`, `web/src/components/add-media-card.tsx` | Browse popular titles, search, add, request, or view a title. |
+| `/dashboard/discover`, `/dashboard/shows/add`, `/dashboard/movies/add` | `web/src/components/add-media-search.tsx`, `web/src/components/add-media-card.tsx` | Browse popular titles, search, add, request, or view a title. |
 | `/dashboard/system/settings` | `web/src/app/(dashboard)/dashboard/system/settings/tabs/metadata-tab.tsx` | Change providers and the refresh interval. Test TMDB and TVDB keys. |
 
 The search box shows at most 8 suggestions (`web/src/lib/media-search.ts`). A provider failure shows an error with **Retry** or "Search unavailable". It does not look like an empty result. A movie card without a rating and an overview calls the lookup route. The settings tab has no field for `failure_backoff_hours`.
@@ -398,9 +399,6 @@ Limits:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-META-02 | Refresh stored titles from Seerr when a title is renamed at the provider. The current code reuses the stored title until the title identity changes. [Requests](requests.md) owns the behavior. | Candidate | Plan 586 (local plan) |
-| FUT-META-03 | Page recommendations the same way for all providers. The discovery hub in Design 312 needs this. [Requests](requests.md) owns the hub. | Candidate | Design 312 (local plan) |
 
 Open questions:
 
-- How must recommendations page when the first provider has no page parameter?

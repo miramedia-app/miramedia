@@ -1731,6 +1731,7 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 5000,
               "minimum": 0,
               "default": 0,
               "title": "Skip"
@@ -5365,6 +5366,7 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 5000,
               "minimum": 0,
               "default": 0,
               "title": "Skip"

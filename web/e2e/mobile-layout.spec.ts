@@ -24,6 +24,7 @@ const ROUTES = [
   "/dashboard/system/status/",
   "/dashboard/encodes/",
   `/dashboard/shows/${SHOW_ID}/`,
+  "/dashboard/discover/",
   "/dashboard/shows/add/",
   "/dashboard/movies/add/",
   "/dashboard/watchlists/",

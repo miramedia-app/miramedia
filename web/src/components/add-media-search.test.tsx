@@ -2,11 +2,17 @@
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { MetaDataProviderSearchResult } from "@/lib/api/gen/models";
 import { stubApiFetch } from "@/test-utils/api-fetch";
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }));
+vi.mock("@/components/add-media-card", () => ({
+  AddMediaCard: ({ result }: { result: { external_id: string; added: boolean } }) => (
+    <p data-testid="card">
+      {result.external_id}:{result.added ? "added" : "new"}
+    </p>
+  ),
+}));
 
 import { AddMediaSearch } from "@/components/add-media-search";
 
@@ -15,6 +21,26 @@ type MediaType = "show" | "movie";
 
 const PROVIDER_ROWS = 13;
 const SUGGESTION_ROWS = 8;
+
+/** The end of the list comes into view when a test calls `reachEnd`. */
+const observers: FakeObserver[] = [];
+class FakeObserver {
+  constructor(private readonly notify: (entries: { isIntersecting: boolean }[]) => void) {}
+  observe() {
+    observers.push(this);
+  }
+  disconnect() {
+    observers.splice(observers.indexOf(this), 1);
+  }
+  fire() {
+    this.notify([{ isIntersecting: true }]);
+  }
+}
+
+async function reachEnd() {
+  for (const observer of [...observers]) observer.fire();
+  await advance(0);
+}
 
 let qc: QueryClient;
 let added: boolean;
@@ -46,32 +72,11 @@ function installApi(mediaType: MediaType) {
   });
 }
 
-/** Stateful parent that renders the rows AddMediaSearch reports upward. */
 function Harness({ mediaType }: { mediaType: MediaType }) {
-  const [results, setResults] = React.useState<SearchResult[] | null>(null);
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [hasMore, setHasMore] = React.useState(false);
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState("");
   return (
     <QueryClientProvider client={qc}>
-      <AddMediaSearch
-        mediaType={mediaType}
-        results={results}
-        onResultsChange={setResults}
-        isLoading={isLoading}
-        onLoadingChange={setIsLoading}
-        hasMore={hasMore}
-        onHasMoreChange={setHasMore}
-        errorMessage={errorMessage}
-        onErrorMessageChange={setErrorMessage}
-      />
-      <ul aria-label="Results">
-        {(results ?? []).map((r) => (
-          <li key={r.external_id}>
-            {r.external_id}:{r.added ? "added" : "new"}
-          </li>
-        ))}
-      </ul>
+      <AddMediaSearch mediaType={mediaType} query={query} onQueryChange={setQuery} />
     </QueryClientProvider>
   );
 }
@@ -89,9 +94,7 @@ async function advance(ms: number) {
 }
 
 function resultRows() {
-  return within(screen.getByRole("list", { name: "Results" }))
-    .queryAllByRole("listitem")
-    .map((li) => li.textContent);
+  return screen.queryAllByTestId("card").map((card) => card.textContent);
 }
 
 function suggestionRows() {
@@ -115,6 +118,8 @@ function expectAllResults(state: "added" | "new") {
 describe.each<MediaType>(["movie", "show"])("AddMediaSearch (%s)", (mediaType) => {
   beforeEach(() => {
     vi.useFakeTimers();
+    observers.length = 0;
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
     qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     added = false;
     installApi(mediaType);
@@ -177,5 +182,59 @@ describe.each<MediaType>(["movie", "show"])("AddMediaSearch (%s)", (mediaType) =
     const suggestions = suggestionRows();
     expect(suggestions).toHaveLength(SUGGESTION_ROWS);
     for (const suggestion of suggestions) expect(suggestion.textContent).toContain("Added");
+  });
+
+  it("loads the next titles at the end of the list and stops at the last page", async () => {
+    const skips: string[] = [];
+    stubApiFetch({
+      [`GET /api/v1/${mediaType}s/recommended`]: ({ query }) => {
+        const skip = Number(query.get("skip"));
+        skips.push(String(skip));
+        // The second page repeats the last title of the first one.
+        const first = skip === 0 ? 0 : skip - 1;
+        return { body: skip > 40 ? [] : Array.from({ length: 20 }, (_, i) => row(first + i)) };
+      },
+    });
+    render(<Harness mediaType={mediaType} />);
+    await advance(0);
+    expect(resultRows()).toHaveLength(20);
+
+    await reachEnd();
+    expect(resultRows()).toHaveLength(39);
+    await reachEnd();
+    await reachEnd();
+    await reachEnd();
+
+    expect(skips).toEqual(["0", "20", "40", "60"]);
+    expect(new Set(resultRows()).size).toBe(resultRows().length);
+  });
+
+  it("goes back to the trending titles when the search is cleared", async () => {
+    render(<Harness mediaType={mediaType} />);
+    await advance(0);
+    type("dune");
+    submit();
+    await advance(0);
+    expectAllResults("new");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await advance(0);
+
+    expect(resultRows()).toEqual([]);
+    expect(screen.getByText("Nothing is trending right now.")).toBeTruthy();
+  });
+
+  it("asks the provider again after an error", async () => {
+    let fails = true;
+    stubApiFetch({
+      [`GET /api/v1/${mediaType}s/recommended`]: () =>
+        fails ? { status: 503, body: { detail: "down" } } : { body: [row(1)] },
+    });
+    render(<Harness mediaType={mediaType} />);
+    await advance(0);
+    fails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await advance(0);
+    expect(resultRows()).toEqual(["ext-1:new"]);
   });
 });

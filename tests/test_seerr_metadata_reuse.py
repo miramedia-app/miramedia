@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from miramedia.requests import sync
 from miramedia.requests.backends.seerr import (
     SEERR_REQ_APPROVED,
     SEERR_REQ_PENDING,
@@ -28,7 +29,13 @@ from tests.test_seerr_sync import (
     _seerr_request,
 )
 
-pytestmark = pytest.mark.usefixtures("free_request_locks")
+pytestmark = pytest.mark.usefixtures("free_request_locks", "no_title_checks")
+
+
+@pytest.fixture
+def no_title_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    sync._CHECKED_TITLES.clear()
+    monkeypatch.setattr(sync, "_MAX_TITLE_CHECKS", 0)
 
 
 @dataclass
@@ -366,3 +373,51 @@ def test_pull_still_applies_remote_status_with_pending_local_action_gate() -> No
 
     assert client.resolve_calls == 0
     assert repo.by_seerr_id[5].status == RequestStatus.pending
+
+
+def test_pull_gets_the_new_title_of_a_few_known_rows_one_time_a_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sync, "_MAX_TITLE_CHECKS", 2)
+    repo = SeerrSyncFakeRepository()
+    remote: list[SeerrRequest] = []
+    for number in (1, 2, 3):
+        repo.seed(
+            MediaRequest(
+                id=MediaRequestId(uuid.uuid4()),
+                media_type=MediaType.movie,
+                title=f"Old {number}",
+                external_id=f"tt000000{number}",
+                imdb_id=f"tt000000{number}",
+                status=RequestStatus.approved,
+                source=RequestSource.seerr,
+                tmdb_id=number,
+                seerr_request_id=number,
+                seerr_media_id=number,
+            )
+        )
+        remote.append(
+            _seerr_request(
+                request_id=number,
+                media_id=number,
+                request_status=SEERR_REQ_APPROVED,
+                tmdb_id=number,
+                imdb_id=None,
+            )
+        )
+    client = CountingSeerrClient(
+        requests=remote,
+        title_imdb={("movie", number): (f"New {number}", None) for number in (1, 2, 3)},
+    )
+
+    def titles() -> list[str]:
+        return [repo.by_seerr_id[number].title for number in (1, 2, 3)]
+
+    service = SeerrSyncService(repo, client)
+    run_async(service.pull())
+    assert titles() == ["New 1", "New 2", "Old 3"]
+    run_async(service.pull())
+    assert titles() == ["New 1", "New 2", "New 3"]
+    run_async(service.pull())
+    assert client.resolve_calls == 3
+    assert repo.by_seerr_id[1].imdb_id == "tt0000001"

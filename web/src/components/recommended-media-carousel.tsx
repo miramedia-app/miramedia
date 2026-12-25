@@ -27,7 +27,7 @@ export function RecommendedMediaCarousel({
       <div className="flex items-center">
         <h3 className="text-2xl font-semibold">{title}</h3>
         <Button
-          render={<Link href={isShow ? "/dashboard/shows/add" : "/dashboard/movies/add"} />}
+          render={<Link href={`/dashboard/discover${isShow ? "" : "?tab=movies"}`} />}
           className="ml-auto"
           variant="link"
         >
