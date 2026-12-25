@@ -49,10 +49,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -100,10 +103,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -257,10 +263,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -356,10 +365,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -770,10 +782,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -803,10 +818,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       },
@@ -850,7 +868,7 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
@@ -867,7 +885,7 @@
         "operationId": "revoke_my_token_api_v1_users_me_tokens__token_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
@@ -912,10 +930,13 @@
         "operationId": "admin_trigger_password_reset_api_v1_users__user_id__password_reset_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -989,10 +1010,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -1039,10 +1063,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -1089,10 +1116,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -1121,10 +1151,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       },
@@ -1204,10 +1237,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -1221,10 +1257,13 @@
         "operationId": "users_user_api_v1_users__id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -1278,10 +1317,13 @@
         "operationId": "users_patch_user_api_v1_users__id__patch",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -1382,10 +1424,13 @@
         "operationId": "users_delete_user_api_v1_users__id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -1612,10 +1657,13 @@
         "operationId": "search_metadata_providers_for_a_show_api_v1_shows_search_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -1667,10 +1715,13 @@
         "operationId": "get_recommended_shows_api_v1_shows_recommended_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -1724,10 +1775,13 @@
         "operationId": "get_all_shows_api_v1_shows_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2013,10 +2067,13 @@
         "operationId": "add_a_show_api_v1_shows_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2119,10 +2176,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -2148,10 +2208,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -2165,10 +2228,13 @@
         "operationId": "get_show_detail_bundle_api_v1_shows__show_id__detail_bundle_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2219,10 +2285,13 @@
         "operationId": "get_a_show_api_v1_shows__show_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2271,10 +2340,13 @@
         "operationId": "delete_a_show_api_v1_shows__show_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2328,10 +2400,13 @@
         "operationId": "update_shows_metadata_api_v1_shows__show_id__metadata_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2382,10 +2457,13 @@
         "operationId": "set_show_continuous_download_api_v1_shows__show_id__continuous_download_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2452,10 +2530,13 @@
         "operationId": "set_show_skipped_api_v1_shows__show_id__skip_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2508,10 +2589,13 @@
         "operationId": "set_show_prune_exempt_api_v1_shows__show_id__prune_exempt_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2564,10 +2648,13 @@
         "operationId": "set_show_library_api_v1_shows__show_id__library_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2620,10 +2707,13 @@
         "operationId": "move_show_library_api_v1_shows__show_id__move_library_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2693,10 +2783,13 @@
         "operationId": "set_show_preferred_quality_api_v1_shows__show_id__preferred_quality_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2757,10 +2850,13 @@
         "operationId": "set_show_preferred_codec_api_v1_shows__show_id__preferred_codec_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2821,10 +2917,13 @@
         "operationId": "set_alternative_titles_api_v1_shows__show_id__alternative_titles_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2885,10 +2984,13 @@
         "operationId": "set_show_subtitle_languages_api_v1_shows__show_id__subtitle_languages_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -2958,10 +3060,13 @@
         "operationId": "get_a_shows_torrents_api_v1_shows__show_id__torrents_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3016,10 +3121,13 @@
         "operationId": "set_episode_skipped_api_v1_episodes__episode_id__skip_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3071,10 +3179,13 @@
         "operationId": "delete_episode_file_api_v1_episodes_files__file_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3149,10 +3260,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -3167,10 +3281,13 @@
         "operationId": "set_season_skipped_api_v1_seasons__season_id__skip_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3222,10 +3339,13 @@
         "operationId": "delete_season_api_v1_seasons__season_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3277,10 +3397,13 @@
         "operationId": "get_season_api_v1_seasons__season_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3363,10 +3486,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -3381,10 +3507,13 @@
         "operationId": "get_episode_files_api_v1_seasons__season_id__files_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3439,10 +3568,13 @@
         "operationId": "search_torrents_stream_api_v1_torrents_search_stream_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3585,10 +3717,13 @@
         "operationId": "search_torrents_api_v1_torrents_search_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -3785,10 +3920,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -3835,10 +3973,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -3884,10 +4025,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -3934,10 +4078,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -3952,10 +4099,13 @@
         "operationId": "get_all_torrents_api_v1_torrents_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4072,10 +4222,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -4090,10 +4243,13 @@
         "operationId": "list_integrity_mismatches_api_v1_torrents_integrity_mismatches_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4155,10 +4311,13 @@
         "operationId": "rebaseline_integrity_file_api_v1_torrents_integrity__media_type___file_id__rebaseline_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4215,10 +4374,13 @@
         "operationId": "dismiss_integrity_mismatch_api_v1_torrents_integrity__media_type___file_id__dismiss_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4307,10 +4469,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -4324,10 +4489,13 @@
         "operationId": "pause_torrent_download_api_v1_torrents__torrent_id__pause_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4375,10 +4543,13 @@
         "operationId": "resume_torrent_download_api_v1_torrents__torrent_id__resume_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4442,10 +4613,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -4460,10 +4634,13 @@
         "operationId": "unblock_torrent_hash_api_v1_torrents_blocks__info_hash__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4504,10 +4681,13 @@
         "operationId": "get_torrent_api_v1_torrents__torrent_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4554,10 +4734,13 @@
         "operationId": "delete_torrent_api_v1_torrents__torrent_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4608,10 +4791,13 @@
         "operationId": "retry_torrent_download_api_v1_torrents__torrent_id__retry_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4653,10 +4839,13 @@
         "operationId": "list_torrent_files_api_v1_torrents__torrent_id__files_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4705,10 +4894,13 @@
         "operationId": "map_torrent_files_api_v1_torrents__torrent_id__map_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4767,10 +4959,13 @@
         "operationId": "retry_torrent_import_api_v1_torrents__torrent_id__retry_import_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4818,10 +5013,13 @@
         "operationId": "update_torrent_status_api_v1_torrents__torrent_id__status_patch",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4886,10 +5084,13 @@
         "operationId": "search_for_movie_api_v1_movies_search_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -4941,10 +5142,13 @@
         "operationId": "lookup_movie_by_imdb_api_v1_movies_lookup__imdb_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5007,10 +5211,13 @@
         "operationId": "get_popular_movies_api_v1_movies_recommended_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5064,10 +5271,13 @@
         "operationId": "get_all_movies_api_v1_movies_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5315,10 +5525,13 @@
         "operationId": "add_a_movie_api_v1_movies_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5421,10 +5634,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -5450,10 +5666,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -5467,10 +5686,13 @@
         "operationId": "get_movie_detail_bundle_api_v1_movies__movie_id__detail_bundle_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5521,10 +5743,13 @@
         "operationId": "get_movie_by_id_api_v1_movies__movie_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5573,10 +5798,13 @@
         "operationId": "delete_a_movie_api_v1_movies__movie_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5630,10 +5858,13 @@
         "operationId": "set_movie_library_api_v1_movies__movie_id__library_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5686,10 +5917,13 @@
         "operationId": "move_movie_library_api_v1_movies__movie_id__move_library_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5759,10 +5993,13 @@
         "operationId": "set_movie_preferred_quality_api_v1_movies__movie_id__preferred_quality_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5823,10 +6060,13 @@
         "operationId": "set_movie_quality_upgrades_api_v1_movies__movie_id__quality_upgrades_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5887,10 +6127,13 @@
         "operationId": "set_movie_preferred_codec_api_v1_movies__movie_id__preferred_codec_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -5951,10 +6194,13 @@
         "operationId": "set_movie_subtitle_languages_api_v1_movies__movie_id__subtitle_languages_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6024,10 +6270,13 @@
         "operationId": "set_movie_continuous_download_api_v1_movies__movie_id__continuous_download_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6094,10 +6343,13 @@
         "operationId": "set_movie_skipped_api_v1_movies__movie_id__skip_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6151,10 +6403,13 @@
         "operationId": "update_movie_metadata_api_v1_movies__movie_id__metadata_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6205,10 +6460,13 @@
         "operationId": "get_movie_files_by_movie_id_api_v1_movies__movie_id__files_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6263,10 +6521,13 @@
         "operationId": "get_a_movies_torrents_api_v1_movies__movie_id__torrents_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6321,10 +6582,13 @@
         "operationId": "delete_movie_file_api_v1_movies__movie_id__files__file_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6397,10 +6661,13 @@
         "operationId": "set_movie_prune_exempt_api_v1_movies__movie_id__prune_exempt_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6453,10 +6720,13 @@
         "operationId": "list_imports_api_v1_imports_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6555,10 +6825,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -6605,10 +6878,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -6654,10 +6930,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -6687,10 +6966,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -6705,10 +6987,13 @@
         "operationId": "unignore_path_api_v1_imports_ignored__ignored_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6761,10 +7046,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -6790,10 +7078,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -6820,10 +7111,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -6838,10 +7132,13 @@
         "operationId": "get_all_notifications_api_v1_notifications_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -6928,10 +7225,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -6957,10 +7257,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       },
@@ -7005,10 +7308,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -7027,10 +7333,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -7044,10 +7353,13 @@
         "operationId": "get_notification_api_v1_notifications__notification_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7097,10 +7409,13 @@
         "operationId": "delete_notification_api_v1_notifications__notification_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7144,10 +7459,13 @@
         "operationId": "mark_notification_as_read_api_v1_notifications__notification_id__read_patch",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7191,10 +7509,13 @@
         "operationId": "mark_notification_as_unread_api_v1_notifications__notification_id__unread_patch",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7249,10 +7570,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -7283,10 +7607,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       },
@@ -7331,10 +7658,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -7349,10 +7679,13 @@
         "operationId": "get_indexer_site_api_v1_indexers_sites__site_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7399,10 +7732,13 @@
         "operationId": "update_indexer_site_api_v1_indexers_sites__site_id__put",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7459,10 +7795,13 @@
         "operationId": "delete_indexer_site_api_v1_indexers_sites__site_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7504,10 +7843,13 @@
         "operationId": "get_mirror_health_api_v1_indexers_sites__site_id__mirrors_health_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7592,10 +7934,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -7610,10 +7955,13 @@
         "operationId": "test_indexer_site_stream_api_v1_indexers_sites__site_id__test_stream_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7659,10 +8007,13 @@
         "operationId": "get_logs_api_v1_system_logs_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7804,10 +8155,13 @@
         "operationId": "clear_all_logs_api_v1_system_logs_delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "responses": {
@@ -7827,10 +8181,13 @@
         "operationId": "export_logs_api_v1_system_logs_export_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -7965,10 +8322,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -7995,10 +8355,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       },
@@ -8043,10 +8406,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       },
@@ -8064,10 +8430,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8094,10 +8463,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8144,10 +8516,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8194,10 +8569,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8212,10 +8590,13 @@
         "operationId": "test_integration_api_v1_system_settings_integrations__integration__test_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8272,10 +8653,13 @@
         "operationId": "preview_prune_api_v1_prune_preview_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8325,10 +8709,13 @@
         "operationId": "list_prune_runs_api_v1_prune_runs_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8398,10 +8785,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8416,10 +8806,13 @@
         "operationId": "restore_recycled_title_api_v1_prune_recycle_bin__entry_id__restore_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8461,10 +8854,13 @@
         "operationId": "delete_recycled_title_api_v1_prune_recycle_bin__entry_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8517,10 +8913,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8534,10 +8933,13 @@
         "operationId": "list_viewing_sync_runs_api_v1_viewing_sync_runs_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8592,10 +8994,13 @@
         "operationId": "list_viewing_sync_proposals_api_v1_viewing_sync_proposals_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8677,10 +9082,13 @@
         "operationId": "list_viewing_sync_quarantine_api_v1_viewing_sync_quarantine_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8778,10 +9186,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8807,10 +9218,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8837,10 +9251,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8854,10 +9271,13 @@
         "operationId": "get_updates_api_v1_system_updates_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -8917,10 +9337,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -8934,10 +9357,13 @@
         "operationId": "get_progress_api_v1_playback_progress_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9007,10 +9433,13 @@
         "operationId": "upsert_progress_api_v1_playback_progress_put",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "requestBody": {
@@ -9062,10 +9491,13 @@
         "operationId": "delete_progress_api_v1_playback_progress_delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9111,10 +9543,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -9128,10 +9563,13 @@
         "operationId": "list_continue_api_v1_playback_continue_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9185,10 +9623,13 @@
         "operationId": "list_watch_next_api_v1_playback_watch_next_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9258,10 +9699,13 @@
         "operationId": "get_watched_api_v1_playback_watched_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9315,10 +9759,13 @@
         "operationId": "set_watched_api_v1_playback_watched_put",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "requestBody": {
@@ -9362,10 +9809,13 @@
         "operationId": "clear_watched_override_api_v1_playback_watched_delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9446,10 +9896,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -9488,10 +9941,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -9510,10 +9966,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -9543,10 +10002,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       },
@@ -9590,10 +10052,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -9608,10 +10073,13 @@
         "operationId": "get_watchlists_upcoming_api_v1_watchlists_upcoming_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9687,10 +10155,13 @@
         "operationId": "get_watchlist_api_v1_watchlists__watchlist_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9736,10 +10207,13 @@
         "operationId": "update_watchlist_api_v1_watchlists__watchlist_id__patch",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9795,10 +10269,13 @@
         "operationId": "delete_watchlist_api_v1_watchlists__watchlist_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9839,10 +10316,13 @@
         "operationId": "add_watchlist_item_api_v1_watchlists__watchlist_id__items_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9910,10 +10390,13 @@
         "operationId": "reorder_watchlist_items_api_v1_watchlists__watchlist_id__items_order_put",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -9971,10 +10454,13 @@
         "operationId": "remove_watchlist_item_api_v1_watchlists__watchlist_id__items__item_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10026,10 +10512,13 @@
         "operationId": "probe_movie_stream_api_v1_streams_movies__movie_id__probe_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10099,10 +10588,13 @@
         "operationId": "probe_episode_stream_api_v1_streams_episodes__episode_id__probe_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10170,10 +10662,13 @@
         "operationId": "episode_hls_playlist_api_v1_streams_episodes__episode_id__hls_index_m3u8_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10229,10 +10724,13 @@
         "operationId": "episode_hls_segment_api_v1_streams_episodes__episode_id__hls__segment_name__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10297,10 +10795,13 @@
         "operationId": "movie_hls_playlist_api_v1_streams_movies__movie_id__hls_index_m3u8_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10358,10 +10859,13 @@
         "operationId": "movie_hls_segment_api_v1_streams_movies__movie_id__hls__segment_name__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10429,10 +10933,13 @@
         "operationId": "stream_movie_api_v1_streams_movies__movie_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10501,10 +11008,13 @@
         "operationId": "stream_episode_api_v1_streams_episodes__episode_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10571,10 +11081,13 @@
         "operationId": "stream_movie_subtitle_api_v1_streams_subtitles_movies__movie_id___language__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10643,10 +11156,13 @@
         "operationId": "stream_episode_subtitle_api_v1_streams_subtitles_episodes__episode_id___language__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10713,10 +11229,13 @@
         "operationId": "get_show_subtitle_status_api_v1_subtitles_shows__show_id__status_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10797,10 +11316,13 @@
         "operationId": "get_show_subtitle_files_api_v1_subtitles_shows__show_id__files_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10856,10 +11378,13 @@
         "operationId": "get_episode_subtitle_status_api_v1_subtitles_episodes__episode_id__status_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10908,10 +11433,13 @@
         "operationId": "get_episode_subtitle_files_api_v1_subtitles_episodes__episode_id__files_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -10962,10 +11490,13 @@
         "operationId": "delete_episode_subtitle_file_api_v1_subtitles_episodes__episode_id__files_delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11016,10 +11547,13 @@
         "operationId": "search_episode_subtitles_api_v1_subtitles_episodes__episode_id__search_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11068,10 +11602,13 @@
         "operationId": "get_movie_subtitle_status_api_v1_subtitles_movies__movie_id__status_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11120,10 +11657,13 @@
         "operationId": "get_movie_subtitle_files_api_v1_subtitles_movies__movie_id__files_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11174,10 +11714,13 @@
         "operationId": "delete_movie_subtitle_file_api_v1_subtitles_movies__movie_id__files_delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11228,10 +11771,13 @@
         "operationId": "search_movie_subtitles_api_v1_subtitles_movies__movie_id__search_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11292,10 +11838,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -11310,10 +11859,13 @@
         "operationId": "list_requests_api_v1_requests_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11444,10 +11996,13 @@
         "operationId": "create_request_api_v1_requests_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "requestBody": {
@@ -11505,10 +12060,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -11522,10 +12080,13 @@
         "operationId": "get_request_api_v1_requests__request_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11571,10 +12132,13 @@
         "operationId": "update_request_api_v1_requests__request_id__put",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11630,10 +12194,13 @@
         "operationId": "delete_request_api_v1_requests__request_id__delete",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11674,10 +12241,13 @@
         "operationId": "approve_request_api_v1_requests__request_id__approve_patch",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11725,10 +12295,13 @@
         "operationId": "reject_request_api_v1_requests__request_id__reject_patch",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11789,10 +12362,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -11818,10 +12394,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -11835,10 +12414,13 @@
         "operationId": "list_diagnostics_storage_files_api_v1_diagnostics_storage_files_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -11960,10 +12542,13 @@
         "operationId": "get_diagnostics_storage_file_api_v1_diagnostics_storage_files__media_type___file_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -12036,10 +12621,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -12065,10 +12653,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -12094,10 +12685,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -12123,10 +12717,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -12140,10 +12737,13 @@
         "operationId": "list_encode_jobs_api_v1_encode_jobs_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -12240,10 +12840,13 @@
         "operationId": "get_encode_job_api_v1_encode_jobs__job_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -12303,10 +12906,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -12336,10 +12942,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -12358,10 +12967,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -12380,10 +12992,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ]
       }
@@ -12397,10 +13012,13 @@
         "operationId": "cancel_encode_job_api_v1_encode_jobs__job_id__cancel_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -12441,10 +13059,13 @@
         "operationId": "create_encode_preview_api_v1_encode_previews_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "requestBody": {
@@ -12488,10 +13109,13 @@
         "operationId": "list_encode_previews_api_v1_encode_previews_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -12552,10 +13176,13 @@
         "operationId": "get_encode_preview_api_v1_encode_previews__preview_id__get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -12603,10 +13230,13 @@
         "operationId": "list_encode_preview_items_api_v1_encode_previews__preview_id__items_get",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -12677,10 +13307,13 @@
         "operationId": "cancel_encode_preview_api_v1_encode_previews__preview_id__cancel_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -12728,10 +13361,13 @@
         "operationId": "retry_encode_job_api_v1_encode_jobs__job_id__retry_post",
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "parameters": [
@@ -28808,12 +29444,12 @@
       }
     },
     "securitySchemes": {
-      "OAuth2PasswordBearer": {
+      "LoginToken": {
         "type": "oauth2",
         "flows": {
           "password": {
             "scopes": {},
-            "tokenUrl": "users/me/tokens"
+            "tokenUrl": "auth/jwt/login"
           }
         }
       },
@@ -28821,6 +29457,15 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "fastapiusersauth"
+      },
+      "ApiToken": {
+        "type": "oauth2",
+        "flows": {
+          "password": {
+            "scopes": {},
+            "tokenUrl": "users/me/tokens"
+          }
+        }
       }
     }
   }

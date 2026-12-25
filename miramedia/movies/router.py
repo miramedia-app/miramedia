@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 from uuid import UUID
 
@@ -106,12 +107,16 @@ async def search_for_movie(
 
 
 @router.get("/lookup/{imdb_id}")
-def lookup_movie_by_imdb(
-    imdb_id: str, metadata_provider: metadata_provider_dep
+async def lookup_movie_by_imdb(
+    imdb_id: str,
+    metadata_provider: metadata_provider_dep,
+    movie_service: movie_service_dep,
 ) -> MovieLookup:
     """Look up enriched metadata (overview, rating, year) for an IMDb id, pre-add."""
-    if hasattr(metadata_provider, "enrich_movie_result"):
-        result = metadata_provider.enrich_movie_result(imdb_id)
+    enrich = getattr(metadata_provider, "enrich_movie_result", None)
+    if enrich is not None:
+        await release_session_before_external_io(movie_service.movie_repository.db)
+        result = await asyncio.to_thread(enrich, imdb_id)
         if result:
             return MovieLookup.model_validate(result)
     return MovieLookup()

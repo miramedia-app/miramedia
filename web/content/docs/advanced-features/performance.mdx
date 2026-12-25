@@ -134,8 +134,9 @@ See [Streaming](/docs/features/streaming) for the user-facing details.
 
 ## Regenerate OpenAPI types
 
-Frontend API types are generated from the running backend:
+The frontend API client is generated from the backend code. The command needs no
+running server:
 
 ```bash
-cd web && pnpm openapi   # API must be running on :8001
+make openapi
 ```

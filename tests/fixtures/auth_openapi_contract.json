@@ -87,10 +87,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Auth:Cookie.Logout",
@@ -225,10 +228,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Auth:Jwt.Logout",
@@ -767,10 +773,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Get All Users",
@@ -817,10 +826,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Admin Bulk User Update",
@@ -867,10 +879,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Admin Create User",
@@ -917,10 +932,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Admin Invite User",
@@ -949,10 +967,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Users:Current User",
@@ -1032,10 +1053,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Users:Patch Current User",
@@ -1065,10 +1089,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "List My Tokens",
@@ -1112,7 +1139,7 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
@@ -1156,7 +1183,7 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
@@ -1218,10 +1245,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Users:Delete User",
@@ -1275,10 +1305,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Users:User",
@@ -1379,10 +1412,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Users:Patch User",
@@ -1424,10 +1460,13 @@
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "LoginToken": []
           },
           {
             "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
           }
         ],
         "summary": "Admin Trigger Password Reset",
@@ -2316,11 +2355,20 @@
       "name": "fastapiusersauth",
       "type": "apiKey"
     },
-    "OAuth2PasswordBearer": {
+    "ApiToken": {
       "flows": {
         "password": {
           "scopes": {},
           "tokenUrl": "users/me/tokens"
+        }
+      },
+      "type": "oauth2"
+    },
+    "LoginToken": {
+      "flows": {
+        "password": {
+          "scopes": {},
+          "tokenUrl": "auth/jwt/login"
         }
       },
       "type": "oauth2"

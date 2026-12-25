@@ -304,8 +304,9 @@ A request holds one database session. A slow external call or a long response ca
 
 | ID | Requirement |
 |---|---|
-| REQ-API-090 | A route or a service must release its session before an indexer, metadata, subtitle, or torrent client call. Some paths do not follow this rule. See Known gaps. |
-| REQ-API-091 | A route must release its session before it returns a long file response or an event stream. The torrent search stream and the log export do not follow this rule. See Known gaps. |
+| REQ-API-090 | A route or a service must release its session before an indexer, metadata, subtitle, or torrent client call. Calls that run in parallel must not use the same session: `IndexerService` has a lock for it. |
+| REQ-API-091 | A route must release its session before it returns a long file response or an event stream. The log export must read pages of 1000 rows and release the session after each page. |
+| REQ-API-153 | The OpenAPI schema must have three security schemes: `LoginToken` (login JWT), `APIKeyCookie` (browser session), and `ApiToken` (personal token). A route that refuses personal tokens because it uses `current_interactive_user` must not list `ApiToken`. |
 | REQ-API-092 | A failed release must be logged and must not stop the request. |
 
 REQ-API-090 and REQ-API-091 are project rules. Known gaps lists the paths that do not follow them.
@@ -475,19 +476,7 @@ The jobs are `types-drift` and `openapi-sync` in `.github/workflows/ci.yml`. `ma
 
 Conflicts between the docs and the code:
 
-- `web/content/docs/configuration/authentication.mdx` says that six scopes give access to wide areas. Only 20 handlers declare one of these scopes. No route uses `playback:write` or `settings:write`.
-- `web/content/docs/advanced-features/performance.mdx` tells the reader to run `pnpm openapi` against a running server. `web/package.json` has no script with this name. The command is `make openapi`, and it needs no server.
-- `web/content/docs/api-reference.mdx` says that the schema of an install includes routes that depend on the configuration. `miramedia/main.py` mounts all routers without a condition, so the configuration does not change the paths.
-
-Defects:
-
-- `miramedia/movies/router.py` and `miramedia/shows/router.py` search with a query without a session release first. `GET /api/v1/movies/lookup/{imdb_id}` also calls the metadata provider without a release.
-- `miramedia/media_service.py` (`_bridge_native_added_status`) calls the metadata provider after a database read without a release. The search routes and the recommended routes use it.
-- `miramedia/torrents/service.py` (`get_torrent_status`, `cancel_download`, `pause_download`, `resume_download`, `user_pause_download`, `user_resume_download`) calls the torrent client without a release. The routes for one torrent use these methods after a database read.
-- `miramedia/torrents/router.py` (`search_torrents_stream`) does not release the session. `miramedia/indexers/service.py` (`_release_before_fanout`) also skips the release for a stream. The request keeps its connection and transaction during the full search.
-- `miramedia/indexers/router.py` (`test_indexer_site_stream`) releases the request session, but keeps a background session open while it tests the site.
-- `miramedia/logs/router.py` (`export_logs`) reads rows from the database during the response, so a slow client holds a connection until the export ends.
-- Both bearer schemes have the same name in the schema. The schema shows only the token URL `users/me/tokens` and not the JWT login route.
+- `web/content/docs/configuration/authentication.mdx` says that six scopes give access to wide areas. Only some handlers declare one of these scopes. No route uses `playback:write` or `settings:write`.
 
 Limits:
 

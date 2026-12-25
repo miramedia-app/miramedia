@@ -3,10 +3,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from miramedia.database import release_session_before_external_io
 from miramedia.logs.models import ActivityLog
+
+_EXPORT_PAGE_SIZE = 1000
 
 
 class LogRepository:
@@ -88,7 +91,17 @@ class LogRepository:
             stmt = stmt.where(ActivityLog.timestamp >= start)
         if end:
             stmt = stmt.where(ActivityLog.timestamp <= end)
-        stmt = stmt.order_by(ActivityLog.timestamp.desc()).limit(max_rows)
-        result = await self.db.stream_scalars(stmt)
-        async for row in result:
-            yield row
+        stmt = stmt.order_by(ActivityLog.timestamp.desc(), ActivityLog.id.desc())
+        position = tuple_(ActivityLog.timestamp, ActivityLog.id)
+        page = stmt
+        while max_rows > 0:
+            size = min(max_rows, _EXPORT_PAGE_SIZE)
+            rows = (await self.db.scalars(page.limit(size))).all()
+            # A slow client must not hold a connection while it reads.
+            await release_session_before_external_io(self.db)
+            for row in rows:
+                yield row
+            if len(rows) < size:
+                return
+            max_rows -= size
+            page = stmt.where(position < (rows[-1].timestamp, rows[-1].id))
