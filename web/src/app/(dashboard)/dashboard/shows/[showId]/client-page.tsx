@@ -8,7 +8,7 @@ import { useRouteUuid } from "@/lib/use-route-id";
 import { Button } from "@/components/ui/button";
 import { PageLoader } from "@/components/ui/page-loader";
 import { DashboardHeader } from "@/components/dashboard-header";
-import { SelectionBar } from "@/components/selection-bar";
+import { BulkActionButtons, SelectionBar } from "@/components/selection-bar";
 import {
   DataListBulkBar,
   DataListSectionSelectToggle,
@@ -21,15 +21,9 @@ import { DeleteConfirmDialog } from "@/components/shows/delete-confirm-dialog";
 import { useUser } from "@/components/providers/user-provider";
 import { useShowDetail } from "@/hooks/use-show-detail";
 
-const ShowDetailTorrentsList = dynamic(
-  () =>
-    import("@/components/shows/show-detail-torrents-list").then((m) => ({
-      default: m.ShowDetailTorrentsList,
-    })),
-  {
-    ssr: false,
-    loading: () => <div className="col-span-full h-24 animate-pulse rounded-lg bg-muted/40" />,
-  },
+// A user who is not an administrator does not load the torrent list.
+const MediaTorrentsSection = dynamic(() =>
+  import("@/components/torrents/media-torrents-section").then((m) => m.MediaTorrentsSection),
 );
 
 export default function ShowDetailClientPage() {
@@ -63,35 +57,17 @@ export default function ShowDetailClientPage() {
     someSeasonsSelected,
     toggleSelectAllSeasons,
     deselectAll,
-    selectedTorrents,
-    setSelectedTorrents,
-    allTorrentsSelected,
-    someTorrentsSelected,
-    selectedPausableIds,
-    selectedStartableIds,
-    toggleTorrentRow,
-    toggleSelectAllTorrents,
-    pauseTorrent,
-    resumeTorrent,
-    retryTorrent,
-    bulkPauseTorrents,
-    bulkResumeTorrents,
+    torrentSelection,
+    torrentActions,
     bulkWorking,
     bulkSkip,
     bulkWatched,
     toggleEpisodeSkipped,
     toggleSeasonSkipped,
-    deleteTarget,
-    deleteConfirmText,
-    setDeleteConfirmText,
-    deleting,
-    blockSource,
-    setBlockSource,
-    deleteConfirmed,
-    openDeleteModal,
-    closeDeleteModal,
+    deleteDialog,
     confirmDelete,
   } = detail;
+  const { open: openDeleteModal } = deleteDialog;
 
   const treeSelect = useSectionSelectMode(deselectAll);
   const treeBulkActions = React.useMemo<BulkAction<string>[]>(
@@ -249,55 +225,7 @@ export default function ShowDetailClientPage() {
                     "Select all seasons"
                   )
                 }
-                actions={
-                  <>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void bulkWatched(true)}
-                      disabled={bulkWorking || !hasEpisodeOrSeasonSelection}
-                    >
-                      <Eye className="h-4 w-4" />
-                      Watched
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void bulkWatched(false)}
-                      disabled={bulkWorking || !hasEpisodeOrSeasonSelection}
-                    >
-                      <EyeOff className="h-4 w-4" />
-                      Unwatched
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => bulkSkip(false)}
-                      disabled={bulkWorking || !hasEpisodeOrSeasonSelection}
-                    >
-                      <Check className="h-4 w-4" />
-                      Wanted
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => bulkSkip(true)}
-                      disabled={bulkWorking || !hasEpisodeOrSeasonSelection}
-                    >
-                      <Ban className="h-4 w-4" />
-                      Skipped
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      onClick={() => openDeleteModal({ type: "bulk-files" })}
-                      disabled={bulkWorking || selectedFiles.size === 0}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      Delete
-                    </Button>
-                  </>
-                }
+                actions={<BulkActionButtons actions={treeBulkActions} />}
               />
             </div>
           )}
@@ -329,39 +257,16 @@ export default function ShowDetailClientPage() {
             openDeleteModal={openDeleteModal}
           />
 
-          {/* Torrents — lazy chunk so first paint skips torrent table code */}
           {isSuperuser && (
-            <>
-              <h2 className="sticky top-0 z-10 -mx-4 mt-4 bg-background/90 px-4 py-2 text-lg font-semibold backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
-                Torrents
-              </h2>
-              <ShowDetailTorrentsList
-                torrents={torrents}
-                isSuperuser={isSuperuser}
-                bulkWorking={bulkWorking}
-                selectedTorrents={selectedTorrents}
-                allTorrentsSelected={allTorrentsSelected}
-                someTorrentsSelected={someTorrentsSelected}
-                selectedPausableIds={selectedPausableIds}
-                selectedStartableIds={selectedStartableIds}
-                onToggleSelected={(id, _shift) => toggleTorrentRow(id, !selectedTorrents.has(id))}
-                onToggleSelectAll={toggleSelectAllTorrents}
-                onDeselectAll={() => setSelectedTorrents(new Set())}
-                onPause={pauseTorrent}
-                onResume={resumeTorrent}
-                onRetry={retryTorrent}
-                onDeleteTorrent={(t) =>
-                  openDeleteModal({
-                    type: "torrent",
-                    torrentId: t.id!,
-                    torrentName: t.title,
-                  })
-                }
-                onBulkPause={bulkPauseTorrents}
-                onBulkResume={bulkResumeTorrents}
-                onBulkDelete={() => openDeleteModal({ type: "bulk-torrents" })}
-              />
-            </>
+            <MediaTorrentsSection
+              media="show"
+              torrents={torrents}
+              selection={torrentSelection}
+              actions={torrentActions}
+              bulkWorking={bulkWorking}
+              onDelete={openDeleteModal}
+              headingClassName="sticky top-0 z-10 -mx-4 bg-background/90 px-4 py-2 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
+            />
           )}
         </div>
       </main>
@@ -375,17 +280,10 @@ export default function ShowDetailClientPage() {
       )}
 
       <DeleteConfirmDialog
-        target={deleteTarget}
-        confirmText={deleteConfirmText}
-        onConfirmTextChange={setDeleteConfirmText}
-        confirmed={deleteConfirmed}
-        deleting={deleting}
-        blockSource={blockSource}
-        onBlockSourceChange={setBlockSource}
+        dialog={deleteDialog}
         selectedFilesCount={selectedFiles.size}
-        selectedTorrentsCount={selectedTorrents.size}
-        onClose={closeDeleteModal}
-        onConfirm={confirmDelete}
+        selectedTorrentsCount={torrentSelection.selected.size}
+        onConfirm={() => void confirmDelete()}
       />
     </>
   );

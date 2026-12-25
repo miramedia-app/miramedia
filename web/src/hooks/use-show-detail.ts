@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { showDetailBundleQueryOptions } from "@/lib/api/media-queries";
 import { qk } from "@/lib/query-keys";
 import { useBulkTorrentActions } from "@/hooks/use-bulk-torrent-actions";
+import { useDeleteDialog } from "@/hooks/use-delete-dialog";
+import { useTorrentSelection } from "@/hooks/use-torrent-selection";
 import { conflictReason } from "@/lib/api/error-detail";
 import { ApiError } from "@/lib/api/fetch";
 import { setEpisodeSkipped, deleteEpisodeFile } from "@/lib/api/gen/endpoints/episodes/episodes";
@@ -35,13 +37,7 @@ import {
   subtitleLanguagesByEpisode,
   withoutFileInSeasonResults,
 } from "@/lib/show-detail";
-import type {
-  DeleteTarget,
-  EpisodeFile,
-  RichTorrent,
-  Season,
-  SubtitleFile,
-} from "@/lib/show-detail";
+import type { EpisodeFile, RichTorrent, Season, SubtitleFile } from "@/lib/show-detail";
 
 /** The season-sorted show object delivered by the detail bundle query. */
 export type ShowDetail = NonNullable<
@@ -258,15 +254,8 @@ export function useShowDetail(showId: string | null | undefined) {
     ]);
   }, [queryClient, showId]);
 
-  const {
-    bulkWorking: torrentBulkWorking,
-    pause: bulkPauseTorrents,
-    resume: bulkResumeTorrents,
-    remove: removeTorrents,
-    pauseOne: pauseTorrent,
-    resumeOne: resumeTorrent,
-    retryOne: retryTorrent,
-  } = useBulkTorrentActions(invalidateAll);
+  const torrentActions = useBulkTorrentActions(invalidateAll);
+  const { bulkWorking: torrentBulkWorking, remove: removeTorrents } = torrentActions;
 
   // ── Selection state ─────────────────────────────────────────────────────
   const [selectedSeasons, setSelectedSeasons] = React.useState<Set<string>>(new Set());
@@ -359,56 +348,14 @@ export function useShowDetail(showId: string | null | undefined) {
   );
 
   // ── Torrent selection ──────────────────────────────────────────────────
-  const [selectedTorrents, setSelectedTorrents] = React.useState<Set<string>>(new Set());
-  const torrentIds = React.useMemo(() => torrents.map((t) => t.id!).filter(Boolean), [torrents]);
-  const allTorrentsSelected =
-    torrentIds.length > 0 && torrentIds.every((id) => selectedTorrents.has(id));
-  const someTorrentsSelected =
-    !allTorrentsSelected && torrentIds.some((id) => selectedTorrents.has(id));
-
-  const toggleSelectAllTorrents = React.useCallback(
-    (checked: boolean) => {
-      setSelectedTorrents((prev) => {
-        const next = new Set(prev);
-        if (checked) for (const id of torrentIds) next.add(id);
-        else for (const id of torrentIds) next.delete(id);
-        return next;
-      });
-    },
-    [torrentIds],
-  );
-
-  const toggleTorrentRow = React.useCallback((id: string, checked: boolean) => {
-    setSelectedTorrents((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
+  const torrentSelection = useTorrentSelection(torrents);
+  const { selectedIds: selectedTorrentIds, setSelected: setSelectedTorrents } = torrentSelection;
 
   const bulkDeleteTorrents = React.useCallback(async () => {
-    const ids = torrentIds.filter((id) => selectedTorrents.has(id));
-    if (!ids.length) return;
-    await removeTorrents(ids, {
+    await removeTorrents(selectedTorrentIds, {
       onResult: ({ failedItems }) => setSelectedTorrents(new Set(failedItems)),
     });
-  }, [torrentIds, selectedTorrents, removeTorrents]);
-
-  const pausableTorrents = React.useMemo(
-    () => torrents.filter((t) => t.id && t.status === 2),
-    [torrents],
-  );
-  const startableTorrents = React.useMemo(
-    () => torrents.filter((t) => t.id && t.status === 3),
-    [torrents],
-  );
-  const selectedPausableIds = pausableTorrents
-    .filter((t) => selectedTorrents.has(t.id!))
-    .map((t) => t.id!);
-  const selectedStartableIds = startableTorrents
-    .filter((t) => selectedTorrents.has(t.id!))
-    .map((t) => t.id!);
+  }, [selectedTorrentIds, setSelectedTorrents, removeTorrents]);
 
   // ── Bulk actions ────────────────────────────────────────────────────────
   const [otherBulkWorking, setOtherBulkWorking] = React.useState(false);
@@ -536,21 +483,14 @@ export function useShowDetail(showId: string | null | undefined) {
   }, [selectedFiles, invalidateSeasonFiles, invalidateAll]);
 
   // ── Delete modal ────────────────────────────────────────────────────────
-  const [deleteTarget, setDeleteTarget] = React.useState<DeleteTarget | null>(null);
-  const [deleteConfirmText, setDeleteConfirmText] = React.useState("");
-  const [deleting, setDeleting] = React.useState(false);
-  const [blockSource, setBlockSource] = React.useState(false);
-  const deleteConfirmed = deleteConfirmText.toLowerCase() === "delete";
-
-  const openDeleteModal = React.useCallback((target: DeleteTarget) => {
-    setDeleteTarget(target);
-    setDeleteConfirmText("");
-    setBlockSource(false);
-  }, []);
-  const closeDeleteModal = React.useCallback(() => {
-    setDeleteTarget(null);
-    setDeleteConfirmText("");
-  }, []);
+  const deleteDialog = useDeleteDialog();
+  const {
+    target: deleteTarget,
+    confirmed: deleteConfirmed,
+    blockSource,
+    setDeleting,
+    close: closeDeleteModal,
+  } = deleteDialog;
 
   const confirmDelete = React.useCallback(async () => {
     if (!deleteConfirmed || !deleteTarget) return;
@@ -654,6 +594,7 @@ export function useShowDetail(showId: string | null | undefined) {
     bulkDeleteFiles,
     bulkDeleteTorrents,
     closeDeleteModal,
+    setDeleting,
   ]);
 
   const toggleEpisodeSkipped = React.useCallback(
@@ -715,37 +656,15 @@ export function useShowDetail(showId: string | null | undefined) {
     someSeasonsSelected,
     toggleSelectAllSeasons,
     deselectAll,
-    // torrent selection
-    selectedTorrents,
-    setSelectedTorrents,
-    allTorrentsSelected,
-    someTorrentsSelected,
-    selectedPausableIds,
-    selectedStartableIds,
-    toggleTorrentRow,
-    toggleSelectAllTorrents,
-    // torrent actions
-    pauseTorrent,
-    resumeTorrent,
-    retryTorrent,
-    bulkPauseTorrents,
-    bulkResumeTorrents,
+    torrentSelection,
+    torrentActions,
     // bulk + skip
     bulkWorking,
     bulkSkip,
     bulkWatched,
     toggleEpisodeSkipped,
     toggleSeasonSkipped,
-    // delete modal
-    deleteTarget,
-    blockSource,
-    setBlockSource,
-    deleteConfirmText,
-    setDeleteConfirmText,
-    deleting,
-    deleteConfirmed,
-    openDeleteModal,
-    closeDeleteModal,
+    deleteDialog,
     confirmDelete,
   };
 }

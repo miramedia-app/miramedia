@@ -48,7 +48,7 @@ function serveDeletes(replyFor: (id: string) => ApiReply) {
 
 const deletes = () => api.calls.filter((call) => call.method === "DELETE");
 
-async function deleteAllFiles() {
+function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -56,6 +56,10 @@ async function deleteAllFiles() {
       <Toaster />
     </QueryClientProvider>,
   );
+}
+
+async function deleteAllFiles() {
+  renderPage();
   fireEvent.click(await screen.findByText("Select all files"));
   await screen.findByText("3 files selected");
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -103,5 +107,51 @@ describe("bulk delete of the files of one movie", () => {
     expect(await screen.findByText("2 deleted, 1 failed")).toBeTruthy();
     expect(screen.getByText(BUSY)).toBeTruthy();
     await waitFor(() => expect(screen.getByText("1 file selected")).toBeTruthy());
+  });
+});
+
+describe("the torrents of one movie", () => {
+  const TORRENTS = [
+    { id: "t1", title: "Loading release", status: 2, quality: 2, progress: 10 },
+    { id: "t2", title: "Paused release", status: 3, quality: 2, progress: 20 },
+  ];
+
+  beforeEach(() => {
+    api.routes["GET /api/v1/movies/movie-1/detail-bundle"] = () => ({
+      body: {
+        movie: { id: "movie-1", name: "The General", year: 1926, torrents: TORRENTS },
+        files: [],
+        subtitles: [],
+      },
+    });
+    api.routes["GET /api/v1/movies/movie-1/torrents"] = () => ({ body: TORRENTS });
+  });
+
+  it("pauses only the selected torrents that load", async () => {
+    api.routes["POST /api/v1/torrents/t1/pause"] = () => ({ body: TORRENTS[0] });
+    renderPage();
+    fireEvent.click(await screen.findByText("Select all torrents"));
+    await screen.findByText("2 torrents selected");
+    // The first button is in the bar, the second one is in the row.
+    fireEvent.click(screen.getAllByRole("button", { name: "Pause" })[0]!);
+
+    expect(await screen.findByText("1 torrent paused")).toBeTruthy();
+  });
+
+  it("keeps the dialog open when the server refuses the deletion", async () => {
+    api.routes["DELETE /api/v1/torrents/t1"] = () => ({ status: 500 });
+    renderPage();
+    await screen.findByText("Loading release");
+    fireEvent.click(screen.getAllByRole("button", { name: "More actions" })[0]!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Delete torrent?")).toBeTruthy();
+    fireEvent.change(within(dialog).getByPlaceholderText("delete"), {
+      target: { value: "delete" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText("Failed to delete torrent")).toBeTruthy();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 });
