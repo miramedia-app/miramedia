@@ -104,16 +104,18 @@ async def list_watch_next(
     user: CurrentUserDep,
     limit: Annotated[int, Query(ge=1, le=200)] = 20,
     include_specials: Annotated[bool | None, Query()] = None,
+    include_unstarted: Annotated[bool | None, Query()] = None,
 ) -> list[UpNextItem]:
-    effective_specials = (
-        include_specials
-        if include_specials is not None
-        else MiraMediaConfig().watchlists.native.watch_next_include_specials
-    )
+    native = MiraMediaConfig().watchlists.native
+    if include_specials is None:
+        include_specials = native.watch_next_include_specials
+    if include_unstarted is None:
+        include_unstarted = native.watch_next_include_unstarted
     return await playback_service.list_up_next(
         user_id=_user_id(user),
         limit=limit,
-        include_specials=effective_specials,
+        include_specials=include_specials,
+        include_unstarted=include_unstarted,
     )
 
 

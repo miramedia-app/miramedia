@@ -142,6 +142,30 @@ export function WatchlistsTab({
                 disabled={!(native.watch_next ?? true)}
               />
             </div>
+            <div
+              className={`flex items-center justify-between gap-4 border-t pt-3 ${
+                (native.watch_next ?? true) ? "" : "opacity-50"
+              }`}
+            >
+              <div className="space-y-0.5">
+                <Label className="text-sm font-medium">
+                  Include Shows Not Started
+                  <OverrideMarker path={["watchlists", "native", "watch_next_include_unstarted"]} />
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  When on, Watch Next also shows the first episode of each show that a user never
+                  started. The newest imports are first, after the started shows.
+                </p>
+              </div>
+              <Switch
+                aria-label="Include shows not started"
+                checked={Boolean(native.watch_next_include_unstarted)}
+                onCheckedChange={(v) =>
+                  setWatchlistsPath(["native", "watch_next_include_unstarted"], v)
+                }
+                disabled={!(native.watch_next ?? true)}
+              />
+            </div>
           </div>
 
           <div className="space-y-3 rounded-md border px-4 py-3">

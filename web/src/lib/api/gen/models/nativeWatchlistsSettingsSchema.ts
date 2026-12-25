@@ -10,6 +10,7 @@ export interface NativeWatchlistsSettingsSchema {
   custom_lists?: boolean | null;
   watch_next?: boolean | null;
   watch_next_include_specials?: boolean | null;
+  watch_next_include_unstarted?: boolean | null;
   upcoming?: boolean | null;
   upcoming_default_past_days?: number | null;
   upcoming_default_future_days?: number | null;

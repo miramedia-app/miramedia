@@ -26,6 +26,7 @@ import {
   formatCappedItemCount,
   formatListItemCopy,
   upNextPlayLabel,
+  watchNextBadge,
 } from "@/lib/watchlists";
 
 const VideoPlayerDialog = dynamic(
@@ -245,6 +246,7 @@ function WatchNextRow({ item, onPlay }: { item: UpNextItem; onPlay: (item: UpNex
     episodeTitle: item.episode_title,
     mediaKind: "episode",
   });
+  const badge = watchNextBadge(item);
   const playLabel = upNextPlayLabel(item.position_ms, item.duration_ms);
 
   return (
@@ -262,9 +264,12 @@ function WatchNextRow({ item, onPlay }: { item: UpNextItem; onPlay: (item: UpNex
         >
           {copy.title}
         </Link>
-        {copy.subtitle ? (
-          <p className="truncate text-xs text-muted-foreground">{copy.subtitle}</p>
-        ) : null}
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          {copy.subtitle ? <span className="truncate">{copy.subtitle}</span> : null}
+          {badge ? (
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 tabular-nums">{badge}</span>
+          ) : null}
+        </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <PlaybackProgressMeter positionMs={item.position_ms} durationMs={item.duration_ms} />

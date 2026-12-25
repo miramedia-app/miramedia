@@ -57,6 +57,7 @@ from miramedia.playback.schemas import (
 )
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show
 from miramedia.shows.schemas import EpisodeId, ShowId
+from miramedia.upcoming.service import local_today
 
 log = logging.getLogger(__name__)
 
@@ -1270,18 +1271,45 @@ class PlaybackRepository:
               )
             GROUP BY s.show_id
         ),
+        unstarted AS (
+            SELECT s.show_id, MAX(ef.imported_at) AS activity_at
+            FROM episode_file ef
+            JOIN episode e ON e.id = ef.episode_id
+            JOIN season s ON s.id = e.season_id
+            WHERE :include_unstarted
+              AND ef.import_status = 'imported'
+              AND (:include_specials OR s.number <> 0)
+              AND s.show_id NOT IN (SELECT show_id FROM show_activity)
+              AND (
+                  CAST(:libraries AS text[]) IS NULL
+                  OR s.show_id IN (
+                      SELECT id FROM show
+                      WHERE library = ANY(CAST(:libraries AS text[]))
+                  )
+              )
+            GROUP BY s.show_id
+        ),
         picked AS (
             SELECT
-                started.show_id,
-                started.show_name,
-                started.activity_at,
+                shows.show_id,
+                shows.show_name,
+                shows.started,
+                shows.activity_at,
                 nxt.*
             FROM (
-                SELECT sa.show_id, sa.activity_at, sh.name AS show_name
-                FROM show_activity sa
-                JOIN show sh ON sh.id = sa.show_id
-                ORDER BY sa.activity_at DESC, sh.name ASC
-            ) started
+                SELECT
+                    a.show_id,
+                    a.started,
+                    COALESCE(a.activity_at, '-infinity') AS activity_at,
+                    sh.name AS show_name
+                FROM (
+                    SELECT show_id, activity_at, true AS started FROM show_activity
+                    UNION ALL
+                    SELECT show_id, activity_at, false FROM unstarted
+                ) a
+                JOIN show sh ON sh.id = a.show_id
+                ORDER BY a.started DESC, activity_at DESC, sh.name ASC
+            ) shows
             CROSS JOIN LATERAL (
                 SELECT
                     e.id AS media_id,
@@ -1292,7 +1320,7 @@ class PlaybackRepository:
                 JOIN episode e ON e.season_id = s.id
                 LEFT JOIN media_watch_state mws
                     ON mws.episode_id = e.id AND mws.user_id = :user_id
-                WHERE s.show_id = started.show_id
+                WHERE s.show_id = shows.show_id
                   AND (:include_specials OR s.number <> 0)
                   AND NOT e.skipped
                   AND EXISTS (
@@ -1312,7 +1340,7 @@ class PlaybackRepository:
                 ORDER BY s.number, e.number
                 LIMIT 1
             ) nxt
-            ORDER BY started.activity_at DESC, started.show_name ASC
+            ORDER BY shows.started DESC, shows.activity_at DESC, shows.show_name ASC
             LIMIT :limit
         )
         SELECT
@@ -1325,7 +1353,9 @@ class PlaybackRepository:
             picked.episode_title,
             COALESCE(rf.position_ms, 0) AS position_ms,
             rf.duration_ms,
-            picked.activity_at
+            picked.started,
+            NULLIF(picked.activity_at, '-infinity') AS activity_at,
+            show_progress.watched_percent
         FROM picked
         CROSS JOIN LATERAL (
             SELECT ef.id AS file_id, pp.position_ms, pp.duration_ms
@@ -1340,7 +1370,32 @@ class PlaybackRepository:
                 ef.id
             LIMIT 1
         ) rf
-        ORDER BY picked.activity_at DESC, picked.show_name ASC
+        CROSS JOIN LATERAL (
+            -- The regular episodes that aired, as in the filter "Watched".
+            SELECT
+                100 * COUNT(*) FILTER (
+                    WHERE CASE
+                        WHEN mws.source = 'manual' OR mws.watched THEN mws.watched
+                        ELSE EXISTS (
+                            SELECT 1
+                            FROM episode_file ef
+                            JOIN playback_progress pp
+                                ON pp.episode_file_id = ef.id AND pp.user_id = :user_id
+                            WHERE ef.episode_id = e.id AND pp.completed
+                        )
+                    END
+                ) / NULLIF(COUNT(*), 0) AS watched_percent
+            FROM season s
+            JOIN episode e ON e.season_id = s.id
+            LEFT JOIN media_watch_state mws
+                ON mws.episode_id = e.id AND mws.user_id = :user_id
+            WHERE s.show_id = picked.show_id
+              AND s.number > 0
+              AND NOT s.skipped
+              AND NOT e.skipped
+              AND (e.air_date IS NULL OR e.air_date <= :today)
+        ) show_progress
+        ORDER BY picked.started DESC, picked.activity_at DESC, picked.show_name ASC
     """)
 
     async def list_up_next(
@@ -1349,6 +1404,7 @@ class PlaybackRepository:
         user_id: UUID,
         limit: int,
         include_specials: bool = False,
+        include_unstarted: bool = False,
     ) -> list[UpNextItem]:
         rows = (
             await self.db.execute(
@@ -1357,7 +1413,9 @@ class PlaybackRepository:
                     "user_id": user_id,
                     "limit": limit,
                     "include_specials": include_specials,
+                    "include_unstarted": include_unstarted,
                     "libraries": limited_show_libraries(self.db),
+                    "today": local_today(),
                 },
             )
         ).all()
@@ -1383,6 +1441,8 @@ class PlaybackRepository:
                     position_ms=row.position_ms,
                     duration_ms=row.duration_ms,
                     activity_at=row.activity_at,
+                    started=row.started,
+                    watched_percent=row.watched_percent,
                 )
             )
         return items
@@ -1401,7 +1461,9 @@ class PlaybackRepository:
                 "user_id": user_id,
                 "limit": limit,
                 "include_specials": include_specials,
+                "include_unstarted": False,
                 "libraries": None,
+                "today": local_today(),
             },
         )
         return [(row[0],) for row in result.all()]

@@ -10544,6 +10544,22 @@
               ],
               "title": "Include Specials"
             }
+          },
+          {
+            "name": "include_unstarted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include Unstarted"
+            }
           }
         ],
         "responses": {
@@ -23748,6 +23764,17 @@
             ],
             "title": "Watch Next Include Specials"
           },
+          "watch_next_include_unstarted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watch Next Include Unstarted"
+          },
           "upcoming": {
             "anyOf": [
               {
@@ -30824,9 +30851,32 @@
             "title": "Duration Ms"
           },
           "activity_at": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Activity At"
+          },
+          "started": {
+            "type": "boolean",
+            "title": "Started",
+            "default": true
+          },
+          "watched_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched Percent"
           }
         },
         "type": "object",
@@ -30844,7 +30894,9 @@
           "watched",
           "position_ms",
           "duration_ms",
-          "activity_at"
+          "activity_at",
+          "started",
+          "watched_percent"
         ],
         "title": "UpNextItem"
       },

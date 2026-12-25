@@ -181,6 +181,14 @@ export function upNextPlayLabel(positionMs: number, durationMs?: number | null):
   return pct != null && pct >= 1 ? "Resume" : "Play";
 }
 
+/** How much of the show the user watched, of the regular episodes that aired. */
+export function watchNextBadge(
+  item: Pick<UpNextItem, "started" | "watched_percent">,
+): string | null {
+  if (!item.started) return "Not started";
+  return item.watched_percent ? `${item.watched_percent}% of the show watched` : null;
+}
+
 export function showStatusCopy(status: WatchlistItemView["show_status"]): string | null {
   if (status === "all_available_episodes_watched") {
     return "All available episodes watched";

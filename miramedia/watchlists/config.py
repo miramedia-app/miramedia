@@ -18,6 +18,8 @@ class NativeWatchlistsConfig(SettingsSection):
     custom_lists: bool = True  # User-created private lists
     watch_next: bool = True  # Watch Next queue card / page
     watch_next_include_specials: bool = False
+    # Shows in the library that the user never started, after the started shows.
+    watch_next_include_unstarted: bool = False
     upcoming: bool = True  # Upcoming schedule card / page
     upcoming_default_past_days: UpcomingDays = 0
     upcoming_default_future_days: UpcomingDays = 30

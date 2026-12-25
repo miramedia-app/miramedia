@@ -253,7 +253,7 @@ The query works in this order:
 | ID | Requirement |
 |---|---|
 | REQ-WL-090 | Watch Next must return at most one episode per show. |
-| REQ-WL-091 | A show without viewing activity of the user must not appear, also when the show is on a custom list. |
+| REQ-WL-091 | REQ-WL-091 | A show without viewing activity of the user must not appear, also when the show is on a custom list. Exception: `watch_next_include_unstarted` (REQ-PLAY-200). |
 | REQ-WL-092 | Season 0 must be excluded, both from activity and from candidates, unless specials are included. |
 | REQ-WL-093 | The query parameter `include_specials` must win over `watch_next_include_specials`. |
 | REQ-WL-094 | The `limit` parameter must accept 1 to 200. The default must be 20. |
@@ -394,6 +394,7 @@ Source: `miramedia/watchlists/config.py`. A superuser can change the keys in Sys
 | `[watchlists.native] custom_lists` | `true` | Turns on custom lists. |
 | `[watchlists.native] watch_next` | `true` | Turns on Watch Next. |
 | `[watchlists.native] watch_next_include_specials` | `false` | Includes season 0 in Watch Next by default. |
+| `[watchlists.native] watch_next_include_unstarted` | `false` | Adds shows that the user never started, after the started shows. |
 | `[watchlists.native] upcoming` | `true` | Turns on Upcoming. |
 | `[watchlists.native] upcoming_default_past_days` | `0` | Days before today in the default window, 0 to 183. |
 | `[watchlists.native] upcoming_default_future_days` | `30` | Days after today in the default window, 0 to 183. |

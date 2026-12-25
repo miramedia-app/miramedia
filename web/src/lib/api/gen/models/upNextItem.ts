@@ -19,5 +19,7 @@ export interface UpNextItem {
   watched: boolean;
   position_ms: number;
   duration_ms: number | null;
-  activity_at: string;
+  activity_at: string | null;
+  started: boolean;
+  watched_percent: number | null;
 }

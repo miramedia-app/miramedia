@@ -39,6 +39,7 @@ const demo = {
       custom_lists: true,
       watch_next: true,
       watch_next_include_specials: false,
+      watch_next_include_unstarted: false,
       upcoming: true,
       upcoming_default_past_days: 0,
       upcoming_default_future_days: 30,

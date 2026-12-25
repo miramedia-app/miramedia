@@ -106,7 +106,12 @@ class UpNextItem(ResponseModel):
     watched: bool = False
     position_ms: int = 0
     duration_ms: int | None = None
-    activity_at: datetime
+    # The last activity of the user. For a show that the user never started, the
+    # newest import.
+    activity_at: datetime | None
+    started: bool = True
+    # Of the regular episodes that aired. Empty when the show has none.
+    watched_percent: int | None = None
 
 
 def new_progress_id() -> UUID:

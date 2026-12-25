@@ -177,6 +177,7 @@ def test_list_watch_next_default_limit(playback_client) -> None:
         user_id=user_id,
         limit=20,
         include_specials=False,
+        include_unstarted=False,
     )
 
 
@@ -188,17 +189,18 @@ def test_list_watch_next_limit_validation(playback_client) -> None:
     assert client.get(f"{PREFIX}/watch-next", params={"limit": 200}).status_code == 200
 
 
-def test_list_watch_next_passes_include_specials(playback_client) -> None:
+def test_list_watch_next_passes_the_choices(playback_client) -> None:
     client, user_id, service = playback_client()
     response = client.get(
         f"{PREFIX}/watch-next",
-        params={"include_specials": "true", "limit": 10},
+        params={"include_specials": "true", "include_unstarted": "true", "limit": 10},
     )
     assert response.status_code == 200
     service.list_up_next.assert_awaited_once_with(
         user_id=user_id,
         limit=10,
         include_specials=True,
+        include_unstarted=True,
     )
 
 
