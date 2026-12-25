@@ -4,7 +4,8 @@ Reads always come from the DB mirror (which the sync service keeps current
 for both native- and Seerr-origin rows). Writes apply locally first, then
 best-effort propagate to Seerr for rows that are linked to a Seerr request.
 A Seerr outage never blocks a local operation — the next ``reconcile`` heals
-any drift.
+any drift. A change of a linked request is queued also while Seerr is off, so
+that a decision of the user wins when Seerr is on again.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from uuid import UUID
 import httpx2
 
 from miramedia.database import release_session_before_external_io
+from miramedia.exceptions import ConflictError
 from miramedia.requests.backends.abstract_request_provider import (
     AbstractRequestProvider,
 )
@@ -99,8 +101,6 @@ class CompositeRequestProvider(AbstractRequestProvider):
     async def approve_request(
         self, request_id: MediaRequestId, decided_by_id: UUID
     ) -> MediaRequest:
-        if self.client is None:
-            return await self.native.approve_request(request_id, decided_by_id)
         row = await self.repository.get_request(request_id)
         if row.seerr_request_id is not None:
             result = await self.repository.approve_with_seerr_action(
@@ -116,8 +116,6 @@ class CompositeRequestProvider(AbstractRequestProvider):
     async def reject_request(
         self, request_id: MediaRequestId, decided_by_id: UUID
     ) -> MediaRequest:
-        if self.client is None:
-            return await self.native.reject_request(request_id, decided_by_id)
         row = await self.repository.get_request(request_id)
         if row.seerr_request_id is not None:
             result = await self.repository.reject_with_seerr_action(
@@ -131,9 +129,6 @@ class CompositeRequestProvider(AbstractRequestProvider):
         return await self.native.reject_request(request_id, decided_by_id)
 
     async def delete_request(self, request_id: MediaRequestId) -> None:
-        if self.client is None:
-            await self.native.delete_request(request_id)
-            return
         row = await self.repository.get_request(request_id)
         seerr_request_id = row.seerr_request_id
         if seerr_request_id is not None:
@@ -151,8 +146,6 @@ class CompositeRequestProvider(AbstractRequestProvider):
         return await self.native.mark_downloading(request_id)
 
     async def mark_downloaded(self, request_id: MediaRequestId) -> MediaRequest:
-        if self.client is None:
-            return await self.native.mark_downloaded(request_id)
         row = await self.repository.get_request(request_id)
         if row.seerr_media_id is not None:
             result = await self.repository.mark_downloaded_with_seerr_action(
@@ -206,7 +199,7 @@ class CompositeRequestProvider(AbstractRequestProvider):
             )
             await release_session_before_external_io(self.repository.db)
             await self._replay_seerr_actions(seerr_request_id=created.request_id)
-        except httpx2.HTTPError:
+        except (httpx2.HTTPError, ConflictError):
             log.warning(
                 "Seerr push failed for new request %s",
                 request.title,
@@ -230,23 +223,5 @@ class CompositeRequestProvider(AbstractRequestProvider):
         except httpx2.HTTPError:
             log.warning(
                 "Seerr replay failed; action remains queued for reconcile",
-                exc_info=True,
-            )
-
-    @staticmethod
-    async def _safe_seerr(action: str, coro) -> None:  # noqa: ANN001
-        """Await a Seerr client coroutine, swallowing HTTPError.
-
-        Takes the coroutine itself (not a callable) so the caller's call
-        site reads naturally as ``self._safe_seerr("approve",
-        self.client.approve(req_id))``. The coroutine is consumed exactly
-        once — pass a freshly-created coroutine each invocation.
-        """
-        try:
-            await coro
-        except httpx2.HTTPError:
-            log.warning(
-                "Seerr %s call failed; local state kept, will reconcile",
-                action,
                 exc_info=True,
             )

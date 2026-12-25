@@ -1081,52 +1081,45 @@ def test_push_new_client_http_error_mid_push_is_swallowed(
 
 
 @pytest.mark.parametrize(
-    ("method", "id_field", "linked_id"),
+    ("method", "id_field", "linked_id", "kind"),
     [
-        ("approve_request", "seerr_request_id", 42),
-        ("reject_request", "seerr_request_id", 42),
-        ("mark_downloaded", "seerr_media_id", 99),
+        ("approve_request", "seerr_request_id", 42, SeerrActionKind.approve),
+        ("reject_request", "seerr_request_id", 42, SeerrActionKind.decline),
+        ("mark_downloaded", "seerr_media_id", 99, SeerrActionKind.mark_available),
     ],
 )
-def test_write_through_client_none_with_linked_id_skips_seerr(
+def test_change_of_linked_request_is_queued_while_seerr_is_off(
     method: str,
     id_field: str,
     linked_id: int,
+    kind: SeerrActionKind,
 ) -> None:
     request_id = MediaRequestId(uuid.uuid4())
-    native_result = _request(**{id_field: linked_id})
-    native = StubNative()
-    if method == "approve_request":
-        native.approve_result = native_result
-    elif method == "reject_request":
-        native.reject_result = native_result
-    else:
-        native.mark_downloaded_result = native_result
+    row = _request(**{id_field: linked_id}).model_copy(update={"id": request_id})
+    repository = StubRepository(rows={request_id: row})
+    provider = _provider(StubNative(), repository, None)
 
-    provider = _provider(native, StubRepository(), None)
+    _invoke_write_through(provider, method, request_id)
 
-    result = _invoke_write_through(provider, method, request_id)
+    assert [action.kind for action in repository.actions] == [kind]
+    assert repository.actions[0].acked_at is None
 
-    assert result is native_result
-    assert native.call_log == [f"{method}:{request_id}"]
+    client = StubSeerrClient()
+    assert run_async(replay_pending_seerr_actions(repository, client)) == 1
 
 
-def test_delete_write_through_client_none_with_linked_seerr_id_skips_seerr() -> None:
+def test_delete_of_linked_request_is_queued_while_seerr_is_off() -> None:
     request_id = MediaRequestId(uuid.uuid4())
-    repository = StubRepository(
-        rows={
-            request_id: _request(seerr_request_id=55).model_copy(
-                update={"id": request_id}
-            )
-        },
-    )
-    native = StubNative()
-    provider = _provider(native, repository, None)
+    row = _request(seerr_request_id=55).model_copy(update={"id": request_id})
+    repository = StubRepository(rows={request_id: row})
+    provider = _provider(StubNative(), repository, None)
 
     run_async(provider.delete_request(request_id))
+    assert [a.kind for a in repository.actions] == [SeerrActionKind.delete]
 
-    assert native.delete_calls == [request_id]
-    assert repository.call_log == []
+    client = StubSeerrClient()
+    run_async(replay_pending_seerr_actions(repository, client))
+    assert client.deleted_ids == [55]
 
 
 # ---------------------------------------------------------------------------

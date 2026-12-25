@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 SEERR_ACTION_ADVISORY_LOCK_BASE = 4871260100
 SEERR_ACTION_DEFAULT_LEASE_SECONDS = 120
 SEERR_ACTION_RETRY_BASE_SECONDS = 30
+SEERR_ACTION_RETENTION = timedelta(days=30)
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ class ClaimedSeerrAction:
     kind: SeerrActionKind
     sequence: int
     claim_token: UUID
+    attempt_count: int = 1
 
 
 class RequestRepository:
@@ -228,7 +230,9 @@ class RequestRepository:
             existing.status == RequestStatus.downloading
             and request.status == RequestStatus.approved
         )
-        if pending_status is None and not download_confirmed:
+        # A pull must not start a second download of a title that has its file.
+        completed = existing.status == RequestStatus.downloaded
+        if pending_status is None and not download_confirmed and not completed:
             existing.status = request.status
         existing.tmdb_id = request.tmdb_id or existing.tmdb_id
         existing.seerr_media_id = request.seerr_media_id
@@ -678,6 +682,7 @@ class RequestRepository:
                     kind=picked.kind,
                     sequence=picked.sequence,
                     claim_token=token,
+                    attempt_count=picked.attempt_count,
                 )
             )
         return claimed
@@ -799,3 +804,12 @@ class RequestRepository:
         if cleared:
             await self.db.commit()
         return cleared
+
+    async def purge_closed_seerr_actions(self) -> int:
+        """Delete the actions that Seerr confirmed long ago."""
+        cutoff = datetime.now(UTC) - SEERR_ACTION_RETENTION
+        result = await self.db.execute(
+            delete(SeerrRequestAction).where(SeerrRequestAction.acked_at < cutoff)
+        )
+        await self.db.commit()
+        return result.rowcount or 0
