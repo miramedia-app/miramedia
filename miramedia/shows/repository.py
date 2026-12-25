@@ -5,7 +5,19 @@ from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
 
-from sqlalchemy import Row, delete, exists, func, not_, or_, select, tuple_, update
+from sqlalchemy import (
+    Row,
+    case,
+    delete,
+    exists,
+    func,
+    literal,
+    not_,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload, selectinload
@@ -15,6 +27,7 @@ from sqlalchemy.sql.base import ExecutableOption
 from miramedia.exceptions import ConflictError, NotFoundError
 from miramedia.file_status import ImportOutcome
 from miramedia.media_filters import apply_list_filters, apply_sort
+from miramedia.media_mutation_lock import lock_title_for_add
 from miramedia.media_state import ProgressStatus
 from miramedia.shows import log
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show
@@ -129,6 +142,10 @@ def _apply_show_list_filters(
         library_col=Show.library,
         genres_col=Show.genres,
         year_col=Show.year,
+        alternative_title_cols=(
+            Show.alternative_titles,
+            Show.custom_alternative_titles,
+        ),
         query=query,
         libraries=libraries,
         excluded_libraries=excluded_libraries,
@@ -162,10 +179,15 @@ def _apply_show_status_filters(
     statuses: list[str] | None = None,
     excluded_statuses: list[str] | None = None,
 ) -> Select[*tuple[Any, ...]]:
+    # A skipped show has the status "skipped" on its card, whatever its files are.
+    status = case(
+        (Show.skipped.is_(True), literal(ProgressStatus.skipped)),
+        else_=Show.list_progress_status,
+    )
     if statuses:
-        stmt = stmt.where(Show.list_progress_status.in_(statuses))
+        stmt = stmt.where(status.in_(statuses))
     if excluded_statuses:
-        stmt = stmt.where(not_(Show.list_progress_status.in_(excluded_statuses)))
+        stmt = stmt.where(not_(status.in_(excluded_statuses)))
     return stmt
 
 
@@ -238,6 +260,10 @@ class ShowRepository:
                 external_id,
             )
             raise
+
+    async def lock_title(self, imdb_id: str) -> None:
+        """Let one add of this title run at a time, until the transaction ends."""
+        await lock_title_for_add(self.db, "show", imdb_id)
 
     async def show_exists_by_imdb_id(self, imdb_id: str) -> ShowSchema | None:
         """Return an existing show summary matched by imdb_id, or None."""
@@ -605,7 +631,7 @@ class ShowRepository:
 
     async def get_total_downloaded_episodes_count(self) -> int:
         try:
-            stmt = select(func.count(Episode.id)).select_from(Episode).join(EpisodeFile)
+            stmt = select(func.count(Episode.id)).where(Episode.downloaded.is_(True))
             return (await self.db.execute(stmt)).scalar_one_or_none() or 0
         except SQLAlchemyError:
             log.exception("Database error while calculating downloaded episodes count")
@@ -667,6 +693,11 @@ class ShowRepository:
                 overview=show.overview,
                 year=show.year,
                 ended=show.ended,
+                library=show.library,
+                vote_average=show.vote_average,
+                content_rating=show.content_rating,
+                genres=show.genres,
+                cast=show.cast,
                 original_language=show.original_language,
                 imdb_id=show.imdb_id,
                 alternative_titles=show.alternative_titles,
@@ -1795,11 +1826,9 @@ class ShowRepository:
     async def mark_metadata_failure(
         self, show_id: ShowId, backoff_until: datetime
     ) -> None:
-        from datetime import UTC, datetime
 
         db_show = await self.db.get(Show, show_id)
         if db_show:
-            db_show.last_metadata_check = datetime.now(UTC)
             db_show.metadata_failure_backoff_until = backoff_until
             await self.db.flush()
 

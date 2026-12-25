@@ -10,9 +10,9 @@ default), auto-download stops once any on-disk movie file exists. When they
 are on, the continuous-download sweep may grab a **strictly better
 resolution** for a movie you already have.
 
-This is movies only. There is no dashboard toggle yet — set it in
-`config.toml` (or `MIRAMEDIA_MISC__QUALITY_UPGRADES`). File edits need a
-restart.
+This is movies only. Turn it on in **System → Settings → Torrents →
+Movie quality upgrades**, or set it in `config.toml` (or
+`MIRAMEDIA_MISC__QUALITY_UPGRADES`). File edits need a restart.
 
 ## Defaults
 
@@ -51,8 +51,8 @@ rejected.
 
 - Per-movie `quality_upgrades`: `null` inherits the global flag; explicit
   `false` wins over a global `true`; explicit `true` enables the movie even
-  when the global flag is off. There is no Settings control for the
-  per-movie field yet — operators use the global switch.
+  when the global flag is off. Set it on the movie page: **Settings → Quality
+  Upgrades** and **Upgrade Until**.
 - Cutoff name: per-movie `upgrade_until_quality` wins over
   `misc.upgrade_until_quality`, which wins over the first enabled quality
   option.
@@ -90,8 +90,9 @@ There is no quality-upgrade page. Watch:
 
 ## Disable / rollback
 
-Set `quality_upgrades = false` and restart (or apply the equivalent env
-override). In-flight torrents finish as usual; already-imported extra
+Turn off **Movie quality upgrades** in the settings, or set
+`quality_upgrades = false` and restart (or apply the equivalent env override).
+A movie with its own **On** value stays on until you change it. In-flight torrents finish as usual; already-imported extra
 qualities stay on disk. The next sweep will not search for further
 upgrades.
 

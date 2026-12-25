@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import and_, not_, or_
+from sqlalchemy import Text, and_, cast, not_, or_
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import Select
 
@@ -27,6 +27,7 @@ def apply_list_filters(
     library_col: InstrumentedAttribute[Any],
     genres_col: InstrumentedAttribute[Any],
     year_col: InstrumentedAttribute[Any],
+    alternative_title_cols: tuple[InstrumentedAttribute[Any], ...] = (),
     query: str | None = None,
     libraries: list[str] | None = None,
     excluded_libraries: list[str] | None = None,
@@ -43,7 +44,12 @@ def apply_list_filters(
     """
     if query and query.strip():
         q = f"%{query.strip()}%"
-        stmt = stmt.where(name_col.ilike(q))
+        stmt = stmt.where(
+            or_(
+                name_col.ilike(q),
+                *(cast(col, Text).ilike(q) for col in alternative_title_cols),
+            )
+        )
     if libraries:
         stmt = stmt.where(library_col.in_(libraries))
     if excluded_libraries:

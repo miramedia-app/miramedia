@@ -312,7 +312,7 @@ class TestMetadataRefreshBatchWrites:
         )
 
         show_repo = MagicMock()
-        show_repo.db = MagicMock()
+        show_repo.db = MagicMock(execute=AsyncMock())
         show_repo.update_show_attributes = AsyncMock()
         show_repo.update_episodes_attributes_bulk = AsyncMock()
         show_repo.get_show_by_id = AsyncMock(return_value=db_show)

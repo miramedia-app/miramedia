@@ -48,6 +48,15 @@ def media_lock_key(kind: str, media_id: UUID) -> int:
     return int.from_bytes(digest, byteorder="big", signed=True)
 
 
+async def lock_title_for_add(db: AsyncSession, kind: str, imdb_id: str) -> None:
+    """Let one transaction at a time look for a title and add it."""
+    digest = hashlib.blake2b(f"add:{kind}:{imdb_id}".encode(), digest_size=8).digest()
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": int.from_bytes(digest, byteorder="big", signed=True)},
+    )
+
+
 @asynccontextmanager
 async def _lock_session(
     acquire: Callable[[AsyncConnection], Awaitable[bool]],

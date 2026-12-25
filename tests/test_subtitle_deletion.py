@@ -296,7 +296,7 @@ def test_release_session_before_filesystem_work(tmp_path: Path) -> None:
     with patch("miramedia.subtitles.service.asyncio.to_thread", track_to_thread):
         asyncio.run(svc.delete_movie_subtitle_file(MovieId(uuid.uuid4()), name))
 
-    assert order == ["release", "thread"]
+    assert order == ["release", "thread", "thread"]
 
 
 def test_permission_error_propagates_from_unlink(tmp_path: Path) -> None:

@@ -1086,6 +1086,7 @@ def test_show_imdb_fallback_refresh_bypasses_cache(
 
     async def record(_media, _provider, fresh_data=None):
         captured.append(fresh_data)
+        return fresh_data
 
     monkeypatch.setattr(
         "miramedia.media_service._metadata_provider_for",
@@ -1140,6 +1141,7 @@ def test_movie_search_fallback_refresh_bypasses_nested_cache(
 
     async def record(_media, _provider, fresh_data=None):
         captured.append(fresh_data)
+        return fresh_data
 
     monkeypatch.setattr(
         "miramedia.media_service._metadata_provider_for",

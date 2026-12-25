@@ -391,8 +391,8 @@ async def _resolve_episode_video_file(
             status_code=status.HTTP_404_NOT_FOUND, detail="Episode not found"
         ) from None
 
-    season_dir = show_service.get_root_season_directory(
-        show=show, season_number=season.number
+    season_dir = await asyncio.to_thread(
+        show_service.get_root_season_directory, show=show, season_number=season.number
     )
     parts = NameParts.from_row(episode_file)
     names = episode_file_stem_candidates(
@@ -423,7 +423,7 @@ async def _resolve_movie_video_file(
 ) -> Path:
     """Resolve a validated, inventory-seeded on-disk movie video file."""
     config = MiraMediaConfig()
-    movie_root = movie_service.get_movie_root_path(movie=movie)
+    movie_root = await asyncio.to_thread(movie_service.get_movie_root_path, movie=movie)
     parts = NameParts.from_row(movie_file)
     names = movie_file_stem_candidates(movie, movie_file.quality, parts)
     allowed_roots = [config.misc.movie_directory]
@@ -750,7 +750,7 @@ async def stream_movie_subtitle(
     movie_file = await _load_movie_file(
         movie_service=movie_service, movie_id=movie.id, file_id=file_id
     )
-    movie_root = movie_service.get_movie_root_path(movie=movie)
+    movie_root = await asyncio.to_thread(movie_service.get_movie_root_path, movie=movie)
     parts = NameParts.from_row(movie_file)
     movie_file_names = movie_file_stem_candidates(movie, movie_file.quality, parts)
     allowed_roots = [config.misc.movie_directory]
@@ -803,8 +803,8 @@ async def stream_episode_subtitle(
             status_code=status.HTTP_404_NOT_FOUND, detail="Episode not found"
         ) from None
 
-    season_dir = show_service.get_root_season_directory(
-        show=show, season_number=season.number
+    season_dir = await asyncio.to_thread(
+        show_service.get_root_season_directory, show=show, season_number=season.number
     )
     parts = NameParts.from_row(episode_file)
     episode_file_names = episode_file_stem_candidates(

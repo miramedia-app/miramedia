@@ -217,7 +217,7 @@ def _status_torrent(title: str = "Status.Check.1080p") -> Torrent:
     )
 
 
-def test_transmission_get_torrent_status_transport_error_returns_error_tuple(
+def test_transmission_status_is_not_an_error_when_the_client_is_down(
     torrent_roots,
 ) -> None:
     _ = torrent_roots
@@ -225,9 +225,8 @@ def test_transmission_get_torrent_status_transport_error_returns_error_tuple(
     rpc.queue_lookup_error(OSError("rpc down"))
     client = _make_transmission_client(rpc)
 
-    result = client.get_torrent_status(_status_torrent())
-
-    assert result == (TorrentStatus.error, 0.0, 0, 0, 0)
+    with pytest.raises(OSError, match="rpc down"):
+        client.get_torrent_status(_status_torrent())
 
     rpc_after_add = StatefulTransmissionRpc(present=False)
     rpc_after_add.queue_lookup_error_on_call(2, OSError("rpc down"))
@@ -236,4 +235,4 @@ def test_transmission_get_torrent_status_transport_error_returns_error_tuple(
     add_result = client_after_add.download_torrent(_indexer("Added.Then.Status.Fail"))
 
     assert add_result.created_in_client is True
-    assert add_result.torrent.status == TorrentStatus.error
+    assert add_result.torrent.status == TorrentStatus.unknown

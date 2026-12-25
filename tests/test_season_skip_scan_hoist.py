@@ -126,12 +126,15 @@ def test_set_season_skipped_scans_once_and_preserves_downloaded_episode(
 
 
 def test_three_digit_episode_does_not_mark_its_prefix_as_downloaded() -> None:
-    _, season, _ = _season_with_episodes(episode_count=10)
+    show, season, _ = _season_with_episodes(episode_count=10)
     svc, _, _ = build_show_service()
 
     def downloaded(name: str) -> bool:
         return svc._episode_downloaded_from_cache(
-            episode=season.episodes[9], season_number=season.number, season_files={name}
+            show=show,
+            episode=season.episodes[9],
+            season_number=season.number,
+            season_files={name},
         )
 
     assert downloaded("show s01e100.mkv") is False

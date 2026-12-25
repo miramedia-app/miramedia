@@ -12,4 +12,5 @@ export const ProgressStatus = {
   none: 'none',
   partial: 'partial',
   complete: 'complete',
+  skipped: 'skipped',
 } as const;

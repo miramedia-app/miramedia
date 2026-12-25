@@ -21,9 +21,13 @@ class ProgressStatus(StrEnum):
     none = "none"
     partial = "partial"
     complete = "complete"
+    # The show has episodes, and the user wants none of them.
+    skipped = "skipped"
 
 
-def _progress_status(wanted: int, downloaded: int) -> ProgressStatus:
+def progress_status(total: int, wanted: int, downloaded: int) -> ProgressStatus:
+    if total > 0 and wanted == 0:
+        return ProgressStatus.skipped
     if wanted > 0 and downloaded == wanted:
         return ProgressStatus.complete
     if downloaded > 0:
@@ -32,11 +36,13 @@ def _progress_status(wanted: int, downloaded: int) -> ProgressStatus:
 
 
 def _list_progress_status_sql(
+    total_col: ColumnElement[int],
     wanted_col: ColumnElement[int],
     downloaded_col: ColumnElement[int],
 ) -> ColumnElement[str]:
-    """SQL expression mirroring :func:`_progress_status`."""
+    """SQL expression mirroring :func:`progress_status`."""
     return case(
+        (and_(total_col > 0, wanted_col == 0), literal(ProgressStatus.skipped)),
         (
             and_(wanted_col > 0, downloaded_col == wanted_col),
             literal(ProgressStatus.complete),
@@ -140,6 +146,7 @@ async def _update_show_progress_counters(
     stats_stmt = (
         select(
             Season.show_id.label("show_id"),
+            func.count().label("total"),
             func.count().filter(wanted_filter).label("wanted"),
             func.count()
             .filter(wanted_filter, Episode.downloaded.is_(True))
@@ -156,6 +163,7 @@ async def _update_show_progress_counters(
     computed_stmt = (
         select(
             Show.id.label("show_id"),
+            func.coalesce(stats_subq.c.total, 0).label("total"),
             func.coalesce(stats_subq.c.wanted, 0).label("wanted"),
             func.coalesce(stats_subq.c.downloaded, 0).label("downloaded"),
         )
@@ -175,7 +183,9 @@ async def _update_show_progress_counters(
         .values(
             wanted_episode_count=wanted_col,
             downloaded_episode_count=downloaded_col,
-            list_progress_status=_list_progress_status_sql(wanted_col, downloaded_col),
+            list_progress_status=_list_progress_status_sql(
+                computed_subq.c.total, wanted_col, downloaded_col
+            ),
         )
     )
 

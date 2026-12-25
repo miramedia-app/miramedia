@@ -68,6 +68,8 @@ class FakeShowRepository:
             if not (without_folder_name and show.folder_name)
         ]
 
+    async def stamp_metadata_check(self, media_id: UUID) -> None: ...
+
     async def set_folder_names(self, names: dict[UUID, str]) -> None:
         for show_id, name in names.items():
             self.shows[ShowId(show_id)].folder_name = name
@@ -434,6 +436,8 @@ class FakeMovieRepository:
             for movie in self.movies.values()
             if not (without_folder_name and movie.folder_name)
         ]
+
+    async def stamp_metadata_check(self, media_id: UUID) -> None: ...
 
     async def set_folder_names(self, names: dict[UUID, str]) -> None:
         for movie_id, name in names.items():

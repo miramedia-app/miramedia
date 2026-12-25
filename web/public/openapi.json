@@ -5364,7 +5364,7 @@
           }
         ],
         "responses": {
-          "201": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -5785,6 +5785,70 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PreferredQualityBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicMovie"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/movies/{movie_id}/quality-upgrades": {
+      "post": {
+        "tags": [
+          "movies"
+        ],
+        "summary": "Set Movie Quality Upgrades",
+        "description": "Set the quality upgrade rule of a movie. ``None`` uses the global setting.",
+        "operationId": "set_movie_quality_upgrades_api_v1_movies__movie_id__quality_upgrades_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "movie_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The ID of the movie",
+              "title": "Movie Id"
+            },
+            "description": "The ID of the movie"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QualityUpgradesBody"
               }
             }
           }
@@ -21061,7 +21125,8 @@
         "enum": [
           "none",
           "partial",
-          "complete"
+          "complete",
+          "skipped"
         ],
         "title": "ProgressStatus"
       },
@@ -22641,6 +22706,34 @@
           "keywords"
         ],
         "title": "QualityOptionSchema"
+      },
+      "QualityUpgradesBody": {
+        "properties": {
+          "quality_upgrades": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Upgrades"
+          },
+          "upgrade_until_quality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upgrade Until Quality"
+          }
+        },
+        "type": "object",
+        "title": "QualityUpgradesBody"
       },
       "QueuedResponse": {
         "properties": {

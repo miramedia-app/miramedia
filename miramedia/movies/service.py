@@ -247,8 +247,8 @@ class MovieService(MediaService[Movie, MovieId]):
         metadata_provider: AbstractMetadataProvider,
         *,
         fresh_data: Movie | None = None,
-    ) -> None:
-        await self.update_movie_metadata(
+    ) -> Movie | None:
+        return await self.update_movie_metadata(
             db_movie=media,
             metadata_provider=metadata_provider,
             fresh_movie_data=fresh_data,
@@ -310,6 +310,7 @@ class MovieService(MediaService[Movie, MovieId]):
 
         # Prevent duplicates across providers by checking imdb_id
         if movie_with_metadata.imdb_id:
+            await self.movie_repository.lock_title(movie_with_metadata.imdb_id)
             existing = await self.movie_repository.movie_exists_by_imdb_id(
                 movie_with_metadata.imdb_id
             )
@@ -436,7 +437,7 @@ class MovieService(MediaService[Movie, MovieId]):
             from miramedia.database import release_session_before_external_io
 
             await release_session_before_external_io(self.movie_repository.db)
-            movie_root = self.get_movie_root_path(movie=movie)
+            movie_root = await asyncio.to_thread(self.get_movie_root_path, movie=movie)
             stems = movie_file_stem_candidates(
                 movie, row.quality, NameParts.from_row(row)
             )
@@ -471,7 +472,7 @@ class MovieService(MediaService[Movie, MovieId]):
             movie_id=movie.id
         )
         public_movie_files = [PublicMovieFile.model_validate(x) for x in movie_files]
-        movie_root = self.get_movie_root_path(movie=movie)
+        movie_root = await asyncio.to_thread(self.get_movie_root_path, movie=movie)
 
         # Batch resolve torrent imported-state. Read-only: no client RPC, no
         # per-file DB writes — the torrents poll on the page already covers
@@ -863,7 +864,7 @@ class MovieService(MediaService[Movie, MovieId]):
         )
         if not movie_files:
             return False
-        movie_root = self.get_movie_root_path(movie=movie)
+        movie_root = await asyncio.to_thread(self.get_movie_root_path, movie=movie)
 
         def _check() -> bool:
             if not movie_root.exists():
@@ -887,7 +888,7 @@ class MovieService(MediaService[Movie, MovieId]):
         )
         if not movie_files:
             return []
-        movie_root = self.get_movie_root_path(movie=movie)
+        movie_root = await asyncio.to_thread(self.get_movie_root_path, movie=movie)
 
         def _scan() -> list[Quality]:
             if not movie_root.exists():
@@ -1019,7 +1020,7 @@ class MovieService(MediaService[Movie, MovieId]):
             )
         except NotFoundError:
             return None
-        movie_root = self.get_movie_root_path(movie=movie)
+        movie_root = await asyncio.to_thread(self.get_movie_root_path, movie=movie)
         return resolve_movie_file_path_in_memory(
             movie=movie,
             movie_file=movie_file,
@@ -1069,7 +1070,9 @@ class MovieService(MediaService[Movie, MovieId]):
         ``parse_subtitle_filename`` and linked next to the target video.
         """
         try:
-            root = self.get_movie_root_path(movie=movie, write=True)
+            root = await asyncio.to_thread(
+                self.get_movie_root_path, movie=movie, write=True
+            )
             root.mkdir(parents=True, exist_ok=True)
         except Exception as exc:
             return ImportOutcome.failed_io, f"mkdir movie root: {exc}"
@@ -1548,7 +1551,9 @@ class MovieService(MediaService[Movie, MovieId]):
         ``hide_imported_folder``). Hit by scan when files are dropped into an
         already-tracked movie folder.
         """
-        canonical_dir = self.get_movie_root_path(movie=movie, write=False)
+        canonical_dir = await asyncio.to_thread(
+            self.get_movie_root_path, movie=movie, write=False
+        )
         # A download import of the same title can copy for minutes.
         imported = await import_media_files(
             self.movie_repository.db,
@@ -1726,6 +1731,20 @@ class MovieService(MediaService[Movie, MovieId]):
         ``bg_movie_service``.
         """
         await _update_all_movies_metadata_impl()
+
+    async def set_movie_quality_upgrades(
+        self,
+        movie: Movie,
+        *,
+        quality_upgrades: bool | None,
+        upgrade_until_quality: str | None,
+    ) -> Movie:
+        movie, _ = await self.movie_repository.update_movie_attributes(
+            movie_id=movie.id,
+            quality_upgrades=quality_upgrades,
+            upgrade_until_quality=upgrade_until_quality,
+        )
+        return movie
 
     async def set_movie_preferred_quality(
         self, movie: Movie, preferred_quality: list[str] | None

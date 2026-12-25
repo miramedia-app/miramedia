@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
+from pathlib import Path
 from typing import Any
 
 from miramedia.config import MiraMediaConfig
@@ -16,6 +18,9 @@ from miramedia.torrents.quality_naming import NameParts, file_suffix, quality_la
 from miramedia.torrents.schemas import Quality
 
 log = logging.getLogger(__name__)
+
+_NUMBERED_FOLDER = re.compile(r"(?P<word>[^\W\d_]*)[\s._-]*0*(?P<number>\d+)")
+_NOT_SEASON_WORDS = {"cd", "disc", "disk", "dvd", "part", "vol", "volume"}
 
 
 def sanitize_path_component(value: str) -> str:
@@ -199,6 +204,33 @@ def default_season_folder_name(season_number: int) -> str:
         context=context,
         label="default season folder",
     )
+
+
+def find_season_directory(root: Path, season_number: int) -> Path:
+    """The folder of a season in the show folder ``root``. This reads the disk.
+
+    New files go to the same folder as the old files. An old season template can
+    give another name to it, so a folder with one word and the season number is
+    also correct. A new folder gets the name of the current template.
+    """
+    current = root / season_folder_name(season_number)
+    default = root / default_season_folder_name(season_number)
+    for folder in (current, default):
+        if folder.exists():
+            return folder
+    try:
+        with os.scandir(root) as entries:
+            matches = [
+                entry.name
+                for entry in entries
+                if (match := _NUMBERED_FOLDER.fullmatch(entry.name))
+                and match["word"].casefold() not in _NOT_SEASON_WORDS
+                and int(match["number"]) == season_number
+                and entry.is_dir()
+            ]
+    except OSError:
+        return current
+    return root / matches[0] if len(matches) == 1 else current
 
 
 def movie_file_stem(

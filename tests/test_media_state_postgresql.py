@@ -227,7 +227,7 @@ async def _refresh_show_progress_set_based_semantics(db: AsyncSession) -> None:
 
     assert rows[skipped_only.id].wanted_episode_count == 0
     assert rows[skipped_only.id].downloaded_episode_count == 0
-    assert rows[skipped_only.id].list_progress_status == ProgressStatus.none
+    assert rows[skipped_only.id].list_progress_status == ProgressStatus.skipped
 
 
 def test_refresh_show_progress_scoped_show_id(

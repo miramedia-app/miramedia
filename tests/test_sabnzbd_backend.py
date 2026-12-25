@@ -9,12 +9,16 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx2
 import pytest
 
-from miramedia.exceptions import UnsafeTorrentTitleError
+from miramedia.exceptions import (
+    DownloadClientUnavailableError,
+    UnsafeTorrentTitleError,
+)
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.sabnzbd import SabnzbdDownloadClient
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdApiError, SabnzbdHttpClient
 from miramedia.torrents.router import delete_torrent
 from miramedia.torrents.schemas import Quality, Torrent, TorrentStatus
+from miramedia.torrents.service import TorrentService
 from tests.fakes.sabnzbd import form
 
 NZO_ID = "SABnzbd_nzo_x"
@@ -315,18 +319,17 @@ def test_delete_route_keeps_row_when_sabnzbd_refuses_delete() -> None:
     backend = _make_backend(httpx2.MockTransport(handler))
     torrent = _make_torrent()
 
-    async def cancel_download(*, torrent: Torrent, delete_files: bool) -> None:
-        backend.remove_torrent(torrent, delete_files)
-
-    service = MagicMock(
-        cancel_download=cancel_download, delete_torrent=AsyncMock(return_value=None)
+    repository = MagicMock(delete_torrent=AsyncMock())
+    service = TorrentService(
+        torrent_repository=repository,
+        download_manager=MagicMock(remove_torrent=backend.remove_torrent),
     )
     repo = MagicMock(get_torrent_by_id=AsyncMock(return_value=torrent))
 
-    with pytest.raises(SabnzbdApiError, match="API Key Incorrect"):
+    with pytest.raises(DownloadClientUnavailableError):
         asyncio.run(delete_torrent(service=service, repo=repo, torrent_id=torrent.id))
 
-    service.delete_torrent.assert_not_awaited()
+    repository.delete_torrent.assert_not_awaited()
 
 
 def test_status_ignores_queue_slot_of_another_job() -> None:

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast, overload
 from uuid import UUID
 
+from miramedia import media_state
 from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import (
@@ -55,7 +56,7 @@ from miramedia.media_service import (
     MediaFileRowProtocol,
     MediaService,
 )
-from miramedia.media_state import ProgressStatus
+from miramedia.media_state import ProgressStatus, progress_status
 from miramedia.media_status import MediaStatus
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
@@ -63,6 +64,7 @@ from miramedia.naming import (
     default_season_folder_name,
     episode_file_stem,
     episode_file_stem_candidates,
+    find_season_directory,
     season_folder_name,
     show_folder_name,
     show_folder_names,
@@ -135,6 +137,14 @@ def filter_results_to_season(
     season_number: int,
 ) -> list[IndexerQueryResult]:
     return [t for t in torrents if season_number in t.season]
+
+
+def _show_status(skipped: bool, progress: str) -> MediaStatus:
+    if skipped or progress == ProgressStatus.skipped:
+        return MediaStatus.skipped
+    if progress == ProgressStatus.complete:
+        return MediaStatus.downloaded
+    return MediaStatus.wanted
 
 
 class ShowService(MediaService[Show, ShowId]):
@@ -291,8 +301,8 @@ class ShowService(MediaService[Show, ShowId]):
         metadata_provider: AbstractMetadataProvider,
         *,
         fresh_data: Show | None = None,
-    ) -> None:
-        await self.update_show_metadata(
+    ) -> Show | None:
+        return await self.update_show_metadata(
             db_show=media,
             metadata_provider=metadata_provider,
             fresh_show_data=fresh_data,
@@ -351,6 +361,7 @@ class ShowService(MediaService[Show, ShowId]):
         )
         # Prevent duplicates across providers by checking imdb_id
         if show_with_metadata.imdb_id:
+            await self.show_repository.lock_title(show_with_metadata.imdb_id)
             existing = await self.show_repository.show_exists_by_imdb_id(
                 show_with_metadata.imdb_id
             )
@@ -367,6 +378,9 @@ class ShowService(MediaService[Show, ShowId]):
                     for episode in season.episodes:
                         episode.skipped = True
         saved_show = await self.show_repository.save_show(show=show_with_metadata)
+        await media_state.refresh_media_state(
+            self.show_repository.db, show_id=saved_show.id
+        )
         log.info(
             "Added show %s (%s) [id=%s, provider=%s]",
             saved_show.name,
@@ -523,8 +537,8 @@ class ShowService(MediaService[Show, ShowId]):
             from miramedia.database import release_session_before_external_io
 
             await release_session_before_external_io(self.show_repository.db)
-            season_dir = self.get_root_season_directory(
-                show=show, season_number=season.number
+            season_dir = await asyncio.to_thread(
+                self.get_root_season_directory, show=show, season_number=season.number
             )
             stems = episode_file_stem_candidates(
                 show,
@@ -547,9 +561,9 @@ class ShowService(MediaService[Show, ShowId]):
         if torrent_id is not None:
             await self.torrent_service.cleanup_torrent_if_orphaned(torrent_id)
 
-        from miramedia.media_state import refresh_media_state
-
-        await refresh_media_state(self.show_repository.db, show_id=season.show_id)
+        await media_state.refresh_media_state(
+            self.show_repository.db, show_id=season.show_id
+        )
 
     async def delete_season_files(
         self,
@@ -605,9 +619,9 @@ class ShowService(MediaService[Show, ShowId]):
             skipped=True,
         )
 
-        from miramedia.media_state import refresh_media_state
-
-        await refresh_media_state(self.show_repository.db, show_id=season.show_id)
+        await media_state.refresh_media_state(
+            self.show_repository.db, show_id=season.show_id
+        )
 
     async def get_public_episode_files_by_season_id(
         self, season: Season
@@ -695,8 +709,8 @@ class ShowService(MediaService[Show, ShowId]):
             show = shows_by_id.get(season.show_id)
             if show is None:
                 return season_id, {}
-            season_dir = self.get_root_season_directory(
-                show=show, season_number=season.number
+            season_dir = await asyncio.to_thread(
+                self.get_root_season_directory, show=show, season_number=season.number
             )
             public_episode_files = public_files_by_season[season_id]
             episode_map = {episode.id: episode for episode in season.episodes}
@@ -1120,12 +1134,7 @@ class ShowService(MediaService[Show, ShowId]):
             data["wanted_episode_count"] = int(show.wanted_episode_count)
             data["downloaded_episode_count"] = int(show.downloaded_episode_count)
             data["seasons"] = []
-            if show.skipped:
-                data["status"] = MediaStatus.skipped
-            elif show.list_progress_status == ProgressStatus.complete:
-                data["status"] = MediaStatus.downloaded
-            else:
-                data["status"] = MediaStatus.wanted
+            data["status"] = _show_status(show.skipped, show.list_progress_status)
             out.append(PublicShow.model_validate(data))
         return out
 
@@ -1243,6 +1252,7 @@ class ShowService(MediaService[Show, ShowId]):
                 public_season.episodes, season.episodes, strict=True
             ):
                 public_episode.downloaded = self._episode_downloaded_from_cache(
+                    show=show,
                     episode=episode,
                     season_number=season.number,
                     season_files=season_files,
@@ -1281,21 +1291,6 @@ class ShowService(MediaService[Show, ShowId]):
 
         public_show.seasons = public_seasons
 
-        # Compute show-level status from seasons — show.skipped overrides
-        if show.skipped:
-            public_show.status = MediaStatus.skipped
-        elif not public_seasons:
-            public_show.status = MediaStatus.wanted
-        elif all(s.status == MediaStatus.skipped for s in public_seasons):
-            public_show.status = MediaStatus.skipped
-        elif all(
-            s.status in (MediaStatus.downloaded, MediaStatus.skipped)
-            for s in public_seasons
-        ) and any(s.status == MediaStatus.downloaded for s in public_seasons):
-            public_show.status = MediaStatus.downloaded
-        else:
-            public_show.status = MediaStatus.wanted
-
         # Aggregate counts over wanted (non-skipped) episodes — matches the
         # frontend's per-show progress badge. Computed from the built tree so it
         # stays consistent with the per-episode ``downloaded`` flags above.
@@ -1310,6 +1305,12 @@ class ShowService(MediaService[Show, ShowId]):
                     downloaded += 1
         public_show.wanted_episode_count = wanted
         public_show.downloaded_episode_count = downloaded
+        public_show.status = _show_status(
+            show.skipped,
+            progress_status(
+                sum(len(s.episodes) for s in public_seasons), wanted, downloaded
+            ),
+        )
 
         if not include_seasons:
             # List path: drop the heavy season/episode tree from the response —
@@ -1328,10 +1329,9 @@ class ShowService(MediaService[Show, ShowId]):
         # Scan every season directory in parallel, off the event loop, so the
         # per-episode download check is a pure set lookup instead of a
         # blocking iterdir() per episode.
-        season_dirs = {
-            season.id: self.get_root_season_directory(show, season.number)
-            for season in show.seasons
-        }
+        season_dirs = await asyncio.to_thread(
+            self.season_directories, show, show.seasons
+        )
         if season_dirs:
             scanned = await asyncio.gather(
                 *(
@@ -1369,12 +1369,15 @@ class ShowService(MediaService[Show, ShowId]):
         if not episodes:
             return False
 
-        season_dir = self.get_root_season_directory(show, season.number)
+        season_dir = await asyncio.to_thread(
+            self.get_root_season_directory, show, season.number
+        )
         season_files = await asyncio.to_thread(
             self._scan_season_video_files, season_dir
         )
         for episode in episodes:
             if not self._episode_downloaded_from_cache(
+                show=show,
                 episode=episode,
                 season_number=season.number,
                 season_files=season_files,
@@ -1384,6 +1387,7 @@ class ShowService(MediaService[Show, ShowId]):
 
     @staticmethod
     def _episode_downloaded_from_cache(
+        show: Show,
         episode: Episode,
         season_number: SeasonNumber,
         season_files: set[str],
@@ -1399,7 +1403,21 @@ class ShowService(MediaService[Show, ShowId]):
         if not season_files:
             return False
         token = re.compile(rf"s{season_number:02d}e{episode.number:02d}(?!\d)")
-        return any(token.search(name) for name in season_files)
+        if any(token.search(name) for name in season_files):
+            return True
+        # A file name template does not have to contain the SxxEyy token.
+        stems = {
+            stem.casefold()
+            for row in episode.episode_files
+            for stem in episode_file_stem_candidates(
+                show,
+                season_number=season_number,
+                episode_number=episode.number,
+                quality=row.quality,
+                parts=NameParts.from_row(row),
+            )
+        }
+        return any(Path(name).stem.casefold() in stems for name in season_files)
 
     async def is_episode_downloaded(
         self, episode: Episode, season: Season, show: Show
@@ -1418,11 +1436,14 @@ class ShowService(MediaService[Show, ShowId]):
         """
         if not episode.episode_files:
             return False
-        season_dir = self.get_root_season_directory(show, season.number)
+        season_dir = await asyncio.to_thread(
+            self.get_root_season_directory, show, season.number
+        )
         season_files = await asyncio.to_thread(
             self._scan_season_video_files, season_dir
         )
         return self._episode_downloaded_from_cache(
+            show=show,
             episode=episode,
             season_number=season.number,
             season_files=season_files,
@@ -1446,7 +1467,9 @@ class ShowService(MediaService[Show, ShowId]):
         await self.show_repository.update_season_skipped(
             season_id=season_id, skipped=skipped
         )
-        season_dir = self.get_root_season_directory(show, season.number)
+        season_dir = await asyncio.to_thread(
+            self.get_root_season_directory, show, season.number
+        )
         season_files = await asyncio.to_thread(
             self._scan_season_video_files, season_dir
         )
@@ -1454,6 +1477,7 @@ class ShowService(MediaService[Show, ShowId]):
             downloaded = bool(
                 episode.episode_files
             ) and self._episode_downloaded_from_cache(
+                show=show,
                 episode=episode,
                 season_number=season.number,
                 season_files=season_files,
@@ -1465,6 +1489,7 @@ class ShowService(MediaService[Show, ShowId]):
             await self.show_repository.update_episode_skipped(
                 episode_id=episode.id, skipped=skipped
             )
+        await media_state.refresh_media_state(self.show_repository.db, show_id=show.id)
 
     async def set_episode_skipped(self, episode_id: EpisodeId, skipped: bool) -> None:
         """
@@ -1477,13 +1502,14 @@ class ShowService(MediaService[Show, ShowId]):
         await self.show_repository.update_episode_skipped(
             episode_id=episode_id, skipped=skipped
         )
-        if skipped:
-            return
         season = await self.show_repository.get_season_by_episode(episode_id=episode_id)
-        if season.skipped:
+        if season.skipped and not skipped:
             await self.show_repository.update_season_skipped(
                 season_id=season.id, skipped=False
             )
+        await media_state.refresh_media_state(
+            self.show_repository.db, show_id=season.show_id
+        )
 
     async def get_show_by_external_id(
         self, external_id: str, metadata_provider: str
@@ -1600,14 +1626,18 @@ class ShowService(MediaService[Show, ShowId]):
     def get_root_season_directory(
         self, show: Show, season_number: int, *, write: bool = False
     ) -> Path:
-        root = self.get_root_show_directory(show, write=write)
-        current = root / Path(season_folder_name(season_number))
-        if write:
-            return current
-        fallback = root / Path(default_season_folder_name(season_number))
-        if not current.exists() and fallback != current and fallback.exists():
-            return fallback
-        return current
+        return find_season_directory(
+            self.get_root_show_directory(show, write=write), season_number
+        )
+
+    def season_directories(
+        self, show: Show, seasons: Sequence[Season]
+    ) -> dict[SeasonId, Path]:
+        """The folder of each season. This reads the disk, so call it in a thread."""
+        root = self.get_root_show_directory(show)
+        return {
+            season.id: find_season_directory(root, season.number) for season in seasons
+        }
 
     async def move_show_library(
         self,
@@ -1643,8 +1673,8 @@ class ShowService(MediaService[Show, ShowId]):
             show = await self.show_repository.get_show_by_id(show_id=season.show_id)
         except NotFoundError:
             return None
-        season_dir = self.get_root_season_directory(
-            show=show, season_number=season.number
+        season_dir = await asyncio.to_thread(
+            self.get_root_season_directory, show=show, season_number=season.number
         )
         return resolve_episode_file_path_in_memory(
             show=show,
@@ -1710,8 +1740,11 @@ class ShowService(MediaService[Show, ShowId]):
         from datetime import datetime
 
         try:
-            season_dir = self.get_root_season_directory(
-                show=show, season_number=season.number, write=True
+            season_dir = await asyncio.to_thread(
+                self.get_root_season_directory,
+                show=show,
+                season_number=season.number,
+                write=True,
             )
             season_dir.mkdir(parents=True, exist_ok=True)
         except Exception as exc:
@@ -1851,9 +1884,10 @@ class ShowService(MediaService[Show, ShowId]):
             )
             await self._trigger_subtitle_search_for_episode(episode.id)
             await self._trigger_bazarr_notify_for_episode(dup_row.id, episode.id)
-            from miramedia.media_state import refresh_media_state
 
-            await refresh_media_state(self.show_repository.db, show_id=show.id)
+            await media_state.refresh_media_state(
+                self.show_repository.db, show_id=show.id
+            )
             invalidate_disk_scan_cache()
             log.info("Renamed existing episode slot %r -> %r (dedup)", old_stem, stem)
             return ImportOutcome.imported, None
@@ -1933,9 +1967,8 @@ class ShowService(MediaService[Show, ShowId]):
 
         await self._trigger_subtitle_search_for_episode(episode.id)
         await self._trigger_bazarr_notify_for_episode(imported_file_id, episode.id)
-        from miramedia.media_state import refresh_media_state
 
-        await refresh_media_state(self.show_repository.db, show_id=show.id)
+        await media_state.refresh_media_state(self.show_repository.db, show_id=show.id)
         invalidate_disk_scan_cache()
         return ImportOutcome.imported, None
 
@@ -2306,9 +2339,11 @@ class ShowService(MediaService[Show, ShowId]):
             ended=fresh_show_data.ended,
             external_id=new_external_id,
             imdb_id=fresh_show_data.imdb_id,
-            continuous_download=db_show.continuous_download
-            if fresh_show_data.ended is False
-            else False,
+            # An ended show does not follow the global setting, but the user can
+            # still turn the search on for it.
+            continuous_download=False
+            if fresh_show_data.ended and db_show.continuous_download is None
+            else db_show.continuous_download,
             **self._refreshed_optional_fields(
                 db_show,
                 fresh_show_data,
@@ -2464,6 +2499,9 @@ class ShowService(MediaService[Show, ShowId]):
                     db_show.name,
                 )
 
+        await media_state.refresh_media_state(
+            self.show_repository.db, show_id=db_show.id
+        )
         updated_show = await self.show_repository.get_show_by_id(show_id=db_show.id)
 
         from miramedia.metadata.utils import poster_exists
@@ -2538,7 +2576,9 @@ class ShowService(MediaService[Show, ShowId]):
         into an already-tracked show folder; linking the canonical-stem target
         inside the same dir is a safe no-op (``import_file`` is inode-checked).
         """
-        canonical_dir = self.get_root_show_directory(show=show, write=False)
+        canonical_dir = await asyncio.to_thread(
+            self.get_root_show_directory, show=show, write=False
+        )
         # A download import of the same title can copy for minutes.
         imported = await import_media_files(
             self.show_repository.db,

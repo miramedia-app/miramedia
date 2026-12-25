@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -1028,8 +1029,10 @@ async def import_torrent_dry_run(
                 else:
                     season, episode = pair
                     target_path = str(
-                        show_service.get_root_season_directory(
-                            show=show, season_number=season.number
+                        await asyncio.to_thread(
+                            show_service.get_root_season_directory,
+                            show=show,
+                            season_number=season.number,
                         )
                         / episode_file_stem(
                             show,
@@ -1043,7 +1046,7 @@ async def import_torrent_dry_run(
                 target_path = None
         elif src.suggested_movie_id is not None and movie is not None:
             target_path = str(
-                movie_service.get_movie_root_path(movie=movie)
+                await asyncio.to_thread(movie_service.get_movie_root_path, movie=movie)
                 / movie_file_stem(movie, src.quality or Quality.unknown, NameParts())
             )
 

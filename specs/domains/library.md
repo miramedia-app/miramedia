@@ -76,8 +76,8 @@ All primary keys are UUIDs.
 | `subtitle_languages` | JSON list or null. Null uses the global setting. |
 | `continuous_download` | True, false, or null. Null uses the global setting. |
 | `skipped`, `prune_exempt` | User flags. Both default to false. |
-| `last_metadata_check`, `metadata_failure_backoff_until`, `auto_download_backoff_until` | Sweep times. The two backoff columns have partial indexes. |
-| `wanted_episode_count`, `downloaded_episode_count`, `list_progress_status` | Stored counters for the list. The status is `none`, `partial`, or `complete`. |
+| `last_metadata_check`, `metadata_failure_backoff_until`, `auto_download_backoff_until` | Sweep times. The check time has an index. The two backoff columns have partial indexes. |
+| `wanted_episode_count`, `downloaded_episode_count`, `list_progress_status` | Stored counters for the list. The status is `none`, `partial`, `complete`, or `skipped`. |
 
 Indexes on `name` (trigram) and on `library` with `name` support the list.
 
@@ -214,11 +214,12 @@ The first rule that matches applies.
 | REQ-LIB-011 | While requests are enabled, a regular user must get 403 from the direct add routes. |
 | REQ-LIB-012 | The API must return status 403 when the add access rule rejects the user. |
 | REQ-LIB-013 | An add call for a known provider id must return the title that exists. |
-| REQ-LIB-014 | The add task must use the title that exists when a library title already has the same IMDb id. Two concurrent adds of one title through different providers can still create two titles. |
+| REQ-LIB-014 | The add task must use the title that exists when a library title already has the same IMDb id. Two concurrent adds of one IMDb id must take turns, so that they create one title. |
 | REQ-LIB-015 | The add task must set the skip flag on season 0 when `download_specials` is false. |
 | REQ-LIB-016 | A poster failure must not cause the add task to fail. |
 | REQ-LIB-017 | The add task must not hold a database session during the provider call or the poster download. |
 | REQ-LIB-018 | A failed add task must write a log entry and create a notification that names the external id. |
+| REQ-LIB-210 | A new show must have the library name `Default`, and the rating, content rating, genres, and cast of the provider. |
 
 ### List, filter, and sort
 
@@ -229,12 +230,12 @@ The list uses stored counters and flags. It does not read the disk.
 | REQ-LIB-020 | The list must return 100 titles when the caller gives no limit. |
 | REQ-LIB-021 | The list must reject a limit below 1 or above 500 with status 422. |
 | REQ-LIB-022 | The list must return the total number of matches in the `X-Total-Count` header. |
-| REQ-LIB-023 | The text filter must match any part of the title name without regard to letter case. It removes the outer spaces of the text. The characters `%` and `_` in the text are wildcards. |
+| REQ-LIB-023 | The text filter must match any part of the title name without regard to letter case. For a show, it must also match the alternative titles. It removes the outer spaces of the text. The characters `%` and `_` in the text are wildcards. |
 | REQ-LIB-024 | The list must support include and exclude filters for library, genre, and decade. |
 | REQ-LIB-025 | An exclude filter for genre or decade must keep titles that have no value for that field. |
 | REQ-LIB-026 | The list must support sort by name, year, and rating in both directions. |
 | REQ-LIB-027 | A sort by year or rating must put titles without a value last. |
-| REQ-LIB-028 | The show list must support filters for progress status and for airing state. |
+| REQ-LIB-028 | The show list must support filters for progress status and for airing state. A show with a skip flag has the filter status `skipped`. |
 | REQ-LIB-029 | The movie list must support a filter for downloaded and not downloaded. |
 
 The facet routes return the libraries, genres, and decades that the titles use.
@@ -244,13 +245,13 @@ Each process caches the facets for 300 seconds.
 
 The detail page scans the title directory.
 The episode status uses a scan cache with a lifetime of 30 seconds. The movie status and the file lists do not use the cache.
-An episode is downloaded on the detail page when it has a file row and its season folder has a video with the `SxxEyy` token.
+An episode is downloaded on the detail page when it has a file row and its season folder has a video with the `SxxEyy` token or with the file name of that row.
 A video has the extension `.mkv`, `.mp4`, `.avi`, or `.mov`.
 A movie is downloaded on the detail page when the name of one of its file rows matches a video in the movie folder.
 
 `refresh_media_state` writes the stored state that the list uses.
 It reads only the database.
-It runs after an import, a file delete, and a season delete.
+It runs after a show add, a skip change of a season or an episode, a show refresh, an import, a file delete, and a season delete.
 The optional library watcher in [Imports](imports.md) also runs it for all titles.
 
 | ID | Requirement |
@@ -259,11 +260,12 @@ The optional library watcher in [Imports](imports.md) also runs it for all title
 | REQ-LIB-031 | The detail status of a season must be `downloaded` only when each episode is downloaded or skipped and one or more episodes are downloaded. |
 | REQ-LIB-032 | The detail status of a season must be `skipped` when all of its episodes are skipped. |
 | REQ-LIB-033 | The detail status of a season without episodes must be `wanted` when its skip flag is false. |
-| REQ-LIB-034 | The detail status of a show must apply the rules of REQ-LIB-031 to REQ-LIB-033 to its seasons. |
+| REQ-LIB-034 | The list and the detail page must use one rule for the status of a show. It is `skipped` when the show has a skip flag, or has episodes and all are skipped. It is `downloaded` when all wanted episodes are downloaded. In other cases it is `wanted`. |
 | REQ-LIB-035 | The stored progress must be `complete` when the wanted count is above 0 and equals the downloaded count. |
 | REQ-LIB-036 | The stored progress must be `partial` when one or more wanted episodes, but not all, are downloaded. |
+| REQ-LIB-211 | The stored progress must be `skipped` when a show has episodes and all of them are skipped. |
 | REQ-LIB-037 | The wanted count must not include skipped episodes. |
-| REQ-LIB-038 | The server must list the files of the detail disk scan outside the event loop. The check that finds the title folder and the season folder runs on the event loop. |
+| REQ-LIB-038 | The server must look for the title and season folders, and list their files, outside the event loop. |
 
 ### Skip flags
 
@@ -282,7 +284,7 @@ The scheduled refresh does these steps for shows and for movies:
 1. It selects the titles whose last check is older than `check_interval_hours` and whose failure backoff is over.
 2. It loads the titles in batches of 200, with the oldest check first.
 3. It gets new metadata for each title in its own session.
-4. It writes the check time. After a failure, it also writes a failure backoff.
+4. It writes the check time. After a failure, it writes only a failure backoff.
 5. After all titles, it starts one continuous download run.
 
 A superuser can also refresh one title.
@@ -297,6 +299,7 @@ If that fails, it looks for an exact name with the same year.
 | REQ-LIB-051 | A failed scheduled refresh must set a backoff of `failure_backoff_hours`, with a minimum of one hour. |
 | REQ-LIB-052 | A successful scheduled refresh must clear the failure backoff. |
 | REQ-LIB-053 | A manual refresh must return status 400 when the original provider is not available and no enabled provider can supply the title. An error in the data request of a title that a provider found stops the refresh with that error instead. |
+| REQ-LIB-212 | A manual refresh must return status 503 when the provider returns no data. A manual refresh that gets data must write the check time. |
 | REQ-LIB-054 | A refresh must match seasons and episodes by number. |
 | REQ-LIB-055 | A refresh must not delete a season or an episode. |
 | REQ-LIB-056 | A refresh must keep the stored episode value when the provider returns no value. |
@@ -304,7 +307,7 @@ If that fails, it looks for an exact name with the same year.
 | REQ-LIB-058 | A new season must be skipped when continuous download was off for the show before the refresh. A refresh that turns continuous download off does not skip the new seasons that it adds. |
 | REQ-LIB-059 | A new season 0 must be skipped when `download_specials` is false. |
 | REQ-LIB-060 | A refresh must keep the skip flags, quality, codec, subtitle, library, and Keep forever values that a user set. |
-| REQ-LIB-061 | A refresh must set `continuous_download` to false when the provider reports that the show ended. |
+| REQ-LIB-061 | A refresh must set `continuous_download` to false when the provider reports that the show ended and the show uses the global setting. It must keep a value that the user set. |
 | REQ-LIB-062 | A show refresh must change the external id only when the metadata comes from the same provider. A movie refresh must not change the external id. |
 
 ### Libraries
@@ -358,9 +361,9 @@ The suffix does not contain the HDR or source value.
 | REQ-LIB-080 | The server must use the default template and log a warning when a template has an unknown token or gives an empty name. It must use the default template without a warning when the template is empty. The same rule applies to a format that the value does not support. |
 | REQ-LIB-081 | The server must remove the characters `<>:"/\|?*` from each folder and file name. |
 | REQ-LIB-082 | The season 0 folder must have the name `Specials` for each season template. |
-| REQ-LIB-083 | A new title folder or season folder must use the configured template, except the season 0 folder. |
+| REQ-LIB-083 | A new title folder must use the configured template. A new season folder must use the configured template, except the season 0 folder. New files of a season must go to the season folder that exists. |
 | REQ-LIB-208 | The server must store the folder name of a title that has an imported file. The import sweep stores it. New metadata or a new template must not change it. A library move must keep it. When the stored folder is not on disk, the server must use the configured name. |
-| REQ-LIB-084 | When the stored folder and the folder with the configured name do not exist, a read must also accept a title folder that uses the default template or the legacy provider tag, and a season folder that uses the default template. |
+| REQ-LIB-084 | When the stored folder and the folder with the configured name do not exist, a read must also accept a title folder that uses the default template or the legacy provider tag, and a season folder that uses the default template. When these season folders do not exist, it must accept one folder that has a maximum of one word and the season number as its name, but not a disc or volume folder. |
 | REQ-LIB-085 | A read must accept a file name that uses the default template. |
 | REQ-LIB-086 | A template change must not rename files that are in the library. A later scan or manual import of the same content can rename them to the new template. |
 | REQ-LIB-087 | The server must keep the dots inside a name when it adds the file extension. It removes the dots and spaces at the start and at the end of each name. |
@@ -397,6 +400,7 @@ The Bazarr routes read only the file sizes from the table (`miramedia/subtitles/
 | REQ-LIB-101 | A lookup must update the size and the change time when they differ from the file. |
 | REQ-LIB-102 | A write must not create an index row for a file that the server cannot read. |
 | REQ-LIB-103 | A write must reuse the index row that already has the same path. |
+| REQ-LIB-213 | The daily cleanup must delete the index rows of file rows that no longer exist. |
 
 ### Delete a title
 
@@ -516,7 +520,7 @@ The server finds the cutoff from the first value that exists:
 
 | ID | Requirement |
 |---|---|
-| REQ-LIB-170 | The `quality_upgrades` value of a movie must have priority over the global value. |
+| REQ-LIB-170 | The `quality_upgrades` value of a movie must have priority over the global value. Only a superuser can change it. The API must reject a cutoff that is not an enabled quality option with status 400. |
 | REQ-LIB-171 | The server must not search for an upgrade when no library file on the disk has a known quality. |
 | REQ-LIB-172 | The server must not search for an upgrade when the library file meets the cutoff. |
 | REQ-LIB-173 | An upgrade candidate must have a better quality than the best library file. |
@@ -570,8 +574,8 @@ The route `/api/v1/watchlists/upcoming` calls it. [Watchlists](watchlists.md) ow
 | REQ-LIB-193 | The result must not contain a skipped show, season, episode, or movie. |
 | REQ-LIB-194 | The result must be in order of date, then title. |
 | REQ-LIB-195 | The result must set `truncated` to true when the episode query or the movie query returns 100 rows, or when the two together have more than 100 items. |
-| REQ-LIB-196 | When a query returns 100 rows, the result must drop the items on or after the last date of that query. It must keep the items of that date when no earlier item exists. |
-| REQ-LIB-197 | The current date must use the configured timezone. |
+| REQ-LIB-196 | A truncated result must drop the items on or after its cutoff date, so that no day is incomplete. The cutoff date is the last date of a query that returned 100 rows, or the date of the first item above the limit. It must keep the items of that date when no earlier item exists. |
+| REQ-LIB-197 | The current date must use the configured timezone. The sweeps and the release feeds use the same rule. |
 
 ### Diagnose
 
@@ -639,7 +643,7 @@ The API returns status 404 for an unknown title, season, or episode, unless this
 | Method | Path | Access | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/movies` | User, or an API token with `library:read` | List movies with filters, sort, and pages. |
-| POST | `/api/v1/movies` | Add rule | Add a movie. Returns status 201. |
+| POST | `/api/v1/movies` | Add rule | Add a movie. Returns status 202. |
 | GET | `/api/v1/movies/facets` | User | Get filter values. |
 | GET | `/api/v1/movies/libraries` | User | Get the names of the movie libraries. |
 | GET | `/api/v1/movies/lookup/{imdb_id}` | User | Get the overview, rating, and year for a search result. |
@@ -657,6 +661,7 @@ The API returns status 404 for an unknown title, season, or episode, unless this
 | POST | `/api/v1/movies/{movie_id}/move-library` | Superuser | Move the files to another library. |
 | POST | `/api/v1/movies/{movie_id}/preferred-codec` | Superuser | Set the codec preference. |
 | POST | `/api/v1/movies/{movie_id}/preferred-quality` | Superuser | Set the quality preference. |
+| POST | `/api/v1/movies/{movie_id}/quality-upgrades` | Superuser | Set the quality upgrade rule and its cutoff. |
 | POST | `/api/v1/movies/{movie_id}/prune-exempt` | Superuser | Set the Keep forever flag. |
 | POST | `/api/v1/movies/{movie_id}/skip` | Superuser | Set or clear the skip flag. |
 | POST | `/api/v1/movies/{movie_id}/subtitle-languages` | Superuser | Set the subtitle languages. |
@@ -722,7 +727,7 @@ See [Frontend](../frontend.md) for shared rules.
 - The grid has page sizes of 20, 50, 100, and 200. The default is 50.
 - The library filter shows only when there is more than one library.
 - The add page shows the add action only to superusers. Other users see a request action when requests are enabled.
-- The settings sheet of a title has quality, codec, subtitle languages, continuous download, skip, Keep forever, library, and metadata refresh. A show also has alternative titles.
+- The settings sheet of a title has quality, codec, subtitle languages, continuous download, skip, Keep forever, library, and metadata refresh. A movie also has quality upgrades. A show also has alternative titles.
 - The library control saves at once. "Move files" is a separate action.
 - The season tree supports bulk actions for watched, unwatched, wanted, skipped, and delete.
 - An episode delete in the page skips the episode and then deletes its files.
@@ -784,48 +789,7 @@ Gaps:
 
 ## Known gaps
 
-### Status and counters
-
-- `miramedia/shows/repository.py` does not store the rating, content rating, genres, or cast of a new show. They are empty until the first refresh.
-- `miramedia/shows/service.py` does not refresh the stored counters after an add, a skip change, or a refresh that adds episodes. The list badge and status filter can be out of date.
-- An episode file template without the `SxxEyy` token makes downloaded episodes look missing on the detail page and in the sweep.
-- The list and the detail page can show different statuses. A show with only skipped seasons is wanted in the list and skipped on its page.
-- `miramedia/shows/repository.py` counts file rows for `/api/v1/episodes/count`, not downloaded episodes.
-- `miramedia/shows/service.py` and `miramedia/movies/service.py` check that the title and season folders exist on the event loop. A slow disk can block other requests.
-
-### Libraries and names
-
-- `miramedia/shows/repository.py` stores an empty library name for a new show, but a new movie has `Default`. The show filter does not list the default library.
-- `miramedia/media_service.py` compares the stored name with the target name. A move of a new show to `Default` thus returns status 400, because the stored name is empty and the two directories are the same.
-- A change from one custom season template to another hides the season folder. The read fallback covers only the default name.
-
-### Delete
-
-- File and title deletes do not remove `media_file_inventory` rows.
-
-### Add, refresh, and sweep
-
-- `miramedia/scheduler_tasks/media.py` handles an error type in the show add task that the repository does not raise. Two concurrent adds of one show can create a failure notification.
-- No database rule makes the IMDb id unique. Two concurrent adds of one title through different providers can create two titles.
-- A movie add returns status 201 when the task is only queued. A show add returns 202.
-- A refresh of an ended show removes an explicit "on" override for continuous download. Missing old episodes then get no search.
-- A manual refresh returns success when the provider returns no data, and it does not change the last check time.
-- A failed scheduled refresh also writes the last check time. The next attempt thus also waits for `check_interval_hours`, and a shorter `failure_backoff_hours` has no effect.
-- `miramedia/upcoming/service.py` can cut the last date of a result. This occurs when each query returns fewer than 100 rows but the two together have more than 100 items.
-- The sweep uses the timezone of the operating system for "today", not `[misc] timezone`.
-- The API and the user interface cannot change `quality_upgrades` or `upgrade_until_quality` for one movie.
-
-### List performance and search
-
-- The facet cache can be out of date for 300 seconds after a change.
-- The list text filter does not search alternative titles.
-- `last_metadata_check` has no index.
-
-### Documentation
-
-- The guide `web/content/docs/configuration/paths-and-naming.mdx` does not have the `codec`, `hdr`, `source`, and `extra` tokens in its placeholder lists. The text below the lists uses the first three. The text also says that `variant` gives access to the codec, HDR, and source values. The `variant` token has only the text that the user entered.
-- `web/content/docs/user-guide/managing-a-show.mdx` quotes the 409 message "An encode or another file operation is using these files. Try again when it is complete." The code sends "These files are in use, or too many file operations are running. Try again when they are complete."
-- `config.example.toml` says that continuous download searches for upgrades. Quality upgrades have a separate setting.
+The filter values of the lists (library, genre, and decade) can be out of date for 15 seconds after a change.
 
 ## Future direction
 
@@ -833,12 +797,10 @@ Local plans are working files. A row with the status Planned has a design and ap
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-LIB-01 | Add settings, API fields, and page controls for movie quality upgrades. | Planned | Design 309 and Plan 469 (local plans) |
 | FUT-LIB-02 | Add quality upgrades for episodes. | Planned | Design 309 and Plan 473 (local plans) |
 | FUT-LIB-03 | Compare codec and HDR values in quality upgrades. | Candidate | Design 309 (local plan) |
 | FUT-LIB-04 | Add smart collections. A user saves a filter of 1 to 32 rules, and all rules must match. A user can have 50 collections. | Candidate | Design 313 and Plan 364 (local plans) |
 | FUT-LIB-05 | Search again for episodes with failed file rows or missing files. | Candidate | Plan 507 (local plan) |
-| FUT-LIB-07 | Add an index for `last_metadata_check`. | Candidate | Plan 489 (local plan) |
 | FUT-LIB-08 | Split the show service into smaller modules. | Candidate | Plan 510 (local plan) |
 | FUT-LIB-09 | Use one import pipeline for shows and movies. | Candidate | Plan 511 (local plan) |
 | FUT-LIB-10 | Split the movie detail page into smaller components. | Candidate | Plan 501 (local plan) |

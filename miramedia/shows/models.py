@@ -37,6 +37,7 @@ class Show(Base):
             "auto_download_backoff_until",
             postgresql_where=text("auto_download_backoff_until IS NOT NULL"),
         ),
+        Index("ix_show_last_metadata_check", "last_metadata_check"),
         Index(
             "ix_show_metadata_failure_backoff",
             "metadata_failure_backoff_until",
@@ -54,7 +55,7 @@ class Show(Base):
     continuous_download: Mapped[bool | None] = mapped_column(
         default=None, nullable=True
     )
-    library: Mapped[str] = mapped_column(default="")
+    library: Mapped[str] = mapped_column(default="Default")
     # The folder on disk. It is stored when the first file is there, so that new
     # metadata or a new name template does not hide the files.
     folder_name: Mapped[str | None] = mapped_column(default=None)

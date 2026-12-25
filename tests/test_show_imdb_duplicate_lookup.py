@@ -228,7 +228,8 @@ def test_add_show_imdb_duplicate_returns_existing_show() -> None:
     show_repo.show_exists_by_imdb_id = AsyncMock(return_value=summary)
     show_repo.get_show_by_id = AsyncMock(return_value=full_show)
     show_repo.save_show = AsyncMock()
-    show_repo.db = MagicMock()
+    show_repo.db = MagicMock(execute=AsyncMock())
+    show_repo.lock_title = AsyncMock()
 
     provider = MagicMock()
     provider.name = "tmdb"
@@ -260,7 +261,8 @@ def test_add_show_imdb_absent_skips_duplicate_lookup() -> None:
     show_repo.save_show = AsyncMock(
         side_effect=lambda show: show.model_copy(update={"id": ShowId(uuid4())})
     )
-    show_repo.db = MagicMock()
+    show_repo.db = MagicMock(execute=AsyncMock())
+    show_repo.lock_title = AsyncMock()
 
     incoming = make_show(name="No IMDb").model_copy(update={"imdb_id": None})
     provider = MagicMock()
@@ -279,7 +281,8 @@ def test_add_show_imdb_unknown_proceeds_to_save() -> None:
     show_repo.show_exists_by_imdb_id = AsyncMock(return_value=None)
     saved = make_show(name="Fresh Show").model_copy(update={"imdb_id": "tt1111111"})
     show_repo.save_show = AsyncMock(return_value=saved)
-    show_repo.db = MagicMock()
+    show_repo.db = MagicMock(execute=AsyncMock())
+    show_repo.lock_title = AsyncMock()
 
     provider = MagicMock()
     provider.name = "tmdb"

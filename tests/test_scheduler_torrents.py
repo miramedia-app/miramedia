@@ -45,7 +45,8 @@ def test_active_torrent_query_filters_in_sql() -> None:
     assert "'unknown'" in sql
     assert "'finished'" not in sql
     assert "'paused'" not in sql
-    assert "'error'" not in sql
+    # A paused client can report an error for a job that later continues.
+    assert "'error'" in sql
 
 
 def test_fake_active_torrent_repository_excludes_inactive_statuses() -> None:

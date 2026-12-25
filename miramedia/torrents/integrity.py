@@ -32,11 +32,10 @@ from miramedia.movies.models import MovieFile
 from miramedia.movies.schemas import Movie, MovieId
 from miramedia.movies.schemas import MovieFile as MovieFileSchema
 from miramedia.naming import (
-    default_season_folder_name,
     episode_file_stem_candidates,
+    find_season_directory,
     movie_file_stem_candidates,
     movie_folder_names,
-    season_folder_name,
     show_folder_names,
 )
 from miramedia.shows.models import EpisodeFile
@@ -178,12 +177,7 @@ class IntegrityPathLayout:
         return self._media_root(show, for_show=True)
 
     def season_directory(self, show: Show, season_number: int) -> Path:
-        root = self.show_root(show)
-        current = root / Path(season_folder_name(season_number))
-        fallback = root / Path(default_season_folder_name(season_number))
-        if not current.exists() and fallback != current and fallback.exists():
-            return fallback
-        return current
+        return find_season_directory(self.show_root(show), season_number)
 
     def movie_root(self, movie: Movie) -> Path:
         return self._media_root(movie, for_show=False)

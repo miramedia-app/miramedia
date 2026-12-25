@@ -29,6 +29,7 @@ class Movie(Base):
             "auto_download_backoff_until",
             postgresql_where=text("auto_download_backoff_until IS NOT NULL"),
         ),
+        Index("ix_movie_last_metadata_check", "last_metadata_check"),
         Index(
             "ix_movie_metadata_failure_backoff",
             "metadata_failure_backoff_until",
@@ -43,7 +44,7 @@ class Movie(Base):
     overview: Mapped[str]
     year: Mapped[int | None]
     release_date: Mapped[date | None] = mapped_column(Date, default=None, nullable=True)
-    library: Mapped[str] = mapped_column(default="")
+    library: Mapped[str] = mapped_column(default="Default")
     # The folder on disk. It is stored when the first file is there, so that new
     # metadata or a new name template does not hide the files.
     folder_name: Mapped[str | None] = mapped_column(default=None)

@@ -63,7 +63,7 @@ def _run_refresh(
     fresh_show: Show,
 ) -> MagicMock:
     show_repo = MagicMock()
-    show_repo.db = MagicMock()
+    show_repo.db = MagicMock(execute=AsyncMock())
     show_repo.update_show_attributes = AsyncMock()
     show_repo.update_episodes_attributes_bulk = AsyncMock()
     show_repo.add_episodes_to_season = AsyncMock()

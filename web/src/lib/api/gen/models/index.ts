@@ -277,6 +277,7 @@ export * from './pushoverSettingsSchema';
 export * from './qbittorrentSettingsSchema';
 export * from './quality';
 export * from './qualityOptionSchema';
+export * from './qualityUpgradesBody';
 export * from './queuedResponse';
 export * from './requestSource';
 export * from './requestsSettingsSchema';
