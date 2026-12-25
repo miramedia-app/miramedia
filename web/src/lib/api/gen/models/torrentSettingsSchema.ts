@@ -10,6 +10,7 @@ import type { SabnzbdSettingsSchema } from './sabnzbdSettingsSchema';
 import type { TransmissionSettingsSchema } from './transmissionSettingsSchema';
 
 export interface TorrentSettingsSchema {
+  skip_unneeded_files?: boolean | null;
   qbittorrent?: QbittorrentSettingsSchema | null;
   transmission?: TransmissionSettingsSchema | null;
   sabnzbd?: SabnzbdSettingsSchema | null;

@@ -228,6 +228,7 @@ class NativeTorrentSettingsSchema(SettingsSectionSchema):
 
 
 class TorrentSettingsSchema(SettingsSectionSchema):
+    skip_unneeded_files: bool | None = None
     qbittorrent: QbittorrentSettingsSchema | None = None
     transmission: TransmissionSettingsSchema | None = None
     sabnzbd: SabnzbdSettingsSchema | None = None

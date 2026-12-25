@@ -253,7 +253,7 @@ The query works in this order:
 | ID | Requirement |
 |---|---|
 | REQ-WL-090 | Watch Next must return at most one episode per show. |
-| REQ-WL-091 | REQ-WL-091 | A show without viewing activity of the user must not appear, also when the show is on a custom list. Exception: `watch_next_include_unstarted` (REQ-PLAY-200). |
+| REQ-WL-091 | A show without viewing activity of the user must not appear, also when the show is on a custom list. Exception: `watch_next_include_unstarted` (REQ-PLAY-200). |
 | REQ-WL-092 | Season 0 must be excluded, both from activity and from candidates, unless specials are included. |
 | REQ-WL-093 | The query parameter `include_specials` must win over `watch_next_include_specials`. |
 | REQ-WL-094 | The `limit` parameter must accept 1 to 200. The default must be 20. |

@@ -163,6 +163,23 @@ export function TorrentsTab({
               onCheckedChange={(v) => setMiscPath(["cleanup_after_import"], v)}
             />
           </div>
+          <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
+            <div className="space-y-0.5">
+              <Label htmlFor="skip-unneeded-files">
+                Skip unneeded files
+                <OverrideMarker path={["torrents", "skip_unneeded_files"]} />
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Download only videos, subtitles, and archives. Samples, images, text files, and
+                programs stay out. A private tracker can count such a download as incomplete.
+              </p>
+            </div>
+            <Switch
+              id="skip-unneeded-files"
+              checked={Boolean(tor.skip_unneeded_files)}
+              onCheckedChange={(v) => setTorrentsPath(["skip_unneeded_files"], v)}
+            />
+          </div>
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">
               <Label>

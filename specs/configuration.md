@@ -472,7 +472,11 @@ Watchlists are on when `[watchlists.native] enabled` is on.
 
 ### `[torrents]`
 
-No scalar keys. The section contains the four client tables. At most one torrent client and one Usenet client are active.
+| Key | Type | Code default | Effect | Owner |
+|---|---|---|---|---|
+| `skip_unneeded_files` | boolean | `false` | Downloads only the videos, subtitles, and archives of a torrent. | [downloads](domains/downloads.md) |
+
+The section also contains the four client tables. At most one torrent client and one Usenet client are active.
 
 ### `[torrents.qbittorrent]`
 

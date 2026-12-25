@@ -19,6 +19,33 @@ built-in client.
 
 ![Download paths, automatic downloads, and native client speed limits](../../screenshots/download-client.png)
 
+## Skip unneeded files
+
+Many releases hold more than the video: a sample, images, text files, or a
+program. Set `skip_unneeded_files = true` in `[torrents]`, or turn on
+**Skip unneeded files** in **System → Settings → Torrents**. The default is
+`false`.
+
+MiraMedia then checks the file list of each new torrent and tells the client to
+download only these files:
+
+- videos, but not a sample or an extra below 50 MB
+- subtitles
+- archives
+
+All episodes of a season pack stay. The selection works with the native client,
+qBittorrent, and Transmission. SABnzbd downloads the complete release.
+
+<Callout type="warn">
+
+A private tracker can count such a download as incomplete, and you cannot seed
+the skipped files. Read the rules of your tracker before you turn this on.
+
+</Callout>
+
+A client stores data in pieces, and a piece can hold parts of two files. A small
+part of a skipped file can thus still be on the disk. The import ignores it.
+
 ## Native client (`[torrents.native]`)
 
 A built-in libtorrent client. DHT and local peer discovery are enabled and

@@ -46,6 +46,7 @@ const demo = {
     },
   },
   torrents: {
+    skip_unneeded_files: false,
     qbittorrent: {
       enabled: false,
       host: "http://qbittorrent",

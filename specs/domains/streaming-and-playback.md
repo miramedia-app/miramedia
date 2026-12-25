@@ -440,7 +440,7 @@ The order by season and episode is also the absolute order of an anime show, bec
 | REQ-PLAY-161 | The list must pass over an episode without an imported file and an episode that is marked as skipped. |
 | REQ-PLAY-162 | The list must leave out season 0 unless `include_specials` is true. Activity in season 0 then must not make a show started and must not change the sort order. Without the parameter, `[watchlists.native] watch_next_include_specials` applies. |
 | REQ-PLAY-163 | When an episode has several files, the list must prefer a file with incomplete progress, then the newest import. |
-| REQ-PLAY-164 | REQ-PLAY-164 | The list must sort shows by the latest activity of the user. Shows that the user never started must come last, with the newest import first. |
+| REQ-PLAY-164 | The list must sort shows by the latest activity of the user. Shows that the user never started must come last, with the newest import first. |
 | REQ-PLAY-165 | The `limit` must be from 1 to 200, with the default 20. |
 | REQ-PLAY-166 | The route must return 503 when Watch Next is off in the `[watchlists]` configuration. |
 | REQ-PLAY-200 | The list must leave out a show that the user never started, unless `include_unstarted` is true. Without the parameter, `[watchlists.native] watch_next_include_unstarted` applies. `started` tells which shows these are. |

@@ -30334,6 +30334,17 @@
       },
       "TorrentSettingsSchema": {
         "properties": {
+          "skip_unneeded_files": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Unneeded Files"
+          },
           "qbittorrent": {
             "anyOf": [
               {

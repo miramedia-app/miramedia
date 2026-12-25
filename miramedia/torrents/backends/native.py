@@ -854,6 +854,22 @@ class NativeDownloadClient(AbstractDownloadClient):
             # deletes the download when handed a list without a real video.
             return files or None
 
+    def skip_files(self, torrent: Torrent, paths: set[Path]) -> None:
+        handle = self._get_handle_by_hash(torrent.hash)
+        ti = handle.torrent_file() if handle is not None else None
+        if handle is None or ti is None:
+            msg = f"The native client has no file list for {torrent.hash}"
+            raise RuntimeError(msg)
+        storage = ti.layout()
+        # One call, because libtorrent applies each change of a priority later.
+        # The resume data keeps the priorities after a restart.
+        handle.prioritize_files(
+            [
+                0 if Path(storage.file_path(i)) in paths else priority
+                for i, priority in enumerate(handle.get_file_priorities())
+            ]
+        )
+
     def shutdown(self) -> None:
         """Gracefully shut down the session, saving resume data.
 
