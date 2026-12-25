@@ -210,22 +210,27 @@ const pages = {
     ]],
   ])),
   'set-viewing-sync': tab('Viewing Sync', () => cards([
-    ['Viewing Sync', 'Read what your users played in Jellyfin. MiraMedia never changes Jellyfin.', [
-      box('Write to MiraMedia', 'With both options off, a run only stores proposals and changes nothing. After you turn on an option, the next run reads all plays again.', [
-        switchRow('Import playback positions', 'Show titles from Jellyfin in Continue Watching. A newer position in MiraMedia stays.', true),
+    ['Viewing Sync', 'Read what your users played in Jellyfin, Emby, or Trakt.', [
+      box('Write to MiraMedia', 'With both options off, a run only stores proposals and changes nothing in MiraMedia. After you turn on an option, the next run reads all plays again.', [
+        switchRow('Import playback positions', 'Show titles that a user started elsewhere in Continue Watching. A newer position in MiraMedia stays.', true),
         switchRow('Import watched titles', 'Mark titles as watched. A state that a user set by hand stays. Prune can then select these titles, but it waits the full time first.'),
       ]),
-      box('Jellyfin', 'Use an API key of the server. Jellyfin has no read-only keys, so keep it private.', [
-        g(T('URL', 'http://jellyfin:8096'), T('API Key', '', '', { ph: 'unchanged' }), N('Interval (minutes)', 60, 'From 60 minutes, the interval is rounded down to full hours.'), N('Keep results (days)', 14, '0 keeps the results for 180 days.')),
+      box('Jellyfin or Emby', 'Use an API key of the server. The servers have no read-only keys, so keep it private.', [
+        g(S('Server', 'Jellyfin'), T('URL', 'http://jellyfin:8096'), T('API Key', '', '', { ph: 'unchanged' }), N('Interval (minutes)', 60, 'From 60 minutes, the interval is rounded down to full hours.'), N('Keep results (days)', 14, '0 keeps the results for 180 days.')),
         switchRow('Allow a private address', 'Permit an address in your own network.', true),
         switchRow('Allow HTTP', 'Without HTTPS, other devices in the network can read the API key.', true),
+        switchRow('Send plays to the server', 'Write watched titles and playback positions from MiraMedia into Jellyfin. A newer play in Jellyfin stays. MiraMedia never marks a title as unplayed there.'),
+        g(T('Webhook secret', '', 'Optional, 16 to 200 characters. Jellyfin can then start a run after each play. Send its messages to https://media.film.test/api/v1/viewing-sync/webhook with the secret in the header X-MiraMedia-Secret.', { ph: 'not set' })),
       ], btn('Test', { v: 'outline', icon: 'flask-conical', size: 'sm' })),
+      box('Trakt', 'Each user connects an own Trakt account in My Account. MiraMedia only reads it.', [
+        g(T('Client ID', '', 'Create an application at trakt.tv/oauth/applications and copy its client ID. Leave it empty to turn Trakt off.')),
+      ]),
       box('Users', 'Select the MiraMedia account of each Jellyfin user. Each account can belong to one Jellyfin user only.', [
         g(S('Alex', 'alex@film.test'), S('Sam', 'sam@film.test')),
       ], btn('Load users', { v: 'outline', size: 'sm' })),
     ], toggle('Viewing Sync', true)],
     ['Results', 'What the runs found, the newest result first.', [
-      `<p class="line">${badge('Success', 'line')}<span class="tiny">10/1/2026, 5:57:00 PM</span></p><p class="muted">2 of 2 users read · 9 plays · 5 matched · 4 without a match · 3 changes proposed · 2 written</p>`,
+      `<p class="line">${badge('Success', 'line')}<span class="tiny">Jellyfin · 10/1/2026, 5:57:00 PM</span></p><p class="muted">2 of 2 users read · 9 plays · 5 matched · 4 without a match · 3 changes proposed · 2 written</p>`,
       list({ label: 'Proposals', select: false, cols: [{ label: 'Title', w: 'minmax(0,2fr)', m: 'title' }, { label: 'User', w: 'minmax(0,1.5fr)', m: 'subtitle' }, { label: 'Change', w: 'minmax(0,1.5fr)', m: 'meta' }, { label: 'Result', w: '120px', m: 'meta' }],
         rows: [['The Great Train Robbery', 'alex@film.test', 'Save the position', 'Written'], ['The Circus', 'sam@film.test', 'Mark as watched', 'Proposal only'], ['The Lightning Raider S01E02', 'alex@film.test', 'No change: MiraMedia is newer', 'Nothing to do']].map((cells) => ({ cells })) }),
     ], `<div class="line">${btn('Refresh', { v: 'outline', size: 'sm' })}${btn('Run now', { v: 'outline', size: 'sm' })}</div>`],

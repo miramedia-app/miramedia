@@ -206,7 +206,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | [Streaming and playback](domains/streaming-and-playback.md) | `playback_progress`, `media_watch_state` |
 | [Watchlists](domains/watchlists.md) | `watchlist`, `watchlist_item` |
 | [Library](domains/library.md#saved-views) | `saved_view` |
-| [Viewing sync](domains/viewing-sync.md) | `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine` |
+| [Viewing sync](domains/viewing-sync.md) | `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine`, `trakt_account` |
 | [Subtitles](domains/subtitles.md) | `arr_id_map` |
 | [Auth](domains/auth.md) | `user`, `oauth_account`, `revoked_session`, `user_api_tokens`, `calendar_feed_tokens`, `auth_startup_migration` |
 | [Requests](domains/requests.md) | `media_request`, `seerr_request_action` |
@@ -883,7 +883,7 @@ The poll position for one user at an external media server.
 - Model: `ViewingSyncCursor` in `miramedia/viewing_sync/models.py`.
 - Primary key: (`connector`, `connector_user_id`).
 - Foreign keys: None.
-- Columns: `connector` (varchar(32), `jellyfin` with the write options, for example `jellyfin+watched`), `connector_user_id` (varchar(64)), `min_last_played_date` (timestamptz, null), and `updated_at` (timestamptz).
+- Columns: `connector` (varchar(32), the connector with the write options, for example `jellyfin+watched`, or the push position, for example `jellyfin>push`), `connector_user_id` (varchar(64)), `min_last_played_date` (timestamptz, null), and `updated_at` (timestamptz).
 
 ### `viewing_sync_run`
 
@@ -964,6 +964,7 @@ erDiagram
     user ||--o{ user_api_tokens : "CASCADE"
     user ||--o{ calendar_feed_tokens : "CASCADE"
     user ||--o{ saved_view : "CASCADE"
+    user ||--o| trakt_account : "CASCADE"
     user |o--o{ media_request : "requested_by SET NULL"
     user |o--o{ media_request : "decided_by SET NULL"
     movie |o--o{ media_request : "SET NULL"
@@ -1062,6 +1063,15 @@ A private calendar link. Its secret opens only the calendar feed.
 - Columns: the same as `user_api_tokens`, but without `scopes`.
 
 A password change deletes all calendar links of the user.
+
+### `trakt_account`
+
+The Trakt account of a user, for viewing sync.
+
+- Model: `TraktAccount` in `miramedia/viewing_sync/trakt/accounts.py`.
+- Primary key: `user_id`.
+- Foreign keys: `user_id` to `user.id`, CASCADE.
+- Columns: `access_token` (text), `refresh_token` (text), `expires_at` (timestamptz), and `connected_at` (timestamptz). The tokens are in clear text, because Trakt needs them. Both are empty after Trakt ended the connection.
 
 ### `saved_view`
 
@@ -1435,6 +1445,7 @@ The application keeps these derived values correct. The database does not check 
 | `user_api_tokens` | `user_id` | Deleted |
 | `calendar_feed_tokens` | `user_id` | Deleted |
 | `saved_view` | `user_id` | Deleted |
+| `trakt_account` | `user_id` | Deleted |
 | `playback_progress` | `user_id` | Deleted |
 | `media_watch_state` | `user_id` | Deleted |
 | `watchlist` and its `watchlist_item` rows | `user_id` | Deleted |
@@ -1582,7 +1593,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 50 | `3d9b6f0c8e17` | Quality upgrades for shows | Schema | Adds `quality_upgrades` and `upgrade_until_quality` to `show`, and `quality_upgrade_checked_at` to `show` and `movie`. |
 | 51 | `f1d6082fb621` | Missing file check | Schema and data | Adds `missing_since` to `episode_file` and `movie_file`. Deletes the queue rows of kind `integrity`, so the queue is built again. |
 | 52 | `e8a01fdc39ba` | Private calendar links | Schema | Creates `calendar_feed_tokens`. |
-| 53 | `cbb9212b973b` | Saved views | Schema | Creates `saved_view`. Head. |
+| 53 | `cbb9212b973b` | Saved views | Schema | Creates `saved_view`. |
+| 54 | `b90013ac6571` | Trakt accounts | Schema | Creates `trakt_account`. Head. |
 
 ### Downgrade
 

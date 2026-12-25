@@ -38,7 +38,7 @@ const ACTION_TEXT: Record<string, string> = {
 
 const REASON_TEXT: Record<string, string> = {
   unmapped_user: "The user has no account here",
-  missing_provider_ids: "Jellyfin has no IMDb, TMDB, or TVDB ID",
+  missing_provider_ids: "The server has no IMDb, TMDB, or TVDB ID",
   zero_matches: "The title is not in the library",
   ambiguous_matches: "More than one title matches",
   multi_episode: "One file has more than one episode",
@@ -53,18 +53,33 @@ export function proposalResult(row: Pick<ViewingProposalRead, "action" | "applie
   return WRITES.has(row.action) ? "Proposal only" : "Nothing to do";
 }
 
+const CONNECTOR_TEXT: Record<string, string> = {
+  jellyfin: "Jellyfin",
+  emby: "Emby",
+  trakt: "Trakt",
+};
+
+/** The newest run of each connector. The list has the newest run first. */
+export function latestRuns(runs: readonly ViewingSyncRunRead[]): ViewingSyncRunRead[] {
+  return runs.filter((run, i) => runs.findIndex((r) => r.connector === run.connector) === i);
+}
+
 /** One line that describes the counters of a run. */
 export function runSummary(run: ViewingSyncRunRead): string {
   const n = (key: string) => run.metrics[key] ?? 0;
   const proposals = n("proposed_progress_upserts") + n("proposed_watched_sets");
-  return [
+  const parts = [
     `${n("users_seen")} of ${n("users_mapped")} users read`,
     `${n("items_seen")} plays`,
     `${n("unique_matches")} matched`,
     `${n("quarantine_count")} without a match`,
     `${proposals} changes proposed`,
     `${n("applied")} written`,
-  ].join(" · ");
+  ];
+  if (n("pushed")) {
+    parts.push(`${n("pushed")} sent to ${CONNECTOR_TEXT[run.connector] ?? run.connector}`);
+  }
+  return parts.join(" · ");
 }
 
 function formatDate(value: string | null): string {
@@ -155,17 +170,18 @@ export function ViewingSyncResults({ canRun }: { canRun: boolean }) {
   const qc = useQueryClient();
   const runs = useQuery({
     queryKey: qk.viewingSync.runs(),
-    queryFn: ({ signal }) => listViewingSyncRuns({ limit: 1 }, { signal }),
-    refetchInterval: (query) => (query.state.data?.[0]?.status === "running" ? 5_000 : false),
+    queryFn: ({ signal }) => listViewingSyncRuns({ limit: 10 }, { signal }),
+    refetchInterval: (query) =>
+      latestRuns(query.state.data ?? []).some((r) => r.status === "running") ? 5_000 : false,
   });
   const run = useMutation({
     mutationFn: () => enqueueViewingSync(),
     onSuccess: () => toast.success("Viewing sync started. The results show when it is complete."),
     onError: (error) => toast.error(apiErrorDetail(error, "The run could not start.")),
   });
-  const last = runs.data?.[0];
+  const latest = latestRuns(runs.data ?? []);
   // A new run brings new rows.
-  const lastFinished = last?.finished_at;
+  const lastFinished = latest.map((r) => r.finished_at).join();
   React.useEffect(() => {
     if (lastFinished) void qc.invalidateQueries({ queryKey: qk.viewingSync.lists() });
   }, [qc, lastFinished]);
@@ -203,15 +219,17 @@ export function ViewingSyncResults({ canRun }: { canRun: boolean }) {
           <p role="alert" className="text-sm">
             The last run could not be loaded.
           </p>
-        ) : last ? (
-          <div className="space-y-1 text-sm">
-            <p className="flex flex-wrap items-center gap-2">
-              <StatusPill status={last.status} />
-              {formatDate(last.started_at)}
-            </p>
-            <p className="text-muted-foreground">{runSummary(last)}</p>
-            {last.error_redacted && <p role="alert">{last.error_redacted}</p>}
-          </div>
+        ) : latest.length > 0 ? (
+          latest.map((last) => (
+            <div key={last.id} className="space-y-1 text-sm">
+              <p className="flex flex-wrap items-center gap-2">
+                <StatusPill status={last.status} />
+                {CONNECTOR_TEXT[last.connector] ?? last.connector} · {formatDate(last.started_at)}
+              </p>
+              <p className="text-muted-foreground">{runSummary(last)}</p>
+              {last.error_redacted && <p role="alert">{last.error_redacted}</p>}
+            </div>
+          ))
         ) : (
           <p className="text-sm text-muted-foreground">
             {runs.isPending ? "Loading…" : "No run yet."}

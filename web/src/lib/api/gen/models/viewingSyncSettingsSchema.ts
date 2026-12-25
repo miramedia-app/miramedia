@@ -5,13 +5,16 @@
  * OpenAPI spec version: 1.2.0
  */
 import type { JellyfinViewingSyncSettingsSchema } from './jellyfinViewingSyncSettingsSchema';
+import type { TraktViewingSyncSettingsSchema } from './traktViewingSyncSettingsSchema';
 
 export interface ViewingSyncSettingsSchema {
   enabled?: boolean | null;
   poll_interval_minutes?: number | null;
   apply_progress?: boolean | null;
   apply_watched?: boolean | null;
+  push_plays?: boolean | null;
   retention_days?: number | null;
   retention_min_rows?: number | null;
   jellyfin?: JellyfinViewingSyncSettingsSchema | null;
+  trakt?: TraktViewingSyncSettingsSchema | null;
 }

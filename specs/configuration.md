@@ -294,6 +294,7 @@ Encode is on when `[encode.native] enabled` is on.
 | `poll_interval_minutes` | integer | `60` | Schedule interval of the runs. The minimum is 1. | [viewing sync](domains/viewing-sync.md) |
 | `apply_progress` | boolean | `false` | Writes playback positions from Jellyfin into MiraMedia. | [viewing sync](domains/viewing-sync.md) |
 | `apply_watched` | boolean | `false` | Writes watched states from Jellyfin into MiraMedia. | [viewing sync](domains/viewing-sync.md) |
+| `push_plays` | boolean | `false` | Writes the plays of MiraMedia into Jellyfin or Emby. | [viewing sync](domains/viewing-sync.md) |
 | `retention_days` | integer | `14` | Deletes proposals and quarantine rows that are older than this. `0` or less stops the deletion. | [viewing sync](domains/viewing-sync.md) |
 | `retention_min_rows` | integer | `5000` | No deletion occurs while a table has this number of rows or fewer. | [viewing sync](domains/viewing-sync.md) |
 
@@ -301,12 +302,20 @@ Encode is on when `[encode.native] enabled` is on.
 
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
-| `url` | string | `""` | Base URL of the Jellyfin server. | [viewing sync](domains/viewing-sync.md) |
-| `api_key` | string | `""` | Jellyfin API key. A secret. | [viewing sync](domains/viewing-sync.md) |
+| `server` | `jellyfin` or `emby` | `jellyfin` | Type of the server. | [viewing sync](domains/viewing-sync.md) |
+| `url` | string | `""` | Base URL of the Jellyfin or Emby server. | [viewing sync](domains/viewing-sync.md) |
+| `api_key` | string | `""` | API key of the server. A secret. | [viewing sync](domains/viewing-sync.md) |
+| `webhook_secret` | string | `""` | Secret of the message that starts a run. Empty turns the route off. The settings page accepts 16 to 200 characters. A secret. | [viewing sync](domains/viewing-sync.md) |
 | `allow_private_network` | boolean | `true` | Permits a private network address in `url`. | [viewing sync](domains/viewing-sync.md) |
 | `allow_insecure_transport` | boolean | `true` | Permits HTTP in `url`. | [viewing sync](domains/viewing-sync.md) |
 | `timeout_seconds` | integer | `30` | Timeout for a Jellyfin request. | [viewing sync](domains/viewing-sync.md) |
 | `user_map` | table of strings | empty | Table `[viewing_sync.jellyfin.user_map]`. Maps a Jellyfin user GUID to a MiraMedia `user.id`. Two GUIDs cannot map to the same user. An empty value means that the user is not synced. | [viewing sync](domains/viewing-sync.md) |
+
+### `[viewing_sync.trakt]`
+
+| Key | Type | Default | Meaning | Owner |
+|---|---|---|---|---|
+| `client_id` | string | `""` | Client ID of a Trakt application. Empty turns Trakt off. | [viewing sync](domains/viewing-sync.md) |
 
 ### `[database]`
 

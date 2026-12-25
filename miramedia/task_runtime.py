@@ -69,6 +69,19 @@ class TaskSpec:
         """
         return await enqueue_task(self.name, self.lane, *args, **kwargs)
 
+    async def enqueue_once(self, delay_seconds: float) -> None:
+        """Queue one run after a delay. Do nothing while such a run waits or runs."""
+        await _get_client().enqueue_async(
+            {
+                "workflow_name": self.name,
+                "queue_name": self.lane,
+                "app_version": TASK_RUNTIME_VERSION,
+                "delay_seconds": delay_seconds,
+                "deduplication_id": self.name,
+                "duplication_policy": "return-existing",
+            }
+        )
+
 
 TASKS: dict[str, TaskSpec] = {}
 

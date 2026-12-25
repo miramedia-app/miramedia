@@ -838,9 +838,11 @@ const data = {
     })),
     suppression: { state: "suppressed", observed_at: ago(2), age_seconds: 120 },
   },
+  "users/me/trakt": { status: "none", connected_at: null },
   "viewing-sync/runs": [
     {
       id: id(1200),
+      connector: "jellyfin",
       started_at: ago(3),
       finished_at: ago(2),
       status: "success",
@@ -853,6 +855,7 @@ const data = {
         proposed_progress_upserts: 1,
         proposed_watched_sets: 1,
         applied: 1,
+        pushed: 2,
       },
       error_redacted: null,
     },
@@ -935,6 +938,18 @@ export function apiRoutes(image) {
     routes["GET /api/v1/auth/metadata"] = () => ({
       body: { ...data["auth/metadata"], allow_registration: true },
     });
+  if (image === "trakt.png") {
+    routes["GET /api/v1/features"] = () => ({ body: { ...data.features, trakt: true } });
+    routes["POST /api/v1/users/me/trakt/code"] = () => ({
+      body: {
+        device_code: "demo",
+        user_code: "5055CC52",
+        verification_url: "https://trakt.tv/activate",
+        expires_in: 600,
+        interval: 60,
+      },
+    });
+  }
   if (image === "setup.png")
     routes["GET /api/v1/auth/setup"] = () => ({ body: { setup_required: true } });
   if (image === "continue-watching.jpg")

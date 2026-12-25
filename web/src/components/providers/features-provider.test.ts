@@ -25,6 +25,7 @@ const sampleFeatures: Features = {
   continue_watching: true,
   streaming: true,
   downloads: true,
+  trakt: true,
   usenet: true,
 };
 
@@ -40,6 +41,7 @@ const FAIL_CLOSED_FLAGS = [
   "continue_watching",
   "streaming",
   "downloads",
+  "trakt",
 ] as const;
 
 describe("fetchFeatures", () => {

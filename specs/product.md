@@ -93,7 +93,7 @@ Default state values:
 | Prune | Old or watched files are deleted by rule | Rules, triggers, protections | None | Off, staged | [prune](domains/prune.md) |
 | Watchlists and Watch Next | Private lists and a queue of next episodes | `miramedia/watchlists/` | None | On | [watchlists](domains/watchlists.md) |
 | Requests | Users ask, superusers approve | Request queue and automatic fulfilment | Seerr (Overseerr or Jellyseerr) | On | [requests](domains/requests.md) |
-| Viewing sync | A comparison of Jellyfin watch data with local progress | Dry-run reports | Jellyfin | Off, pilot, dry run only | [viewing sync](domains/viewing-sync.md) |
+| Viewing sync | The sync of plays with other servers | Reports, optional writes in both directions | Jellyfin or Emby, Trakt | Off, and reports only until an option is on | [viewing sync](domains/viewing-sync.md) |
 | Notifications and live events | Messages in the app, and live page updates | An inbox for each user, server-sent events | Email, Gotify, ntfy, Pushover, webhook | In-app on, external off | [notifications and events](domains/notifications-and-events.md) |
 | Accounts and access | Sign-in, roles, API tokens | Password login owned by MiraMedia | One OIDC provider | On. Self-registration is off. | [auth](domains/auth.md) |
 | System status, logs, and updates | Storage, database, task, and delivery health | `miramedia/diagnostics/`, `miramedia/storage/`, `miramedia/logs/` | GitHub release check, Prometheus | On. Public metrics are off. | [system](domains/system.md) |
@@ -283,7 +283,7 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 | ID | Requirement | Evidence |
 |---|---|---|
 | REQ-PROD-050 | Release feeds must be off by default. A feed must not download a release itself. With `[misc] release_feeds_start_downloads`, a match can start the normal automatic search. | `miramedia/feeds/service.py`, `miramedia/scheduler_tasks/feeds.py` |
-| REQ-PROD-051 | Viewing sync must only report proposals until the operator turns on a write option. It must never write to the media server. | `miramedia/viewing_sync/service.py` |
+| REQ-PROD-051 | Viewing sync must only report proposals until the operator turns on a write option. It must not write to a media server while `push_plays` is off. | `miramedia/viewing_sync/service.py` |
 | REQ-PROD-052 | Diagnose must not start a download. | `miramedia/indexers/explanation.py` |
 | REQ-PROD-053 | When `[misc] csp_enabled` and `[misc] csp_enforce` are true, the application must send the content security policy as an enforced policy. | `miramedia/config.py`, `miramedia/core/security_headers.py` |
 
@@ -340,7 +340,6 @@ These rules cover library files. `[misc] cleanup_after_import` is on by default 
 | Limit | Detail | Evidence |
 |---|---|---|
 | No self-update | MiraMedia reports a new release. The operator updates the containers on the host. | `web/content/docs/configuration/updates.mdx` |
-| No write to Jellyfin | Viewing sync reads Jellyfin only, and it creates no users. By default, it also changes nothing in MiraMedia. | `miramedia/viewing_sync/service.py` |
 | Prune uses the watch history in MiraMedia only | It does not call viewing sync or a media server. Plays that viewing sync imported count. | `CLAUDE.md`, `web/src/app/(dashboard)/dashboard/system/settings/tabs/prune-settings.tsx` |
 | Native encode only | No external encoder, no tone mapping, and no embedded subtitle streams in the output. | `web/content/docs/features/encode.mdx` |
 | Browser playback is not guaranteed | It depends on the codecs of the browser. Download is the fallback. | `web/content/docs/features/streaming.mdx` |
@@ -462,7 +461,7 @@ All specs use these names. The names follow the UI and the docs.
 | Upcoming | The release calendar in **Watchlists**. |
 | Variant | A free tag that lets two files of the same quality exist together. |
 | Verified | An account that an administrator approved, or that OIDC login marked as verified. |
-| Viewing sync | The comparison of Jellyfin plays with local progress, with an optional import. |
+| Viewing sync | The comparison of the plays in Jellyfin, Emby, or Trakt with local progress, with an optional import and an optional push. |
 | Watch Next | The queue of the next episode for each started show of a user. |
 | Watched | The finished state of a movie or an episode for one user. |
 | Watchlist | A private list of titles for one user. |
@@ -483,7 +482,6 @@ All specs use these names. The names follow the UI and the docs.
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-PROD-04 | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | Stated in the repository: `miramedia/viewing_sync/config.py` |
 | FUT-PROD-07 | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | Stated in the repository: `pyproject.toml` |
 | FUT-PROD-08 | Reduce the validation cost of long show and movie lists. | Candidate | Stated in the repository: `PERF TODO` in `miramedia/shows/service.py` and `miramedia/movies/service.py` |
 | FUT-PROD-10 | Move a pilot to the Settings page when the owner accepts it as a full feature. | Proposal | Inferred from the trend: `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` |
@@ -493,7 +491,6 @@ All specs use these names. The names follow the UI and the docs.
 
 These items are not approved work. Do not implement them without a decision of the owner.
 
-- Writes from viewing sync to a media server.
 - Deletion of the old file after a quality upgrade. Design 568 (local plan) keeps all files.
 
 ### Open questions

@@ -270,7 +270,7 @@ This table shows the URL sources and their rules.
 | Torrent download URL | Indexer site or superuser | HTTP or HTTPS, no user info, 5 redirects at most (`miramedia/torrents/fetch.py`) | Private, shared, loopback, link-local, multicast, and reserved addresses refused. Switches permit private addresses (REQ-SEC-125) |
 | Poster URL | Metadata provider | HTTP or HTTPS, 5 redirects at most, 120 seconds in total (`miramedia/metadata/utils.py`) | Private, loopback, and link-local addresses refused |
 | Webhook URL | Superuser | HTTPS, no user info, webhook destination policy (`miramedia/notifications/destination_policy.py`, `miramedia/notifications/webhook_client.py`) | Private addresses need an opt-in |
-| Jellyfin URL | Superuser | Same policy as webhooks, with HTTP and private addresses allowed (`miramedia/viewing_sync/jellyfin/client.py`) | Link-local, multicast, and unspecified refused |
+| Jellyfin or Emby URL | Superuser | Same policy as webhooks, with HTTP and private addresses allowed (`miramedia/viewing_sync/jellyfin/client.py`) | Link-local, multicast, and unspecified refused |
 | Native mirror URL | Superuser | Bare HTTPS origin without credentials, path, or query, when a person creates a native site or adds a mirror to it (`miramedia/indexers/mirror_state.py`) | The superuser selects the address |
 | Indexer, Jackett, Prowlarr, and Torznab URLs | Superuser | Only a superuser can change the value (`miramedia/indexers/router.py`, `miramedia/settings/router.py`) | The superuser selects the address |
 | Gotify, ntfy, Bazarr, and Seerr URLs | Superuser | HTTP or HTTPS, integration rule at each request (REQ-SEC-132) | Link-local, multicast, and unspecified refused |

@@ -1,13 +1,14 @@
-"""Read-only HTTP client for the user data of Jellyfin."""
+"""HTTP client for the user data of Jellyfin and Emby."""
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Self, cast
+from typing import Any, Literal, Self, cast
+from urllib.parse import quote
 
 import httpx2
 
@@ -21,6 +22,7 @@ log = logging.getLogger(__name__)
 
 _TICKS_PER_MS = 10_000
 _PAGE_SIZE = 100
+_CATALOG_PAGE_SIZE = 500
 _MAX_ATTEMPTS = 3
 _RETRYABLE_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 _RETRY_BACKOFF_S = (0.5, 1.0)
@@ -32,6 +34,8 @@ _ITEM_FIELDS = (
     "ProviderIds,UserData,ParentIndexNumber,IndexNumber,IndexNumberEnd,"
     "RunTimeTicks,SeriesId,Type,Name,ProductionYear,SeriesName"
 )
+# Emby leaves these values out when a client does not name them.
+_EMBY_USER_FIELDS = ",UserDataLastPlayedDate,UserDataPlayCount"
 
 
 class JellyfinError(RuntimeError):
@@ -56,6 +60,7 @@ class JellyfinClient:
         timeout_seconds: float = 30,
         allow_private_network: bool = True,
         allow_insecure_transport: bool = True,
+        server: Literal["jellyfin", "emby"] = "jellyfin",
     ) -> None:
         base = (url or "").rstrip("/")
         if not base:
@@ -74,11 +79,19 @@ class JellyfinClient:
             msg = f"Jellyfin url rejected: {reason}"
             raise JellyfinError(msg)
         self._api_key = api_key
+        self._emby = server == "emby"
+        if self._emby and not base.endswith("/emby"):
+            base += "/emby"
+        self._fields = _ITEM_FIELDS + (_EMBY_USER_FIELDS if self._emby else "")
         self._client = httpx2.Client(
             base_url=base,
             headers={
                 "Accept": "application/json",
-                "Authorization": _auth_header(api_key),
+                **(
+                    {"X-Emby-Token": api_key}
+                    if self._emby
+                    else {"Authorization": _auth_header(api_key)}
+                ),
             },
             timeout=timeout_seconds,
         )
@@ -93,7 +106,9 @@ class JellyfinClient:
         self.close()
 
     def list_users(self) -> list[JellyfinUser]:
-        data = self._request("GET", "/Users")
+        data = self._request("GET", "/Users/Query" if self._emby else "/Users")
+        if isinstance(data, dict):
+            data = data.get("Items")
         users: list[JellyfinUser] = []
         for raw in data if isinstance(data, list) else []:
             user_id = raw.get("Id")
@@ -112,18 +127,6 @@ class JellyfinClient:
 
         With ``min_last_played_date``, the read stops at older items.
         """
-        params: dict[str, str | int | bool] = {
-            "userId": user_id,
-            "recursive": "true",
-            "includeItemTypes": "Movie,Episode",
-            "fields": _ITEM_FIELDS,
-            "enableUserData": "true",
-            "limit": _PAGE_SIZE,
-            # The server has no filter for the played date. Items without a date
-            # come last in this order.
-            "sortBy": "DatePlayed",
-            "sortOrder": "Descending",
-        }
         oldest = (
             min_last_played_date.astimezone(UTC) - _READ_OVERLAP
             if min_last_played_date is not None
@@ -131,23 +134,84 @@ class JellyfinClient:
         )
 
         items: list[dict[str, Any]] = []
+        # The server has no filter for the played date. Items without a date
+        # come last in this order.
+        for item in self._iter_items(
+            user_id,
+            includeItemTypes="Movie,Episode",
+            sortBy="DatePlayed",
+            sortOrder="Descending",
+        ):
+            if oldest is not None and _is_before(item, oldest):
+                break
+            items.append(item)
+        return items
+
+    def list_movies(self, user_id: str) -> list[dict[str, Any]]:
+        return list(
+            self._iter_items(
+                user_id, limit=_CATALOG_PAGE_SIZE, includeItemTypes="Movie"
+            )
+        )
+
+    def list_series(self, user_id: str) -> list[dict[str, Any]]:
+        return list(
+            self._iter_items(
+                user_id, limit=_CATALOG_PAGE_SIZE, includeItemTypes="Series"
+            )
+        )
+
+    def list_episodes(self, user_id: str, series_id: str) -> list[dict[str, Any]]:
+        return list(
+            self._iter_items(
+                user_id,
+                limit=_CATALOG_PAGE_SIZE,
+                includeItemTypes="Episode",
+                parentId=series_id,
+            )
+        )
+
+    def set_user_data(self, user_id: str, item_id: str, data: dict[str, Any]) -> None:
+        """Change the named values of an item for a user. The others stay."""
+        item = quote(item_id, safe="")
+        if self._emby:
+            path = f"/Users/{quote(user_id, safe='')}/Items/{item}/UserData"
+            self._request("POST", path, json=data)
+        else:
+            self._request(
+                "POST",
+                f"/UserItems/{item}/UserData",
+                params={"userId": user_id},
+                json=data,
+            )
+
+    def _iter_items(
+        self, user_id: str, *, limit: int = _PAGE_SIZE, **filters: str
+    ) -> Iterator[dict[str, Any]]:
         start_index = 0
         while True:
-            params["startIndex"] = start_index
-            page = self._request("GET", "/Items", params=params)
-            page_dict = cast(dict[str, Any], page)
-            batch = page_dict.get("Items", []) if isinstance(page_dict, dict) else []
-            if not batch:
-                break
-            for item in batch:
-                if oldest is not None and _is_before(item, oldest):
-                    return items
-                items.append(item)
-            total = int(page_dict.get("TotalRecordCount") or 0)
+            page = self._get_items(
+                user_id,
+                recursive="true",
+                fields=self._fields,
+                enableUserData="true",
+                limit=limit,
+                startIndex=start_index,
+                **filters,
+            )
+            batch = page.get("Items") or []
+            yield from batch
             start_index += len(batch)
-            if start_index >= total:
-                break
-        return items
+            if not batch or start_index >= int(page.get("TotalRecordCount") or 0):
+                return
+
+    def _get_items(self, user_id: str, **params: str | int) -> dict[str, Any]:
+        if self._emby:
+            path = f"/Users/{quote(user_id, safe='')}/Items"
+            page = self._request("GET", path, params={**params})
+        else:
+            page = self._request("GET", "/Items", params={"userId": user_id, **params})
+        return cast(dict[str, Any], page) if isinstance(page, dict) else {}
 
     def series_provider_ids(
         self, user_id: str, series_ids: Iterable[str]
@@ -156,18 +220,13 @@ class JellyfinClient:
         wanted = sorted({guid_key(series_id) for series_id in series_ids})
         found: dict[str, dict[str, str]] = {}
         for start in range(0, len(wanted), _SERIES_PAGE_SIZE):
-            page = self._request(
-                "GET",
-                "/Items",
-                params={
-                    "userId": user_id,
-                    "ids": ",".join(wanted[start : start + _SERIES_PAGE_SIZE]),
-                    "fields": "ProviderIds",
-                    "limit": _SERIES_PAGE_SIZE,
-                },
+            page = self._get_items(
+                user_id,
+                ids=",".join(wanted[start : start + _SERIES_PAGE_SIZE]),
+                fields="ProviderIds",
+                limit=_SERIES_PAGE_SIZE,
             )
-            rows = page.get("Items", []) if isinstance(page, dict) else []
-            for row in cast(list[dict[str, Any]], rows):
+            for row in page.get("Items") or []:
                 found[guid_key(str(row.get("Id") or ""))] = normalize_provider_ids(
                     row.get("ProviderIds") or {}
                 )
@@ -178,12 +237,13 @@ class JellyfinClient:
         method: str,
         path: str,
         *,
-        params: dict[str, str | int | bool] | None = None,
+        params: dict[str, str | int] | None = None,
+        json: dict[str, Any] | None = None,
     ) -> object:
         last_error: Exception | None = None
         for attempt in range(_MAX_ATTEMPTS):
             try:
-                response = self._client.request(method, path, params=params)
+                response = self._client.request(method, path, params=params, json=json)
             except httpx2.RequestError as exc:
                 last_error = exc
                 if attempt + 1 < _MAX_ATTEMPTS:
@@ -221,7 +281,7 @@ def guid_key(value: str) -> str:
 
 
 def _is_before(raw: dict[str, Any], oldest: datetime) -> bool:
-    played_at = _parse_remote_at((raw.get("UserData") or {}).get("LastPlayedDate"))
+    played_at = parse_remote_at((raw.get("UserData") or {}).get("LastPlayedDate"))
     return played_at is None or played_at < oldest
 
 
@@ -233,7 +293,7 @@ def _auth_header(api_key: str) -> str:
     )
 
 
-def _parse_remote_at(value: str | None) -> datetime | None:
+def parse_remote_at(value: str | None) -> datetime | None:
     if not value:
         return None
     text = value.strip()
@@ -262,14 +322,16 @@ def jellyfin_item_to_event(
     raw: dict[str, Any],
     *,
     connector_user_id: str,
+    connector: str = "jellyfin",
     series_ids: dict[str, dict[str, str]] | None = None,
+    played_only: bool = True,
 ) -> ExternalViewingEvent | None:
     """Return the event of an item, or None when the user did not play it.
 
     ``series_ids`` holds the provider IDs of each series. An episode has its own
     IDs too, but these can be equal to the ID of a different show.
     """
-    if not has_play_signal(raw):
+    if played_only and not has_play_signal(raw):
         return None
     user_data = raw.get("UserData") or {}
 
@@ -292,7 +354,7 @@ def jellyfin_item_to_event(
     duration_ms = runtime_ticks // _TICKS_PER_MS
 
     event = ExternalViewingEvent(
-        connector="jellyfin",
+        connector=connector,
         connector_user_id=connector_user_id,
         connector_item_id=str(raw.get("Id") or ""),
         media_kind=media_kind,
@@ -303,7 +365,7 @@ def jellyfin_item_to_event(
         position_ms=position_ms,
         duration_ms=duration_ms,
         remote_played=bool(user_data.get("Played")),
-        remote_at=_parse_remote_at(user_data.get("LastPlayedDate")),
+        remote_at=parse_remote_at(user_data.get("LastPlayedDate")),
         payload_digest="",
         title=str(raw.get("Name") or ""),
         year=_optional_int(raw.get("ProductionYear")),

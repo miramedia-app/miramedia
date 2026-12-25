@@ -262,3 +262,30 @@ def test_request_propagates_json_decode_error_for_malformed_body() -> None:
             client._request("GET", "/Users")
     finally:
         client.close()
+
+
+def test_emby_uses_its_own_paths_and_token() -> None:
+    client = JellyfinClient(url=JELLYFIN_BASE, api_key=TEST_API_KEY, server="emby")
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json={"Items": [], "TotalRecordCount": 0})
+
+    client._client = httpx2.Client(
+        base_url=client._client.base_url,
+        headers=client._client.headers,
+        transport=httpx2.MockTransport(handler),
+    )
+    client.list_users()
+    client.iter_user_items("u1")
+    client.set_user_data("u1", "../x", {"Played": True})
+
+    assert [request.url.raw_path.split(b"?")[0] for request in seen] == [
+        b"/emby/Users/Query",
+        b"/emby/Users/u1/Items",
+        b"/emby/Users/u1/Items/..%2Fx/UserData",
+    ]
+    assert seen[1].headers["X-Emby-Token"] == TEST_API_KEY
+    # Emby leaves the date out when the client does not ask for it.
+    assert "UserDataLastPlayedDate" in seen[1].url.params["fields"]

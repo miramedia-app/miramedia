@@ -83,6 +83,7 @@ from miramedia.viewing_sync.models import (  # noqa: E402, F401
     ViewingSyncQuarantine,
     ViewingSyncRun,
 )
+from miramedia.viewing_sync.trakt.accounts import TraktAccount  # noqa: E402, F401
 from miramedia.watchlists.models import Watchlist, WatchlistItem  # noqa: E402
 
 target_metadata = Base.metadata

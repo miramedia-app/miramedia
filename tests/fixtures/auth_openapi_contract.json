@@ -1373,6 +1373,139 @@
         ]
       }
     },
+    "/api/v1/users/me/trakt": {
+      "delete": {
+        "description": "Remove the connection. The imported plays stay.",
+        "operationId": "delete_my_trakt_connection_api_v1_users_me_trakt_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete My Trakt Connection",
+        "tags": [
+          "trakt"
+        ]
+      },
+      "get": {
+        "operationId": "get_my_trakt_account_api_v1_users_me_trakt_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraktAccountRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "summary": "Get My Trakt Account",
+        "tags": [
+          "trakt"
+        ]
+      }
+    },
+    "/api/v1/users/me/trakt/check": {
+      "post": {
+        "description": "Ask Trakt whether the user entered the code. If yes, save the connection.",
+        "operationId": "check_my_trakt_connection_api_v1_users_me_trakt_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TraktCodeCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraktAccountRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Check My Trakt Connection",
+        "tags": [
+          "trakt"
+        ]
+      }
+    },
+    "/api/v1/users/me/trakt/code": {
+      "post": {
+        "description": "Get a code. The user enters it on the Trakt website.",
+        "operationId": "start_my_trakt_connection_api_v1_users_me_trakt_code_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraktCodeRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Start My Trakt Connection",
+        "tags": [
+          "trakt"
+        ]
+      }
+    },
     "/api/v1/users/{id}": {
       "delete": {
         "operationId": "users_delete_user_api_v1_users__id__delete",
@@ -2467,6 +2600,85 @@
         "setup_required"
       ],
       "title": "SetupStatus",
+      "type": "object"
+    },
+    "TraktAccountRead": {
+      "properties": {
+        "connected_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Connected At"
+        },
+        "status": {
+          "enum": [
+            "none",
+            "connected",
+            "lost"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "connected_at"
+      ],
+      "title": "TraktAccountRead",
+      "type": "object"
+    },
+    "TraktCodeCheck": {
+      "properties": {
+        "device_code": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Device Code",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device_code"
+      ],
+      "title": "TraktCodeCheck",
+      "type": "object"
+    },
+    "TraktCodeRead": {
+      "properties": {
+        "device_code": {
+          "title": "Device Code",
+          "type": "string"
+        },
+        "expires_in": {
+          "title": "Expires In",
+          "type": "integer"
+        },
+        "interval": {
+          "title": "Interval",
+          "type": "integer"
+        },
+        "user_code": {
+          "title": "User Code",
+          "type": "string"
+        },
+        "verification_url": {
+          "title": "Verification Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device_code",
+        "user_code",
+        "verification_url",
+        "expires_in",
+        "interval"
+      ],
+      "title": "TraktCodeRead",
       "type": "object"
     },
     "UserCreate": {

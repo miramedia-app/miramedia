@@ -10,6 +10,7 @@ import type {
   ListViewingSyncQuarantineParams,
   ListViewingSyncRunsParams,
   QueuedResponse,
+  ReceiveViewingSyncWebhookParams,
   ViewingProposalRead,
   ViewingQuarantineRead,
   ViewingSyncRunRead
@@ -118,7 +119,7 @@ export const getListJellyfinUsersUrl = () => {
 }
 
 /**
- * Ask the configured Jellyfin server for its users.
+ * Ask the configured Jellyfin or Emby server for its users.
  * @summary List Jellyfin Users
  */
 export const listJellyfinUsers = async ( options?: Parameters<typeof apiFetch>[1]): Promise<ExternalUserRead[]> => {
@@ -147,6 +148,40 @@ export const getEnqueueViewingSyncUrl = () => {
 export const enqueueViewingSync = async ( options?: Parameters<typeof apiFetch>[1]): Promise<QueuedResponse> => {
 
   return apiFetch<QueuedResponse>(getEnqueueViewingSyncUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export const getReceiveViewingSyncWebhookUrl = (params?: ReceiveViewingSyncWebhookParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/viewing-sync/webhook?${stringifiedParams}` : `/api/v1/viewing-sync/webhook`
+}
+
+/**
+ * Read the external server soon. The content of the message is not used.
+ *
+ * Emby cannot send a header, so the secret can also be in the address. The logs
+ * leave out the query of an address.
+ * @summary Receive Viewing Sync Webhook
+ */
+export const receiveViewingSyncWebhook = async (params?: ReceiveViewingSyncWebhookParams, options?: Parameters<typeof apiFetch>[1]): Promise<QueuedResponse> => {
+
+  return apiFetch<QueuedResponse>(getReceiveViewingSyncWebhookUrl(params),
   {
     ...options,
     method: 'POST'

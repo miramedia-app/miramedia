@@ -170,8 +170,11 @@ const demo = {
     poll_interval_minutes: 60,
     apply_progress: true,
     apply_watched: false,
+    push_plays: true,
     retention_days: 14,
+    trakt: { client_id: "4f1c0de0a7b94c2f8b7e" },
     jellyfin: {
+      server: "jellyfin",
       url: "http://jellyfin:8096",
       api_key: SECRET_MASK,
       user_map: {},

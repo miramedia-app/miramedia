@@ -1,12 +1,14 @@
-"""Read viewing state from Jellyfin, propose changes, and apply them when enabled."""
+"""Read viewing state from other servers, propose changes, and apply them when enabled."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +44,7 @@ from miramedia.viewing_sync.proposal import (
     build_proposal,
     remote_at_too_far_in_future,
 )
+from miramedia.viewing_sync.push import LocalPlay, list_local_plays, send_plays
 from miramedia.viewing_sync.redact import redact_secret_text
 from miramedia.viewing_sync.repository import (
     ConnectorItemKey,
@@ -57,9 +60,11 @@ from miramedia.viewing_sync.schemas import (
     ViewingProposal,
     ViewingSyncMetrics,
 )
+from miramedia.viewing_sync.trakt import client as trakt
+from miramedia.viewing_sync.trakt.accounts import end_connection, usable_tokens
 
 log = logging.getLogger(__name__)
-_CONNECTOR = "jellyfin"
+_NAMES = {"jellyfin": "Jellyfin", "emby": "Emby", trakt.CONNECTOR: "Trakt"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +85,25 @@ class _FetchResult:
     # The reason of the first user that failed, without credentials.
     first_error: str | None = None
     user_max_remote_at: dict[str, datetime | None] = field(default_factory=dict)
+    # Access tokens that Trakt refused.
+    lost_tokens: list[str] = field(default_factory=list)
+
+    def add_user(
+        self, user: str, events: list[ExternalViewingEvent], *, now: datetime
+    ) -> None:
+        self.events.extend(events)
+        self.user_max_remote_at[user] = max(
+            (
+                event.remote_at
+                for event in events
+                if event.remote_at is not None
+                and not remote_at_too_far_in_future(event.remote_at, now=now)
+            ),
+            default=None,
+        )
+
+
+_Fetch = Callable[[dict[str, datetime | None]], _FetchResult]
 
 
 def _log_failure(event: str, api_key: str) -> None:
@@ -98,26 +122,28 @@ def _enabled_writes(cfg: ViewingSyncConfig) -> frozenset[ProposalAction]:
     return frozenset(writes)
 
 
-def _cursor_key(cfg: ViewingSyncConfig) -> str:
+def _cursor_key(cfg: ViewingSyncConfig, connector: str = "jellyfin") -> str:
     """Each set of write options has its own cursors.
 
     The first run with a new option thus reads all plays again, and applies the
     plays that were proposals only.
     """
     return (
-        _CONNECTOR
+        connector
         + ("+progress" if cfg.apply_progress else "")
         + ("+watched" if cfg.apply_watched else "")
     )
 
 
 def _run_result(
-    fetched: _FetchResult, metrics: ViewingSyncMetrics
+    connector: str, fetched: _FetchResult, metrics: ViewingSyncMetrics
 ) -> tuple[str, str | None]:
     """Return the status of a run and the text that explains a problem."""
     problems: list[str] = []
     if fetched.users_missing:
-        problems.append(f"{fetched.users_missing} mapped users are not in Jellyfin.")
+        problems.append(
+            f"{fetched.users_missing} mapped users are not in {_NAMES[connector]}."
+        )
     if fetched.users_fetch_failed:
         problems.append(
             f"{fetched.users_fetch_failed} users could not be read: "
@@ -125,6 +151,11 @@ def _run_result(
         )
     if metrics.apply_errors:
         problems.append(f"{metrics.apply_errors} items could not be written.")
+    if metrics.push_errors:
+        problems.append(
+            f"The plays of {metrics.push_errors} users could not be sent to "
+            f"{_NAMES[connector]}."
+        )
     if not problems:
         return "success", None
     complete = fetched.users_seen > fetched.users_fetch_failed
@@ -154,9 +185,46 @@ class ViewingSyncService:
             log.warning("viewing_sync_disabled_no_user_map")
             return None
 
+        return await self._poll(
+            cfg,
+            connector=cfg.jellyfin.server,
+            user_map=user_map,
+            secret=cfg.jellyfin.api_key,
+            fetch=partial(self._fetch_jellyfin_events, cfg.jellyfin, user_map),
+        )
+
+    async def poll_trakt(self) -> ViewingSyncMetrics | None:
+        """Read the plays of the users who connected their Trakt account."""
+        cfg = MiraMediaConfig().viewing_sync
+        if not cfg.enabled or not cfg.trakt.client_id:
+            return None
+        tokens = await usable_tokens(self.db, cfg.trakt.client_id)
+        if not tokens:
+            return None
+        return await self._poll(
+            cfg,
+            connector=trakt.CONNECTOR,
+            user_map={str(user_id): user_id for user_id in tokens},
+            secret="",
+            fetch=partial(
+                self._fetch_trakt_events,
+                cfg.trakt.client_id,
+                {str(user_id): token for user_id, token in tokens.items()},
+            ),
+        )
+
+    async def _poll(
+        self,
+        cfg: ViewingSyncConfig,
+        *,
+        connector: str,
+        user_map: dict[str, UUID],
+        secret: str,
+        fetch: _Fetch,
+    ) -> ViewingSyncMetrics:
         writes = _enabled_writes(cfg)
-        cursor_key = _cursor_key(cfg)
-        run_id = (await self.repository.start_run(_CONNECTOR)).id
+        cursor_key = _cursor_key(cfg, connector)
+        run_id = (await self.repository.start_run(connector)).id
         metrics = ViewingSyncMetrics(users_mapped=len(user_map))
         error_redacted: str | None = None
         status = "error"
@@ -173,9 +241,9 @@ class ViewingSyncService:
             }
             await release_session_before_external_io(self.db)
 
-            fetch_result = await asyncio.to_thread(
-                self._fetch_jellyfin_events, cfg.jellyfin, user_map, user_cursors
-            )
+            fetch_result = await asyncio.to_thread(fetch, user_cursors)
+            for token in fetch_result.lost_tokens:
+                await end_connection(self.db, token)
             metrics.users_seen = fetch_result.users_seen
             metrics.users_missing = fetch_result.users_missing
             metrics.errors += fetch_result.users_fetch_failed
@@ -192,6 +260,7 @@ class ViewingSyncService:
             failed_users = await self._apply_proposals(
                 [(row_id, item) for row_id, item in rows if item.action in writes],
                 metrics=metrics,
+                secret=secret,
             )
 
             for (
@@ -202,14 +271,26 @@ class ViewingSyncService:
                     await self.repository.set_user_cursor(
                         cursor_key, connector_user_id, max_remote_at
                     )
+            if cfg.push_plays and connector != trakt.CONNECTOR:
+                await self._push(
+                    cfg.jellyfin,
+                    # A user that was not read is missing or has an error.
+                    {
+                        user: user_map[user]
+                        for user in fetch_result.user_max_remote_at
+                        if user not in failed_users
+                    },
+                    catalog,
+                    metrics=metrics,
+                )
             await self.repository.purge_stale_rows(
                 retention_days=cfg.retention_days,
                 retention_min_rows=cfg.retention_min_rows,
             )
-            status, error_redacted = _run_result(fetch_result, metrics)
+            status, error_redacted = _run_result(connector, fetch_result, metrics)
         except JellyfinError as exc:
             metrics.errors += 1
-            error_redacted = redact_secret_text(str(exc), api_key=cfg.jellyfin.api_key)
+            error_redacted = redact_secret_text(str(exc), api_key=secret)
             viewing_metric_inc("viewing_sync_poll_errors")
             log.warning("viewing_sync_poll_error", extra={"reason": error_redacted})
         except Exception as exc:
@@ -217,7 +298,7 @@ class ViewingSyncService:
             metrics.errors += 1
             error_redacted = f"Unexpected error: {type(exc).__name__}"
             viewing_metric_inc("viewing_sync_poll_errors")
-            _log_failure("viewing_sync_poll_failed", cfg.jellyfin.api_key)
+            _log_failure("viewing_sync_poll_failed", secret)
         finally:
             await self.repository.finish_run(
                 run_id,
@@ -227,7 +308,7 @@ class ViewingSyncService:
             )
             log.info(
                 "viewing_sync_summary",
-                extra={"connector": _CONNECTOR, "status": status, **metrics.to_dict()},
+                extra={"connector": connector, "status": status, **metrics.to_dict()},
             )
 
         return metrics
@@ -449,6 +530,7 @@ class ViewingSyncService:
         rows: list[tuple[UUID, ViewingProposal]],
         *,
         metrics: ViewingSyncMetrics,
+        secret: str,
     ) -> set[str]:
         """Write the proposals. Return the external users with a failed write.
 
@@ -457,7 +539,6 @@ class ViewingSyncService:
         playback = PlaybackService(
             self.playback, MovieRepository(self.db), ShowRepository(self.db)
         )
-        api_key = MiraMediaConfig().viewing_sync.jellyfin.api_key
         applied: list[UUID] = []
         failed_users: set[str] = set()
         for row_id, proposal in rows:
@@ -485,13 +566,43 @@ class ViewingSyncService:
                 await self.db.rollback()
                 metrics.apply_errors += 1
                 failed_users.add(proposal.connector_user_id)
-                _log_failure("viewing_sync_apply_failed", api_key)
+                _log_failure("viewing_sync_apply_failed", secret)
             else:
                 applied.append(row_id)
         await self.repository.mark_applied(applied)
         await self.db.commit()
         metrics.applied += len(applied)
         return failed_users
+
+    async def _push(
+        self,
+        cfg: JellyfinViewingSyncConfig,
+        user_map: dict[str, UUID],
+        catalog: MediaCatalog,
+        *,
+        metrics: ViewingSyncMetrics,
+    ) -> None:
+        """Send the plays since the last run to the external server."""
+        cursor_key = f"{cfg.server}>push"
+        cursors = await self.repository.get_user_cursors(cursor_key, list(user_map))
+        for external_user, user_id in user_map.items():
+            plays = await list_local_plays(self.db, user_id, cursors[external_user])
+            if not plays:
+                continue
+            await self.db.commit()
+            try:
+                metrics.pushed += await asyncio.to_thread(
+                    _send, cfg, external_user, plays, catalog
+                )
+            except Exception as exc:
+                # The cursor stays, so the next run sends these plays again.
+                metrics.push_errors += 1
+                if not isinstance(exc, JellyfinError):
+                    _log_failure("viewing_sync_push_failed", cfg.api_key)
+                continue
+            await self.repository.set_user_cursor(
+                cursor_key, external_user, plays[-1].played_at
+            )
 
     @staticmethod
     def _fetch_jellyfin_events(
@@ -502,13 +613,7 @@ class ViewingSyncService:
         result = _FetchResult(events=[])
         fetch_now = datetime.now(UTC)
         series_ids: dict[str, dict[str, str]] = {}
-        with JellyfinClient(
-            url=cfg.url,
-            api_key=cfg.api_key,
-            timeout_seconds=cfg.timeout_seconds,
-            allow_private_network=cfg.allow_private_network,
-            allow_insecure_transport=cfg.allow_insecure_transport,
-        ) as client:
+        with open_client(cfg) as client:
             known_users = {guid_key(user.id) for user in client.list_users()}
             for jellyfin_user_id in user_map:
                 if guid_key(jellyfin_user_id) not in known_users:
@@ -524,6 +629,7 @@ class ViewingSyncService:
                     events = _read_user_events(
                         client,
                         jellyfin_user_id,
+                        connector=cfg.server,
                         since=user_cursors.get(jellyfin_user_id),
                         series_ids=series_ids,
                     )
@@ -545,25 +651,69 @@ class ViewingSyncService:
                         },
                     )
                     continue
-                result.events.extend(events)
-                result.user_max_remote_at[jellyfin_user_id] = max(
-                    (
-                        event.remote_at
-                        for event in events
-                        if event.remote_at is not None
-                        and not remote_at_too_far_in_future(
-                            event.remote_at, now=fetch_now
-                        )
-                    ),
-                    default=None,
-                )
+                result.add_user(jellyfin_user_id, events, now=fetch_now)
         return result
+
+    @staticmethod
+    def _fetch_trakt_events(
+        client_id: str,
+        tokens: dict[str, str],
+        user_cursors: dict[str, datetime | None],
+    ) -> _FetchResult:
+        result = _FetchResult(events=[])
+        now = datetime.now(UTC)
+        for user, token in tokens.items():
+            result.users_seen += 1
+            try:
+                with trakt.TraktClient(client_id, token) as client:
+                    events = trakt.read_events(client, user, user_cursors.get(user))
+            except Exception as exc:
+                # One user must not stop the others.
+                result.users_fetch_failed += 1
+                viewing_metric_inc("viewing_sync_user_fetch_errors")
+                if isinstance(exc, trakt.TraktAccountLostError):
+                    result.lost_tokens.append(token)
+                if isinstance(exc, trakt.TraktError):
+                    reason = str(exc).rstrip(".")
+                else:
+                    reason = type(exc).__name__
+                    _log_failure("viewing_sync_poll_failed", token)
+                result.first_error = result.first_error or reason
+                log.warning(
+                    "viewing_sync_user_fetch_error",
+                    extra={"connector_user_id": user, "reason": reason},
+                )
+                continue
+            result.add_user(user, events, now=now)
+        return result
+
+
+def open_client(cfg: JellyfinViewingSyncConfig) -> JellyfinClient:
+    return JellyfinClient(
+        url=cfg.url,
+        api_key=cfg.api_key,
+        timeout_seconds=cfg.timeout_seconds,
+        allow_private_network=cfg.allow_private_network,
+        allow_insecure_transport=cfg.allow_insecure_transport,
+        server=cfg.server,
+    )
+
+
+def _send(
+    cfg: JellyfinViewingSyncConfig,
+    external_user: str,
+    plays: list[LocalPlay],
+    catalog: MediaCatalog,
+) -> int:
+    with open_client(cfg) as client:
+        return send_plays(client, external_user, plays, catalog)
 
 
 def _read_user_events(
     client: JellyfinClient,
     jellyfin_user_id: str,
     *,
+    connector: str,
     since: datetime | None,
     series_ids: dict[str, dict[str, str]],
 ) -> list[ExternalViewingEvent]:
@@ -580,7 +730,10 @@ def _read_user_events(
     events: dict[str, ExternalViewingEvent] = {}
     for raw in played:
         event = jellyfin_item_to_event(
-            raw, connector_user_id=jellyfin_user_id, series_ids=series_ids
+            raw,
+            connector=connector,
+            connector_user_id=jellyfin_user_id,
+            series_ids=series_ids,
         )
         # A play during the read can move an item to a second page.
         if event is not None:
