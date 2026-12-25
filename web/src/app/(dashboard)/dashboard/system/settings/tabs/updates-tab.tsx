@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { NumberField } from "../_fields";
 import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 import { getUpdates, triggerCheck } from "@/lib/api/gen/endpoints/system/system";
@@ -175,35 +176,21 @@ export function UpdatesTab({
                 placeholder="owner/name"
               />
             </div>
-            <div className="space-y-2">
-              <Label>
-                Check interval (hours)
-                <OverrideMarker path={["updates", "check_interval_hours"]} />
-              </Label>
-              <Input
-                type="number"
-                min={1}
-                value={Number(upd.check_interval_hours ?? "") || ""}
-                onChange={(e) =>
-                  setUpdatesPath(["check_interval_hours"], Number(e.target.value) || 0)
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>
-                Cache TTL (seconds)
-                <OverrideMarker path={["updates", "cache_ttl_seconds"]} />
-              </Label>
-              <Input
-                type="number"
-                min={0}
-                value={Number(upd.cache_ttl_seconds ?? "") || ""}
-                onChange={(e) => setUpdatesPath(["cache_ttl_seconds"], Number(e.target.value) || 0)}
-              />
-              <p className="text-xs text-muted-foreground">
-                How long the upstream release lookup is cached before refetch.
-              </p>
-            </div>
+            <NumberField
+              label="Check interval (hours)"
+              path={["updates", "check_interval_hours"]}
+              section={updates}
+              set={setUpdatesPath}
+              min={1}
+            />
+            <NumberField
+              label="Cache TTL (seconds)"
+              path={["updates", "cache_ttl_seconds"]}
+              section={updates}
+              set={setUpdatesPath}
+              min={0}
+              hint="How long the upstream release lookup is cached before refetch."
+            />
           </div>
 
           <div className="flex items-center justify-between rounded-md border px-4 py-3">

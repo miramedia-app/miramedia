@@ -30,6 +30,16 @@ export function apiErrorDetail(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** The first problem of a 422 answer, with the name of the field. */
+export function validationErrorText(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || !Array.isArray(error.detail)) return undefined;
+  const [first] = error.detail as { loc?: unknown[]; msg?: string }[];
+  if (!first?.msg) return undefined;
+  const field = (first.loc ?? []).filter((part) => part !== "body").join(".");
+  const reason = first.msg.replace(/^Value error, /, "");
+  return field ? `${field}: ${reason}` : reason;
+}
+
 /** The server's reason for a 409, such as files in use by an encode. Undefined for other errors. */
 export function conflictReason(error: unknown): string | undefined {
   if (!(error instanceof ApiError) || error.status !== 409) return undefined;

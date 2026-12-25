@@ -161,7 +161,8 @@ test("settings: rejected save retains dirty state", async ({ page }) => {
   await page.getByRole("button", { name: /^Save$/ }).click();
 
   await expect.poll(() => mock.find("PUT /api/v1/system/settings")).toBeTruthy();
-  await expect(page.getByText("Failed to save settings")).toBeVisible();
+  // The reason of the server.
+  await expect(page.getByText("save rejected")).toBeVisible();
 
   // Dirty retained — value and unsaved indicator stay; Save still enabled.
   await expect(frontendUrlInput(page)).toHaveValue(EDITED_FRONTEND_URL);

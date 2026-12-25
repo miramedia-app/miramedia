@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import model_validator
 
-from miramedia.settings_base import SettingsSection
+from miramedia.settings_base import AtLeastOne, SettingsSection
 
 
 class ProviderConfig(SettingsSection):
@@ -15,7 +15,7 @@ class ProviderConfig(SettingsSection):
 
 class NativeSubtitleConfig(SettingsSection):
     enabled: bool = True
-    scan_interval_hours: int = 6
+    scan_interval_hours: AtLeastOne = 6
 
     # Free providers (no credentials needed)
     gestdown: ProviderConfig = ProviderConfig(enabled=True)

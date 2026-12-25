@@ -586,7 +586,6 @@ No entry.
 |---|---|---|---|
 | FUT-SEC-09 | Declare token scopes on the remaining routes, and add a command-line client that uses them. | Planned | Plans 470 and 516, Design 388 (local plans) |
 | FUT-SEC-10 | Improve the session cache. | Candidate | Plan 697 follow-up (local plan) |
-| FUT-SEC-11 | Add a registration switch to the Settings page. | Candidate | Plan 515 (local plan) |
 | FUT-SEC-12 | Add an optional access limit for libraries and streams for each user. | Candidate | Plan 513 (local plan) |
 | FUT-SEC-13 | Add a second login factor and a list of active sessions. | Candidate | Feature backlog (local plan) |
 | FUT-SEC-15 | Add private calendar subscriptions with a separate token for each user. | Candidate | Plans 320 and 365 (local plans) |

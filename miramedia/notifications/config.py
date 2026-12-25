@@ -1,10 +1,10 @@
 # ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
-from miramedia.settings_base import SettingsSection
+from miramedia.settings_base import NotNegative, Port, SettingsSection
 
 
 class EmailConfig(SettingsSection):
     smtp_host: str = ""
-    smtp_port: int = 587
+    smtp_port: Port = 587
     smtp_user: str = ""
     smtp_password: str = ""
     from_email: str = ""
@@ -50,7 +50,7 @@ class WebhookConfig(SettingsSection):
 
 class NativeNotificationConfig(SettingsSection):
     enabled: bool = True  # In-app notifications page and bell icon
-    retention_days: int = 30  # Delete read notifications older than this
+    retention_days: NotNegative = 30  # Delete read notifications older than this
 
 
 class NotificationConfig(SettingsSection):

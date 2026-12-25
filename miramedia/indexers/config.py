@@ -8,7 +8,7 @@ from miramedia.settings.normalize import (
     drop_removed_native_indexer_keys,
     migrate_indexer_scoring_rules,
 )
-from miramedia.settings_base import SettingsSection
+from miramedia.settings_base import AtLeastOne, NotNegative, SettingsSection
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ class ProwlarrConfig(SettingsSection):
 class JackettConfig(SettingsSection):
     enabled: bool = False
     api_key: str = ""
-    url: str = "http://localhost:9696"
+    url: str = "http://localhost:9117"
     # Permit torrent files from this address when it is on a private network.
     allow_private_network: bool = True
     indexers: list[str] = ["all"]
@@ -84,7 +84,7 @@ class ScoringRuleSet(SettingsSection):
 
 class NativeIndexerConfig(SettingsSection):
     enabled: bool = False
-    max_concurrent_searches: int = 5
+    max_concurrent_searches: AtLeastOne = 5
     # Permit torrent files from each private address that a site names.
     allow_private_network: bool = False
 
@@ -96,7 +96,7 @@ class NativeIndexerConfig(SettingsSection):
 
 
 class IndexerConfig(SettingsSection):
-    timeout_seconds: int = 60  # shared HTTP timeout for all indexer providers
+    timeout_seconds: AtLeastOne = 60  # shared HTTP timeout for all indexer providers
     prowlarr: ProwlarrConfig = ProwlarrConfig()
     jackett: JackettConfig = JackettConfig()
     native: NativeIndexerConfig = NativeIndexerConfig()
@@ -183,15 +183,17 @@ class IndexerConfig(SettingsSection):
             rule_names=[_REJECT_JUNK_RULE, _REJECT_EXECUTABLE_RULE],
         ),
     ]
-    minimum_seeders: int = 0
-    maximum_seeders: int = 0  # 0 = no maximum
+    minimum_seeders: NotNegative = 0
+    maximum_seeders: NotNegative = 0  # 0 = no maximum
     # Hard size gate applied before scoring. 0 = no limit on that side.
-    min_size_mb: int = 0
-    max_size_mb: int = 0
+    min_size_mb: NotNegative = 0
+    max_size_mb: NotNegative = 0
     preferred_languages: list[str] = []
     rejected_languages: list[str] = []
-    recency_bonus: int = 0  # max score bonus for recent results (0 = disabled)
-    recency_decay_days: int = 30  # days over which the recency bonus decays to 0
+    recency_bonus: NotNegative = 0  # max score bonus for recent results (0 = disabled)
+    recency_decay_days: NotNegative = (
+        30  # days over which the recency bonus decays to 0
+    )
 
     @model_validator(mode="before")
     @classmethod

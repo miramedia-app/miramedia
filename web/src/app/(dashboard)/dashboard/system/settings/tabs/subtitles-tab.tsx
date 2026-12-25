@@ -14,6 +14,7 @@ import { SecretInput } from "@/components/ui/secret-input";
 import { TestButton } from "@/components/ui/test-button";
 import { LanguageMultiCombobox } from "@/components/ui/language-multi-combobox";
 import { copyToClipboard } from "@/lib/utils";
+import { NumberField } from "../_fields";
 import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 
@@ -151,7 +152,10 @@ export function SubtitlesTab({
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>Native Subtitles</CardTitle>
+              <CardTitle>
+                Native Subtitles
+                <OverrideMarker path={["subtitles", "native", "enabled"]} />
+              </CardTitle>
               <CardDescription>
                 Search and download subtitles automatically using subliminal
               </CardDescription>
@@ -164,16 +168,13 @@ export function SubtitlesTab({
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Scan Interval (hours)</Label>
-              <Input
-                type="number"
-                value={Number(subNative.scan_interval_hours ?? "") || ""}
-                onChange={(e) =>
-                  setSubtitlesPath(["native", "scan_interval_hours"], Number(e.target.value) || 0)
-                }
-              />
-            </div>
+            <NumberField
+              label="Scan Interval (hours)"
+              path={["subtitles", "native", "scan_interval_hours"]}
+              section={subtitles}
+              set={setSubtitlesPath}
+              min={1}
+            />
           </div>
           <Separator />
 
@@ -185,7 +186,10 @@ export function SubtitlesTab({
                 className="flex items-center justify-between rounded-md border px-4 py-3"
               >
                 <div className="space-y-0.5">
-                  <Label className="text-sm font-medium">{label}</Label>
+                  <Label className="text-sm font-medium">
+                    {label}
+                    <OverrideMarker path={["subtitles", "native", k, "enabled"]} />
+                  </Label>
                   <p className="text-xs text-muted-foreground">{desc}</p>
                 </div>
                 <Switch
@@ -206,7 +210,10 @@ export function SubtitlesTab({
                   <div className="flex items-center justify-between">
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-2">
-                        <Label className="text-sm font-medium">{label}</Label>
+                        <Label className="text-sm font-medium">
+                          {label}
+                          <OverrideMarker path={["subtitles", "native", k, "enabled"]} />
+                        </Label>
                         {recommended && (
                           <Badge variant="outline" className="text-xs">
                             Recommended
@@ -222,7 +229,10 @@ export function SubtitlesTab({
                   </div>
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="space-y-2">
-                      <Label>Username</Label>
+                      <Label>
+                        Username
+                        <OverrideMarker path={["subtitles", "native", k, "username"]} />
+                      </Label>
                       <Input
                         value={String(cfg.username ?? "")}
                         onChange={(e) =>
@@ -231,7 +241,10 @@ export function SubtitlesTab({
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>Password</Label>
+                      <Label>
+                        Password
+                        <OverrideMarker path={["subtitles", "native", k, "password"]} />
+                      </Label>
                       <SecretInput
                         value={String(cfg.password ?? "")}
                         onValueChange={(v) => setSubtitlesPath(["native", k, "password"], v)}
@@ -248,7 +261,10 @@ export function SubtitlesTab({
                 <div key={k} className="space-y-3 rounded-md border px-4 py-3">
                   <div className="flex items-center justify-between">
                     <div className="space-y-0.5">
-                      <Label className="text-sm font-medium">{label}</Label>
+                      <Label className="text-sm font-medium">
+                        {label}
+                        <OverrideMarker path={["subtitles", "native", k, "enabled"]} />
+                      </Label>
                       <p className="text-xs text-muted-foreground">{desc}</p>
                     </div>
                     <Switch
@@ -257,7 +273,10 @@ export function SubtitlesTab({
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>API Key</Label>
+                    <Label>
+                      API Key
+                      <OverrideMarker path={["subtitles", "native", k, "api_key"]} />
+                    </Label>
                     <SecretInput
                       value={String(cfg.api_key ?? "")}
                       onValueChange={(v) => setSubtitlesPath(["native", k, "api_key"], v)}
@@ -276,7 +295,10 @@ export function SubtitlesTab({
                 className="flex items-center justify-between rounded-md border px-4 py-3"
               >
                 <div className="space-y-0.5">
-                  <Label className="text-sm font-medium">{label}</Label>
+                  <Label className="text-sm font-medium">
+                    {label}
+                    <OverrideMarker path={["subtitles", "native", k, "enabled"]} />
+                  </Label>
                   <p className="text-xs text-muted-foreground">{desc}</p>
                 </div>
                 <Switch
@@ -293,7 +315,10 @@ export function SubtitlesTab({
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>Bazarr Integration</CardTitle>
+              <CardTitle>
+                Bazarr Integration
+                <OverrideMarker path={["subtitles", "bazarr", "enabled"]} />
+              </CardTitle>
               <CardDescription>
                 Use an external Bazarr instance for subtitle management
               </CardDescription>
@@ -310,7 +335,10 @@ export function SubtitlesTab({
         <CardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label>URL</Label>
+              <Label>
+                URL
+                <OverrideMarker path={["subtitles", "bazarr", "url"]} />
+              </Label>
               <Input
                 value={String(bazarr.url ?? "")}
                 onChange={(e) => setSubtitlesPath(["bazarr", "url"], e.target.value)}
@@ -318,7 +346,10 @@ export function SubtitlesTab({
               />
             </div>
             <div className="space-y-2">
-              <Label>API Key</Label>
+              <Label>
+                API Key
+                <OverrideMarker path={["subtitles", "bazarr", "api_key"]} />
+              </Label>
               <SecretInput
                 value={String(bazarr.api_key ?? "")}
                 onValueChange={(v) => setSubtitlesPath(["bazarr", "api_key"], v)}

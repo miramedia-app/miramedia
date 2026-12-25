@@ -663,11 +663,9 @@ describe("settings page pending boundary", () => {
 
   it("blocks native playback input changes until the save settles", async () => {
     renderPage("tab=playback");
-    // First "0" placeholder is the HLS cache max size field.
-    const [input] = (await screen.findAllByPlaceholderText("0", undefined, {
+    const input: HTMLInputElement = await screen.findByLabelText(/^HLS cache max size/, undefined, {
       timeout: 3000,
-    })) as HTMLInputElement[];
-    if (!input) throw new Error("missing HLS cache input");
+    });
     expect(input.value).toBe("10");
     fireEvent.change(input, { target: { value: "20" } });
     expect(input.value).toBe("20");
@@ -698,10 +696,9 @@ describe("settings page pending boundary", () => {
 
   it("keeps the editor and draft when the post-save refresh fails, then retries inline", async () => {
     renderPage("tab=playback");
-    const [input] = (await screen.findAllByPlaceholderText("0", undefined, {
+    const input: HTMLInputElement = await screen.findByLabelText(/^HLS cache max size/, undefined, {
       timeout: 3000,
-    })) as HTMLInputElement[];
-    if (!input) throw new Error("missing HLS cache input");
+    });
     fireEvent.change(input, { target: { value: "20" } });
 
     const refresh = queueRead();

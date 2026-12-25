@@ -1,11 +1,9 @@
 from urllib.parse import urlparse
 
-from pydantic import BaseModel
-
 from miramedia.settings_base import SettingsSection
 
 
-class RemoteSolverConfig(BaseModel):
+class RemoteSolverConfig(SettingsSection):
     """``solver = "remote"`` — drive a Chrome running on another machine.
 
     The app keeps using the full native solve loop (nodriver + the Turnstile
@@ -39,19 +37,19 @@ class RemoteSolverConfig(BaseModel):
         return (host, port) if host and port else None
 
 
-class FlareSolverrConfig(BaseModel):
+class FlareSolverrConfig(SettingsSection):
     """``solver = "flaresolverr"`` — FlareSolverr sidecar (FlareSolverr/FlareSolverr)."""
 
     url: str = "http://flaresolverr:8191"
 
 
-class ByparrConfig(BaseModel):
+class ByparrConfig(SettingsSection):
     """``solver = "byparr"`` — Byparr sidecar (Camoufox, FlareSolverr-compatible API)."""
 
     url: str = "http://byparr:8191"
 
 
-class BrowserRunConfig(BaseModel):
+class BrowserRunConfig(SettingsSection):
     """``solver = "browser_run"`` — Cloudflare Browser Rendering REST API.
 
     Real Chrome in Cloudflare's own infra. Free tier: 10 min browser time/day,
@@ -63,7 +61,7 @@ class BrowserRunConfig(BaseModel):
     api_token: str = ""
 
 
-class FirecrawlConfig(BaseModel):
+class FirecrawlConfig(SettingsSection):
     """``solver = "firecrawl"`` — Firecrawl scrape API (firecrawl.dev)."""
 
     api_key: str = ""

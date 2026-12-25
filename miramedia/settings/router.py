@@ -42,6 +42,7 @@ from miramedia.settings.mutation import (
     SettingsMutationSupersededError,
     execute_settings_mutation,
 )
+from miramedia.settings.normalize import normalize_legacy_overrides
 from miramedia.settings.schemas import SystemSettingsRead, SystemSettingsUpdate
 from miramedia.settings.service import (
     SETTINGS_SECTIONS,
@@ -54,6 +55,7 @@ from miramedia.settings.service import (
 from miramedia.settings.validation import (
     SettingsValidationError,
     carry_forward_secrets,
+    check_incoming_overrides,
     clear_paths,
     credentials_with_new_target,
     mask_secret_values,
@@ -63,7 +65,6 @@ from miramedia.settings.validation import (
     resolve_masked_config,
     sanitize_export_overrides,
     strip_masked_values,
-    validate_incoming_settings_update,
 )
 from miramedia.shows.cleanup import cleanup_stale_show_preferences
 
@@ -258,24 +259,12 @@ async def update_system_settings(
     to the in-memory config singleton so changes take effect immediately.
     Interval-driven scheduler tasks are also re-synced on save.
     """
+    raw_patch = data.model_dump(mode="json", exclude_unset=True, exclude={"revision"})
     try:
-        raw_patch = data.model_dump(
-            mode="json", exclude_unset=True, exclude={"revision"}
-        )
-        incoming_patch = validate_incoming_settings_update(
-            strip_masked_values(raw_patch)
-        )
-    except ValidationError as exc:
-        log.exception("Settings update validation failed")
+        incoming_patch = check_incoming_overrides(strip_masked_values(raw_patch))
+    except SettingsValidationError as exc:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid settings payload",
-        ) from exc
-    except Exception as exc:
-        log.exception("Settings update validation failed")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid settings payload",
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
 
     async def _prepare() -> tuple[dict, dict, int]:
@@ -339,18 +328,22 @@ async def reset_system_settings(
         log.exception("Failed to refresh dynamic schedules after settings reset")
 
 
+SETTINGS_EXPORT_VERSION = 1
+
+
 class SettingsExport(ResponseModel):
     """Stable snapshot format for backup/restore of settings overrides.
 
     ``schema_version`` lets us evolve the file format without breaking older clients.
     """
 
-    schema_version: int = 1
+    schema_version: int = SETTINGS_EXPORT_VERSION
     exported_at: datetime
     overrides: dict
 
 
 class SettingsImportRequest(BaseModel):
+    schema_version: int = SETTINGS_EXPORT_VERSION
     overrides: dict
     mode: Literal["replace", "merge"] = "merge"
 
@@ -376,18 +369,22 @@ async def import_settings(
     against the known set so a malformed file can't poison the singleton. An export has no
     credentials, so the import clears a stored credential when its address changes.
     """
-    incoming = strip_masked_values(body.overrides or {})
+    if body.schema_version != SETTINGS_EXPORT_VERSION:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail=f"The file has version {body.schema_version} of the export format. "
+            f"This MiraMedia reads version {SETTINGS_EXPORT_VERSION}.",
+        )
     try:
-        reject_restart_only_incoming(incoming)
+        reject_restart_only_incoming(body.overrides)
+        # A file of an older version can have keys that moved since then.
+        incoming = check_incoming_overrides(
+            normalize_legacy_overrides(strip_masked_values(body.overrides))
+        )
     except SettingsValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
-    for key in incoming:
-        if key not in _ALLOWED_SECTIONS:
-            raise HTTPException(
-                status_code=400, detail=f"Unknown section in import: {key}"
-            )
 
     if body.mode == "replace":
         incoming_merged = incoming

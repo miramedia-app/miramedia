@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import httpx2
 import pytest
-from pydantic import ValidationError
 
 from miramedia.config import MiraMediaConfig
 from miramedia.notifications.config import EmailConfig
@@ -19,11 +19,12 @@ from miramedia.settings.validation import (
     SECRET_MASK,
     SettingsValidationError,
     build_merged_validated_config,
+    check_incoming_overrides,
+    drop_invalid_overrides,
     reject_restart_only_incoming,
     sanitize_export_overrides,
     sanitize_persisted_overrides,
     strip_restart_only_overrides,
-    validate_incoming_settings_update,
 )
 from miramedia.subtitles.config import BazarrConfig
 from miramedia.torrents.config import (
@@ -36,17 +37,17 @@ from tests.test_settings_secret_masking import SETTINGS_PREFIX, settings_client
 
 
 def test_invalid_timezone_is_rejected() -> None:
-    with pytest.raises(ValidationError):
-        validate_incoming_settings_update({"misc": {"timezone": "Mars/Phobos"}})
+    with pytest.raises(SettingsValidationError):
+        check_incoming_overrides({"misc": {"timezone": "Mars/Phobos"}})
 
 
 def test_valid_iana_timezone_is_accepted() -> None:
-    out = validate_incoming_settings_update({"misc": {"timezone": "America/New_York"}})
+    out = check_incoming_overrides({"misc": {"timezone": "America/New_York"}})
     assert out["misc"]["timezone"] == "America/New_York"
 
 
 def test_blank_timezone_is_accepted_as_server_default() -> None:
-    out = validate_incoming_settings_update({"misc": {"timezone": ""}})
+    out = check_incoming_overrides({"misc": {"timezone": ""}})
     assert out["misc"]["timezone"] == ""
 
 
@@ -75,7 +76,7 @@ def test_smtp_allow_self_signed_is_off_by_default_and_reads_the_environment(
 def test_smtp_allow_self_signed_override_is_accepted_and_exported() -> None:
     update = {"notifications": {"smtp_config": {"allow_self_signed": True}}}
 
-    assert validate_incoming_settings_update(update) == update
+    assert check_incoming_overrides(update) == update
     config = build_merged_validated_config(update)
     assert config.notifications.smtp_config.allow_self_signed is True
     assert sanitize_export_overrides(update) == update
@@ -136,23 +137,85 @@ def test_export_strips_token_secret() -> None:
     assert "token_secret" not in exported.get("auth", {})
 
 
-def test_validate_incoming_settings_update_rejects_unknown_section_key() -> None:
-    with pytest.raises(ValidationError):
-        validate_incoming_settings_update({"bogus": {"x": 1}})
+def test_check_incoming_overrides_rejects_unknown_section_key() -> None:
+    with pytest.raises(SettingsValidationError):
+        check_incoming_overrides({"bogus": {"x": 1}})
 
 
 def test_validate_incoming_rejects_unknown_nested_auth_field() -> None:
-    with pytest.raises(ValidationError):
-        validate_incoming_settings_update(
-            {"auth": {"openid_connect": {"bogus_field": "x"}}}
-        )
+    with pytest.raises(SettingsValidationError):
+        check_incoming_overrides({"auth": {"openid_connect": {"bogus_field": "x"}}})
 
 
 def test_validate_incoming_rejects_unknown_misc_nested_field() -> None:
-    with pytest.raises(ValidationError):
-        validate_incoming_settings_update(
-            {"misc": {"naming": {"unknown_key": "value"}}}
-        )
+    with pytest.raises(SettingsValidationError):
+        check_incoming_overrides({"misc": {"naming": {"unknown_key": "value"}}})
+
+
+def test_a_number_outside_its_limits_is_clamped() -> None:
+    config = build_merged_validated_config(
+        {
+            "misc": {"log_retention_days": -5, "auto_download_interval_hours": 0},
+            "imports": {"auto_import_min_confidence": 5},
+            "torrents": {"native": {"listen_port_start": 70000}},
+        }
+    )
+    assert config.misc.log_retention_days == 0
+    assert config.misc.auto_download_interval_hours == 1
+    assert config.imports.auto_import_min_confidence == 1
+    assert config.torrents.native.listen_port_start == 65535
+
+
+def test_a_stored_value_that_this_version_refuses_is_left_out() -> None:
+    stored = {
+        "misc": {"removed_key": 1, "development": True, "frontend_url": "not a url"},
+        "auth": {"session_lifetime": -1},
+        "requests": {"native": {"enabled": True}, "max_open_per_user": -1},
+    }
+    before = copy.deepcopy(stored)
+
+    clean = drop_invalid_overrides(stored)
+
+    assert clean == {
+        "misc": {"development": True},
+        "requests": {"native": {"enabled": True}},
+    }
+    assert stored == before
+    build_merged_validated_config(clean)
+
+
+def test_an_unknown_key_of_a_cloudflare_solver_is_an_error() -> None:
+    with pytest.raises(SettingsValidationError, match=r"cloudflare\.remote\.endpont"):
+        build_merged_validated_config({"cloudflare": {"remote": {"endpont": "x"}}})
+
+
+def test_old_keys_in_the_configuration_file_do_not_stop_the_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text(
+        """
+        [watchlists]
+        continue_watching = false
+        [notifications]
+        enabled = true
+        [torrents.native]
+        download_path = "/data"
+        [indexers.native.cloudflare_solver]
+        enabled = true
+        solver = "byparr"
+        [indexers.prowlarr]
+        timeout_seconds = 33
+        """
+    )
+    monkeypatch.setitem(MiraMediaConfig.model_config, "toml_file", file)
+
+    config = MiraMediaConfig.load_isolated()
+
+    assert config.playback.continue_watching is False
+    assert config.cloudflare.solver == "byparr"
+    assert config.cloudflare.enabled is False
+    assert config.indexers.timeout_seconds == 33
 
 
 def test_join_frontend_path_normalizes_slashes() -> None:
@@ -199,13 +262,13 @@ def test_session_lifetime_boundaries_in_settings_validation(
         config = build_merged_validated_config(overrides)
         assert config.auth.session_lifetime == session_lifetime
         sanitize_persisted_overrides(overrides)
-        payload = validate_incoming_settings_update(overrides)
+        payload = check_incoming_overrides(overrides)
         assert payload["auth"]["session_lifetime"] == session_lifetime
     else:
         with pytest.raises(SettingsValidationError):
             build_merged_validated_config(overrides)
-        with pytest.raises(ValidationError):
-            validate_incoming_settings_update(overrides)
+        with pytest.raises(SettingsValidationError):
+            check_incoming_overrides(overrides)
 
 
 def test_strip_restart_only_is_deep() -> None:

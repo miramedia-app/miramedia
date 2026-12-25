@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import model_validator
 
-from miramedia.settings_base import SettingsSection
+from miramedia.settings_base import AtLeastOne, NotNegative, SettingsSection
 
 
 class JellyfinViewingSyncConfig(SettingsSection):
@@ -13,7 +13,7 @@ class JellyfinViewingSyncConfig(SettingsSection):
     api_key: str = ""
     allow_private_network: bool = True
     allow_insecure_transport: bool = True
-    timeout_seconds: int = 30
+    timeout_seconds: AtLeastOne = 30
     # Jellyfin user GUID -> MiraMedia user.id (UUID string).
     user_map: dict[str, str] = {}
 
@@ -22,12 +22,12 @@ class ViewingSyncConfig(SettingsSection):
     """Read viewing state from an external server. By default, nothing is applied."""
 
     enabled: bool = False
-    poll_interval_minutes: int = 60
+    poll_interval_minutes: AtLeastOne = 60
     # Write the external state into MiraMedia. Without these, a run stores proposals only.
     apply_progress: bool = False
     apply_watched: bool = False
-    retention_days: int = 14
-    retention_min_rows: int = 5000
+    retention_days: NotNegative = 14
+    retention_min_rows: NotNegative = 5000
     jellyfin: JellyfinViewingSyncConfig = JellyfinViewingSyncConfig()
 
     @staticmethod

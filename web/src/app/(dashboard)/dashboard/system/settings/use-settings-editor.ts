@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { knownErrorText } from "@/lib/api/error-detail";
+import { apiErrorDetail, validationErrorText } from "@/lib/api/error-detail";
 import { ApiError } from "@/lib/api/fetch";
 import {
   clearOverridePath,
@@ -19,22 +19,31 @@ type SettingsUpdate = SystemSettingsUpdate;
 import type { AnyObj, SetPath } from "./_shared";
 import { getAt, newRowKey } from "./_shared";
 
-export const LIBRARY_MISC_KEYS = new Set([
-  "show_directory",
-  "movie_directory",
-  "show_libraries",
-  "movie_libraries",
-  "naming",
-]);
-const TORRENT_MISC_KEYS = new Set(["completed_torrent_path", "incomplete_torrent_path"]);
-type MiscTab = "general" | "libraries" | "torrents";
+const MISC_TABS = ["general", "libraries", "torrents", "indexers", "imports"] as const;
+type MiscTab = (typeof MISC_TABS)[number];
+/** The tab of each `[misc]` key that is not on General. */
+const MISC_KEY_TABS: Record<string, MiscTab> = {
+  show_directory: "libraries",
+  movie_directory: "libraries",
+  show_libraries: "libraries",
+  movie_libraries: "libraries",
+  naming: "libraries",
+  auto_download_interval_hours: "torrents",
+  cleanup_after_import: "torrents",
+  completed_torrent_path: "torrents",
+  continuous_download: "torrents",
+  download_specials: "torrents",
+  import_sweep_interval_minutes: "torrents",
+  incomplete_torrent_path: "torrents",
+  integrity_check_enabled: "torrents",
+  integrity_check_interval_hours: "torrents",
+  quality_upgrades: "torrents",
+  upgrade_until_quality: "torrents",
+  indexer_query_result_retention_days: "indexers",
+  auto_pick_confidence_threshold: "imports",
+};
 export function settingsTabForPath([section, key]: string[]): string {
-  if (section === "misc")
-    return LIBRARY_MISC_KEYS.has(key ?? "")
-      ? "libraries"
-      : TORRENT_MISC_KEYS.has(key ?? "")
-        ? "torrents"
-        : "general";
+  if (section === "misc") return MISC_KEY_TABS[key ?? ""] ?? "general";
   if (section === "prune") return "libraries";
   if (section === "encode") return "encodes";
   if (section === "streams") return "playback";
@@ -52,7 +61,7 @@ export function reconcileMisc(local: AnyObj, previous: AnyObj | undefined, next:
   const initialized = initMiscFromServer(next);
   return Object.assign(
     {},
-    ...(["general", "libraries", "torrents"] as const).map((tab) =>
+    ...MISC_TABS.map((tab) =>
       isSectionDirty(splitMisc(local, tab), splitMisc(previous, tab))
         ? splitMisc(local, tab)
         : splitMisc(initialized, tab),
@@ -193,26 +202,13 @@ export function computeDirtyTabs(
   const dirty = new Set<string>();
   if (!loaded) return dirty;
 
-  if (
-    isSectionDirty(
-      { misc: splitMisc(local.misc, "general"), cloudflare: local.cloudflare },
-      { misc: splitMisc(server.misc, "general"), cloudflare: server.cloudflare },
-    )
-  ) {
-    dirty.add("general");
-  }
-  if (
-    isSectionDirty(splitMisc(local.misc, "libraries"), splitMisc(server.misc, "libraries")) ||
-    isSectionDirty(local.prune, server.prune)
-  )
-    dirty.add("libraries");
+  for (const tab of MISC_TABS)
+    if (isSectionDirty(splitMisc(local.misc, tab), splitMisc(server.misc, tab))) dirty.add(tab);
+  if (isSectionDirty(local.cloudflare, server.cloudflare)) dirty.add("general");
+  if (isSectionDirty(local.prune, server.prune)) dirty.add("libraries");
   if (isSectionDirty(local.encode, server.encode)) dirty.add("encodes");
   if (isSectionDirty(local.viewing_sync, server.viewing_sync)) dirty.add("viewing_sync");
-  if (
-    isSectionDirty(local.torrents, server.torrents) ||
-    isSectionDirty(splitMisc(local.misc, "torrents"), splitMisc(server.misc, "torrents"))
-  )
-    dirty.add("torrents");
+  if (isSectionDirty(local.torrents, server.torrents)) dirty.add("torrents");
   if (
     isSectionDirty(
       splitIndexer(local.indexers, "providers"),
@@ -259,9 +255,7 @@ export function composeSavePayload(
   if (dirtyTabs.has("general")) {
     payload.cloudflare = local.cloudflare;
   }
-  const miscSlices = (["general", "libraries", "torrents"] as const).filter((tab) =>
-    dirtyTabs.has(tab),
-  );
+  const miscSlices = MISC_TABS.filter((tab) => dirtyTabs.has(tab));
   if (miscSlices.length)
     payload.misc = stripRowKeys(
       Object.assign({}, ...miscSlices.map((tab) => splitMisc(local.misc, tab))),
@@ -307,7 +301,9 @@ export function unsavedNavigationTarget(
   return url.pathname + url.search + url.hash;
 }
 
-export type ParseImportResult = { ok: true; overrides: AnyObj } | { ok: false; error: string };
+export type ParseImportResult =
+  | { ok: true; overrides: AnyObj; version?: number }
+  | { ok: false; error: string };
 
 function isJsonObject(value: unknown): value is AnyObj {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -323,7 +319,12 @@ export function parseImportOverrides(text: string): ParseImportResult {
   if (!isJsonObject(parsed) || !isJsonObject(parsed.overrides)) {
     return { ok: false, error: 'File missing "overrides" object' };
   }
-  return { ok: true, overrides: parsed.overrides };
+  const version = parsed.schema_version;
+  return {
+    ok: true,
+    overrides: parsed.overrides,
+    version: typeof version === "number" ? version : undefined,
+  };
 }
 
 const SETTINGS_QUERY_KEY = ["system", "settings"] as const;
@@ -589,7 +590,7 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
         await updateSystemSettings({ ...body, revision: settings.revision });
       } catch (error) {
         // The draft stays, so the administrator can correct it.
-        toast.error(knownErrorText(error) ?? "Failed to save settings");
+        toast.error(validationErrorText(error) ?? apiErrorDetail(error, "Failed to save settings"));
         return;
       }
       toast.success("Settings saved.");
@@ -667,11 +668,15 @@ export function useSettingsEditor(args: { settings: SettingsSnapshot; loaded: bo
       setAnswerImport(null);
       if (mode === null) return;
       try {
-        await importSettingsApi({ overrides: parsed.overrides as never, mode });
+        await importSettingsApi({
+          overrides: parsed.overrides as never,
+          schema_version: parsed.version,
+          mode,
+        });
       } catch (err) {
         // A transport failure falls through to the generic import failure below.
         if (!(err instanceof ApiError)) throw err;
-        toast.error("Import rejected — see server logs.");
+        toast.error(`Import rejected: ${apiErrorDetail(err, "see the server log.")}`);
         return;
       }
       toast.success(`Settings imported (${mode})`);

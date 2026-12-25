@@ -8,6 +8,7 @@ import type { SettingsImportRequestMode } from './settingsImportRequestMode';
 import type { SettingsImportRequestOverrides } from './settingsImportRequestOverrides';
 
 export interface SettingsImportRequest {
+  schema_version?: number;
   overrides: SettingsImportRequestOverrides;
   mode?: SettingsImportRequestMode;
 }

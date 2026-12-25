@@ -8,7 +8,7 @@ import { stubApiFetch, type ApiReply } from "@/test-utils/api-fetch";
 import { useSettingsEditor, type ImportMode, type SettingsSnapshot } from "./use-settings-editor";
 
 const IMPORT_FAILED = "Failed to import settings";
-const SERVER_REJECTED = "Import rejected — see server logs.";
+const SERVER_REASON = "The file has version 2 of the export format.";
 const SECRET = "credential-do-not-leak";
 
 const beforeSettings = { marker: "settings-before" };
@@ -314,7 +314,7 @@ describe("useSettingsEditor import", () => {
     expectQueriesUnchanged(qc, settingsBaseline, featuresBaseline);
   });
 
-  it("shows the server error, keeps settings data, and stays usable", async () => {
+  it("shows the reason of the server, keeps settings data, and stays usable", async () => {
     const { result, qc, settingsBaseline, featuresBaseline } = await readyEditor();
     const post = deferred<ApiReply>();
     api.routes[IMPORT] = () => post.promise;
@@ -329,12 +329,12 @@ describe("useSettingsEditor import", () => {
     expect(result.current.importing).toBe(true);
 
     await act(async () => {
-      post.resolveValue({ status: 422, body: { detail: `server ${SECRET}` } });
+      post.resolveValue({ status: 400, body: { detail: SERVER_REASON } });
     });
     await waitFor(() => expect(result.current.importing).toBe(false));
 
     expect(api.callsTo(IMPORT)[0].body).toEqual({ overrides: validOverrides, mode: "replace" });
-    expect(mocks.toastError).toHaveBeenCalledWith(SERVER_REJECTED);
+    expect(mocks.toastError).toHaveBeenCalledWith(`Import rejected: ${SERVER_REASON}`);
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
     expectSecretHidden();
     expectQueriesUnchanged(qc, settingsBaseline, featuresBaseline);

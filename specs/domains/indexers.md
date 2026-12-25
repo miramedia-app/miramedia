@@ -615,7 +615,7 @@ The defaults are the code defaults in `miramedia/indexers/config.py` and `mirame
 | `[indexers.prowlarr] url` | `http://localhost:9696` | Address of the server. |
 | `[indexers.prowlarr] api_key` | Empty | API key of the server. |
 | `[indexers.jackett] enabled` | false | Enables the Jackett backend. |
-| `[indexers.jackett] url` | `http://localhost:9696` | Address of the server. The example file uses port 9117. |
+| `[indexers.jackett] url` | `http://localhost:9117` | Address of the server. |
 | `[indexers.jackett] api_key` | Empty | API key of the server. |
 | `[indexers.jackett] indexers` | `["all"]` | Names of the Jackett indexers to search. |
 | `[indexers.native] enabled` | false | Enables the native backend. The example file sets true. |

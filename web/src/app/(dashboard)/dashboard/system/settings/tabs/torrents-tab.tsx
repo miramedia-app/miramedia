@@ -14,6 +14,7 @@ import {
 import { useQualityCodecOptions } from "@/hooks/use-quality-codec-options";
 import { SecretInput } from "@/components/ui/secret-input";
 import { TestButton } from "@/components/ui/test-button";
+import { NumberField } from "../_fields";
 import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 
@@ -236,40 +237,21 @@ export function TorrentsTab({
             />
           </div>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>
-                Auto-download interval (hours)
-                <OverrideMarker path={["misc", "auto_download_interval_hours"]} />
-              </Label>
-              <Input
-                type="number"
-                min={1}
-                value={Number(m.auto_download_interval_hours ?? "") || ""}
-                onChange={(e) =>
-                  setMiscPath(["auto_download_interval_hours"], Number(e.target.value) || 0)
-                }
-                placeholder="6"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>
-                Background import sweep (minutes)
-                <OverrideMarker path={["misc", "import_sweep_interval_minutes"]} />
-              </Label>
-              <Input
-                type="number"
-                min={1}
-                value={Number(m.import_sweep_interval_minutes ?? "") || ""}
-                onChange={(e) =>
-                  setMiscPath(["import_sweep_interval_minutes"], Number(e.target.value) || 0)
-                }
-                placeholder="5"
-              />
-              <p className="text-xs text-muted-foreground">
-                How often finished torrents are re-checked for import in the background. Manual
-                import is unchanged. Reschedules without a restart.
-              </p>
-            </div>
+            <NumberField
+              label="Auto-download interval (hours)"
+              path={["misc", "auto_download_interval_hours"]}
+              section={misc}
+              set={setMiscPath}
+              min={1}
+            />
+            <NumberField
+              label="Background import sweep (minutes)"
+              path={["misc", "import_sweep_interval_minutes"]}
+              section={misc}
+              set={setMiscPath}
+              min={1}
+              hint="How often finished torrents are re-checked for import in the background. Manual import is unchanged. Reschedules without a restart."
+            />
           </div>
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">
@@ -288,21 +270,13 @@ export function TorrentsTab({
           </div>
           {Boolean(m.integrity_check_enabled) && (
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>
-                  Integrity audit interval (hours)
-                  <OverrideMarker path={["misc", "integrity_check_interval_hours"]} />
-                </Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={Number(m.integrity_check_interval_hours ?? "") || ""}
-                  onChange={(e) =>
-                    setMiscPath(["integrity_check_interval_hours"], Number(e.target.value) || 0)
-                  }
-                  placeholder="168"
-                />
-              </div>
+              <NumberField
+                label="Integrity audit interval (hours)"
+                path={["misc", "integrity_check_interval_hours"]}
+                section={misc}
+                set={setMiscPath}
+                min={1}
+              />
             </div>
           )}
         </CardContent>
@@ -311,7 +285,10 @@ export function TorrentsTab({
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <CardTitle>Native Torrents</CardTitle>
+            <CardTitle>
+              Native Torrents
+              <OverrideMarker path={["torrents", "native", "enabled"]} />
+            </CardTitle>
             <Switch
               checked={Boolean(native.enabled)}
               onCheckedChange={(v) => setTorrentsPath(["native", "enabled"], v)}
@@ -320,26 +297,20 @@ export function TorrentsTab({
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Max Download Rate (KB/s, 0 = unlimited)</Label>
-              <Input
-                type="number"
-                value={Number(native.max_download_rate ?? "") || ""}
-                onChange={(e) =>
-                  setTorrentsPath(["native", "max_download_rate"], Number(e.target.value) || 0)
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Max Upload Rate (KB/s, 0 = unlimited)</Label>
-              <Input
-                type="number"
-                value={Number(native.max_upload_rate ?? "") || ""}
-                onChange={(e) =>
-                  setTorrentsPath(["native", "max_upload_rate"], Number(e.target.value) || 0)
-                }
-              />
-            </div>
+            <NumberField
+              label="Max Download Rate (KB/s, 0 = unlimited)"
+              path={["torrents", "native", "max_download_rate"]}
+              section={torrents}
+              set={setTorrentsPath}
+              min={0}
+            />
+            <NumberField
+              label="Max Upload Rate (KB/s, 0 = unlimited)"
+              path={["torrents", "native", "max_upload_rate"]}
+              section={torrents}
+              set={setTorrentsPath}
+              min={0}
+            />
           </div>
         </CardContent>
       </Card>
@@ -353,7 +324,10 @@ export function TorrentsTab({
           <Card key={client}>
             <CardHeader>
               <div className="flex items-center justify-between">
-                <CardTitle>{clientLabel(client)}</CardTitle>
+                <CardTitle>
+                  {clientLabel(client)}
+                  <OverrideMarker path={["torrents", client, "enabled"]} />
+                </CardTitle>
                 <div className="flex items-center gap-2">
                   <TestButton integration={client} getConfig={() => cfg} />
                   <Switch
@@ -366,31 +340,40 @@ export function TorrentsTab({
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>Host</Label>
+                  <Label>
+                    Host
+                    <OverrideMarker path={["torrents", client, "host"]} />
+                  </Label>
                   <Input
                     value={String(cfg.host ?? "")}
                     onChange={(e) => setTorrentsPath([client, "host"], e.target.value)}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label>Port</Label>
-                  <Input
-                    type="number"
-                    value={Number(cfg.port ?? "") || ""}
-                    onChange={(e) => setTorrentsPath([client, "port"], Number(e.target.value) || 0)}
-                  />
-                </div>
+                <NumberField
+                  label="Port"
+                  path={["torrents", client, "port"]}
+                  section={torrents}
+                  set={setTorrentsPath}
+                  min={1}
+                  max={65535}
+                />
                 {!isSab && (
                   <>
                     <div className="space-y-2">
-                      <Label>Username</Label>
+                      <Label>
+                        Username
+                        <OverrideMarker path={["torrents", client, "username"]} />
+                      </Label>
                       <Input
                         value={String(cfg.username ?? "")}
                         onChange={(e) => setTorrentsPath([client, "username"], e.target.value)}
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>Password</Label>
+                      <Label>
+                        Password
+                        <OverrideMarker path={["torrents", client, "password"]} />
+                      </Label>
                       <SecretInput
                         value={String(cfg.password ?? "")}
                         onValueChange={(v) => setTorrentsPath([client, "password"], v)}
@@ -401,14 +384,20 @@ export function TorrentsTab({
                 {isQbit && (
                   <>
                     <div className="space-y-2">
-                      <Label>Category Name</Label>
+                      <Label>
+                        Category Name
+                        <OverrideMarker path={["torrents", client, "category_name"]} />
+                      </Label>
                       <Input
                         value={String(cfg.category_name ?? "")}
                         onChange={(e) => setTorrentsPath([client, "category_name"], e.target.value)}
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>Category Save Path</Label>
+                      <Label>
+                        Category Save Path
+                        <OverrideMarker path={["torrents", client, "category_save_path"]} />
+                      </Label>
                       <Input
                         value={String(cfg.category_save_path ?? "")}
                         onChange={(e) =>
@@ -420,7 +409,10 @@ export function TorrentsTab({
                 )}
                 {isTrans && (
                   <div className="space-y-2">
-                    <Label>RPC Path</Label>
+                    <Label>
+                      RPC Path
+                      <OverrideMarker path={["torrents", client, "path"]} />
+                    </Label>
                     <Input
                       value={String(cfg.path ?? "")}
                       onChange={(e) => setTorrentsPath([client, "path"], e.target.value)}
@@ -430,14 +422,20 @@ export function TorrentsTab({
                 {isSab && (
                   <>
                     <div className="space-y-2">
-                      <Label>API Key</Label>
+                      <Label>
+                        API Key
+                        <OverrideMarker path={["torrents", client, "api_key"]} />
+                      </Label>
                       <SecretInput
                         value={String(cfg.api_key ?? "")}
                         onValueChange={(v) => setTorrentsPath([client, "api_key"], v)}
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>Base Path</Label>
+                      <Label>
+                        Base Path
+                        <OverrideMarker path={["torrents", client, "base_path"]} />
+                      </Label>
                       <Input
                         value={String(cfg.base_path ?? "")}
                         onChange={(e) => setTorrentsPath([client, "base_path"], e.target.value)}
@@ -452,7 +450,9 @@ export function TorrentsTab({
                     checked={Boolean(cfg.https_enabled)}
                     onCheckedChange={(v) => setTorrentsPath([client, "https_enabled"], v)}
                   />
-                  <Label>HTTPS</Label>
+                  <Label>
+                    HTTPS <OverrideMarker path={["torrents", client, "https_enabled"]} />
+                  </Label>
                 </div>
               )}
             </CardContent>

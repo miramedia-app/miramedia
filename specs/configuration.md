@@ -61,12 +61,13 @@ The app does not read a `.env` file. Docker Compose reads `.env` and passes the 
 | REQ-CFG-005 | The loader must merge sources for each key. An environment variable for one key must not remove the other keys of the same section. |
 | REQ-CFG-006 | The name of an override variable must be `MIRAMEDIA_`, the section, two underscores, and the key. Each deeper level adds two underscores and a name. Names are not case-sensitive. |
 | REQ-CFG-007 | An environment value for a list must be JSON, for example `MIRAMEDIA_MISC__CORS_URLS=["http://localhost:5555"]`. Exception: `misc.trusted_proxy_hosts` also accepts plain text, for example `*`. |
-| REQ-CFG-008 | An unknown section or an unknown key in the TOML file must stop the start with a validation error. The sub-tables of `[cloudflare]` are an exception: the loader ignores an unknown key there. See "Known gaps". |
+| REQ-CFG-008 | An unknown section or an unknown key in the TOML file must stop the start with a validation error that names the key. |
 | REQ-CFG-009 | A TOML file with a syntax error must stop the start. |
 | REQ-CFG-010 | `MiraMediaConfig` must be one shared instance in each process. |
 | REQ-CFG-011 | `MiraMediaConfig.load_isolated` must read the TOML file and the environment again without a change to the shared instance. The settings code uses it to calculate the baseline. |
 | REQ-CFG-102 | Only `MiraMediaConfig` must read the environment. A nested section must take its values from the TOML file, the variables with the prefix `MIRAMEDIA_`, and the stored overrides. A variable without the prefix, for example `PORT` or `PATH`, must not change a configuration key. The base class of each nested section is `SettingsSection` in `miramedia/settings_base.py`. |
 | REQ-CFG-103 | A library entry in `misc.show_libraries` or `misc.movie_libraries` without `path` must stop the start with a validation error. |
+| REQ-CFG-114 | A number below its minimum must become the minimum, and a number above its maximum must become the maximum. The types are in `miramedia/settings_base.py`: `NotNegative`, `AtLeastOne`, `Port` (1 to 65535), and `Fraction` (0 to 1). |
 
 Example of an environment override:
 
@@ -105,7 +106,7 @@ The loader converts some old keys so that an old file continues to load. The ref
 
 | ID | Requirement |
 |---|---|
-| REQ-CFG-027 | The loader must convert or remove the legacy keys that the reference tables name before validation. It does not accept the legacy keys of REQ-CFG-028 and REQ-CFG-029 in the file, except `auth.token_secret`, which is a current key. They stop the start with a validation error. See "Known gaps". |
+| REQ-CFG-027 | The loader must convert or remove the legacy keys that the reference tables name before validation, in the file and in stored overrides. This includes the keys of REQ-CFG-028 and REQ-CFG-029, except `auth.token_secret`, which is a current key. |
 | REQ-CFG-028 | Normalization of overrides must move `indexers.native.cloudflare_solver` and `indexers.native.cloudflare_bypass` to `cloudflare` without their key `enabled`, move a `timeout_seconds` of one indexer backend to `indexers.timeout_seconds`, and move `watchlists.continue_watching` to `playback.continue_watching`. A value that is already in the new location must win. |
 | REQ-CFG-029 | Normalization of overrides must remove `torrents.native.download_path`, `notifications.enabled`, and `auth.token_secret`. |
 | REQ-CFG-030 | In a stored override, an enabled quality or codec option without `score_modifier` must get 100 times this number: all enabled options minus the enabled options before it that also had no score. A disabled option without a score must get 0. An option from the legacy keys `quality_scoring_rules` or `codec_scoring_rules` gets 0 when it has no score. |
@@ -146,7 +147,6 @@ A new container works without an external service because the example file turns
 | `torrents.qbittorrent.host` | `localhost` | `http://localhost` |
 | `torrents.transmission.username`, `.password` | `""` | `admin` |
 | `torrents.sabnzbd.host` | `localhost` | `http://localhost` |
-| `indexers.jackett.url` | `http://localhost:9696` | `http://localhost:9117` |
 | `indexers.jackett.indexers` | `["all"]` | `["1337x", "torrentleech"]` |
 | `indexers.title_scoring_rules` | `Reject cam/workprint`, `Reject executable payloads` | `avoid_cam`, `avoid_exe` |
 | `indexers.indexer_flag_scoring_rules` | `[]` | `prefer_freeleech` (+100), `reject_nuked` (-10000) |
@@ -535,7 +535,7 @@ The legacy lists `quality_scoring_rules` and `codec_scoring_rules` become `quali
 |---|---|---|---|---|
 | `enabled` | boolean | `false` | Turns on Jackett. | [indexers](domains/indexers.md) |
 | `api_key` | string | `""` | Jackett API key. A secret. | [indexers](domains/indexers.md) |
-| `url` | string | `"http://localhost:9696"` | Jackett base URL. | [indexers](domains/indexers.md) |
+| `url` | string | `"http://localhost:9117"` | Jackett base URL. | [indexers](domains/indexers.md) |
 | `allow_private_network` | boolean | `true` | Permits torrent files from the host and port of `url` when that address is private. | [downloads](domains/downloads.md) |
 | `indexers` | list of strings | `["all"]` | Jackett indexer names to query. | [indexers](domains/indexers.md) |
 
@@ -927,17 +927,17 @@ Column "Example" shows whether the variable is in `.env.example`.
 
 | Variable | Default | Effect | Example |
 |---|---|---|---|
-| `MIRAMEDIA_CONFIG_FILE` | not set | Full path of the TOML file. | No |
-| `MIRAMEDIA_CONFIG_DIR` | `/app/config` | Folder that contains `config.toml`. | No |
+| `MIRAMEDIA_CONFIG_FILE` | not set | Full path of the TOML file. | Yes |
+| `MIRAMEDIA_CONFIG_DIR` | `/app/config` | Folder that contains `config.toml`. | Yes |
 | `CONFIG_DIR` | not set | Second choice for the folder. Only `scripts/startup.sh` reads it. | No |
-| `PORT` | `8000` | Port of the web server in the container. | No |
-| `BASE_PATH` | `""` | URL prefix when the app is behind a path. Also used at frontend build time. | No |
-| `FRONTEND_FILES_DIR` | not set | Folder of the static frontend. The Docker image sets it. | No |
+| `PORT` | `8000` | Port of the web server in the container. | Yes |
+| `BASE_PATH` | `""` | URL prefix when the app is behind a path. Also used at frontend build time. | Yes |
+| `FRONTEND_FILES_DIR` | not set | Folder of the static frontend. The Docker image sets it. | Yes |
 | `MIRAMEDIA_DISABLE_FRONTEND_MOUNT` | off | `true` stops the API from serving the frontend. | Yes |
-| `FRONTEND_FOLLOW_SYMLINKS` | off | `true` lets the frontend mount follow symlinks. | No |
+| `FRONTEND_FOLLOW_SYMLINKS` | off | `true` lets the frontend mount follow symlinks. | Yes |
 | `TZ` | set by the host | Process time zone. Used when `misc.timezone` is empty. | Yes |
 | `DISPLAY` | set by `scripts/startup.sh` | X display for the headed Chromium of the Cloudflare bypass. | No |
-| `DATABASE_URL` | not set | Database URL for migrations and for `scripts/migration_head_audit.py`. The running app uses `[database]`. | No |
+| `DATABASE_URL` | not set | Database URL for migrations and for `scripts/migration_head_audit.py`. The running app uses `[database]`. | Yes |
 | `MIRAMEDIA_LOG_LEVEL` | `INFO` | Log level of the app. | Yes |
 | `MIRAMEDIA_LOG_FILE` | `/app/config/miramedia.log` | Path of the log file. | Yes |
 | `MIRAMEDIA_WEB_WORKERS` | `1` | Number of web worker processes. Only 1 is supported. The limits for login, password reset, registration, and verification are divided by it. | Yes |
@@ -948,8 +948,8 @@ Column "Example" shows whether the variable is in `.env.example`.
 
 | Variable | Default | Effect | Example |
 |---|---|---|---|
-| `MIRAMEDIA_ALLOW_INSECURE_TOKEN_SECRET` | not set | `1` accepts a placeholder or short secret and replaces it with a random secret for the process. | No |
-| `MIRAMEDIA_FORCE_PASSWORD_LOGIN` | not set | `1` permits password login although `disable_password_login` is on. | No |
+| `MIRAMEDIA_ALLOW_INSECURE_TOKEN_SECRET` | not set | `1` accepts a placeholder or short secret and replaces it with a random secret for the process. | Yes |
+| `MIRAMEDIA_FORCE_PASSWORD_LOGIN` | not set | `1` permits password login although `disable_password_login` is on. | Yes |
 | `MIRAMEDIA_UPDATES__DOCKER_SOCKET_PATH` | not set | Legacy. `scripts/startup.sh` uses it for the Docker group. The configuration loader removes the key. | No |
 
 ### Concurrency and pools
@@ -969,7 +969,7 @@ Column "Example" shows whether the variable is in `.env.example`.
 | `MIRAMEDIA_SHA1_CONCURRENCY` | `4` | Parallel SHA1 calculations. | Yes |
 | `MIRAMEDIA_MEDIAINFO_CONCURRENCY` | `2` | Parallel media probes. | Yes |
 | `MIRAMEDIA_CHROMIUM_CONCURRENCY` | `1` | Parallel Chromium sessions of the bypass. | Yes |
-| `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY` | `4` | Parallel subtitle scans in a bulk request. | No |
+| `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY` | `4` | Parallel subtitle scans in a bulk request. | Yes |
 | `MIRAMEDIA_LOG_POOL_SIZE` | `5` | Connections for the activity log writer. | Yes |
 | `MIRAMEDIA_LOG_QUEUE_MAX` | `20000` | Log records that can wait for the writer. | Yes |
 
@@ -1052,7 +1052,7 @@ Migrations: `alembic/versions/3ae9e0afdc49_initial_schema.py` and `alembic/versi
 | REQ-CFG-048 | `PUT /api/v1/system/settings` must accept a partial body. Sections and keys that are not in the body must keep their overrides. Exception: a save removes an override that is now equal to the baseline. |
 | REQ-CFG-049 | A `null` value in the body must remove the override of that key. |
 | REQ-CFG-050 | An unknown section or key, `database`, `auth.token_secret`, `auth.admin_emails`, or an unknown time zone must give 422. |
-| REQ-CFG-051 | The merged configuration must pass the validation of the real configuration classes before it is stored. A failure must give 400. |
+| REQ-CFG-051 | The merged configuration must pass the validation of the real configuration classes before it is stored. A failure must give 400 with the key and the reason. |
 | REQ-CFG-052 | The save must compare the revision that it read with the stored revision and must write only when they are equal. A difference must give 409 with `Settings revision conflict; retry the mutation`. |
 | REQ-CFG-053 | The first save must insert the row in one statement that is safe against a parallel insert. |
 | REQ-CFG-054 | The app must prepare the OpenID Connect runtime of the new configuration before the save, without a held lock or database session. |
@@ -1072,6 +1072,8 @@ Migrations: `alembic/versions/3ae9e0afdc49_initial_schema.py` and `alembic/versi
 | REQ-CFG-063 | After a save, the app must remove quality and codec preferences of shows and movies that refer to an option that is disabled or no longer exists. |
 | REQ-CFG-064 | After a save, the app must calculate the job schedules again (`refresh_dynamic_schedules` in `miramedia/scheduler.py`). A failure must be logged and must not change the response. |
 | REQ-CFG-065 | An interval in hours below 1 must run each hour. |
+| REQ-CFG-115 | A stored override that this version refuses must be ignored on each read, with an error in the log. The other overrides must stay in effect. The next save must store the cleaned result. |
+| REQ-CFG-116 | A change of `misc.cors_urls` or `misc.trusted_proxy_hosts` must apply to the next request (`miramedia/core/live_middleware.py`). |
 
 These keys set a job schedule. See [background jobs](background-jobs.md).
 
@@ -1092,9 +1094,7 @@ These keys set a job schedule. See [background jobs](background-jobs.md).
 |---|---|
 | `[database]`, `auth.token_secret` | Not editable at run time. Change the file or the environment and restart. |
 | All environment variables | Restart. |
-| `misc.cors_urls`, `misc.trusted_proxy_hosts` | Read when `miramedia/main.py` is imported, before the overrides load. An override has no effect, also not after a restart. Use the file or the environment. |
-| `[torrents.native]` limits and port, `misc.torrent_directory` for resume data | The native client is made one time in each process. Restart after a change. |
-| `misc.show_libraries`, `misc.movie_libraries` for the library watcher | The watcher starts only when one of the lists has an entry. It reads them one time. Restart after you add the first entry. |
+| `misc.torrent_directory` for the resume data of the native client | The client opens this folder one time in each process. Restart after a change. |
 
 All other editable keys apply at run time.
 
@@ -1102,7 +1102,7 @@ All other editable keys apply at run time.
 
 | ID | Requirement |
 |---|---|
-| REQ-CFG-066 | Each stored value of a field named `password`, `api_key`, `api_token`, `client_secret`, `smtp_password`, `signing_secret`, or `shim_api_key` must be shown as `********` in the effective values, the overrides, and the defaults. The same rule applies to `notifications.pushover.user`, and to `cloudflare.proxy` when the address contains a credential. |
+| REQ-CFG-066 | Each stored value of a field named `password`, `api_key`, `api_token`, `client_secret`, `smtp_password`, `signing_secret`, or `shim_api_key` must be shown as `********` in the effective values, the overrides, and the defaults. The same rule applies to `notifications.pushover.user`, `notifications.ntfy.url`, and `notifications.webhook.url`, and to `cloudflare.proxy` when the address contains a credential. |
 | REQ-CFG-067 | An empty secret must not be masked, so that the page can show that no value is stored. |
 | REQ-CFG-068 | A masked value in an update must keep the stored secret. No setting has a secret in a list. |
 | REQ-CFG-110 | An update must answer 400 with the code `CREDENTIAL_REQUIRED` when it would send a stored secret to another target. This applies when a field of REQ-CFG-085 or `configuration_endpoint` changes, or when the update turns off a transport check of REQ-CFG-101, and the request has no new value for the secret. |
@@ -1118,7 +1118,7 @@ All other editable keys apply at run time.
 | REQ-CFG-073 | `merge` must keep the overrides that are not in the file. `replace` must remove them, except the stored secrets of REQ-CFG-074. |
 | REQ-CFG-074 | `replace` must keep a stored secret that the file does not contain, because an export does not contain the fields of REQ-CFG-066. |
 | REQ-CFG-112 | An import must clear a stored secret when the file changes the target of its connection, as REQ-CFG-110 defines. |
-| REQ-CFG-075 | An unknown section in an import must give 400. |
+| REQ-CFG-075 | An import must give 400 with the reason for an unknown section, an unknown key, an unknown time zone, a value that does not pass the validation, and a `schema_version` other than 1. It must convert legacy keys first. |
 
 An export contains overrides only. It does not contain the TOML file, the environment, or other database data.
 
@@ -1206,8 +1206,8 @@ The page is `/dashboard/system/settings` (`web/src/app/(dashboard)/dashboard/sys
 |---|---|
 | REQ-CFG-087 | The selected tab must be in the URL parameter `tab`. The tab General has no parameter. |
 | REQ-CFG-088 | The search must start at 2 characters and show no more than 10 keys from the schema. |
-| REQ-CFG-089 | A field that supports the badge "overridden" must show it when the key has an override. The badge must show the default value as its tooltip and have a control to reset that key. Many fields do not support the badge. See "Known gaps". |
-| REQ-CFG-090 | Each tab with unsaved changes must show a dot. Some `[misc]` keys on the tabs Torrents, Indexers, and Imports show the dot on General. See "Known gaps". The toolbar must show the number of changed tabs next to the Save button. |
+| REQ-CFG-089 | Each field and each main switch of a tab must show the badge "overridden" when the key has an override. The badge must show the default value as its tooltip and have a control to reset that key. |
+| REQ-CFG-090 | Each tab with unsaved changes must show a dot. A `[misc]` key must belong to the tab that has its field (`MISC_KEY_TABS` in `web/src/app/(dashboard)/dashboard/system/settings/use-settings-editor.ts`). The toolbar must show the number of changed tabs next to the Save button. |
 | REQ-CFG-091 | Save must send only the sections of the changed tabs. |
 | REQ-CFG-092 | Only one settings write can run at a time. While it runs, the form must refuse input and must still permit Tab and Escape. |
 | REQ-CFG-093 | A failed save or a failed refresh must keep the unsaved changes. |
@@ -1216,6 +1216,9 @@ The page is `/dashboard/system/settings` (`web/src/app/(dashboard)/dashboard/sys
 | REQ-CFG-096 | A stored secret must show as an empty field with the text "unchanged". The show control must be available only for a value that is not masked (`web/src/lib/secret-mask.ts`, `web/src/components/ui/secret-input.tsx`). The fields for `cloudflare.browser_run.api_token` and `cloudflare.firecrawl.api_key` are exceptions: they hold the mask as their value and have no show control. See "Known gaps". |
 | REQ-CFG-106 | "Reset All" must open a confirmation dialog before it removes the overrides. After the reset, the focus must return to the button. |
 | REQ-CFG-107 | The fields for the log retention and the notification retention must accept 0 as the lowest value, show a stored 0, and say that 0 keeps all rows. |
+| REQ-CFG-117 | An empty number field must remove the override, so that the value of the file applies. The field must show that value as its placeholder. |
+| REQ-CFG-118 | A refused save or import must show the reason of the server. A refused value must show the name of its key. |
+| REQ-CFG-119 | The tab Authentication must have the switch "Open Registration" for `auth.allow_registration`. |
 
 These editable keys have no control on the page. Use the API, the file, or the environment.
 
@@ -1261,52 +1264,21 @@ See [security](security.md).
 | Settings page | `web/src/app/(dashboard)/dashboard/system/settings/settings-editor.test.ts`, `web/src/app/(dashboard)/dashboard/system/settings/settings-import.test.tsx`, `web/src/app/(dashboard)/dashboard/system/settings/settings-pending.test.tsx`, `web/src/app/(dashboard)/dashboard/system/settings/settings-read-state.test.ts`, `web/src/app/(dashboard)/dashboard/system/settings/settings-reset.test.tsx`, `web/e2e/settings.spec.ts` |
 | Secret fields | `web/src/lib/secret-mask.test.ts`, `web/src/components/ui/secret-input.test.ts` |
 
-`tests/test_config_example_drift.py` compares only `[misc]` with the example file. `tests/test_environment_documentation.py` checks only four variables.
+`tests/test_config_example_drift.py` compares all sections with the example file. `tests/test_environment_documentation.py` compares the variables that the app reads with `.env.example` and the guide.
 
 ## Known gaps
 
-Defects:
-
-- `miramedia/main.py`: overrides of `misc.cors_urls` and `misc.trusted_proxy_hosts` are saved but have no effect. The settings page lets the user edit the CORS origins and says that changes apply without a restart.
-- `miramedia/torrents/backends/native.py`: the native client keeps the old port, limits, and resume folder until a restart.
-- `miramedia/torrents/config.py`: the code default `localhost` for `torrents.sabnzbd.host` has no scheme, so the SABnzbd client refuses it.
-- Many numbers have no limits. `misc.log_retention_days = -5`, and `imports.auto_import_min_confidence = 5` are accepted. The settings page sends 0 for an empty number field.
-- `misc.timezone` is checked only in `PUT /api/v1/system/settings`. An import accepts an unknown zone.
-- An import does not check `schema_version`.
-- `miramedia/library_watcher.py`: the watcher stops at startup when no extra library is configured, although the default folders `misc.show_directory` and `misc.movie_directory` exist.
-- `scripts/startup.sh` does not use `MIRAMEDIA_CONFIG_FILE`. With that variable, the script prepares a file that the app does not read.
-- `web/src/app/(dashboard)/dashboard/system/settings/tabs/`: many fields have no badge "overridden" and no reset control. The tabs Scores, Playback, and Watchlists have none. Authentication, Requests, Metadata, Notifications, Indexers, and Subtitles have them for one or two keys only.
-- `web/src/app/(dashboard)/dashboard/system/settings/use-settings-editor.ts` (`settingsTabForPath`): most `[misc]` keys on the tabs Torrents, Indexers, and Imports belong to General. A change to one of these keys shows the dot on General, and the search opens General, which does not have the field.
-- The settings page shows "Failed to save settings" and does not show the reason for a 409.
-- Most descriptions in the schema response are empty. Only 13 of 280 entries, all in `encode`, have text.
-- `miramedia/cloudflare/config.py`: the classes of the `[cloudflare]` sub-tables ignore unknown keys. A wrong key name in `[cloudflare.remote]`, `[cloudflare.byparr]`, `[cloudflare.flaresolverr]`, `[cloudflare.browser_run]`, or `[cloudflare.firecrawl]` gives no error.
-- `miramedia/config.py` and the domain configuration classes: these legacy keys are converted in stored overrides only, and in the file they stop the start: `watchlists.continue_watching`, `notifications.enabled`, `torrents.native.download_path`, `indexers.native.cloudflare_solver`, `indexers.native.cloudflare_bypass`, and `timeout_seconds` in `[indexers.prowlarr]`, `[indexers.jackett]`, and `[indexers.native]`.
-- `miramedia/config.py`: the class default of `auth` is made at import. The app logs the warning that `auth.token_secret` is not configured at each start, also when the file sets the key.
-- `miramedia/startup.py` (`start_persistence`): a stored override that no longer passes validation, for example a key that a new version removed, stops the start. The API is then not available to remove it.
-
-Conflicts between the docs and the code:
-
-- `web/content/docs/configuration/index.mdx` says that a concurrent edit is rejected and does not silently overwrite. Only a parallel save is refused. A later save from an old browser tab overwrites the newer values.
-- `web/content/docs/configuration/index.mdx` says that a save applies immediately, with no restart, and that `auth.token_secret` is the one exception. The section "Keys that need a restart" lists the exceptions.
-- The docs say that an override of `auth.token_secret` is ignored. The API refuses it with 422 or 400.
-- `.env.example` names the metrics route `/metrics`. The route is `/api/v1/metrics`.
-- `web/content/docs/advanced-features/environment-variables.mdx` does not list `MIRAMEDIA_CORS_URLS`, `MIRAMEDIA_FORCE_PASSWORD_LOGIN`, `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY`, `DATABASE_URL`, or `TZ`.
-- `.env.example` does not list the configuration path, `PORT`, `BASE_PATH`, the frontend variables, or the escape hatches.
-- The code default port for Jackett is 9696, which is the Prowlarr port. The example file uses 9117.
+- The schema response has a description for few keys only. The settings page shows the text next to the field.
+- These keys have no field on the settings page. Change them in the file: `misc.trusted_proxy_hosts`, `misc.metrics_public`, `misc.csp_enforce`, the keys `misc.release_feeds_*`, `auth.cookie_secure`, `updates.request_timeout_seconds`, `metadata.failure_backoff_hours`, `indexers.jackett.indexers`, `viewing_sync.retention_min_rows`, and `viewing_sync.jellyfin.timeout_seconds`.
 
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-CFG-01 | Extend the drift test to all sections of `config.example.toml`, so that a new key cannot be missing from the example file. | Candidate | Plan 566 (local plan) |
 | FUT-CFG-03 | Add controls and a list view for release feeds. | Planned | Plan 471 (local plan) |
-| FUT-CFG-08 | Add a switch for open registration to the settings page. | Candidate | Plan 515 (local plan) |
 | FUT-CFG-09 | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | Plan 516 (local plan) |
 | FUT-CFG-11 | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | Plan 366 (local plan) |
-| FUT-CFG-13 | Make the keys that are read at import follow the overrides, or remove them from the editable sections. | Proposal | Defect in "Known gaps" |
 
 ### Open questions
 
 - When can the conversion of legacy keys be removed? The code has no removal date.
-- Should a key that is read only at startup show "restart necessary" on the settings page?
-- Should an unknown key in the TOML file stop the start, or only log a warning?

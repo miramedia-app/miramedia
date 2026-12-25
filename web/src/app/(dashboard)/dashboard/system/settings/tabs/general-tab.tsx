@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/combobox";
 import { SECRET_MASK, secretInputDisplayValue } from "@/lib/secret-mask";
 import { cn } from "@/lib/utils";
+import { NumberField } from "../_fields";
 import { OverrideMarker } from "../_marker";
 import { csvToArray, type AnyObj, type SetPath } from "../_shared";
 
@@ -189,22 +190,14 @@ export function GeneralTab({
                 server.
               </p>
             </div>
-            <div className="space-y-2">
-              <Label>
-                Log Retention (days)
-                <OverrideMarker path={["misc", "log_retention_days"]} />
-              </Label>
-              <Input
-                type="number"
-                min={0}
-                value={String(m.log_retention_days ?? "")}
-                onChange={(e) => setMiscPath(["log_retention_days"], Number(e.target.value) || 0)}
-                placeholder="30"
-              />
-              <p className="text-xs text-muted-foreground">
-                Activity log entries older than this are auto-deleted daily. 0 keeps all logs.
-              </p>
-            </div>
+            <NumberField
+              label="Log Retention (days)"
+              path={["misc", "log_retention_days"]}
+              section={misc}
+              set={setMiscPath}
+              min={0}
+              hint="Activity log entries older than this are auto-deleted daily. 0 keeps all logs."
+            />
           </div>
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">
@@ -253,7 +246,10 @@ export function GeneralTab({
         <CardHeader>
           <div className="flex min-w-0 items-start justify-between gap-4">
             <div className="min-w-0 space-y-1.5">
-              <CardTitle>Cloudflare Bypass</CardTitle>
+              <CardTitle>
+                Cloudflare Bypass
+                <OverrideMarker path={["cloudflare", "enabled"]} />
+              </CardTitle>
               <CardDescription>
                 Shared by indexers, subtitle providers, and any future module. When enabled, it
                 auto-activates whenever a request hits a Cloudflare challenge response. Pick a{" "}
@@ -463,25 +459,14 @@ export function GeneralTab({
 
           {/* Universal — the cookie cache + curl_cffi replay every backend feeds. */}
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>
-                Cookie TTL (seconds)
-                <OverrideMarker path={["cloudflare", "cookie_ttl_seconds"]} />
-              </Label>
-              <Input
-                type="number"
-                min={60}
-                value={Number(cf.cookie_ttl_seconds ?? "") || ""}
-                onChange={(e) =>
-                  setCloudflarePath(["cookie_ttl_seconds"], Number(e.target.value) || 0)
-                }
-                placeholder="900"
-              />
-              <p className="text-xs text-muted-foreground">
-                How long harvested CF sessions stay cached (default 15 min). Used by every backend
-                that returns cookies.
-              </p>
-            </div>
+            <NumberField
+              label="Cookie TTL (seconds)"
+              path={["cloudflare", "cookie_ttl_seconds"]}
+              section={cloudflare}
+              set={setCloudflarePath}
+              min={60}
+              hint="How long harvested CF sessions stay cached. Used by every backend that returns cookies."
+            />
             <div className="space-y-2">
               <Label>
                 Impersonation Profile
@@ -510,82 +495,39 @@ export function GeneralTab({
                 Increase them on slow NAS hardware.
               </p>
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <div className="space-y-2">
-                  <Label>
-                    Browser Launch
-                    <OverrideMarker path={["cloudflare", "browser_launch_timeout_seconds"]} />
-                  </Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={Number(cf.browser_launch_timeout_seconds ?? "") || ""}
-                    onChange={(e) =>
-                      setCloudflarePath(
-                        ["browser_launch_timeout_seconds"],
-                        Number(e.target.value) || 0,
-                      )
-                    }
-                    placeholder="240"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Wait for chromium to start up (warmup + first launch).
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label>
-                    Page Load
-                    <OverrideMarker path={["cloudflare", "page_load_timeout_seconds"]} />
-                  </Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={Number(cf.page_load_timeout_seconds ?? "") || ""}
-                    onChange={(e) =>
-                      setCloudflarePath(["page_load_timeout_seconds"], Number(e.target.value) || 0)
-                    }
-                    placeholder="150"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Single page navigation (challenge page + direct fetch).
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label>
-                    Challenge Wait
-                    <OverrideMarker path={["cloudflare", "challenge_wait_seconds"]} />
-                  </Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    value={Number(cf.challenge_wait_seconds ?? "") || ""}
-                    onChange={(e) =>
-                      setCloudflarePath(["challenge_wait_seconds"], Number(e.target.value) || 0)
-                    }
-                    placeholder="10"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Time for Cloudflare challenge JS (Turnstile) to render before solving.
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label>
-                    Solve
-                    <OverrideMarker path={["cloudflare", "solve_timeout_seconds"]} />
-                  </Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={Number(cf.solve_timeout_seconds ?? "") || ""}
-                    onChange={(e) =>
-                      setCloudflarePath(["solve_timeout_seconds"], Number(e.target.value) || 0)
-                    }
-                    placeholder="180"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    How long to keep attempting to solve + check for the cf_clearance cookie.
-                  </p>
-                </div>
+                <NumberField
+                  label="Browser Launch"
+                  path={["cloudflare", "browser_launch_timeout_seconds"]}
+                  section={cloudflare}
+                  set={setCloudflarePath}
+                  min={1}
+                  hint="Wait for chromium to start up (warmup + first launch)."
+                />
+                <NumberField
+                  label="Page Load"
+                  path={["cloudflare", "page_load_timeout_seconds"]}
+                  section={cloudflare}
+                  set={setCloudflarePath}
+                  min={1}
+                  hint="Single page navigation (challenge page + direct fetch)."
+                />
+                <NumberField
+                  label="Challenge Wait"
+                  path={["cloudflare", "challenge_wait_seconds"]}
+                  section={cloudflare}
+                  set={setCloudflarePath}
+                  min={0}
+                  step={0.5}
+                  hint="Time for Cloudflare challenge JS (Turnstile) to render before solving."
+                />
+                <NumberField
+                  label="Solve"
+                  path={["cloudflare", "solve_timeout_seconds"]}
+                  section={cloudflare}
+                  set={setCloudflarePath}
+                  min={1}
+                  hint="How long to keep attempting to solve + check for the cf_clearance cookie."
+                />
               </div>
 
               <div className="mt-4 rounded-md border bg-muted/40 px-4 py-3">

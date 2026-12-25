@@ -421,7 +421,7 @@ Route matching accepts a path with the prefix. `_path_without_prefix` in `mirame
 | REQ-ARCH-030 | Each of the two health database queries must use its own connection and stop after 2 seconds. The second query runs only if the first succeeds, so the check can take 4 seconds. |
 | REQ-ARCH-031 | `/api/v1/health` must not show versions, pool data, or error text. |
 
-The container health check calls `/api/v1/health` on port 8000. It shows that the process answers. It does not show that the database works. Scheduler health is separate. See [background jobs](background-jobs.md#worker-health).
+The container health check calls `/api/v1/health` on the port of the variable `PORT` (8000 by default). It shows that the process answers. It does not show that the database works. Scheduler health is separate. See [background jobs](background-jobs.md#worker-health).
 
 ## Smoke stack
 
@@ -500,15 +500,12 @@ Defects in code:
 - `password_login_enabled` in `miramedia/auth/runtime.py` does not use the generation that the request holds, which breaks REQ-ARCH-010. A settings change during a request can thus give a mixed result.
 - `miramedia/auth/runtime.py`, `miramedia/encode/preview_service.py`, `miramedia/metadata/dependencies.py`, and files in `miramedia/subtitles/arr_shim/` raise HTTP exceptions outside a router, which breaks REQ-ARCH-015. Background tasks also call the metadata provider lookup.
 - `miramedia/auth/router.py`, `miramedia/core/router.py`, and `miramedia/ops/router.py` run database statements without a repository.
-- The `PORT` variable changes the Uvicorn port in `scripts/startup.sh`, but the health checks in `Dockerfile` and `docker-compose.yaml` always use port 8000.
 - `miramedia/startup.py` closes the download manager, the Cloudflare bypass, the indexer HTTP client, the metadata session, and the task client without a time limit. These calls are synchronous, so one that hangs stops the shutdown. `DBOS.destroy()` in `miramedia/task_runtime.py` is also synchronous and waits up to 10 seconds for each of its threads, which breaks REQ-ARCH-021.
 - Encode recovery, encode jobs, and prune wait for owned disk work without a deadline, which breaks REQ-ARCH-014. See [background jobs](background-jobs.md#known-gaps).
 - `scripts/smoke_stack.py` handles signals only after the server starts. A `SIGTERM` during the database creation, the migrations, or the administrator seed leaves the database and the credentials.
 
 Stale text:
 
-- A comment in `miramedia/main.py` omits five middleware layers and names the security headers as the outermost layer. Prometheus metrics are outside them.
-- `web/content/docs/advanced-features/url-prefix.mdx` says that the container health check uses the prefix. `Dockerfile` calls the path without the prefix.
 - `docker-compose.yaml` names `MIRAMEDIA_MEM_LIMIT` in a comment, but the limit is a fixed value.
 - `.env.example` names `/metrics`. The code serves `/api/v1/metrics`.
 - `Dockerfile` and `web/content/docs/contributing-to-miramedia/developer-guide.mdx` describe a generated documentation folder that the build no longer writes.

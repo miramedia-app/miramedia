@@ -476,6 +476,9 @@ describe("misc tab isolation", () => {
     ["movie_directory", "libraries"],
     ["image_directory", "general"],
     ["completed_torrent_path", "torrents"],
+    ["auto_download_interval_hours", "torrents"],
+    ["indexer_query_result_retention_days", "indexers"],
+    ["auto_pick_confidence_threshold", "imports"],
   ])("routes and tracks %s independently", (key, tab) => {
     expect(
       computeDirtyTabs(true, { ...local, misc: { ...server.misc, [key]: "changed" } }, server),

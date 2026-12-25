@@ -69,7 +69,10 @@ export function ViewingSyncTab({
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
             <div>
-              <CardTitle>Viewing Sync</CardTitle>
+              <CardTitle>
+                Viewing Sync
+                <OverrideMarker path={["viewing_sync", "enabled"]} />
+              </CardTitle>
               <CardDescription>
                 Read what your users played in Jellyfin. MiraMedia never changes Jellyfin.
               </CardDescription>
@@ -123,7 +126,10 @@ export function ViewingSyncTab({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="viewing-sync-key">API Key</Label>
+                <Label htmlFor="viewing-sync-key">
+                  API Key
+                  <OverrideMarker path={["viewing_sync", "jellyfin", "api_key"]} />
+                </Label>
                 <SecretInput
                   id="viewing-sync-key"
                   value={jellyfin.api_key ?? ""}

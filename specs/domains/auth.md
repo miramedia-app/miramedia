@@ -780,7 +780,6 @@ These items come from a code review. They were not fixed.
 | FUT-AUTH-02 | Add a small command-line client for health, search, download, and scan. It reads an API token from a file descriptor, an environment variable, or the system keychain. | Candidate | Design 388 (local plan) |
 | FUT-AUTH-03 | Accept a personal API token with `library:read` in the `X-Api-Key` header of the read-only Sonarr and Radarr compatible routes. Test one real client other than Bazarr first. Add no write routes. See [subtitles](subtitles.md). | Candidate | Design 568 (local plan) |
 | FUT-AUTH-05 | Improve the session cache. | Candidate | Plan 697 (local plan) |
-| FUT-AUTH-06 | Add a switch for open registration to the settings page. The settings API already accepts the key. | Candidate | Plan 515 (local plan) |
 | FUT-AUTH-07 | Remove the `admin_emails` startup code after a deprecation period. | Candidate | Recorded technical debt |
 
 Open questions:

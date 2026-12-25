@@ -481,7 +481,6 @@ Conflicts between the docs and the code:
 
 Defects:
 
-- `miramedia/main.py` exposes only `X-Total-Count` through CORS. Browser code from another origin cannot read `X-Next-Cursor`.
 - `miramedia/movies/router.py` and `miramedia/shows/router.py` search with a query without a session release first. `GET /api/v1/movies/lookup/{imdb_id}` also calls the metadata provider without a release.
 - `miramedia/media_service.py` (`_bridge_native_added_status`) calls the metadata provider after a database read without a release. The search routes and the recommended routes use it.
 - `miramedia/torrents/service.py` (`get_torrent_status`, `cancel_download`, `pause_download`, `resume_download`, `user_pause_download`, `user_resume_download`) calls the torrent client without a release. The routes for one torrent use these methods after a database read.

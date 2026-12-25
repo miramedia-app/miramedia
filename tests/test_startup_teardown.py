@@ -256,7 +256,10 @@ def test_shutdown_startup_settles_owned_hls_tasks(
         source.write_bytes(b"x")
         warm = asyncio.create_task(transcode.ensure_hls_playlist(source))
         transcode.schedule_hls_warm(source)
-        await asyncio.sleep(0)
+        # The checks before the encode run in threads.
+        async with asyncio.timeout(5):
+            while not transcode._inflight:  # noqa: ASYNC110 -- the product code has no event
+                await asyncio.sleep(0.001)
         await startup.shutdown_startup(startup.SchedulerContext())
         assert transcode._inflight == {}
         assert transcode._warm_tasks == set()

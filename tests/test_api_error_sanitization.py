@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
 from miramedia.shows.schemas import (
     Episode,
@@ -81,72 +80,6 @@ def settings_client(
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prior_overrides)
-
-
-def test_put_settings_validation_failure_hides_raw_exception_detail() -> None:
-    secret = "sqlalchemy.engine: /var/secret/path failed"
-    with patch(
-        "miramedia.settings.router.validate_incoming_settings_update",
-        side_effect=RuntimeError(secret),
-    ):
-        with settings_client() as client:
-            response = client.put(
-                SETTINGS_PREFIX,
-                json={"misc": {"development": True}},
-            )
-    assert response.status_code == 400
-    detail = response.json()["detail"]
-    assert detail == "Invalid settings payload"
-    assert "sqlalchemy" not in detail.lower()
-    assert "/var/" not in detail
-    assert "Traceback" not in detail
-
-
-def test_put_settings_validation_error_returns_fixed_message() -> None:
-    with patch(
-        "miramedia.settings.router.validate_incoming_settings_update",
-        side_effect=ValidationError.from_exception_data(
-            "SystemSettingsUpdate",
-            [{"type": "missing", "loc": ("misc",), "msg": "Field required"}],
-        ),
-    ):
-        with settings_client() as client:
-            response = client.put(
-                SETTINGS_PREFIX,
-                json={"misc": {"development": True}},
-            )
-    assert response.status_code == 400
-    detail = response.json()["detail"]
-    assert detail == "Invalid settings payload"
-    assert "Field required" not in detail
-    assert "/var/" not in detail
-    assert "Traceback" not in detail
-
-
-def test_put_settings_validation_error_hides_non_path_secret_text() -> None:
-    with patch(
-        "miramedia.settings.router.validate_incoming_settings_update",
-        side_effect=ValidationError.from_exception_data(
-            "SystemSettingsUpdate",
-            [
-                {
-                    "type": "missing",
-                    "loc": ("misc",),
-                    "msg": "database password supersecret",
-                }
-            ],
-        ),
-    ):
-        with settings_client() as client:
-            response = client.put(
-                SETTINGS_PREFIX,
-                json={"misc": {"development": True}},
-            )
-    assert response.status_code == 400
-    detail = response.json()["detail"]
-    assert detail == "Invalid settings payload"
-    assert "supersecret" not in detail
-    assert "database password" not in detail
 
 
 @contextmanager

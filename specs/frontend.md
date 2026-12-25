@@ -318,7 +318,7 @@ Session rules are in [auth](domains/auth.md). `web/src/lib/auth.ts` and `web/src
 | REQ-FE-132 | While no account exists, `/login` and `/login/signup` must send the visitor to `/login/setup`. When an account exists, `/login/setup` must send the visitor to `/login`. |
 | REQ-FE-133 | When the setup status request fails, the login pages must act as if an account exists, so that an install with accounts stays usable. |
 | REQ-FE-339 | When the sign-in options do not load, the login page and the setup page must show "Couldn't load sign-in options" with a Retry button (`web/src/components/auth/sign-in-options-alert.tsx`). |
-| REQ-FE-341 | A page that only superusers can use must show "Administrators only" to other users and must not read its data. `web/src/components/admin-only.tsx` does this for the System, Torrents, and Imports pages. The API still checks each request. |
+| REQ-FE-341 | A page that only superusers can use must show "Admin access required" to other users and must not read its data. `web/src/components/admin-only.tsx` does this for the System, Torrents, and Imports pages. The API still checks each request. |
 | REQ-FE-342 | The filters, the search, the sort, and the page of the Shows, Movies, Requests, and Torrents lists must be in the URL, so that a reload or a shared link keeps them. |
 | REQ-FE-343 | A question before an action must use `confirmAction` from `web/src/components/confirm-dialog.tsx`. Code must not use the `confirm` function of the browser. Cancel, Escape, and a click outside the dialog must stop the action. |
 

@@ -22,6 +22,10 @@ _values_ via env vars, see
 - `PORT` — port the backend listens on. Default `8000`. Docker image only.
 - `BASE_PATH` — path prefix the app is served under (e.g. `/media`). Must
   match the build arg and the reverse proxy — see [URL Prefix](/docs/advanced-features/url-prefix).
+- `TZ` — process timezone, for example `Europe/Amsterdam`. MiraMedia uses it when
+  **System → Settings → General → Timezone** is empty.
+- `DATABASE_URL` — database address for the migration commands (`alembic`) and
+  the maintenance scripts. The app itself reads `[database]` in the config.
 
 ## Frontend serving
 
@@ -47,8 +51,18 @@ See [Logging](/docs/configuration/logging) for file and database settings.
 
 ![System logs with timestamps, levels, modules, and messages](../../screenshots/logs.png)
 
+## Development
+
+- `MIRAMEDIA_CORS_URLS` — extra browser origins for the development UI, as a
+  JSON list. `docker-compose.dev.yaml` copies it to `MIRAMEDIA_MISC__CORS_URLS`,
+  and the Next.js development server permits the same origins. The backend does
+  not read it. In production, set `misc.cors_urls`.
+
 ## Escape hatches
 
+- `MIRAMEDIA_FORCE_PASSWORD_LOGIN` — when `1`, password login works although
+  `auth.disable_password_login` is on. Use it when your login provider fails
+  and you cannot sign in. Remove it after that.
 - `MIRAMEDIA_ALLOW_INSECURE_TOKEN_SECRET` — when `1`, a placeholder or
   too-short `auth.token_secret` logs a warning and falls back to an ephemeral
   per-process secret instead of aborting startup. Sessions then die on every
