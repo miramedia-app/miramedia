@@ -10,5 +10,5 @@ export interface UpcomingResponse {
   items: UpcomingItem[];
   window_start: string;
   window_end: string;
-  truncated: boolean;
+  next_start: string | null;
 }

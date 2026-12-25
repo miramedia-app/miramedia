@@ -384,7 +384,7 @@ async def set_movie_preferred_quality(
         {opt.name for opt in MiraMediaConfig().indexers.quality_options if opt.enabled},
         "quality",
     )
-    await movie_service.set_movie_preferred_quality(
+    movie = await movie_service.set_movie_preferred_quality(
         movie=movie, preferred_quality=body.preferred_quality
     )
     return await movie_service.get_public_movie_by_id(movie=movie)
@@ -430,7 +430,7 @@ async def set_movie_preferred_codec(
         {opt.name for opt in MiraMediaConfig().indexers.codec_options if opt.enabled},
         "codec",
     )
-    await movie_service.set_movie_preferred_codec(
+    movie = await movie_service.set_movie_preferred_codec(
         movie=movie, preferred_codec=body.preferred_codec
     )
     return await movie_service.get_public_movie_by_id(movie=movie)
@@ -449,7 +449,7 @@ async def set_movie_subtitle_languages(
     """
     Set the subtitle languages for a movie. Pass None to use the global default.
     """
-    await movie_service.set_movie_subtitle_languages(
+    movie = await movie_service.set_movie_subtitle_languages(
         movie=movie, subtitle_languages=subtitle_languages
     )
     return await movie_service.get_public_movie_by_id(movie=movie)
@@ -468,7 +468,7 @@ async def set_movie_continuous_download(
     """
     Set continuous download for a movie. True/False to override, None to use global default.
     """
-    await movie_service.set_movie_continuous_download(
+    movie = await movie_service.set_movie_continuous_download(
         movie=movie, continuous_download=continuous_download
     )
     return await movie_service.get_public_movie_by_id(movie=movie)

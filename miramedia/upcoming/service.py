@@ -1,8 +1,11 @@
-"""Upcoming library list: window bounds, merge/sort, and service orchestration."""
+"""Upcoming library list: window bounds, merge, and pages of complete days."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
+from typing import Any
 
 from miramedia.config import MiraMediaConfig, configured_timezone
 from miramedia.naming import format_episode_label
@@ -61,34 +64,51 @@ def explicit_window(start: date | None, end: date | None) -> UpcomingWindow:
     return UpcomingWindow(start=resolved_start, end=resolved_end, today=day)
 
 
-def merge_upcoming(
-    items: list[UpcomingItem],
-    *,
-    limit: int = UPCOMING_HARD_CAP,
-) -> list[UpcomingItem]:
-    """Sort by date asc, title asc; hard-cap."""
-    dated = list(items)
-    dated.sort(key=lambda item: (item.date, item.title.casefold()))
-    if limit <= 0:
-        return []
-    return dated[:limit]
-
-
 class UpcomingService:
     def __init__(self, repository: UpcomingRepository) -> None:
         self.repository = repository
 
     async def fetch_upcoming_items(
         self, window: UpcomingWindow, *, limit: int = UPCOMING_HARD_CAP
-    ) -> tuple[list[UpcomingItem], bool]:
-        """Two set-based queries (episodes + movies); merge in process. No N+1."""
-        # One extra row shows if a source has more. Without it, a source with exactly
-        # ``limit`` rows looks cut, and the last complete day is dropped.
+    ) -> tuple[list[UpcomingItem], date | None]:
+        """The items of complete days, about ``limit``, and the first day left out.
+
+        Two set-based queries (episodes and movies), merged in process.
+        """
+        # One extra row shows if a source has more.
         episode_rows = await self.repository.fetch_episode_rows(window, limit=limit + 1)
         movie_rows = await self.repository.fetch_movie_rows(window, limit=limit + 1)
-        episodes_truncated = len(episode_rows) > limit
-        movies_truncated = len(movie_rows) > limit
+        items = self._items(episode_rows, movie_rows)
 
+        # The first day that can be incomplete.
+        cutoffs: list[date] = []
+        if len(episode_rows) > limit:
+            cutoffs.append(episode_rows[-1][2])  # air_date
+        if len(movie_rows) > limit:
+            cutoffs.append(movie_rows[-1][2])  # release_date
+        if len(items) > limit:
+            cutoffs.append(items[limit].date)
+        if not cutoffs:
+            return items, None
+
+        cutoff = min(cutoffs)
+        complete = [item for item in items if item.date < cutoff]
+        if complete:
+            return complete, cutoff
+        # The first day alone is above the limit: return this day in full.
+        day = replace(window, start=cutoff, end=cutoff)
+        items = self._items(
+            await self.repository.fetch_episode_rows(day, limit=None),
+            await self.repository.fetch_movie_rows(day, limit=None),
+        )
+        following = cutoff + timedelta(days=1)
+        return items, following if following <= window.end else None
+
+    @staticmethod
+    def _items(
+        episode_rows: Sequence[Any], movie_rows: Sequence[Any]
+    ) -> list[UpcomingItem]:
+        """One list in the order of date and title."""
         items: list[UpcomingItem] = []
         for (
             episode_id,
@@ -135,27 +155,7 @@ class UpcomingService:
                 )
             )
 
-        source_truncated = episodes_truncated or movies_truncated
-        items = merge_upcoming(items, limit=max(len(items), 1))
-        truncated = source_truncated or len(items) > limit
-        if truncated:
-            cutoffs: list[date] = []
-            if episodes_truncated:
-                cutoffs.append(episode_rows[-1][2])  # air_date
-            if movies_truncated:
-                cutoffs.append(movie_rows[-1][2])  # release_date
-            if len(items) > limit:
-                cutoffs.append(items[limit].date)
-            cutoff = min(cutoffs)
-            clamped = [item for item in items if item.date < cutoff]
-            if clamped:
-                items = clamped
-            else:
-                # Every fetched row shares the cutoff date (e.g. 100+ items on one
-                # day): strict clamping would return nothing useful — keep the
-                # truncated prefix instead.
-                items = [item for item in items if item.date <= cutoff]
-        return items[:limit], truncated
+        return sorted(items, key=lambda item: (item.date, item.title.casefold()))
 
     async def get_upcoming(
         self, start: date | None = None, end: date | None = None
@@ -168,10 +168,10 @@ class UpcomingService:
                 past_days=native.upcoming_default_past_days,
                 future_days=native.upcoming_default_future_days,
             )
-        items, truncated = await self.fetch_upcoming_items(window)
+        items, next_start = await self.fetch_upcoming_items(window)
         return UpcomingResponse(
             items=items,
             window_start=window.start,
             window_end=window.end,
-            truncated=truncated,
+            next_start=next_start,
         )

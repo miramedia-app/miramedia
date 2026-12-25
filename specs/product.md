@@ -471,31 +471,6 @@ All specs use these names. The names follow the UI and the docs.
 
 ## Known gaps
 
-### Conflicts between the docs and the code
-
-| Document | What it says | What the code does |
-|---|---|---|
-| `README.md` | **System > Updates** is a page. | Updates is a tab of **System > Settings** (`web/src/app/(dashboard)/dashboard/system/settings/page.tsx`). |
-| `README.md` and `web/content/docs/contributing-to-miramedia/developer-guide.mdx` | The frontend uses TanStack Table, react-hook-form, and zod. | `web/package.json` has none of them. |
-| `README.md` | Native parts are enabled by default. | This is true only with `config.example.toml`. The code defaults are off. |
-| `web/content/docs/index.mdx` | The feature name is "Auto-update". | The name is wrong. MiraMedia checks and notifies only (`miramedia/updates/config.py`). |
-| `web/content/docs/configuration/authentication.mdx` | The six token scopes give broad access. | 20 route handlers accept a token. No handler uses `playback:write` or `settings:write`. |
-| `web/content/docs/user-guide/requesting-media.mdx` | Approved requests are fulfilled every 2 hours. | An approval also starts the task at once (`miramedia/requests/router.py`). |
-| `web/content/docs/user-guide/importing-media.mdx` | Due imports retry automatically. | A file with no match stops after 5 attempts (`miramedia/file_status.py`). |
-| `config.example.toml` | Continuous download searches for upgrades. | Upgrades need `quality_upgrades`, which is off (`miramedia/config.py`). |
-| `.env.example` | Metrics are at `/metrics`. | The route is `/api/v1/metrics` (`miramedia/main.py`). |
-
-### Product gaps
-
-- The message for a refused release says "Diagnostics", but the page is now **Status** (`miramedia/torrents/screening.py`).
-- When watchlists are off, the phone tab bar shows **Torrents** to every user, although it is a superuser page (`web/src/components/nav/mobile-tab-active.ts`).
-- The browser does not send a settings revision. A save from an old browser tab can overwrite the newer change of another administrator without notice (`miramedia/settings/router.py`).
-- An import can replace a library file that has the same target name and a different size. `import_file` in `miramedia/imports/files.py` overwrites by default, and the import gives no preview.
-- With a `[misc.naming] movie_file_format` that gives both files the same name, a quality upgrade replaces the old file. This needs an equal extension and a different size. The settings do not check the template (`miramedia/naming.py`).
-- When the connection query fails, the Database tab shows `0` connections. A table size that the database does not return also becomes 0 (`miramedia/diagnostics/database.py`).
-- Some paths keep a database session open during external I/O. Examples are the site test stream (`miramedia/indexers/router.py`), the subtitle search after an automatic import (`miramedia/imports/tasks.py`), and the Seerr actions (`miramedia/requests/sync.py`).
-- On touch screens, small buttons and the small select are 40 px high, extra-small buttons are 36 px, and the switch is smaller (`web/src/components/ui/button.tsx`). The sideways scroll test opens 14 URLs, not every page (`web/e2e/mobile-layout.spec.ts`). See [frontend](frontend.md).
-
 ### Not verified
 
 - This spec comes from code and docs. No journey was run in a live instance.

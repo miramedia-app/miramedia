@@ -1677,6 +1677,7 @@ class _FakeWatchlistItemRow:
 
 class FakeWatchlistRepository:
     def __init__(self) -> None:
+        self.db = SimpleNamespace(commit=AsyncMock())
         self.watchlists: dict[UUID, _FakeWatchlistRow] = {}
         self.items: dict[UUID, _FakeWatchlistItemRow] = {}
 

@@ -7,7 +7,7 @@ internals; does not duplicate their persistence logic.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 
 from miramedia.auth.token_scopes import (
     SCOPE_DOWNLOADS_WRITE,
@@ -20,18 +20,12 @@ from miramedia.auth.users import (
     current_superuser,
 )
 from miramedia.imports.dependencies import imports_repository_dep, imports_service_dep
-from miramedia.imports.repository import ScanClaimResult
-from miramedia.imports.scan_resolve import (
-    validate_scan_resolve_request,
-    validate_scan_resolve_target,
-)
 from miramedia.imports.schemas import (
     IgnoredImportPathRead,
     IgnoreRequest,
     ImportCounts,
     ImportTab,
     PaginatedImports,
-    ResolveImportTaskPayload,
     ResolveRequest,
     ResolveResult,
     ScanRunStatus,
@@ -85,55 +79,12 @@ async def get_counts(
 @token_scope(SCOPE_DOWNLOADS_WRITE)
 async def resolve_item(
     body: ResolveRequest,
-    repository: imports_repository_dep,
+    service: imports_service_dep,
 ) -> ResolveResult:
     """Queue an import resolution. Returns immediately; the worker performs
     the create + link work in the background so the user can keep
     interacting with the imports page while imports run."""
-    from miramedia.imports.tasks import resolve_import_task
-
-    if body.kind == "scan":
-        if body.media_type is None:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "media_type required for scan resolve",
-            )
-        validate_scan_resolve_target(body)
-        cache_key = await validate_scan_resolve_request(repository, body)
-        claim = await repository.claim_scan_cache_row(
-            cache_key, media_type=body.media_type.value
-        )
-        if claim.result is ScanClaimResult.not_found:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "scan entry not found")
-        if claim.result is ScanClaimResult.not_eligible:
-            raise HTTPException(status.HTTP_409_CONFLICT, "scan entry not eligible")
-        if claim.claim_token is None:
-            raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "failed to queue import",
-            )
-        dispatch_body = body.model_copy(update={"id": cache_key})
-        task_payload = ResolveImportTaskPayload(
-            body=dispatch_body,
-            scan_claim_token=claim.claim_token,
-        )
-        try:
-            await resolve_import_task.enqueue(task_payload.model_dump(mode="json"))
-        except Exception as exc:
-            await repository.compensate_scan_cache_claim(
-                cache_key,
-                claim_token=claim.claim_token,
-                error="Failed to queue import task. Press Import to retry.",
-            )
-            raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "failed to queue import",
-            ) from exc
-        return ResolveResult(ok=True, detail="queued")
-
-    task_payload = ResolveImportTaskPayload(body=body)
-    await resolve_import_task.enqueue(task_payload.model_dump(mode="json"))
-    return ResolveResult(ok=True, detail="queued")
+    return await service.queue_resolve(body)
 
 
 @router.post(

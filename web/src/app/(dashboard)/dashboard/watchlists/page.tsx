@@ -105,7 +105,7 @@ export default function WatchlistsHubPage() {
   const upcomingItems = upcomingQuery.data?.items ?? [];
   const upcomingCount = upcomingItems.length;
   const upcomingCover = upcomingItems[0]?.poster_id ?? null;
-  const upcomingTruncated = upcomingQuery.data?.truncated ?? false;
+  const upcomingTruncated = upcomingQuery.data?.next_start != null;
 
   const hubCards = React.useMemo(
     () =>

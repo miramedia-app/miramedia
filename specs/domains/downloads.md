@@ -760,7 +760,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-10 | Search, sort, and a status filter in the list API, with a matching total. The browser then does not load all rows. | Candidate | Plan 282 (local plan) |
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
 | FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |
-| FUT-DL-15 | Move the change to `finished` into one service function. | Proposal | The code of `miramedia/torrents/service.py` |
 
 Open questions:
 

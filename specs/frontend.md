@@ -141,6 +141,7 @@ Access levels:
 | `/dashboard/torrents` | `web/src/app/(dashboard)/dashboard/torrents/page.tsx` | Lists downloads. Superusers add, pause, resume, and delete. | Superuser, page | DataList, AddTorrentDialog | [Downloads](domains/downloads.md) |
 | `/dashboard/watchlists` | `web/src/app/(dashboard)/dashboard/watchlists/page.tsx` | Shows a hub of custom lists, Watch Next, and Upcoming. | User, feature flag | WatchlistsPageShell | [Watchlists](domains/watchlists.md) |
 | `/dashboard/watchlists/[watchlistId]` | `web/src/app/(dashboard)/dashboard/watchlists/[watchlistId]/page.tsx` | Shows one custom list. | User, feature flag | WatchlistDetail | [Watchlists](domains/watchlists.md) |
+| `/dashboard/calendar` | `web/src/app/(dashboard)/dashboard/calendar/page.tsx` | Redirects to `/dashboard/watchlists/upcoming`. | User | None | [Watchlists](domains/watchlists.md) |
 | `/dashboard/watchlists/upcoming` | `web/src/app/(dashboard)/dashboard/watchlists/upcoming/page.tsx` | Shows upcoming library releases, grouped by date. | User, feature flag | UpcomingControls | [Watchlists](domains/watchlists.md) |
 | `/dashboard/watchlists/watch-next` | `web/src/app/(dashboard)/dashboard/watchlists/watch-next/page.tsx` | Shows the next downloaded episode of each tracked show and plays it. | User, feature flag | WatchNextDetail, VideoPlayerDialog | [Watchlists](domains/watchlists.md) |
 
@@ -637,7 +638,6 @@ Status values: **Planned** means that a design exists and work started. **Candid
 | FUT-FE-17 | Storage repairs. The Storage tab in Status offers one repair at a time, with a fresh check, a confirmation, and an audit record. Integrity rows then leave the Imports page. [System](domains/system.md) owns the rules. Open decision: which repairs to allow. | Planned | Design 387 (local plan) |
 | FUT-FE-18 | Usenet controls. The Download button is disabled for a Usenet result when no client exists. A later slice lets the user upload an `.nzb` file of up to 5 MiB. [Downloads](domains/downloads.md) owns the rules. | Planned | Design 319 (local plan) |
 | FUT-FE-19 | Frontend package update. One open pull request updates 11 npm packages, including TypeScript 7.1 and Next.js 16.5.3. Read the Next.js guide before the update. | Candidate | Pull request 64 |
-| FUT-FE-20 | Calendar alias. The old address `/dashboard/calendar` opens the Upcoming page. Open decision: whether the alias is still needed. | Planned | Private watchlists plan (local plan) |
 
 ### Open questions
 

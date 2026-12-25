@@ -130,7 +130,7 @@ export function StatusDatabasePanel({ enabled }: { enabled: boolean }) {
               : "No activity snapshot"
           }
         >
-          {connectionTotal}
+          {snap.connections.length > 0 ? connectionTotal : "—"}
         </StatCard>
         <StatCard
           title="Request pool"

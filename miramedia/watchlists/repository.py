@@ -232,7 +232,7 @@ class WatchlistRepository:
         )
         self.db.add(row)
         try:
-            await self.db.commit()
+            await self.db.flush()
         except IntegrityError as exc:
             await self.db.rollback()
             msg = "A watchlist with this name already exists"
@@ -294,7 +294,7 @@ class WatchlistRepository:
             watchlist.description = cast(str | None, description)
         watchlist.updated_at = datetime.now(UTC)
         try:
-            await self.db.commit()
+            await self.db.flush()
         except IntegrityError as exc:
             await self.db.rollback()
             msg = "A watchlist with this name already exists"
@@ -307,7 +307,7 @@ class WatchlistRepository:
         if watchlist is None:
             return False
         await self.db.delete(watchlist)
-        await self.db.commit()
+        await self.db.flush()
         return True
 
     async def _lock_watchlist(
@@ -375,7 +375,7 @@ class WatchlistRepository:
         self.db.add(row)
         watchlist.updated_at = datetime.now(UTC)
         try:
-            await self.db.commit()
+            await self.db.flush()
         except IntegrityError:
             await self.db.rollback()
             existing = await self._find_existing_item(
@@ -442,7 +442,7 @@ class WatchlistRepository:
                 )
             )
         watchlist.updated_at = datetime.now(UTC)
-        await self.db.commit()
+        await self.db.flush()
         return await self.get_detail(user_id=user_id, watchlist_id=watchlist_id)
 
     async def remove_item(
@@ -469,7 +469,7 @@ class WatchlistRepository:
             await self.db.rollback()
             return False
         watchlist.updated_at = datetime.now(UTC)
-        await self.db.commit()
+        await self.db.flush()
         return True
 
     async def _resolve_items(
