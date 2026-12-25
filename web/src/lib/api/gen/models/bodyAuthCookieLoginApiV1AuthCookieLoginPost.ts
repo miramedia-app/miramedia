@@ -6,6 +6,8 @@
  */
 
 export interface BodyAuthCookieLoginApiV1AuthCookieLoginPost {
+  /** @maxLength 32 */
+  code?: string;
   grant_type?: string | null;
   username: string;
   password: string;

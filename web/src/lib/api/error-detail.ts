@@ -4,6 +4,8 @@ import { ApiError } from "@/lib/api/fetch";
 const CODE_TEXT: Record<string, string> = {
   LAST_SUPERUSER: "At least one active administrator must stay.",
   UPDATE_USER_INVALID_CURRENT_PASSWORD: "The current password is not correct.",
+  SECOND_FACTOR_INVALID_CODE: "The code is not correct, or it was used before.",
+  LOGIN_SECOND_FACTOR_INVALID: "The code is not correct, or it was used before.",
   UPDATE_USER_EMAIL_ALREADY_EXISTS: "Another user has this email address.",
 };
 

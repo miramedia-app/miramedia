@@ -20,7 +20,13 @@ from sqlalchemy.orm import Session
 import miramedia.movies.models
 import miramedia.shows.models  # noqa: F401
 from miramedia.auth.config import OpenIdConfig
-from miramedia.auth.db import OAuthAccount, User, UserDatabase
+from miramedia.auth.db import (
+    OAuthAccount,
+    RevokedSession,
+    User,
+    UserDatabase,
+    UserSession,
+)
 from miramedia.auth.exceptions import SetupCompleteError, SetupRequiredError
 from miramedia.auth.passwords import PasswordHasher
 from miramedia.auth.runtime import (
@@ -30,6 +36,7 @@ from miramedia.auth.runtime import (
     initialize_auth_runtime,
     reset_auth_runtime_for_tests,
 )
+from miramedia.auth.second_factor import UserSecondFactor
 from miramedia.auth.users import UserManager
 from miramedia.config import MiraMediaConfig
 from miramedia.database import get_session
@@ -108,7 +115,14 @@ class _Store:
     def __init__(self, path: Path) -> None:
         self.engine = create_engine(f"sqlite:///{path}")
         User.metadata.create_all(
-            self.engine, tables=[User.__table__, OAuthAccount.__table__]
+            self.engine,
+            tables=[
+                User.__table__,
+                OAuthAccount.__table__,
+                UserSecondFactor.__table__,
+                UserSession.__table__,
+                RevokedSession.__table__,
+            ],
         )
         self.advisory_lock = asyncio.Lock()
 

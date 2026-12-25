@@ -352,6 +352,7 @@ The bridge uses the PostgreSQL channel `miramedia_events`. Startup starts it in 
 | REQ-NOTIF-093 | After an error the bridge must wait 5 seconds and connect again. After a closed connection with no error it must connect again without this pause. |
 | REQ-NOTIF-094 | The bridge must keep one event that it took from the queue and must send it on the next connection. A duplicate event is possible. |
 | REQ-NOTIF-095 | `MIRAMEDIA_EVENT_BRIDGE_DISABLED=true` must stop the bridge from starting. |
+| REQ-NOTIF-129 | An internal event (`publish_internal`) must reach only the handler in each other process (`on_internal`), and never a browser. The handler must also run with empty data each time the bridge connects. The auth cache uses this for `auth.cache`. |
 
 PostgreSQL does not store events for a process that is not connected. The settings runtime covers this limit with its 30-second reconcile. The browser pages cover it with slow polling.
 

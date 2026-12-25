@@ -53,6 +53,7 @@ const deleteIt = () => dialog({ title: 'Delete episode files?', desc: 'This will
   field('Type <strong>delete</strong> to confirm', input({ label: 'Type delete to confirm' })),
 ] });
 
+const SESSIONS = [['Firefox on macOS', '10/1/2026, 5:58:00 PM', '10/1/2026, 2:58:00 PM'], ['Safari on iPhone', '10/1/2026, 3:12:00 PM', '9/29/2026, 8:10:00 PM'], ['Chrome on Windows', '9/28/2026, 9:02:00 PM', '9/21/2026, 7:45:00 PM']];
 const account = () => {
   const box = (title, desc, body) => card({ cls: 'box', body: [`<div><h3 class="card-t">${title}</h3><p class="muted">${desc}</p></div>`, body] });
   return [card({ title: 'Account', desc: 'Update your account email and password', action: btn('Save', { v: 'secondary', icon: 'check', off: true }), body: [
@@ -61,6 +62,8 @@ const account = () => {
     box('Confirm the change', 'A new email or password needs your current password.', `<div class="fields" style="--n:2">${field('Current Password', input({ placeholder: 'Enter current password', type: 'password' }))}</div>`),
     box('Viewing activity', 'Clear watched status and playback progress. Your custom watchlists are not removed.', `<p>${btn('Delete', { v: 'danger', icon: 'trash-2', size: 'sm' })}</p>`),
   ] }),
+  card({ title: 'Two-factor authentication', desc: 'The login with your password also asks for a code from an authenticator app.', action: badge('Off'), body: [`<p>${btn('Set up', { size: 'sm' })}</p>`] }),
+  card({ title: 'Active sessions', desc: 'Browsers and apps that use your account.', action: btn('Log out all others', { v: 'outline', size: 'sm' }), body: SESSIONS.map(([device, used, since], i) => `<div class="line between"><div><p class="line"><b>${device}</b>${i ? '' : badge('This session')}</p><p class="muted">Last active ${used} · Logged in ${since}</p></div>${i ? btn('Log out', { v: 'outline', size: 'sm' }) : ''}</div>`) }),
   card({ title: 'Notifications', desc: 'Select the messages that go to your inbox.', body: [
     switchRow('Requests', 'Your request was approved or rejected, or the title is ready to watch.', true),
     switchRow('Library', 'Downloads, imports, and titles that could not be added.', true),

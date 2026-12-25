@@ -18,9 +18,45 @@ with a provider, use **Forgot your password?** on the login page. An
 administrator can also set a password in **System → Users**.
 
 **Log out** ends your session on the server. A copy of the session cookie does
-not work after that. Your sessions on other devices continue.
+not work after that. Your sessions on other devices continue. End them under
+[Active sessions](#active-sessions).
 
-![Account settings for email, password, viewing activity, and API tokens](../../screenshots/account.png)
+![Account settings for email, password, viewing activity, and two-factor authentication](../../screenshots/account.png)
+
+### Two-factor authentication
+
+With two-factor authentication, the login with your password also asks for a
+code from an authenticator app, such as the app on your phone.
+
+1. Select **Set up** and enter your current password.
+2. Scan the QR code with the app, or type the setup key in the app.
+3. Enter the code that the app shows, and select **Turn on**.
+4. Save the eight recovery codes in a safe place. MiraMedia shows them one time.
+
+![Two-factor authentication card with a QR code, the setup key, and the field for the code](../../screenshots/two-factor.png)
+
+A recovery code works in place of the code of the app, one time each. The card
+shows how many are left. **New recovery codes** and **Turn off** need your
+password and a code. If you lost the app and the recovery codes, ask an
+administrator to
+[turn off two-factor authentication](/docs/user-guide/admin-tasks#system--users)
+for your account.
+
+A login with OpenID Connect does not ask for this code, because the provider
+has its own second factor. The card is thus hidden when only the provider can
+log in. API tokens and calendar links do not ask for a code.
+
+### Active sessions
+
+The card shows each browser and app that is logged in to your account, with the
+last use. The time of the last use can be five minutes old. **Log out** ends one
+session, and **Log out all others** ends each session except the one you use now.
+API tokens and calendar links continue to work.
+
+![Active sessions card with a browser on macOS, a phone, and a computer with Windows](../../screenshots/sessions.png)
+
+A session from before the update to this version shows as "Unknown device", and
+only after its next use.
 
 ### Viewing activity
 

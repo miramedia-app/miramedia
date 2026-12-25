@@ -21,7 +21,7 @@ This folder states what MiraMedia does now and where it goes next. A maintainer 
 | [product.md](product.md) | PROD | What MiraMedia is, users and roles, the capability map, the main user journeys, product principles, non-goals, release history, glossary |
 | [roadmap.md](roadmap.md) | ROAD | The themes and the list of all future items |
 | [architecture.md](architecture.md) | ARCH | Processes and containers, the module map, layering, the request lifecycle, owned work and cancellation, startup and shutdown, deployment |
-| [data-model.md](data-model.md) | DATA | The persistence stack, all 53 tables with keys, relations, and columns, entity relation diagrams, migrations |
+| [data-model.md](data-model.md) | DATA | The persistence stack, all 55 tables with keys, relations, and columns, entity relation diagrams, migrations |
 | [background-jobs.md](background-jobs.md) | JOB | The DBOS runtime, lanes, the catalog of all scheduled tasks, cron schedules, leadership, worker health, repeat-safety |
 | [api.md](api.md) | API | HTTP conventions, access levels, the error model, pagination, OpenAPI and the generated client, all route groups, the core routes |
 | [configuration.md](configuration.md) | CFG | Every `config.toml` section and key with its code default, environment variables, runtime settings and their routes |
@@ -90,7 +90,7 @@ The specs use Simplified Technical English: short sentences, active voice, one n
 
 ## How the specs were checked
 
-1. **Coverage.** `specs/check_specs.py` builds an inventory from the code: 31 module directories, 35 top-level Python files, 53 tables, 197 OpenAPI paths, 28 scheduled tasks, 71 config sections, 33 frontend routes, 5 workflows, and 9 deployment and build files. Each of the 459 items appears in a spec. The script also checks that each cited path exists, that each link resolves, and that each ID is unique.
+1. **Coverage.** `specs/check_specs.py` builds an inventory from the code: 31 module directories, 35 top-level Python files, 55 tables, 197 OpenAPI paths, 28 scheduled tasks, 71 config sections, 33 frontend routes, 5 workflows, and 9 deployment and build files. Each of the 459 items appears in a spec. The script also checks that each cited path exists, that each link resolves, and that each ID is unique.
 2. **Fact check.** Readers who did not write the spec checked each spec against the code, in three passes:
    - First pass: every "Known gaps" claim, every row of the API, configuration, data model, and background task tables, and a fixed random sample of 30 requirements for each spec (all requirements for `architecture.md` and `background-jobs.md`). For `data-model.md`, a script compared all 48 tables with the SQLAlchemy metadata, and all 34 revisions with `alembic/versions/`. For `configuration.md`, a script compared all 73 sections and 320 keys with the config classes.
    - Second pass: a strict check of the 1,450 requirements that were not in the sample. The reader found the code that enforces each statement, checked each number, and looked for a missing condition, a second code path, and an exception for one backend, one site, or one media type.

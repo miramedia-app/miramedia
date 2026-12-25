@@ -13,6 +13,13 @@ provider button if your administrator enabled OpenID Connect. On a new server,
 
 ![Login card with password and OpenID sign-in options](../../screenshots/login.png)
 
+If your account has
+[two-factor authentication](/docs/user-guide/account-and-notifications#two-factor-authentication),
+the login card then asks for the code from your authenticator app. You can also
+enter a recovery code. After ten wrong codes, wait ten minutes.
+
+![Login card that asks for the code from the authenticator app](../../screenshots/login-code.png)
+
 If you opened a link to a MiraMedia page, you continue on that page after you
 sign in with a password. Sign-in with a provider opens the dashboard.
 
@@ -40,7 +47,8 @@ and select **Send Reset Email**.
 ![Forgot Password form with an email field and Send Reset Email button](../../screenshots/forgot-password.png)
 
 Open the link in the email. Enter your new password twice, then select
-**Reset Password**. Sign in with the new password.
+**Reset Password**. Sign in with the new password. A new password does not turn
+off two-factor authentication.
 
 ![Reset Password form with the two password fields and a link to request another email](../../screenshots/reset-password.png)
 

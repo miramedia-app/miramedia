@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from miramedia.auth.db import OAuthAccount, User
@@ -22,6 +22,7 @@ class MemoryUserDatabase:
     def __init__(self) -> None:
         self.users: dict[uuid.UUID, User] = {}
         self.revoked_sessions: set[str] = set()
+        self.sessions: dict[str, datetime] = {}
         # The real UserDatabase exposes its AsyncSession; nothing reads it here.
         self.session: object = None
 
@@ -51,6 +52,21 @@ class MemoryUserDatabase:
 
     async def revoke_session(self, token_hash: str, expires_at: datetime) -> None:  # noqa: ARG002
         self.revoked_sessions.add(token_hash)
+        self.sessions.pop(token_hash, None)
+
+    async def record_session(
+        self,
+        user_id: uuid.UUID,  # noqa: ARG002
+        token_hash: str,
+        **_: object,
+    ) -> None:
+        self.sessions[token_hash] = datetime.now(UTC)
+
+    async def has_second_factor(self, user_id: uuid.UUID) -> bool:  # noqa: ARG002
+        return False
+
+    async def session_last_used_at(self, token_hash: str) -> datetime | None:
+        return self.sessions.get(token_hash)
 
     async def get_by_oauth_account(self, oauth: str, account_id: str) -> User | None:
         for user in self.users.values():

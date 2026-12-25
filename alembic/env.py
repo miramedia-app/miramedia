@@ -24,7 +24,13 @@ if config.config_file_name is not None:
 
 from miramedia.auth.api_tokens import UserApiToken  # noqa: E402, F401
 from miramedia.auth.calendar_tokens import CalendarFeedToken  # noqa: E402, F401
-from miramedia.auth.db import OAuthAccount, RevokedSession, User  # noqa: E402, F401
+from miramedia.auth.db import (  # noqa: E402
+    OAuthAccount,
+    RevokedSession,  # noqa: F401
+    User,
+    UserSession,  # noqa: F401
+)
+from miramedia.auth.second_factor import UserSecondFactor  # noqa: E402, F401
 from miramedia.auth.startup_migrations import AuthStartupMigration  # noqa: E402, F401
 from miramedia.database import Base  # noqa: E402
 from miramedia.encode.models import (  # noqa: E402

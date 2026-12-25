@@ -31,6 +31,7 @@ The versions come from `web/package.json`. A caret means that a compatible newer
 | Server state | @tanstack/react-query ^5.108.7 |
 | Virtual lists | @tanstack/react-virtual ^3.15.2 |
 | Theme and toasts | next-themes ^0.4.6, sonner ^2.0.8 |
+| QR code of the second factor | uqr ^0.1.3 |
 | Fonts | geist ^1.10.0 |
 | Video fallback | mediabunny ^1.66.8 with @mediabunny/ac3 |
 | Docs | fumadocs-core and fumadocs-ui 17.0.1, fumadocs-mdx 16.1.4, @scalar/api-reference-react ^0.9.106 |

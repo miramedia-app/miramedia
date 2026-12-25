@@ -11,9 +11,17 @@ import type {
   BulkUserUpdate,
   BulkUserUpdateResult,
   CreateUserRequest,
+  EndedSessions,
   InviteUserRequest,
   InviteUserResponse,
   OwnUserUpdate,
+  RecoveryCodes,
+  SecondFactorChange,
+  SecondFactorCode,
+  SecondFactorSetup,
+  SecondFactorSetupRequest,
+  SecondFactorStatus,
+  SessionRead,
   UserRead,
   UserUpdate
 } from '../../models';
@@ -236,6 +244,233 @@ export const adminCreateUser = async (createUserRequest: CreateUserRequest, opti
   {
     ...options,
     ...jsonRequestOptions('POST', createUserRequest, options?.headers)
+  }
+);}
+
+
+export const getGetMySecondFactorUrl = () => {
+
+
+
+
+  return `/api/v1/users/me/second-factor`
+}
+
+/**
+ * @summary Get My Second Factor
+ */
+export const getMySecondFactor = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SecondFactorStatus> => {
+
+  return apiFetch<SecondFactorStatus>(getGetMySecondFactorUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getStartMySecondFactorUrl = () => {
+
+
+
+
+  return `/api/v1/users/me/second-factor`
+}
+
+/**
+ * Make a new secret. The login asks for a code only after the confirmation.
+ * @summary Start My Second Factor
+ */
+export const startMySecondFactor = async (secondFactorSetupRequest: SecondFactorSetupRequest, options?: Parameters<typeof apiFetch>[1]): Promise<SecondFactorSetup> => {
+
+  return apiFetch<SecondFactorSetup>(getStartMySecondFactorUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', secondFactorSetupRequest, options?.headers)
+  }
+);}
+
+
+export const getConfirmMySecondFactorUrl = () => {
+
+
+
+
+  return `/api/v1/users/me/second-factor/confirm`
+}
+
+/**
+ * Turn the second factor on. The answer shows the recovery codes one time.
+ * @summary Confirm My Second Factor
+ */
+export const confirmMySecondFactor = async (secondFactorCode: SecondFactorCode, options?: Parameters<typeof apiFetch>[1]): Promise<RecoveryCodes> => {
+
+  return apiFetch<RecoveryCodes>(getConfirmMySecondFactorUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', secondFactorCode, options?.headers)
+  }
+);}
+
+
+export const getReplaceMyRecoveryCodesUrl = () => {
+
+
+
+
+  return `/api/v1/users/me/second-factor/recovery-codes`
+}
+
+/**
+ * Make new recovery codes. The old codes stop.
+ * @summary Replace My Recovery Codes
+ */
+export const replaceMyRecoveryCodes = async (secondFactorChange: SecondFactorChange, options?: Parameters<typeof apiFetch>[1]): Promise<RecoveryCodes> => {
+
+  return apiFetch<RecoveryCodes>(getReplaceMyRecoveryCodesUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', secondFactorChange, options?.headers)
+  }
+);}
+
+
+export const getDisableMySecondFactorUrl = () => {
+
+
+
+
+  return `/api/v1/users/me/second-factor/disable`
+}
+
+/**
+ * @summary Disable My Second Factor
+ */
+export const disableMySecondFactor = async (secondFactorChange: SecondFactorChange, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDisableMySecondFactorUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', secondFactorChange, options?.headers)
+  }
+);}
+
+
+export const getGetUserSecondFactorUrl = (userId: string,) => {
+
+
+
+
+  return `/api/v1/users/${userId}/second-factor`
+}
+
+/**
+ * @summary Get User Second Factor
+ */
+export const getUserSecondFactor = async (userId: string, options?: Parameters<typeof apiFetch>[1]): Promise<SecondFactorStatus> => {
+
+  return apiFetch<SecondFactorStatus>(getGetUserSecondFactorUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getRemoveUserSecondFactorUrl = (userId: string,) => {
+
+
+
+
+  return `/api/v1/users/${userId}/second-factor`
+}
+
+/**
+ * For a user who lost the authenticator app and the recovery codes.
+ * @summary Remove User Second Factor
+ */
+export const removeUserSecondFactor = async (userId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getRemoveUserSecondFactorUrl(userId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+export const getListMySessionsUrl = () => {
+
+
+
+
+  return `/api/v1/users/me/sessions`
+}
+
+/**
+ * @summary List My Sessions
+ */
+export const listMySessions = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SessionRead[]> => {
+
+  return apiFetch<SessionRead[]>(getListMySessionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getEndMySessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/v1/users/me/sessions/${sessionId}`
+}
+
+/**
+ * @summary End My Session
+ */
+export const endMySession = async (sessionId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getEndMySessionUrl(sessionId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+export const getEndMyOtherSessionsUrl = () => {
+
+
+
+
+  return `/api/v1/users/me/sessions/end-others`
+}
+
+/**
+ * End each session of the user, except the session of this request.
+ * @summary End My Other Sessions
+ */
+export const endMyOtherSessions = async ( options?: Parameters<typeof apiFetch>[1]): Promise<EndedSessions> => {
+
+  return apiFetch<EndedSessions>(getEndMyOtherSessionsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
   }
 );}
 

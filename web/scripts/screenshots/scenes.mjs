@@ -68,6 +68,14 @@ export const scenes = [
   }),
   login("setup.png", "/login/setup", "Create administrator", 850),
   login("login.png", "/login", "Login with OpenID"),
+  {
+    ...login("login-code.png", "/login", "You can also use a recovery code."),
+    async open(page) {
+      await page.getByLabel("Email").fill("demo@film.test");
+      await page.getByLabel("Password", { exact: true }).fill("demo-password");
+      await click("Login")(page);
+    },
+  },
   login("sign-up.png", "/login/signup", "Create an account", 850),
   shot("activation.png", "/login/verify", 820, 660, "Account Pending Activation", {
     focus: (p) => p.getByRole("heading", { name: "Account Pending Activation" }).locator(".."),
@@ -88,6 +96,19 @@ export const scenes = [
       focus: (page) => card(page, "Notifications"),
     },
   ),
+  shot("two-factor.png", account, 1360, 1080, "Turn on", {
+    async open(page) {
+      await click("Set up")(page);
+      await card(page, "Two-factor authentication")
+        .getByLabel("Current password")
+        .fill("demo-password");
+      await click("Continue")(page);
+    },
+    focus: (page) => card(page, "Two-factor authentication"),
+  }),
+  shot("sessions.png", account, 1360, 1080, "Safari on iPhone", {
+    focus: (page) => card(page, "Active sessions"),
+  }),
   shot("trakt.png", account, 1360, 1080, "Waiting for Trakt…", {
     open: click("Connect"),
     focus: (page) => card(page, "Trakt"),

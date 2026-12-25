@@ -17,10 +17,17 @@ from sqlalchemy.orm import Session
 
 import miramedia.movies.models
 import miramedia.shows.models  # noqa: F401
-from miramedia.auth.db import OAuthAccount, User, UserDatabase
+from miramedia.auth.db import (
+    OAuthAccount,
+    RevokedSession,
+    User,
+    UserDatabase,
+    UserSession,
+)
 from miramedia.auth.exceptions import InvalidResetPasswordTokenError
 from miramedia.auth.passwords import PasswordHasher
 from miramedia.auth.schemas import UserUpdate
+from miramedia.auth.second_factor import UserSecondFactor
 from miramedia.auth.tokens import SESSION_AUDIENCE, encode_jwt
 from miramedia.auth.users import (
     CachedJWTStrategy,
@@ -222,7 +229,14 @@ class _Store:
     def __init__(self, path: Path) -> None:
         self.engine = create_engine(f"sqlite:///{path}")
         User.metadata.create_all(
-            self.engine, tables=[User.__table__, OAuthAccount.__table__]
+            self.engine,
+            tables=[
+                User.__table__,
+                OAuthAccount.__table__,
+                UserSecondFactor.__table__,
+                UserSession.__table__,
+                RevokedSession.__table__,
+            ],
         )
         with self.engine.begin() as connection:
             # The mapped table has a JSONB column, which SQLite cannot create.

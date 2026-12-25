@@ -16,7 +16,7 @@ import asyncio
 import json
 import logging
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -115,6 +115,23 @@ class EventBus:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._outbound: asyncio.Queue[Event] | None = None
         self._bridge_task: asyncio.Task | None = None
+        self._internal: dict[str, Callable[[dict[str, Any]], None]] = {}
+
+    def on_internal(
+        self, event_type: str, handler: Callable[[dict[str, Any]], None]
+    ) -> None:
+        """Call ``handler`` for ``event_type`` messages of the other processes.
+
+        These messages never reach subscribers, and thus no browser. The handler
+        also runs with empty data after each (re)connection, because messages can
+        have been lost while the bridge was down. It runs on the event loop and
+        must not block.
+        """
+        self._internal[event_type] = handler
+
+    def publish_internal(self, event: Event) -> None:
+        """Send ``event`` to the ``on_internal`` handler of each other process."""
+        self._publish_cross_process(event)
 
     async def subscribe(self) -> tuple[str, asyncio.Queue[Event]]:
         """Register a new subscriber.
@@ -346,6 +363,10 @@ class EventBus:
                             "Invalid Postgres event payload dropped", exc_info=True
                         )
                         return
+                    handler = self._internal.get(event.type)
+                    if handler is not None:
+                        handler(event.data)
+                        return
                     with self._lock:
                         snapshot = list(self._subscribers.items())
                     if snapshot:
@@ -355,6 +376,8 @@ class EventBus:
                 conn.add_termination_listener(signal)
                 await conn.add_listener(channel, on_notify)
                 log.info("Postgres event bridge listening on %s", channel)
+                for handler in list(self._internal.values()):
+                    handler({})
                 while True:
                     if pending_event is None:
                         pending_event = await self._wait_for_outbound_or_termination(

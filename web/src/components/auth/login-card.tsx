@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { useQueryClient } from "@tanstack/react-query";
+import { apiErrorDetail } from "@/lib/api/error-detail";
 import { ApiError } from "@/lib/api/fetch";
 import { authCookieLogin } from "@/lib/api/gen/endpoints/auth/auth";
 import { beginAuthTransition, hardNavigate, returnPath } from "@/lib/auth";
@@ -35,6 +36,8 @@ export function LoginCard({
   const qc = useQueryClient();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [needsCode, setNeedsCode] = React.useState(false);
+  const [code, setCode] = React.useState("");
   const [errorMessage, setErrorMessage] = React.useState("");
   const [successMessage, setSuccessMessage] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
@@ -52,15 +55,17 @@ export function LoginCard({
       // log out — the session this POST is about to establish.
       await beginAuthTransition(qc);
 
-      let loginFailed = false;
+      let failure: ApiError | undefined;
       try {
-        await authCookieLogin({ username: email, password, scope: "" });
+        await authCookieLogin({ username: email, password, scope: "", code });
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
-        loginFailed = true;
+        failure = err;
       }
 
-      if (!loginFailed) {
+      if (failure?.detail === "LOGIN_SECOND_FACTOR_REQUIRED") {
+        setNeedsCode(true);
+      } else if (failure === undefined) {
         const message = "Login successful! Redirecting...";
         setSuccessMessage(message);
         toast.success(message);
@@ -70,7 +75,12 @@ export function LoginCard({
         hardNavigate(returnPath(next) ?? "/dashboard");
       } else {
         toast.error("Login failed!");
-        setErrorMessage("Login failed! Please check your credentials and try again.");
+        setCode("");
+        setErrorMessage(
+          failure.status === 429 || failure.detail === "LOGIN_SECOND_FACTOR_INVALID"
+            ? apiErrorDetail(failure, "Too many attempts. Try again later.")
+            : "Login failed! Please check your credentials and try again.",
+        );
       }
     } catch (err) {
       console.error("Login request threw:", err);
@@ -129,10 +139,34 @@ export function LoginCard({
                   type="password"
                   autoComplete="current-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setNeedsCode(false);
+                    setCode("");
+                  }}
                   required
                 />
               </div>
+              {needsCode && (
+                <div className="grid gap-2">
+                  <Label htmlFor="code">Code from your authenticator app</Label>
+                  <Input
+                    id="code"
+                    autoComplete="one-time-code"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={32}
+                    aria-describedby="code-help"
+                    autoFocus
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    required
+                  />
+                  <p id="code-help" className="text-xs text-muted-foreground">
+                    You can also use a recovery code.
+                  </p>
+                </div>
+              )}
 
               {errorMessage && (
                 <Alert variant="destructive">

@@ -13,7 +13,13 @@ from sqlalchemy import create_engine, inspect
 
 from alembic import command
 from miramedia.auth.api_tokens import UserApiToken  # noqa: F401
-from miramedia.auth.db import OAuthAccount, RevokedSession, User  # noqa: F401
+from miramedia.auth.db import (  # noqa: F401
+    OAuthAccount,
+    RevokedSession,
+    User,
+    UserSession,
+)
+from miramedia.auth.second_factor import UserSecondFactor  # noqa: F401
 from miramedia.auth.startup_migrations import AuthStartupMigration  # noqa: F401
 from miramedia.database import Base
 from miramedia.encode.models import (  # noqa: F401
