@@ -9412,7 +9412,7 @@
           "viewing-sync"
         ],
         "summary": "List Jellyfin Users",
-        "description": "Ask the configured Jellyfin server for its users.",
+        "description": "Ask the configured Jellyfin or Emby server for its users.",
         "operationId": "list_jellyfin_users_api_v1_viewing_sync_jellyfin_users_get",
         "responses": {
           "200": {
@@ -9471,6 +9471,194 @@
           },
           {
             "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/viewing-sync/webhook": {
+      "post": {
+        "tags": [
+          "viewing-sync"
+        ],
+        "summary": "Receive Viewing Sync Webhook",
+        "description": "Read the external server soon. The content of the message is not used.\n\nEmby cannot send a header, so the secret can also be in the address. The logs\nleave out the query of an address.",
+        "operationId": "receive_viewing_sync_webhook_api_v1_viewing_sync_webhook_post",
+        "parameters": [
+          {
+            "name": "secret",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Secret"
+            }
+          },
+          {
+            "name": "X-MiraMedia-Secret",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Miramedia-Secret"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/me/trakt": {
+      "get": {
+        "tags": [
+          "trakt"
+        ],
+        "summary": "Get My Trakt Account",
+        "operationId": "get_my_trakt_account_api_v1_users_me_trakt_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraktAccountRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "trakt"
+        ],
+        "summary": "Delete My Trakt Connection",
+        "description": "Remove the connection. The imported plays stay.",
+        "operationId": "delete_my_trakt_connection_api_v1_users_me_trakt_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/trakt/code": {
+      "post": {
+        "tags": [
+          "trakt"
+        ],
+        "summary": "Start My Trakt Connection",
+        "description": "Get a code. The user enters it on the Trakt website.",
+        "operationId": "start_my_trakt_connection_api_v1_users_me_trakt_code_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraktCodeRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/trakt/check": {
+      "post": {
+        "tags": [
+          "trakt"
+        ],
+        "summary": "Check My Trakt Connection",
+        "description": "Ask Trakt whether the user entered the code. If yes, save the connection.",
+        "operationId": "check_my_trakt_connection_api_v1_users_me_trakt_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TraktCodeCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraktAccountRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
           }
         ]
       }
@@ -18431,6 +18619,10 @@
             "type": "boolean",
             "title": "Downloads"
           },
+          "trakt": {
+            "type": "boolean",
+            "title": "Trakt"
+          },
           "usenet": {
             "type": "boolean",
             "title": "Usenet"
@@ -18452,6 +18644,7 @@
           "continue_watching",
           "streaming",
           "downloads",
+          "trakt",
           "usenet"
         ],
         "title": "FeatureFlags"
@@ -20467,6 +20660,21 @@
       },
       "JellyfinViewingSyncSettingsSchema": {
         "properties": {
+          "server": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "jellyfin",
+                  "emby"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server"
+          },
           "url": {
             "anyOf": [
               {
@@ -20488,6 +20696,18 @@
               }
             ],
             "title": "Api Key"
+          },
+          "webhook_secret": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(.{16,200})?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Secret"
           },
           "allow_private_network": {
             "anyOf": [
@@ -29433,6 +29653,103 @@
         ],
         "title": "TorrentStatus"
       },
+      "TraktAccountRead": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "connected",
+              "lost"
+            ],
+            "title": "Status"
+          },
+          "connected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "connected_at"
+        ],
+        "title": "TraktAccountRead"
+      },
+      "TraktCodeCheck": {
+        "properties": {
+          "device_code": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Device Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_code"
+        ],
+        "title": "TraktCodeCheck"
+      },
+      "TraktCodeRead": {
+        "properties": {
+          "device_code": {
+            "type": "string",
+            "title": "Device Code"
+          },
+          "user_code": {
+            "type": "string",
+            "title": "User Code"
+          },
+          "verification_url": {
+            "type": "string",
+            "title": "Verification Url"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          },
+          "interval": {
+            "type": "integer",
+            "title": "Interval"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_url",
+          "expires_in",
+          "interval"
+        ],
+        "title": "TraktCodeRead"
+      },
+      "TraktViewingSyncSettingsSchema": {
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TraktViewingSyncSettingsSchema"
+      },
       "TransmissionSettingsSchema": {
         "properties": {
           "enabled": {
@@ -30571,6 +30888,10 @@
             "format": "uuid",
             "title": "Id"
           },
+          "connector": {
+            "type": "string",
+            "title": "Connector"
+          },
           "started_at": {
             "type": "string",
             "format": "date-time",
@@ -30614,6 +30935,7 @@
         "type": "object",
         "required": [
           "id",
+          "connector",
           "started_at",
           "finished_at",
           "status",
@@ -30670,6 +30992,17 @@
             ],
             "title": "Apply Watched"
           },
+          "push_plays": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Plays"
+          },
           "retention_days": {
             "anyOf": [
               {
@@ -30698,6 +31031,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/JellyfinViewingSyncSettingsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trakt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraktViewingSyncSettingsSchema"
               },
               {
                 "type": "null"

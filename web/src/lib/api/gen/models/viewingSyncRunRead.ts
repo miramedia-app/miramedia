@@ -8,6 +8,7 @@ import type { ViewingSyncRunReadMetrics } from './viewingSyncRunReadMetrics';
 
 export interface ViewingSyncRunRead {
   id: string;
+  connector: string;
   started_at: string;
   finished_at: string | null;
   status: string;

@@ -62,6 +62,7 @@ export const qk = {
     list: (kind: string, page: number, pageSize: number) =>
       ["viewing-sync", "list", kind, page, pageSize] as const,
   },
+  trakt: () => ["users", "me", "trakt"] as const,
   encode: {
     all: ["encode"] as const,
     list: (tab: string, page: number, pageSize: number) =>

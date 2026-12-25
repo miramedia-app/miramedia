@@ -576,6 +576,7 @@ def test_seerr(cfg: SeerrTestConfig) -> IntegrationTestResult:
 
 def test_jellyfin(cfg: JellyfinViewingSyncConfig) -> IntegrationTestResult:
     started = time.monotonic()
+    name = "Emby" if cfg.server == "emby" else "Jellyfin"
     try:
         with JellyfinClient(
             url=cfg.url,
@@ -583,13 +584,14 @@ def test_jellyfin(cfg: JellyfinViewingSyncConfig) -> IntegrationTestResult:
             timeout_seconds=DEFAULT_TIMEOUT,
             allow_private_network=cfg.allow_private_network,
             allow_insecure_transport=cfg.allow_insecure_transport,
+            server=cfg.server,
         ) as client:
             users = client.list_users()
     except JellyfinError as exc:
         return _err(redact_secret_text(str(exc), api_key=cfg.api_key), started)
     except ValueError:
-        return _err("The server did not answer as a Jellyfin server.", started)
-    return _ok(f"Jellyfin reachable, {len(users)} users", started)
+        return _err(f"The server did not answer as a server of {name}.", started)
+    return _ok(f"{name} reachable, {len(users)} users", started)
 
 
 def test_oidc(cfg: OidcTestConfig) -> IntegrationTestResult:

@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,8 @@ import { PolicyField, PolicySection, PolicySwitchRow } from "./policy-fields";
 import { ViewingSyncResults } from "./viewing-sync-results";
 
 const NOT_MAPPED = "none";
+const SERVERS = { jellyfin: "Jellyfin", emby: "Emby" };
+const WEBHOOK_PATH = "/api/v1/viewing-sync/webhook";
 
 export type MappedUser = { id: string; name: string | null };
 
@@ -62,6 +65,11 @@ export function ViewingSyncTab({
   const jellyfin = sync.jellyfin ?? {};
   const map = jellyfin.user_map ?? {};
   const setPath = setViewingSyncPath;
+  const server = jellyfin.server ?? "jellyfin";
+  const serverName = SERVERS[server];
+  // The static export has no window, so the origin is read after the mount.
+  const [origin, setOrigin] = React.useState("");
+  React.useEffect(() => setOrigin(window.location.origin), []);
 
   return (
     <div className="space-y-4">
@@ -74,7 +82,7 @@ export function ViewingSyncTab({
                 <OverrideMarker path={["viewing_sync", "enabled"]} />
               </CardTitle>
               <CardDescription>
-                Read what your users played in Jellyfin. MiraMedia never changes Jellyfin.
+                Read what your users played in Jellyfin, Emby, or Trakt.
               </CardDescription>
             </div>
             <Switch
@@ -87,12 +95,12 @@ export function ViewingSyncTab({
         <CardContent className="space-y-4">
           <PolicySection
             title="Write to MiraMedia"
-            description="With both options off, a run only stores proposals and changes nothing. After you turn on an option, the next run reads all plays again."
+            description="With both options off, a run only stores proposals and changes nothing in MiraMedia. After you turn on an option, the next run reads all plays again."
           >
             <PolicySwitchRow
               path={["viewing_sync", "apply_progress"]}
               label="Import playback positions"
-              description="Show titles from Jellyfin in Continue Watching. A newer position in MiraMedia stays."
+              description="Show titles that a user started elsewhere in Continue Watching. A newer position in MiraMedia stays."
               checked={sync.apply_progress ?? false}
               setPath={setPath}
               framed={false}
@@ -108,11 +116,19 @@ export function ViewingSyncTab({
           </PolicySection>
 
           <PolicySection
-            title="Jellyfin"
-            description="Use an API key of the server. Jellyfin has no read-only keys, so keep it private."
+            title="Jellyfin or Emby"
+            description="Use an API key of the server. The servers have no read-only keys, so keep it private."
             action={<TestButton integration="jellyfin" getConfig={() => ({ ...jellyfin })} />}
           >
             <div className="grid gap-4 md:grid-cols-2">
+              <PolicyField
+                path={["viewing_sync", "jellyfin", "server"]}
+                label="Server"
+                value={server}
+                setPath={setPath}
+                options={Object.keys(SERVERS)}
+                optionLabels={SERVERS}
+              />
               <div className="space-y-2">
                 <Label htmlFor="viewing-sync-url">
                   URL
@@ -122,7 +138,7 @@ export function ViewingSyncTab({
                   id="viewing-sync-url"
                   value={jellyfin.url ?? ""}
                   onChange={(e) => setPath(["jellyfin", "url"], e.target.value)}
-                  placeholder="http://jellyfin:8096"
+                  placeholder={`http://${server}:8096`}
                 />
               </div>
               <div className="space-y-2">
@@ -168,9 +184,52 @@ export function ViewingSyncTab({
               setPath={setPath}
               framed={false}
             />
+            <PolicySwitchRow
+              path={["viewing_sync", "push_plays"]}
+              label="Send plays to the server"
+              description={`Write watched titles and playback positions from MiraMedia into ${serverName}. A newer play in ${serverName} stays. MiraMedia never marks a title as unplayed there.`}
+              checked={sync.push_plays ?? false}
+              setPath={setPath}
+              framed={false}
+            />
+            <div className="space-y-2">
+              <Label htmlFor="viewing-sync-webhook">
+                Webhook secret
+                <OverrideMarker path={["viewing_sync", "jellyfin", "webhook_secret"]} />
+              </Label>
+              <SecretInput
+                id="viewing-sync-webhook"
+                value={jellyfin.webhook_secret ?? ""}
+                onValueChange={(v) => setPath(["jellyfin", "webhook_secret"], v)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Optional, 16 to 200 characters. {serverName} can then start a run after each play.
+                Send its messages to{" "}
+                <code className="break-all">
+                  {origin}
+                  {WEBHOOK_PATH}
+                  {server === "emby" && "?secret=…"}
+                </code>
+                {server === "emby" ? "." : " with the secret in the header X-MiraMedia-Secret."}
+              </p>
+            </div>
+          </PolicySection>
+
+          <PolicySection
+            title="Trakt"
+            description="Each user connects an own Trakt account in My Account. MiraMedia only reads it."
+          >
+            <PolicyField
+              path={["viewing_sync", "trakt", "client_id"]}
+              label="Client ID"
+              value={sync.trakt?.client_id ?? ""}
+              setPath={setPath}
+              description="Create an application at trakt.tv/oauth/applications and copy its client ID. Leave it empty to turn Trakt off."
+            />
           </PolicySection>
 
           <UserMap
+            serverName={serverName}
             map={map}
             canLoad={Boolean(jellyfin.url && jellyfin.api_key) && !dirty}
             setUser={(id, user) => setPath(["jellyfin", "user_map", id], user)}
@@ -183,10 +242,12 @@ export function ViewingSyncTab({
 }
 
 function UserMap({
+  serverName,
   map,
   canLoad,
   setUser,
 }: {
+  serverName: string;
   map: Record<string, string>;
   canLoad: boolean;
   setUser: (jellyfinId: string, userId: string) => void;
@@ -208,7 +269,7 @@ function UserMap({
   return (
     <PolicySection
       title="Users"
-      description="Select the MiraMedia account of each Jellyfin user. Each account can belong to one Jellyfin user only."
+      description={`Select the MiraMedia account of each ${serverName} user. Each account can belong to one ${serverName} user only.`}
       action={
         <Button
           variant="outline"
@@ -222,7 +283,7 @@ function UserMap({
     >
       {external.isError && (
         <p role="alert" className="text-sm">
-          {apiErrorDetail(external.error, "The Jellyfin users could not be loaded.")}
+          {apiErrorDetail(external.error, `The ${serverName} users could not be loaded.`)}
         </p>
       )}
       {rows.length === 0 ? (

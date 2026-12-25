@@ -1,44 +1,63 @@
 ---
 title: Viewing sync
-description: "Read what your users played in Jellyfin, review the result, and import positions and watched titles."
+description: "Read what your users played in Jellyfin, Emby, or Trakt, import it, and send plays back to Jellyfin or Emby."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Viewing sync reads what your users played in Jellyfin. It finds the same
-titles in your MiraMedia library and stores a **proposal** for each play. It is
-off by default. When it is on, it still changes nothing until you also turn on
-a write option.
+Viewing sync reads what your users played in Jellyfin, Emby, or Trakt. It finds
+the same titles in your MiraMedia library and stores a **proposal** for each
+play. It is off by default. When it is on, it still changes nothing until you
+also turn on a write option.
 
-MiraMedia never writes to Jellyfin.
+MiraMedia writes to Jellyfin or Emby only if you turn on
+[Send plays to the server](#send-plays-to-jellyfin-or-emby). It never writes to
+Trakt.
 
-![Viewing Sync settings with the write options, the Jellyfin connection, and the users](../../screenshots/viewing-sync.png)
+![Viewing Sync settings with the write options, the Jellyfin or Emby connection, Trakt, and the users](../../screenshots/viewing-sync.png)
 
-## Set it up
+## Set up Jellyfin or Emby
 
-1. In Jellyfin, open **Dashboard → API Keys** and create a key.
+1. In Jellyfin, open **Dashboard → API Keys** and create a key. In Emby, open
+   **Settings → API Keys**.
 2. In MiraMedia, open **System → Settings → Viewing Sync**.
-3. Enter the URL and the API key. Select **Test** to check the connection, then
+3. Select the server. Enter the URL and the API key. Select **Test** to check the connection, then
    save.
 4. Under **Users**, select **Load users**. Select the MiraMedia account of each
-   Jellyfin user.
+   user of the server.
 5. Turn on **Viewing Sync** and save.
 6. Under **Results**, select **Run now**.
 
-MiraMedia does not create users. Each account can belong to one Jellyfin user
-only.
+MiraMedia does not create users. Each account can belong to one user of the
+server only.
 
 <Callout type="warn">
 
-Jellyfin has no read-only API keys. A person who has the key can control the
+The servers have no read-only API keys. A person who has the key can control the
 server, so keep it private. MiraMedia hides the key in the settings and removes
 it from the logs.
 
 </Callout>
 
+## Set up Trakt
+
+Trakt needs an own application for your MiraMedia server. Then each user
+connects an own account.
+
+1. Open [trakt.tv/oauth/applications](https://trakt.tv/oauth/applications) and
+   create an application. Enter `urn:ietf:wg:oauth:2.0:oob` as the redirect URI.
+2. Copy the **Client ID**. MiraMedia does not need the client secret.
+3. In MiraMedia, enter it under **System → Settings → Viewing Sync → Trakt** and
+   save. Viewing Sync must be on.
+4. Tell your users to
+   [connect their accounts](/docs/user-guide/account-and-notifications#trakt).
+
+MiraMedia reads the history and the paused titles of each account. It ignores
+plays without a date.
+
 ## Review the results
 
-**Results** shows the last run and two lists:
+**Results** shows the last run of each server and two lists:
 
 - **Proposals** has each play that has a match, the change for it, and whether
   the change was written.
@@ -46,12 +65,12 @@ it from the logs.
 
 | Reason | What you can do |
 | --- | --- |
-| Jellyfin has no IMDb, TMDB, or TVDB ID | Identify the title in Jellyfin. |
+| The server has no IMDb, TMDB, or TVDB ID | Identify the title on the server. |
 | The title is not in the library | Add the title to MiraMedia, or ignore it. |
 | More than one title matches | Look for a duplicate title in MiraMedia. |
 | One file has more than one episode | Nothing. MiraMedia does not split such a play. |
 | The title has no imported file | Import a file for the title. |
-| The play date is in the future | Correct the clock of the Jellyfin server. |
+| The play date is in the future | Correct the clock of the server. |
 
 MiraMedia compares the provider IDs of a movie, or of the show of an episode.
 It never compares names.
@@ -65,8 +84,8 @@ Two options write into MiraMedia. Look at the proposals first.
 
 | Option | Effect |
 | --- | --- |
-| **Import playback positions** | Titles that a user started in Jellyfin show in Continue Watching. |
-| **Import watched titles** | Titles that a user completed in Jellyfin get the watched state. If the user selected it, they also leave the watchlists. |
+| **Import playback positions** | Titles that a user started on the other server show in Continue Watching. |
+| **Import watched titles** | Titles that a user completed on the other server get the watched state. If the user selected it, they also leave the watchlists. |
 
 After you turn on an option, the next run reads all plays again and writes them.
 Later runs read only new plays.
@@ -76,7 +95,7 @@ These rules protect the state in MiraMedia:
 - A watched state that a user set by hand always stays.
 - Newer progress in MiraMedia stays.
 - A play of less than 5 seconds changes nothing.
-- A title that a user marks as unplayed in Jellyfin stays as it is in MiraMedia.
+- A title that a user marks as unplayed on the server stays as it is in MiraMedia.
 - A play without a date changes nothing in MiraMedia.
 
 <Callout type="warn">
@@ -87,6 +106,38 @@ MiraMedia imports the play, not at the date of the play.
 
 </Callout>
 
+## Send plays to Jellyfin or Emby
+
+Turn on **Send plays to the server** to write the plays of MiraMedia into
+Jellyfin or Emby. Each run then sends watched titles and playback positions of
+the users under **Users**, with the date of the play.
+
+- A newer play on the server stays.
+- MiraMedia never marks a title as unplayed on the server.
+- The first run sends all plays, at most 500 for each user. The next runs send
+  the others.
+- MiraMedia does not send plays to Trakt.
+
+To sync in both directions, turn on this option and the two import options.
+
+## Start a run after each play
+
+Without this, a new play arrives with the next interval. The server can also send
+a message after each play. MiraMedia then starts a run after 30 seconds.
+
+Enter a **Webhook secret** of 16 or more characters and save. The settings page
+shows the address for the messages.
+
+- **Jellyfin:** install the **Webhook** plugin and add a **Generic Destination**
+  with the address. Select **Add Request Header**. The key is
+  `X-MiraMedia-Secret` and the value is the secret. Select the notification type
+  **Playback Stop**.
+- **Emby:** add a **Webhooks** notification. Replace `…` in the address with the
+  secret. Select the playback events.
+
+MiraMedia does not use the content of a message. Thus a person who knows the
+secret can only start a run.
+
 ## Settings
 
 | Key | Default | Purpose |
@@ -95,14 +146,18 @@ MiraMedia imports the play, not at the date of the play.
 | `viewing_sync.poll_interval_minutes` | `60` | Time between runs. From 60 minutes, the value is rounded down to full hours |
 | `viewing_sync.apply_progress` | `false` | Imports playback positions |
 | `viewing_sync.apply_watched` | `false` | Imports watched titles |
+| `viewing_sync.push_plays` | `false` | Sends plays to Jellyfin or Emby |
 | `viewing_sync.retention_days` | `14` | Deletes older results. `0` keeps them for 180 days |
 | `viewing_sync.retention_min_rows` | `5000` | Keeps the results of a list that has at most this many rows |
-| `viewing_sync.jellyfin.url` | `""` | URL of Jellyfin, for example `http://jellyfin:8096` |
+| `viewing_sync.jellyfin.server` | `"jellyfin"` | `"jellyfin"` or `"emby"`. Emby uses the same section |
+| `viewing_sync.jellyfin.url` | `""` | URL of the server, for example `http://jellyfin:8096` |
 | `viewing_sync.jellyfin.api_key` | `""` | API key |
+| `viewing_sync.jellyfin.webhook_secret` | `""` | Secret of the message that starts a run. Empty turns the address off |
 | `viewing_sync.jellyfin.timeout_seconds` | `30` | Time limit of a request |
 | `viewing_sync.jellyfin.allow_private_network` | `true` | Permits an address in your own network |
 | `viewing_sync.jellyfin.allow_insecure_transport` | `true` | Permits `http://` |
-| `viewing_sync.jellyfin.user_map` | `{}` | Jellyfin user ID → MiraMedia user ID. An empty value means "not synced" |
+| `viewing_sync.jellyfin.user_map` | `{}` | User ID of the server → MiraMedia user ID. An empty value means "not synced" |
+| `viewing_sync.trakt.client_id` | `""` | Client ID of your Trakt application. Empty turns Trakt off |
 
 `retention_min_rows` and `timeout_seconds` are only in the configuration file.
 
@@ -125,14 +180,15 @@ api_key = "YOUR_JELLYFIN_API_KEY"
 
 Turn off **Viewing Sync**. The runs stop. The stored results stay, because
 MiraMedia deletes old results only during a run. Positions and watched titles
-that were imported also stay.
+that were imported also stay, and plays that were sent stay on the server.
 
 ## Logs and metrics
 
 - **System → Logs** has one `viewing_sync_summary` line for each run. Problems
   use `viewing_sync_poll_error`, `viewing_sync_poll_failed`,
   `viewing_sync_user_missing`, `viewing_sync_user_fetch_error`,
-  `viewing_sync_apply_failed`, `viewing_sync_config_error`, and
+  `viewing_sync_apply_failed`, `viewing_sync_push_failed`,
+  `viewing_sync_config_error`, and
   `viewing_sync_disabled_no_user_map`.
 - **System → Status → Scheduled Tasks** shows the schedule of
   `jellyfin_viewing_state_dry_run_task`.

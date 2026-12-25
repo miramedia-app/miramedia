@@ -250,6 +250,8 @@ class FeatureFlags(ResponseModel):
     continue_watching: bool
     streaming: bool
     downloads: bool
+    # Users can connect their Trakt accounts.
+    trakt: bool
     # SABnzbd is on, so a Usenet release can be downloaded.
     usenet: bool
 
@@ -258,6 +260,7 @@ class FeatureFlags(ResponseModel):
 async def get_features() -> FeatureFlags:
     return FeatureFlags(
         encodes=config.encode.enabled,
+        trakt=config.viewing_sync.enabled and bool(config.viewing_sync.trakt.client_id),
         requests=config.requests.enabled,
         subtitles=config.subtitles.enabled,
         notifications=config.notifications.native.enabled,

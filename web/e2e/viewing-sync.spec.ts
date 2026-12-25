@@ -24,6 +24,7 @@ function routes(): Record<string, ApiHandler> {
       body: [
         {
           id: USER,
+          connector: "jellyfin",
           started_at: "2026-10-01T17:57:00Z",
           finished_at: "2026-10-01T17:58:00Z",
           status: "partial",

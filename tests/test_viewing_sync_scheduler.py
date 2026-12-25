@@ -40,6 +40,10 @@ async def test_dry_run_task_logs_failure_without_api_key(
             "miramedia.viewing_sync.service.ViewingSyncService.poll_once",
             side_effect=failure,
         ),
+        patch(
+            "miramedia.viewing_sync.service.ViewingSyncService.poll_trakt",
+            side_effect=failure,
+        ),
     ):
         cfg.return_value.viewing_sync.enabled = True
         cfg.return_value.viewing_sync.jellyfin.api_key = "first s3cret"
@@ -49,5 +53,5 @@ async def test_dry_run_task_logs_failure_without_api_key(
     assert "s3cret" not in logged
     assert "Viewing sync failed" in caplog.text
     assert "RuntimeError: run not stored" in caplog.text
-    db.rollback.assert_awaited_once()
+    assert db.rollback.await_count == 2
     db.commit.assert_not_awaited()

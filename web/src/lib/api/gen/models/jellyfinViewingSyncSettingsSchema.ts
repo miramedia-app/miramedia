@@ -4,11 +4,14 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
+import type { JellyfinViewingSyncSettingsSchemaServer } from './jellyfinViewingSyncSettingsSchemaServer';
 import type { JellyfinViewingSyncSettingsSchemaUserMap } from './jellyfinViewingSyncSettingsSchemaUserMap';
 
 export interface JellyfinViewingSyncSettingsSchema {
+  server?: JellyfinViewingSyncSettingsSchemaServer;
   url?: string | null;
   api_key?: string | null;
+  webhook_secret?: string | null;
   allow_private_network?: boolean | null;
   allow_insecure_transport?: boolean | null;
   timeout_seconds?: number | null;

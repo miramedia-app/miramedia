@@ -171,6 +171,8 @@ def _enabled_config(
 ) -> None:
     cfg.return_value.viewing_sync.enabled = True
     cfg.return_value.viewing_sync.apply_progress = False
+    cfg.return_value.viewing_sync.push_plays = False
+    cfg.return_value.viewing_sync.jellyfin.server = "jellyfin"
     cfg.return_value.viewing_sync.apply_watched = False
     cfg.return_value.viewing_sync.jellyfin.user_map = (
         {jellyfin_user: str(user_id)} if user_map is None else user_map

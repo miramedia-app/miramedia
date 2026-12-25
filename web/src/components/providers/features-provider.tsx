@@ -23,6 +23,7 @@ export const DEFAULT_FEATURES: Features = {
   continue_watching: false,
   streaming: true,
   downloads: true,
+  trakt: false,
   usenet: true,
 };
 
@@ -41,6 +42,7 @@ const FEATURES_UNAVAILABLE: Features = {
   continue_watching: false,
   streaming: false,
   downloads: false,
+  trakt: false,
   usenet: false,
 };
 

@@ -626,8 +626,11 @@ class PruneSettingsSchema(SettingsSectionSchema):
 
 # --- Viewing sync ---
 class JellyfinViewingSyncSettingsSchema(SettingsSectionSchema):
+    server: Literal["jellyfin", "emby"] | None = None
     url: str | None = None
     api_key: str | None = None
+    # Short secrets are easy to guess.
+    webhook_secret: str | None = Field(default=None, pattern=r"^(.{16,200})?$")
     allow_private_network: bool | None = None
     allow_insecure_transport: bool | None = None
     timeout_seconds: int | None = Field(default=None, ge=1, le=300)
@@ -635,14 +638,20 @@ class JellyfinViewingSyncSettingsSchema(SettingsSectionSchema):
     user_map: dict[str, str] | None = None
 
 
+class TraktViewingSyncSettingsSchema(SettingsSectionSchema):
+    client_id: str | None = None
+
+
 class ViewingSyncSettingsSchema(SettingsSectionSchema):
     enabled: bool | None = None
     poll_interval_minutes: int | None = Field(default=None, ge=1, le=10_080)
     apply_progress: bool | None = None
     apply_watched: bool | None = None
+    push_plays: bool | None = None
     retention_days: int | None = Field(default=None, ge=0)
     retention_min_rows: int | None = Field(default=None, ge=0)
     jellyfin: JellyfinViewingSyncSettingsSchema | None = None
+    trakt: TraktViewingSyncSettingsSchema | None = None
 
 
 # --- Top-level ---

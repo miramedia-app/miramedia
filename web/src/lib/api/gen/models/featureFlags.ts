@@ -20,5 +20,6 @@ export interface FeatureFlags {
   continue_watching: boolean;
   streaming: boolean;
   downloads: boolean;
+  trakt: boolean;
   usenet: boolean;
 }

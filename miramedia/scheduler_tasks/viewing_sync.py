@@ -1,4 +1,4 @@
-"""Scheduler task that reads viewing state from Jellyfin."""
+"""Scheduler task that reads viewing state from other servers."""
 
 from __future__ import annotations
 
@@ -25,15 +25,16 @@ async def jellyfin_viewing_state_dry_run() -> None:
 
     async with SessionLocalBackground() as db:
         service = ViewingSyncService(db)
-        try:
-            await service.poll_once()
-            await db.commit()
-        except Exception:
-            await db.rollback()
-            # exc_info would write the raw text of each chained exception.
-            log.error(  # noqa: TRY400
-                "Viewing sync failed\n%s",
-                redact_secret_text(
-                    traceback.format_exc(), api_key=cfg.jellyfin.api_key
-                ),
-            )
+        for poll in (service.poll_once, service.poll_trakt):
+            try:
+                await poll()
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                # exc_info would write the raw text of each chained exception.
+                log.error(  # noqa: TRY400
+                    "Viewing sync failed\n%s",
+                    redact_secret_text(
+                        traceback.format_exc(), api_key=cfg.jellyfin.api_key
+                    ),
+                )

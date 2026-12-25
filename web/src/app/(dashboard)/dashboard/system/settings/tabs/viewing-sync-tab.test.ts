@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { proposalResult, runSummary } from "./viewing-sync-results";
+import { latestRuns, proposalResult, runSummary } from "./viewing-sync-results";
 import { mappableUsers } from "./viewing-sync-tab";
 
 describe("mappableUsers", () => {
@@ -29,6 +29,7 @@ describe("results", () => {
   it("reads old runs without the new counters", () => {
     const run = {
       id: "1",
+      connector: "emby",
       started_at: "",
       finished_at: null,
       status: "success",
@@ -36,6 +37,12 @@ describe("results", () => {
       error_redacted: null,
     };
     expect(runSummary(run)).toContain("1 of 2 users read");
-    expect(runSummary(run)).toContain("3 changes proposed · 0 written");
+    expect(runSummary(run)).toMatch(/3 changes proposed · 0 written$/);
+    const pushed = { ...run, id: "2", metrics: { pushed: 4 } };
+    expect(runSummary(pushed)).toMatch(/4 sent to Emby$/);
+    expect(latestRuns([pushed, { ...run, connector: "trakt" }, run]).map((r) => r.id)).toEqual([
+      "2",
+      "1",
+    ]);
   });
 });

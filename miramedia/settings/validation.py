@@ -43,6 +43,7 @@ EXTRA_SECRET_OVERRIDE_PATHS: frozenset[tuple[str, ...]] = frozenset(
         # The address alone lets a person read or send messages.
         ("notifications", "ntfy", "url"),
         ("notifications", "webhook", "url"),
+        ("viewing_sync", "jellyfin", "webhook_secret"),
         CLOUDFLARE_PROXY_PATH,
     }
 )

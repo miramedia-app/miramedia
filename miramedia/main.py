@@ -514,12 +514,20 @@ from miramedia.updates.router import router as updates_router  # noqa: E402
 from miramedia.viewing_sync.router import (  # noqa: E402
     router as viewing_sync_router,
 )
+from miramedia.viewing_sync.router import (  # noqa: E402
+    webhook_router as viewing_sync_webhook_router,
+)
+from miramedia.viewing_sync.trakt.router import (  # noqa: E402
+    router as trakt_router,
+)
 
 api_app.include_router(indexers_router)
 api_app.include_router(logs_router)
 api_app.include_router(settings_router)
 api_app.include_router(prune_router)
 api_app.include_router(viewing_sync_router)
+api_app.include_router(viewing_sync_webhook_router)
+api_app.include_router(trakt_router)
 api_app.include_router(updates_router)
 
 from miramedia.playback.router import router as playback_router  # noqa: E402

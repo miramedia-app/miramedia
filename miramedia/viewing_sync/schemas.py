@@ -126,6 +126,9 @@ class ViewingSyncMetrics:
     proposed_watched_sets: int = 0
     applied: int = 0
     apply_errors: int = 0
+    # Plays of MiraMedia that the run wrote into the external server.
+    pushed: int = 0
+    push_errors: int = 0  # users
     multi_episode_quarantine: int = 0
     quarantine_count: int = 0
     errors: int = 0
@@ -172,6 +175,7 @@ class ViewingSyncRunRead(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    connector: str
     started_at: datetime
     finished_at: datetime | None
     status: str

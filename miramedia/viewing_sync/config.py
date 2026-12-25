@@ -1,6 +1,7 @@
 # ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import model_validator
@@ -9,13 +10,22 @@ from miramedia.settings_base import AtLeastOne, NotNegative, SettingsSection
 
 
 class JellyfinViewingSyncConfig(SettingsSection):
+    # Emby has nearly the same API, so it uses the same section.
+    server: Literal["jellyfin", "emby"] = "jellyfin"
     url: str = ""
     api_key: str = ""
     allow_private_network: bool = True
     allow_insecure_transport: bool = True
     timeout_seconds: AtLeastOne = 30
+    # A message with this secret starts a run at once. Empty: no message is accepted.
+    webhook_secret: str = ""
     # Jellyfin user GUID -> MiraMedia user.id (UUID string).
     user_map: dict[str, str] = {}
+
+
+class TraktViewingSyncConfig(SettingsSection):
+    # The ID of an own Trakt application. Users then connect their accounts.
+    client_id: str = ""
 
 
 class ViewingSyncConfig(SettingsSection):
@@ -26,9 +36,12 @@ class ViewingSyncConfig(SettingsSection):
     # Write the external state into MiraMedia. Without these, a run stores proposals only.
     apply_progress: bool = False
     apply_watched: bool = False
+    # Write the plays of MiraMedia into Jellyfin or Emby.
+    push_plays: bool = False
     retention_days: NotNegative = 14
     retention_min_rows: NotNegative = 5000
     jellyfin: JellyfinViewingSyncConfig = JellyfinViewingSyncConfig()
+    trakt: TraktViewingSyncConfig = TraktViewingSyncConfig()
 
     @staticmethod
     def validate_user_map(user_map: dict[str, str]) -> dict[str, UUID]:

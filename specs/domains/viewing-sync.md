@@ -4,22 +4,24 @@
 |---|---|
 | Status | Shipped, off by default. The write options are off by default. |
 | Code | `miramedia/viewing_sync/`, `miramedia/scheduler_tasks/viewing_sync.py` |
-| API prefix | `/api/v1/viewing-sync` |
+| API prefix | `/api/v1/viewing-sync`, `/api/v1/users/me/trakt` |
 | Baseline | Version 1.2.0 |
 
 ## Purpose
 
-Viewing sync compares the Jellyfin play state of mapped users with the playback state in MiraMedia. Each run stores a proposal for each play, and the items that it could not match.
+Viewing sync compares the play state of users in Jellyfin, Emby, or Trakt with the playback state in MiraMedia. Each run stores a proposal for each play, and the items that it could not match.
 
-By default, a run changes no progress and no watched state. It gives the operator data to judge the match quality. Two options then let a run write playback positions and watched states into MiraMedia.
+By default, a run changes no progress and no watched state. It gives the operator data to judge the match quality. Two options then let a run write playback positions and watched states into MiraMedia. A third option writes the plays of MiraMedia into Jellyfin or Emby.
 
 ## Scope and ownership
 
 This domain owns:
 
-- The Jellyfin HTTP client and the mapping from Jellyfin items to viewing events.
+- The HTTP clients for Jellyfin, Emby, and Trakt, and the mapping from their items to viewing events.
+- The Trakt connection of each user.
+- The message that starts a run (webhook).
 - The user map, the title match, the proposal rules, and the quarantine.
-- The tables `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, and `viewing_sync_quarantine`.
+- The tables `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine`, and `trakt_account`.
 - `jellyfin_viewing_state_dry_run_task`.
 
 This domain does not own:
@@ -33,7 +35,8 @@ This domain does not own:
 
 - It never writes `playback_progress` or `media_watch_state` while both write options are off.
 - It never changes a manual watched state, and it never deletes progress or clears a watched state.
-- It never writes to Jellyfin. The client sends only `GET` requests.
+- It never writes to Jellyfin or Emby while `push_plays` is off. It never marks a title as unplayed there.
+- It never writes to Trakt.
 - It never creates a user, a movie, a show, an episode, or a file.
 - It never matches a title by name, year, path, or duration.
 
@@ -41,14 +44,15 @@ This domain does not own:
 
 | Term | Meaning |
 |---|---|
-| Connector | The external server type. The only value is `jellyfin`. |
-| User map | The configured pairs of a Jellyfin user ID and a MiraMedia user ID. |
-| Run | One poll of Jellyfin, stored in `viewing_sync_run`. |
+| Connector | The external server type: `jellyfin`, `emby`, or `trakt`. |
+| User map | The configured pairs of a Jellyfin or Emby user ID and a MiraMedia user ID. For Trakt, each connected user is an own pair. |
+| Run | One poll of one connector, stored in `viewing_sync_run`. |
 | Viewing event | One Jellyfin item with its play state for one user (`ExternalViewingEvent`). |
 | Play signal | A sign that the user played the item: a last played date, a play count above 0, or a position above 0. |
 | Match | The result of the search for the event in the MiraMedia library: `unique`, `ambiguous`, or `unmatched`. |
 | Proposal | A stored record of the action for one event. With the matching write option, the run also applies it. |
 | Write option | `apply_progress` or `apply_watched`. |
+| Push | The write of the plays of MiraMedia into Jellyfin or Emby. |
 | Skip | A proposal that says that nothing must change, with a reason. |
 | Quarantine | A stored record of an event that the run could not match or could not trust. |
 | Cursor | The last played date up to which a run already read the items of one Jellyfin user. |
@@ -60,11 +64,11 @@ All tables are in `miramedia/viewing_sync/models.py`.
 
 ### `viewing_sync_cursor`
 
-One row for each connector and Jellyfin user.
+One row for each connector and external user. In this section and in the rules below, Jellyfin also stands for Emby, when the text does not name a difference.
 
 | Column | Type | Meaning | Constraints |
 |---|---|---|---|
-| `connector` | string(32) | Connector name and the write options of the run: `jellyfin`, `jellyfin+progress`, `jellyfin+watched`, or `jellyfin+progress+watched` | Primary key, part 1 |
+| `connector` | string(32) | Connector name and the write options of the run: `jellyfin`, `jellyfin+progress`, `jellyfin+watched`, or `jellyfin+progress+watched`. The same forms exist for `emby` and `trakt`. The position of the push has the name `jellyfin>push` or `emby>push` | Primary key, part 1 |
 | `connector_user_id` | string(64) | Jellyfin user ID | Primary key, part 2 |
 | `min_last_played_date` | timestamp with time zone | Lower limit for the next read | Nullable |
 | `updated_at` | timestamp with time zone | Time of the last write | Not null, default now |
@@ -142,25 +146,38 @@ One row for each event that the run did not trust.
 | `episode` | integer | Episode number | Nullable |
 | `created_at` | timestamp with time zone | Insert time | Not null, default now, indexed |
 
+### `trakt_account`
+
+One row for each user who connected a Trakt account. The model is `TraktAccount` in `miramedia/viewing_sync/trakt/accounts.py`.
+
+| Column | Type | Meaning | Constraints |
+|---|---|---|---|
+| `user_id` | UUID | MiraMedia user | Primary key. References `user.id`, delete cascades |
+| `access_token` | text | Token for requests. Empty after Trakt ended the connection | Not null |
+| `refresh_token` | text | Token for the next access token. It works one time | Not null |
+| `expires_at` | timestamp with time zone | End of the access token | Not null |
+| `connected_at` | timestamp with time zone | Time of the connection | Not null |
+
 ## Behavior
 
 ### Do a run
 
-`ViewingSyncService.poll_once` in `miramedia/viewing_sync/service.py` does the work. The task calls it with a background database session.
+`ViewingSyncService` in `miramedia/viewing_sync/service.py` does the work. The task calls `poll_once` for Jellyfin or Emby, and then `poll_trakt`, with a background database session. Each connector has an own run. An error in one of them does not stop the other one.
 
 1. Stop when `enabled` is false.
 2. Validate the user map. Stop when it is invalid or empty.
 3. Insert a run with the status `running`.
 4. Load the IDs of all movies, shows, seasons, and episodes, and the cursors of the mapped users.
 5. Commit and release the database session.
-6. Read Jellyfin in a worker thread.
+6. Read the external server in a worker thread.
 7. Match each event and build a proposal or a quarantine record.
 8. Insert the records and commit.
 9. Apply the proposals of the write options that are on.
 10. Move the cursors.
-11. Purge old records.
-12. Write the status, the counters, and the redacted error to the run.
-13. The task commits.
+11. Send the plays of MiraMedia, if `push_plays` is on.
+12. Purge old records.
+13. Write the status, the counters, and the redacted error to the run.
+14. The task commits.
 
 | ID | Requirement |
 |---|---|
@@ -193,7 +210,7 @@ The comparison of Jellyfin IDs ignores hyphens, upper case, and spaces at both e
 
 ### Read Jellyfin
 
-The client is `JellyfinClient` in `miramedia/viewing_sync/jellyfin/client.py`. It sends three kinds of requests:
+The client is `JellyfinClient` in `miramedia/viewing_sync/jellyfin/client.py`. It sends these requests to read:
 
 | Request | Use |
 |---|---|
@@ -220,6 +237,46 @@ The item request is recursive, asks for `Movie` and `Episode`, and uses pages of
 | REQ-VS-042 | With a cursor, the client must stop the read at the first item with a last played date more than 1 day before the cursor, or without a date. |
 | REQ-VS-043 | An episode event must have the provider IDs of its series. The IDs of the episode item must not be used. A run must read the IDs of each series at most one time. |
 | REQ-VS-044 | When a page change makes the read return an item two times, the run must use only the first one. |
+
+### Emby
+
+`server = "emby"` selects Emby. Emby has nearly the same API, so the same client reads it with these differences:
+
+| Topic | Jellyfin | Emby |
+|---|---|---|
+| Key | `Authorization` header | `X-Emby-Token` header |
+| Users | `GET /Users` | `GET /emby/Users/Query` |
+| Items | `GET /Items` with `userId` | `GET /emby/Users/{id}/Items` |
+| Write | `POST /UserItems/{item}/UserData` | `POST /emby/Users/{id}/Items/{item}/UserData` |
+| Item fields | The user data is complete | The request must name the last played date and the play count |
+
+| ID | Requirement |
+|---|---|
+| REQ-VS-134 | The two servers must use one settings section, one user map, and the same rules. Records and cursors must have the name of the server, so a change of the server starts a full read. |
+
+Plex is not a connector. Each Plex user needs an own token, and its webhooks have no signature.
+
+### Trakt
+
+`TraktClient` in `miramedia/viewing_sync/trakt/client.py` reads `GET /sync/history` and `GET /sync/playback` of each connected user. The operator creates a Trakt application and enters its client ID. The device flow of Trakt needs no client secret.
+
+A user connects an account in My Account:
+
+1. The server asks Trakt for a code, and the page shows the code and the address of Trakt.
+2. The user signs in at Trakt and enters the code.
+3. The page asks the server at the interval of Trakt, until Trakt gives the tokens.
+4. The server stores the tokens.
+
+| ID | Requirement |
+|---|---|
+| REQ-VS-135 | Trakt must be off without `client_id` or while viewing sync is off. The page must then not show the card. |
+| REQ-VS-136 | A run must read only the active users with a connection. It must use the write options of the operator. |
+| REQ-VS-137 | A run must refresh an access token one day before its end. It must reserve the refresh token first, because each token works one time, and must hold no transaction during the request. |
+| REQ-VS-138 | When Trakt refuses a token, the connection must become "lost" with empty tokens. The page must ask the user to connect again. |
+| REQ-VS-139 | A title in the history is completed. Its date is the date of the newest play. A paused title has a position from the percentage and the runtime of Trakt. When a title is in both lists, the history must win. |
+| REQ-VS-140 | A play without a date must be ignored. |
+| REQ-VS-141 | After "too many requests" (429), the client must wait for the time that Trakt gives, at most 30 seconds, and must try at most 3 times. |
+| REQ-VS-142 | The end of a connection must delete the row and must revoke the token at Trakt. When Trakt does not answer, the row is still deleted. Imported plays stay. |
 
 ### Match a title
 
@@ -311,6 +368,40 @@ Jellyfin keeps position 0 and a new date after a start that stops early. The act
 | REQ-VS-114 | A write that fails must not stop the other writes. The run must count it, log `viewing_sync_apply_failed`, and keep the cursor of that user, so that the next run reads the item again. |
 | REQ-VS-115 | Each set of write options must have its own cursors. The first run with a new option must read all plays again. |
 
+### Send plays
+
+With `push_plays`, a run also writes the plays of MiraMedia into Jellyfin or Emby (`miramedia/viewing_sync/push.py`). It reads the watched states and the positions of a mapped user that are newer than the last push, and it reads the matching movies and the episodes of the matching shows from the server.
+
+| Local state | Values that the run writes |
+|---|---|
+| Watched, with a date | Played, a play count of at least 1, position 0, and the date of the play |
+| Position of 5 seconds or more | The position and the date of the play |
+
+| ID | Requirement |
+|---|---|
+| REQ-VS-143 | A run must send plays only while `push_plays` is on. |
+| REQ-VS-144 | The written date must be the date of the play in MiraMedia. The next read then finds the same date on both sides and changes nothing, so no loop can start. |
+| REQ-VS-145 | A play on the server that is not more than 5 seconds older must stay. |
+| REQ-VS-146 | A run must never mark a title as unplayed on the server, and must not send a state "unwatched" that a user set by hand. |
+| REQ-VS-147 | A run must send at most 500 plays of a user. The next run continues with the later plays. |
+| REQ-VS-148 | An error must keep the push position of that user, must count in `push_errors`, and must give the run the status `partial`. |
+| REQ-VS-149 | A user that the run could not read, or with a failed local write, must get no push in that run. |
+
+### Start a run with a message
+
+The server can send a message after each play. The message starts a read. The poll stays and finds what a lost message missed.
+
+- Jellyfin: the Webhook plugin sends the header `X-MiraMedia-Secret`.
+- Emby: the notification "Webhooks" has no field for a header, so the secret is in the address (`?secret=`). The log removes the query of an address.
+
+| ID | Requirement |
+|---|---|
+| REQ-VS-150 | The route must answer 404 without a configured secret or while viewing sync is off, and 401 for a wrong secret. It must compare the secret in constant time. |
+| REQ-VS-151 | The route must not use the content of the message. A person who has the secret can thus only start a read, and cannot send a false play. |
+| REQ-VS-152 | The run must start 30 seconds after the first message. Messages must not add a second run while one waits or runs. |
+| REQ-VS-153 | The route must accept at most 120 messages in a minute from one address. |
+| REQ-VS-154 | A secret must have 16 to 200 characters. |
+
 ### Quarantine reasons
 
 | Reason | Cause |
@@ -371,7 +462,7 @@ The consequence of REQ-VS-087 is that a quarantined item returns only when its l
 | Match failures | `ambiguous_count`, `unmatched_with_ids`, `unmatched_without_ids`, `multi_episode_quarantine`, `quarantine_count` |
 | Skips | `manual_block_count`, `skipped_local_newer`, `skipped_noise_floor`, `skipped_no_op` |
 | Proposed changes | `proposed_progress_upserts`, `proposed_watched_sets` |
-| Writes | `applied`, `apply_errors` |
+| Writes | `applied`, `apply_errors`, `pushed`, `push_errors` |
 | Errors | `errors` |
 
 `miramedia/viewing_sync/metrics.py` also defines process counters for Prometheus: `viewing_sync_items_seen`, `viewing_sync_unique_matches`, `viewing_sync_quarantined`, `viewing_sync_poll_errors`, `viewing_sync_users_missing`, and `viewing_sync_user_fetch_errors`.
@@ -388,7 +479,7 @@ The consequence of REQ-VS-087 is that a quarantined item returns only when its l
 
 ## API
 
-All routes are in `miramedia/viewing_sync/router.py` and need a superuser.
+These routes are in `miramedia/viewing_sync/router.py`. All of them need a superuser, except the webhook.
 
 | Method | Path | Token scope | Result |
 |---|---|---|---|
@@ -397,13 +488,24 @@ All routes are in `miramedia/viewing_sync/router.py` and need a superuser.
 | GET | `/api/v1/viewing-sync/quarantine` | `ops:read` | Items without a match, newest first. Filter `reason`. |
 | GET | `/api/v1/viewing-sync/jellyfin-users` | `ops:read` | ID and name of each user of the configured Jellyfin server. |
 | POST | `/api/v1/viewing-sync/run` | `library:write` | Puts a run in the queue. 202. |
+| POST | `/api/v1/viewing-sync/webhook` | Public, with the webhook secret | Puts a run in the queue after a delay. 202. |
+
+These routes are in `miramedia/viewing_sync/trakt/router.py`. They work on the account of the caller, and they need a browser session.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/v1/users/me/trakt` | `none`, `connected`, or `lost`, and the date of the connection. |
+| POST | `/api/v1/users/me/trakt/code` | A code for the user. 409 when Trakt is off. |
+| POST | `/api/v1/users/me/trakt/check` | The state of the connection. `none` while Trakt waits for the user. 400 when the code is refused or too old. |
+| DELETE | `/api/v1/users/me/trakt` | Ends the connection. 204. |
 
 | ID | Requirement |
 |---|---|
-| REQ-VS-120 | Only a superuser must have access to the routes. |
+| REQ-VS-120 | Only a superuser must have access to the routes for the runs and their results. |
 | REQ-VS-121 | The proposal and quarantine lists must have pages of at most 200 rows and the total in `X-Total-Count`. |
 | REQ-VS-122 | A failed request to Jellyfin must give 502 with a reason that contains no API key. |
 | REQ-VS-123 | The run route must answer 409 when viewing sync is off. |
+| REQ-VS-155 | No route must return a token of Trakt. The code and the check must accept 30 requests in a minute for each user. |
 
 ## Background tasks
 
@@ -428,26 +530,32 @@ Schedule rules in `miramedia/scheduler.py` (`get_dynamic_schedule_targets`):
 | `[viewing_sync] poll_interval_minutes` | `60` | Time between runs. |
 | `[viewing_sync] apply_progress` | `false` | Writes playback positions into MiraMedia. |
 | `[viewing_sync] apply_watched` | `false` | Writes derived watched states into MiraMedia. |
+| `[viewing_sync] push_plays` | `false` | Writes the plays of MiraMedia into Jellyfin or Emby. |
 | `[viewing_sync] retention_days` | `14` | Age limit of proposals and quarantine rows. |
 | `[viewing_sync] retention_min_rows` | `5000` | Row count at or below which the purge skips a table. |
+| `[viewing_sync.jellyfin] server` | `jellyfin` | `jellyfin` or `emby`. |
 | `[viewing_sync.jellyfin] url` | empty | Base URL of Jellyfin. `config.example.toml` shows `http://jellyfin:8096`. |
 | `[viewing_sync.jellyfin] api_key` | empty | Jellyfin API key. |
 | `[viewing_sync.jellyfin] allow_private_network` | `true` | Allows private and loopback addresses. |
 | `[viewing_sync.jellyfin] allow_insecure_transport` | `true` | Allows `http://`. |
 | `[viewing_sync.jellyfin] timeout_seconds` | `30` | Timeout of a Jellyfin request. |
+| `[viewing_sync.jellyfin] webhook_secret` | empty | Secret of the message that starts a run. Empty turns the route off. |
 | `[viewing_sync.jellyfin] user_map` | empty | Map of Jellyfin user IDs to MiraMedia user IDs. |
+| `[viewing_sync.trakt] client_id` | empty | Client ID of a Trakt application. Empty turns Trakt off. |
 
 The section is a runtime settings section. A change applies to the next run. See [configuration](../configuration.md).
 
 ## User interface
 
-The tab "Viewing Sync" of the Settings page (`web/src/app/(dashboard)/dashboard/system/settings/tabs/viewing-sync-tab.tsx`) has the switch, the write options, the connection with a test, and the map of the users. It has no field for `timeout_seconds` and `retention_min_rows`.
+The tab "Viewing Sync" of the Settings page (`web/src/app/(dashboard)/dashboard/system/settings/tabs/viewing-sync-tab.tsx`) has the switch, the write options, the connection with a test, the option to send plays, the webhook, the Trakt client ID, and the map of the users. It has no field for `timeout_seconds` and `retention_min_rows`.
 
-The card "Results" (`viewing-sync-results.tsx`) shows the last run, the proposals, and the items without a match.
+The card "Results" (`viewing-sync-results.tsx`) shows the last run of each connector, the proposals, and the items without a match.
+
+The card "Trakt" in My Account (`web/src/components/account/trakt-account.tsx`) connects and disconnects the account of the user. It asks for the result until the code is too old.
 
 | ID | Requirement |
 |---|---|
-| REQ-VS-130 | The page must say that with both write options off a run changes nothing. |
+| REQ-VS-130 | The page must say that with both options for writes into MiraMedia off a run changes nothing in MiraMedia. |
 | REQ-VS-131 | A proposal must show if it was written, is a proposal only, or needs no change. |
 | REQ-VS-132 | "Load users" and "Run now" must wait until the changes are saved, because the server uses the saved settings. |
 | REQ-VS-133 | A mapped user that Jellyfin does not have must stay in the list, so that the operator can remove it. |
@@ -469,11 +577,12 @@ The system logs show the log lines of a run. The Status page shows the schedule 
 
 - The API key comes from the configuration. The service removes it from an error text before it stores or logs the text.
 - The Jellyfin URL passes the outbound address rules. `allow_private_network` and `allow_insecure_transport` are on by default, because Jellyfin is usually on the same local network.
+- The database holds the Trakt tokens in clear text, because Trakt needs the real values. No route returns them.
 - Only a superuser can read the results, because they show the viewing history of other users.
 - An imported play can make a title a [prune](prune.md) candidate. The waiting time of prune starts at the import, not at the date of the play.
 - The tables hold the viewing history of mapped users and the titles of quarantined items. A person with database access can read them.
 - The tables do not hold Jellyfin file paths.
-- Jellyfin has no read-only API keys. The client sends only `GET` requests.
+- Jellyfin and Emby have no read-only API keys. The client writes only through the user data of a mapped user, and only while `push_plays` is on.
 
 ## Tests
 
@@ -485,13 +594,17 @@ The system logs show the log lines of a run. The Status page shows the schedule 
 | Batches, digests, file choice, package boundary | `tests/test_viewing_sync_repository.py` |
 | Run flow, cursors, user failures, no playback writes | `tests/test_viewing_sync_service.py` |
 | Writes, repeated writes, manual states, and cursors on PostgreSQL | `tests/integration/test_viewing_sync_apply.py` |
+| Push on PostgreSQL | `tests/integration/test_viewing_sync_push.py` |
+| Trakt client | `tests/test_trakt_client.py` |
+| Trakt connection and import on PostgreSQL | `tests/integration/test_trakt_sync.py`, `web/src/components/account/trakt-account.test.tsx` |
 | Routes | `tests/test_viewing_sync_router.py` |
+| Message that starts a run | `tests/test_viewing_sync_webhook.py` |
 | Settings tab and results | `web/src/app/(dashboard)/dashboard/system/settings/tabs/viewing-sync-tab.test.ts`, `web/e2e/viewing-sync.spec.ts` |
 | Task registration and default | `tests/test_viewing_sync_scheduler.py` |
 
 Test gaps:
 
-- No test uses a recorded response of a real Jellyfin server.
+- No test uses a recorded response of a real Jellyfin, Emby, or Trakt server.
 - No test runs `purge_stale_rows`. The service tests replace it with a mock.
 
 ## Known gaps
@@ -503,7 +616,9 @@ Limits:
 - `ViewingSyncProposal.created_at` in `miramedia/viewing_sync/models.py` uses the start time of the transaction. When two items of one Jellyfin user belong to one title, both proposals have the same time.
 - Two copies of a title in Jellyfin give two events for one MiraMedia title. The newer play wins.
 - The Prometheus counters live in the process that runs the task. The dedicated scheduler process has no HTTP server, so nothing can read its counters.
-- Jellyfin is the only connector. `_CONNECTOR` in the service and the client import are fixed.
+- A message that arrives while a run reads the server does not start a second run. The next poll finds that play.
+- A user can watch a title and start it again before the first push. Then only the new position goes to the server.
+- A Trakt history of more than 50,000 plays gives an error.
 
 Differences from the design:
 
@@ -511,49 +626,4 @@ Differences from the design:
 
 ## Future direction
 
-Design 386 describes later stages. None of them is started.
-
-| ID | Item | Status | Source |
-|---|---|---|---|
-| FUT-VS-04 | Jellyfin webhook (slice D) | Candidate | Design 386 (local plan) |
-| FUT-VS-05 | Trakt history import (slice E) | Candidate | Design 386 (local plan) |
-| FUT-VS-06 | Two-way sync (slice F) | Candidate | Design 386 (local plan) |
-| FUT-VS-07 | Second connector for Emby or Plex | Candidate | Plan 517 (local plan) |
-
-### Rules for every later stage
-
-- Viewing sync stays off by default.
-- An ambiguous or unmatched event never causes a write.
-- A manual watched state always wins. An import never adds, changes, or deletes a manual row.
-- State belongs to the mapped user only. No shared household state exists.
-- Progress uses an existing imported file. An import never creates a file or a title.
-- A repeated event changes nothing, also not `updated_at`.
-- An item that is missing from a Jellyfin read never deletes local state.
-- Logs contain no API key, webhook secret, or server URL.
-- Each connector produces the same `ExternalViewingEvent` record and uses the same match and conflict rules.
-
-### FUT-VS-04: Jellyfin webhook
-
-- **Intent.** A change in Jellyfin arrives faster than the next poll.
-- **Behavior.** The Jellyfin webhook plugin sends events with a shared secret in a header. The poll stays and corrects missed events.
-- **Constraints.** The receiver compares the secret in constant time. It accepts only TLS or loopback. It rejects an event time more than 5 minutes from the server time. It can limit the source addresses. It ignores users who are not in the map. It drops a repeated event for 10 minutes, and it merges frequent progress events.
-
-### FUT-VS-05: Trakt history import
-
-- **Intent.** A user can import a watched history from Trakt.
-- **Constraints.** Trakt IDs are strong, but its progress is a percentage and its completion limit is 80 percent. The import must convert both to the rules of MiraMedia. The import uses the same match, quarantine, and conflict rules. Trakt needs OAuth, and the credential storage has no design.
-
-### FUT-VS-06: Two-way sync
-
-- **Intent.** Progress in MiraMedia also appears in Jellyfin.
-- **Constraints.** This needs a separate owner approval. Each side changes its time when it receives a write, so a loop can start. The design requires a generation token to stop the loop. The API key needs write access. Manual states and different completion rules can conflict.
-
-### FUT-VS-07: Second connector
-
-- **Intent.** Households with Emby or Plex can also use viewing sync.
-- **Behavior.** One new client maps its data to `ExternalViewingEvent`. The service chooses the client by connector. The work covers one server type, chosen by how close its API is to the current record.
-- **Constraints.** Off by default. The Jellyfin path does not change. Plex webhooks stay out, because their documentation gives no signature.
-
-### Open questions
-
-- Is a webhook with a header secret acceptable, or does the sync stay poll-only?
+No item is planned. Plex stays out, because each Plex user needs an own token and its webhooks have no signature.

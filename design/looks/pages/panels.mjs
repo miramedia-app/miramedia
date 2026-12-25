@@ -66,6 +66,7 @@ const account = () => {
     switchRow('Library', 'Downloads, imports, and titles that could not be added.', true),
     switchRow('System', 'Updates and problems with a service that MiraMedia uses.', true),
   ] }),
+  card({ title: 'Trakt', desc: 'Import what you watched from your Trakt account. MiraMedia does not change Trakt.', body: [`<div class="line between"><p>No account is connected.</p>${btn('Connect', { size: 'sm' })}</div>`] }),
   card({ title: 'API Tokens', desc: 'Personal access tokens for headless API use. Send as <code>Authorization: Bearer mm_…</code>. Choose scopes at creation — existing tokens without scopes no longer work after upgrade.', action: btn('Add Token', { v: 'outline', icon: 'plus', size: 'sm' }), body: [empty('No API tokens yet.')] })];
 };
 const userMenu = () => menu([['user-cog', 'My Account'], '-', ['book-open', 'Documentation'], ['life-buoy', 'Support'], '-', ['sun', 'Light Mode'], '-', ['log-out', 'Log Out']], { head: userCard() }).replace('class="menu"', 'class="menu user-menu"');

@@ -22,6 +22,7 @@ export * from './streams/streams';
 export * from './subtitles/subtitles';
 export * from './system/system';
 export * from './torrents/torrents';
+export * from './trakt/trakt';
 export * from './users/users';
 export * from './viewing-sync/viewing-sync';
 export * from './watchlists/watchlists';

@@ -88,6 +88,10 @@ export const scenes = [
       focus: (page) => card(page, "Notifications"),
     },
   ),
+  shot("trakt.png", account, 1360, 1080, "Waiting for Trakt…", {
+    open: click("Connect"),
+    focus: (page) => card(page, "Trakt"),
+  }),
   shot("account-menu.png", account, 1360, 840, "Light Mode", {
     open: (page) => page.getByRole("button", { name: /demo@film/ }).click(),
     focus: (page) => page.getByRole("menu"),
@@ -280,13 +284,17 @@ export const scenes = [
   setting("playback.png", "Playback", "Playback Settings", 615),
   setting("encode-profile.png", "Encodes", "Encode Settings", 950),
   setting("encode-preview.png", "Encodes", "Export CSV", 2150, {
-    open: (p) => p.getByRole("button", { name: /Show decision details/ }).first().click(),
+    open: (p) =>
+      p
+        .getByRole("button", { name: /Show decision details/ })
+        .first()
+        .click(),
     focus: (p) => card(p, "Encode Preview"),
   }),
   setting("encode-preview-compare.png", "Encodes", "Select two stored reports.", 1010, {
     focus: (p) => card(p, "Compare Stored Reports"),
   }),
-  setting("viewing-sync.png", "Viewing Sync", "Proposals", 1240),
+  setting("viewing-sync.png", "Viewing Sync", "Proposals", 1900),
   setting("watchlist-settings.png", "Watchlists", "Watchlist Settings", 936),
   setting("request-settings.png", "Requests", "Request Settings", 637),
   setting("notification-settings.png", "Notifications", "Notification Settings", 920),

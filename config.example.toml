@@ -158,14 +158,17 @@ preset = "medium"
 [viewing_sync]
 enabled = false
 poll_interval_minutes = 60
-apply_progress = false  # write playback positions from Jellyfin into MiraMedia
-apply_watched = false  # mark titles that were completed in Jellyfin as watched
+apply_progress = false  # write playback positions from the other server into MiraMedia
+apply_watched = false  # mark titles that were completed on the other server as watched
+push_plays = false  # write the plays of MiraMedia into Jellyfin or Emby
 retention_days = 14  # 0 keeps the results for 180 days
 retention_min_rows = 5000
 
 [viewing_sync.jellyfin]
+server = "jellyfin"  # "jellyfin" or "emby"
 url = "http://jellyfin:8096"
-api_key = ""  # never logged; Jellyfin has no read-only keys, so keep it private
+api_key = ""  # never logged; the servers have no read-only keys, so keep it private
+webhook_secret = ""  # 16 or more characters; the server can then start a run after each play
 allow_private_network = true
 allow_insecure_transport = true
 timeout_seconds = 30
@@ -173,6 +176,9 @@ timeout_seconds = 30
 # Map Jellyfin user GUIDs to MiraMedia user.id UUIDs (no auto-creation).
 # [viewing_sync.jellyfin.user_map]
 # "jellyfin-user-guid" = "miramedia-user-uuid"
+
+[viewing_sync.trakt]
+client_id = ""  # of an own application at trakt.tv; users then connect in My Account
 
 [database]
 host = "db"
