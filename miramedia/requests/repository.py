@@ -9,6 +9,7 @@ from sqlalchemy import Select, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, lazyload
 
+from miramedia.advisory_locks import SEERR_ACTION_LOCK_KEY_BASE
 from miramedia.exceptions import ConflictError, NotFoundError
 from miramedia.requests.models import MediaRequest, SeerrActionKind, SeerrRequestAction
 from miramedia.requests.schemas import (
@@ -23,9 +24,6 @@ from miramedia.requests.schemas import (
 
 log = logging.getLogger(__name__)
 
-SEERR_ACTION_ADVISORY_LOCK_BASE = 4871260100
-# Only one worker at a time can create requests in Seerr.
-SEERR_PUSH_LOCK_KEY = 4871260049
 SEERR_ACTION_DEFAULT_LEASE_SECONDS = 120
 SEERR_ACTION_RETRY_BASE_SECONDS = 30
 SEERR_ACTION_RETENTION = timedelta(days=30)
@@ -414,11 +412,9 @@ class RequestRepository:
         self, *, local_request_id: UUID, seerr_request_id: int | None = None
     ) -> None:
         if seerr_request_id is not None:
-            key = SEERR_ACTION_ADVISORY_LOCK_BASE + (seerr_request_id % 1_000_000_000)
+            key = SEERR_ACTION_LOCK_KEY_BASE + (seerr_request_id % 1_000_000_000)
         else:
-            key = SEERR_ACTION_ADVISORY_LOCK_BASE + (
-                local_request_id.int % 1_000_000_000
-            )
+            key = SEERR_ACTION_LOCK_KEY_BASE + (local_request_id.int % 1_000_000_000)
         await self.db.execute(
             text("SELECT pg_advisory_xact_lock(:key)"),
             {"key": key},

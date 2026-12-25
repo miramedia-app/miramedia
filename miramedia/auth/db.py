@@ -29,12 +29,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from miramedia.advisory_locks import FIRST_USER_LOCK_KEY
 from miramedia.auth.exceptions import UserAlreadyExistsError
 from miramedia.database import Base, get_session
-
-# Held while the first account is created. Unique among the advisory lock keys;
-# miramedia/encode/preview_repository.py lists the others.
-_FIRST_USER_LOCK_ID = 4871260045
 
 
 class OAuthAccount(Base):
@@ -159,7 +156,7 @@ class UserDatabase:
         """
         await self.session.execute(
             text("SELECT pg_advisory_xact_lock(:lock_id)"),
-            {"lock_id": _FIRST_USER_LOCK_ID},
+            {"lock_id": FIRST_USER_LOCK_KEY},
         )
         if not await self.is_empty():
             await self.session.rollback()

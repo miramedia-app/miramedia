@@ -35,14 +35,12 @@ class Torrent(Base):
         ),
         Index(
             "ix_torrent_created_at_desc",
-            "created_at",
-            postgresql_ops={"created_at": "DESC"},
+            text("created_at DESC"),
         ),
         Index(
             "ix_torrent_created_at_id_desc",
-            "created_at",
-            "id",
-            postgresql_ops={"created_at": "DESC", "id": "DESC"},
+            text("created_at DESC"),
+            text("id DESC"),
         ),
     )
 
@@ -76,9 +74,13 @@ class ManualParseToken(Base):
 
 class TorrentBlock(Base):
     __tablename__ = "torrent_block"
-    info_hash: Mapped[str] = mapped_column(primary_key=True)
+    __table_args__ = (Index("ix_blocked_torrent_hash_lower", text("lower(info_hash)")),)
+
+    info_hash: Mapped[str] = mapped_column(String(40), primary_key=True)
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
-    reason: Mapped[str] = mapped_column(Text, nullable=False, default="no_video_files")
+    reason: Mapped[str] = mapped_column(
+        Text, nullable=False, default="no_video_files", server_default="no_video_files"
+    )
     blocked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -107,8 +109,7 @@ class TorrentHistory(Base):
         Index("ix_torrent_history_outcome", "outcome"),
         Index(
             "ix_torrent_history_imported_at_desc",
-            "imported_at",
-            postgresql_ops={"imported_at": "DESC"},
+            text("imported_at DESC"),
         ),
     )
 
@@ -121,7 +122,7 @@ class TorrentHistory(Base):
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
     quality: Mapped[Quality]
-    usenet: Mapped[bool] = mapped_column(default=False)
+    usenet: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
     media_type: Mapped[str | None] = mapped_column(default=None, nullable=True)
     media_id: Mapped[UUID | None] = mapped_column(default=None, nullable=True)
@@ -129,10 +130,14 @@ class TorrentHistory(Base):
     media_year: Mapped[int | None] = mapped_column(default=None, nullable=True)
 
     # downloaded | imported | failed | removed
-    outcome: Mapped[str] = mapped_column(default=TorrentHistoryOutcome.downloaded)
-    files: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
-    files_total: Mapped[int] = mapped_column(Integer, default=0)
-    files_imported: Mapped[int] = mapped_column(Integer, default=0)
+    outcome: Mapped[str] = mapped_column(
+        default=TorrentHistoryOutcome.downloaded, server_default="downloaded"
+    )
+    files: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    files_total: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    files_imported: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     import_error: Mapped[str | None] = mapped_column(Text, default=None, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(

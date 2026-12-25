@@ -46,9 +46,11 @@ class ImportQueueItem(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    kind: Mapped[str]  # torrent | scan | media | integrity
-    ref_id: Mapped[str]
-    tab: Mapped[str]  # review | retry | done | all
+    # torrent | scan | media | integrity
+    kind: Mapped[str] = mapped_column(sa.String(16))
+    ref_id: Mapped[str] = mapped_column(Text)
+    # review | retry | done | all
+    tab: Mapped[str] = mapped_column(sa.String(16))
     # Status bucket order within a tab (Review=0, Retry=1, Done=2). Keeps all
     # action-needed rows together at the top of the ``all`` tab so reviewable
     # items don't scatter across pages behind already-Done rows.
@@ -141,7 +143,9 @@ class ImportBatch(Base):
     __table_args__ = (CheckConstraint("id = 'current'", name="import_batch_singleton"),)
 
     id: Mapped[str] = mapped_column(String(16), primary_key=True)
-    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
 
 class IgnoredImportPath(Base):

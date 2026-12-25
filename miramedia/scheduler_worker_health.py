@@ -1,4 +1,4 @@
-"""Shared scheduler worker health rows (five roles, fenced by owner token)."""
+"""Shared scheduler worker health rows (one for each role, fenced by owner token)."""
 
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from miramedia.advisory_locks import SCHEDULER_ADVISORY_LOCK_KEY
 from miramedia.database import Base, SessionLocalBackground
 from miramedia.scheduler_leadership import (
     LEADERSHIP_CHECK_TIMEOUT_SECONDS,
-    SCHEDULER_ADVISORY_LOCK_KEY,
     SchedulerLeadership,
     advisory_lock_halves,
 )

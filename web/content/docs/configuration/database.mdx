@@ -36,6 +36,30 @@ change the password here, change it for the `db` service's
 Database migrations run automatically on container startup — there is no
 manual migration step for the Docker deployment.
 
+The migration commands read the address from `DATABASE_URL` when that variable
+is set. The app itself always reads `[database]`. Both must name the same
+database.
+
+## Connections
+
+One MiraMedia process opens at most 66 connections with the default values: 40
+for requests, 20 for background work, 5 for logs, and 1 for events. The health
+check and the scheduler (DBOS) need a few more. PostgreSQL refuses more than
+`max_connections`, which is 100 by default. Before you start a second process, or
+when the server permits fewer connections, set smaller pools:
+
+```bash title=".env"
+MIRAMEDIA_DB_POOL_SIZE=10
+MIRAMEDIA_DB_MAX_OVERFLOW=10
+MIRAMEDIA_DB_BG_POOL_SIZE=5
+MIRAMEDIA_DB_BG_MAX_OVERFLOW=5
+```
+
+See [Environment Variables](/docs/advanced-features/environment-variables) for all
+pool variables.
+
+## Scheduler and status
+
 The background scheduler (DBOS) stores its queue and cron tables in the
 `dbos` schema of this same database. MiraMedia creates that schema. Do not
 share it with another application.

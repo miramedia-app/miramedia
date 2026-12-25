@@ -49,8 +49,7 @@ class PlaybackProgress(Base):
         Index(
             "ix_playback_progress_user_updated_at",
             "user_id",
-            "updated_at",
-            postgresql_ops={"updated_at": "DESC"},
+            text("updated_at DESC"),
         ),
     )
 
@@ -118,7 +117,9 @@ class MediaWatchState(Base):
         ForeignKey("episode.id", ondelete="CASCADE"), nullable=True
     )
     watched: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    play_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    play_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     source: Mapped[WatchStateSource] = mapped_column(String(10), nullable=False)
     watched_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

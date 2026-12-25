@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 
 from miramedia import database
+from miramedia.advisory_locks import SCHEDULER_ADVISORY_LOCK_KEY
 from miramedia.owned_tasks import wait_owned
 
 if TYPE_CHECKING:
@@ -18,7 +19,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-SCHEDULER_ADVISORY_LOCK_KEY = 4871260042
 
 LEADERSHIP_CHECK_INTERVAL_SECONDS = 15.0
 LEADERSHIP_CHECK_TIMEOUT_SECONDS = 5.0

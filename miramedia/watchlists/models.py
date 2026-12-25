@@ -9,6 +9,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
     func,
     text,
 )
@@ -56,11 +57,13 @@ class WatchlistItem(Base):
             "OR (movie_id IS NULL AND show_id IS NULL AND episode_id IS NOT NULL)",
             name="watchlist_item_media_xor",
         ),
-        Index(
-            "uq_watchlist_item_list_position",
+        # Deferrable: PostgreSQL then examines the rule at the end of a statement,
+        # so one UPDATE can give all items a new position.
+        UniqueConstraint(
             "watchlist_id",
             "position",
-            unique=True,
+            name="uq_watchlist_item_list_position",
+            deferrable=True,
         ),
         Index(
             "uq_watchlist_item_list_movie",

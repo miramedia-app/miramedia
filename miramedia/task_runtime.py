@@ -25,6 +25,7 @@ from typing import Any, Literal
 
 from dbos import DBOS, DBOSClient, DBOSConfig, DBOSPortableJSONSerializer
 
+from miramedia.advisory_locks import TASK_SCHEMA_LOCK_KEY
 from miramedia.owned_tasks import wait_owned
 
 log = logging.getLogger(__name__)
@@ -40,7 +41,6 @@ TASK_SCHEMA = "dbos"
 _APP_NAME = "miramedia"
 _CRON_WORKFLOW = "miramedia.task_runtime:cron"
 # Serialize schema creation between the API and scheduler processes.
-_SCHEMA_LOCK_KEY = 4871260047
 _SERIALIZER = DBOSPortableJSONSerializer()
 # Finished job rows are deleted after this many days.
 TASK_RUN_RETENTION_DAYS = 7
@@ -162,11 +162,11 @@ def ensure_task_schema() -> None:
 
     url = task_database_url()
     with psycopg.connect(url, autocommit=True) as conn:
-        conn.execute("SELECT pg_advisory_lock(%s)", (_SCHEMA_LOCK_KEY,))
+        conn.execute("SELECT pg_advisory_lock(%s)", (TASK_SCHEMA_LOCK_KEY,))
         try:
             DBOS.migrate(url, schema=TASK_SCHEMA)
         finally:
-            conn.execute("SELECT pg_advisory_unlock(%s)", (_SCHEMA_LOCK_KEY,))
+            conn.execute("SELECT pg_advisory_unlock(%s)", (TASK_SCHEMA_LOCK_KEY,))
 
 
 _client: DBOSClient | None = None

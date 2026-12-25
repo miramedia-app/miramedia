@@ -85,7 +85,7 @@ Source: `miramedia/watchlists/models.py` (`WatchlistItem`). The same migration c
 Constraints and indexes:
 
 - The check `watchlist_item_media_xor` requires exactly one of `movie_id`, `show_id`, and `episode_id`.
-- `uq_watchlist_item_list_position` makes `watchlist_id` and `position` unique together. The check is immediate, not deferred.
+- `uq_watchlist_item_list_position` makes `watchlist_id` and `position` unique together. PostgreSQL examines the rule at the end of a statement.
 - `uq_watchlist_item_list_movie`, `uq_watchlist_item_list_show`, and `uq_watchlist_item_list_episode` are partial unique indexes. They allow each target only once per list.
 
 Neither table has a state column.
@@ -186,7 +186,7 @@ All list operations take the user ID from the authenticated user. The client can
 
 ### Reorder items
 
-The client sends the full list of item IDs in the new order. The repository checks the IDs after it holds the lock. It then writes temporary positions above all current positions, and writes the final positions 0 to n-1. The two steps are necessary because the unique index is immediate and removals leave gaps.
+The client sends the full list of item IDs in the new order. The repository checks the IDs after it holds the lock. It then writes the positions 0 to n-1 with one statement.
 
 | ID | Requirement |
 |---|---|

@@ -233,7 +233,6 @@ class EncodePreviewItem(Base):
             "ordinal",
             unique=True,
         ),
-        Index("ix_encode_preview_item_run_ordinal", "run_id", "ordinal"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

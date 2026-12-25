@@ -23,6 +23,7 @@ class ActivityLog(Base):
 
     __table_args__ = (
         Index("ix_activity_log_timestamp", "timestamp"),
+        Index("ix_activity_log_timestamp_brin", "timestamp", postgresql_using="brin"),
         Index("ix_activity_log_level", "level"),
         Index("ix_activity_log_module", "module"),
     )

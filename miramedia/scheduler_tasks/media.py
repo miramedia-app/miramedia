@@ -7,6 +7,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+from miramedia.advisory_locks import FULFILLMENT_LOCK_KEY
 from miramedia.config import MiraMediaConfig
 from miramedia.exceptions import NotFoundError
 from miramedia.file_status import ImportOutcome
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 # The background lane can run this task two times at once, also in two processes.
-FULFILLMENT_LOCK_KEY = 4871260048
 
 
 async def import_all_movie_torrents() -> None:

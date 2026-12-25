@@ -17,6 +17,7 @@ from dataclasses import replace
 
 import httpx2
 
+from miramedia.advisory_locks import SEERR_PUSH_LOCK_KEY
 from miramedia.exceptions import ConflictError, NotFoundError
 from miramedia.media_mutation_lock import advisory_lock
 from miramedia.requests.backends.seerr import (
@@ -33,7 +34,6 @@ from miramedia.requests.backends.seerr import (
 from miramedia.requests.models import SeerrActionKind
 from miramedia.requests.notices import tell_requester
 from miramedia.requests.repository import (
-    SEERR_PUSH_LOCK_KEY,
     ClaimedSeerrAction,
     RequestRepository,
 )

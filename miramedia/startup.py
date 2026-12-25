@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from miramedia.advisory_locks import SCHEDULER_ADVISORY_LOCK_KEY
 from miramedia.config import MiraMediaConfig
 from miramedia.database import init_engine
 from miramedia.logging import attach_db_handler
@@ -802,7 +803,8 @@ async def _shutdown_scheduler_workers_impl(ctx: SchedulerContext) -> None:
 
             async def _legacy_release() -> None:
                 await ctx.scheduler_leader_conn.execute(
-                    text("SELECT pg_advisory_unlock(4871260042)")
+                    text("SELECT pg_advisory_unlock(:key)"),
+                    {"key": SCHEDULER_ADVISORY_LOCK_KEY},
                 )
                 await ctx.scheduler_leader_conn.close()
 

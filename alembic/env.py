@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from sqlalchemy import (
     engine_from_config,
     pool,
+    text,
 )
 
 from alembic import context
@@ -184,6 +185,9 @@ def run_migrations_online() -> None:
         )
 
         with context.begin_transaction():
+            # The compose files stop a statement after 60 seconds. A migration of a
+            # large table can take longer, and it would fail at each start again.
+            connection.execute(text("SET LOCAL statement_timeout = 0"))
             context.run_migrations()
 
 

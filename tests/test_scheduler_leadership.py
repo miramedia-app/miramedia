@@ -13,8 +13,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 import miramedia.startup as startup
+from miramedia.advisory_locks import SCHEDULER_ADVISORY_LOCK_KEY
 from miramedia.scheduler_leadership import (
-    SCHEDULER_ADVISORY_LOCK_KEY,
     SchedulerLeadership,
     acquire_scheduler_leadership,
     advisory_lock_halves,

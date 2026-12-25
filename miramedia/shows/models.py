@@ -32,6 +32,13 @@ class Show(Base):
     __table_args__ = (
         UniqueConstraint("external_id", "metadata_provider"),
         Index("ix_show_imdb_id", "imdb_id"),
+        Index("ix_show_library_name", "library", "name"),
+        Index(
+            "ix_show_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
         Index(
             "ix_show_auto_download_backoff",
             "auto_download_backoff_until",
@@ -73,7 +80,9 @@ class Show(Base):
         JSONB, default=None, nullable=True
     )
     skipped: Mapped[bool] = mapped_column(default=False, index=True)
-    prune_exempt: Mapped[bool] = mapped_column(default=False, nullable=False)
+    prune_exempt: Mapped[bool] = mapped_column(
+        default=False, nullable=False, server_default=text("false")
+    )
     vote_average: Mapped[float | None] = mapped_column(default=None)
     content_rating: Mapped[str | None] = mapped_column(default=None)
     genres: Mapped[list[str] | None] = mapped_column(JSONB, default=None, nullable=True)
@@ -94,11 +103,14 @@ class Show(Base):
     auto_download_backoff_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None, nullable=True
     )
-    wanted_episode_count: Mapped[int] = mapped_column(default=0)
-    downloaded_episode_count: Mapped[int] = mapped_column(default=0)
+    wanted_episode_count: Mapped[int] = mapped_column(default=0, server_default="0")
+    downloaded_episode_count: Mapped[int] = mapped_column(default=0, server_default="0")
     # complete | partial | none — mirrors frontend grid status filters.
     list_progress_status: Mapped[str] = mapped_column(
-        default=_default_list_progress_status, index=True
+        String(16),
+        default=_default_list_progress_status,
+        index=True,
+        server_default="none",
     )
 
     seasons: Mapped[list["Season"]] = relationship(
@@ -141,7 +153,9 @@ class Episode(Base):
     # supplies a datetime (Cinemeta 'released', TVMaze 'airstamp'). NULL when the
     # provider gives only a date. Display-only — the scheduler keys off air_date.
     air_time: Mapped[time | None] = mapped_column(Time, default=None, nullable=True)
-    downloaded: Mapped[bool] = mapped_column(default=False, index=True)
+    downloaded: Mapped[bool] = mapped_column(
+        default=False, index=True, server_default=text("false")
+    )
 
     season: Mapped["Season"] = relationship(back_populates="episodes")
     episode_files = relationship(

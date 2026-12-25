@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from miramedia.advisory_locks import ENCODE_PREVIEW_LOCK_KEY
 from miramedia.encode.models import EncodePreviewItem, EncodePreviewRun
 from miramedia.encode.preflight_schemas import (
     PreflightCounts,
@@ -18,18 +19,6 @@ from miramedia.encode.preflight_schemas import (
     PreflightPolicy,
     PreflightRun,
 )
-
-# Advisory lock key allocation (bigint session keys; do not reuse):
-# 4871260042 — scheduler singleton (miramedia/startup.py)
-# 4871260043 — admin-email promotion (miramedia/auth/startup_migrations.py)
-# 4871260044 — encode preview retention (this file)
-# 4871260045 — first administrator account (miramedia/auth/db.py)
-# 4871260046 — import queue writes (miramedia/imports/queue/tickets.py)
-# 4871260047 — task schema creation (miramedia/task_runtime.py)
-# 4871260048 — fulfillment of requests (miramedia/scheduler_tasks/media.py)
-# 4871260049 — new requests for Seerr (miramedia/requests/sync.py)
-# 4871260100+ — Seerr request-action locks (miramedia/requests/repository.py)
-ENCODE_PREVIEW_RETENTION_ADVISORY_LOCK_KEY = 4871260044
 
 LEASE_SECONDS = 60
 HEARTBEAT_SECONDS = 15
@@ -89,7 +78,7 @@ def _lease_still_valid() -> tuple:
 async def _acquire_retention_lock(db: AsyncSession) -> None:
     await db.execute(
         text("SELECT pg_advisory_xact_lock(:key)"),
-        {"key": ENCODE_PREVIEW_RETENTION_ADVISORY_LOCK_KEY},
+        {"key": ENCODE_PREVIEW_LOCK_KEY},
     )
 
 

@@ -24,6 +24,14 @@ class Movie(Base):
     __tablename__ = "movie"
     __table_args__ = (
         UniqueConstraint("external_id", "metadata_provider"),
+        Index("ix_movie_imdb_id", "imdb_id"),
+        Index("ix_movie_library_name", "library", "name"),
+        Index(
+            "ix_movie_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
         Index(
             "ix_movie_auto_download_backoff",
             "auto_download_backoff_until",
@@ -58,7 +66,9 @@ class Movie(Base):
         default=None, nullable=True
     )
     skipped: Mapped[bool] = mapped_column(default=False, index=True)
-    prune_exempt: Mapped[bool] = mapped_column(default=False, nullable=False)
+    prune_exempt: Mapped[bool] = mapped_column(
+        default=False, nullable=False, server_default=text("false")
+    )
     vote_average: Mapped[float | None] = mapped_column(default=None)
     content_rating: Mapped[str | None] = mapped_column(default=None)
     runtime: Mapped[int | None] = mapped_column(default=None)
@@ -89,7 +99,9 @@ class Movie(Base):
         DateTime(timezone=True), default=None, nullable=True
     )
     # Denormalized: any imported movie_file row (refreshed on import/delete).
-    downloaded: Mapped[bool] = mapped_column(default=False, index=True)
+    downloaded: Mapped[bool] = mapped_column(
+        default=False, index=True, server_default=text("false")
+    )
 
     movie_files: Mapped[list["MovieFile"]] = relationship(
         "MovieFile",
