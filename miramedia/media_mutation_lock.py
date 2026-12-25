@@ -98,11 +98,9 @@ async def _lock_session(
 
 
 @asynccontextmanager
-async def media_mutation_lock(
-    kind: str, media_id: UUID, *, wait: bool = False
-) -> AsyncGenerator[bool]:
-    """Hold the lock of one title. Yield whether it was acquired."""
-    params = {"key": media_lock_key(kind, media_id)}
+async def advisory_lock(key: int, *, wait: bool = False) -> AsyncGenerator[bool]:
+    """Hold one lock that all processes share. Yield whether it was acquired."""
+    params = {"key": key}
 
     async def acquire(connection: AsyncConnection) -> bool:
         if wait:
@@ -119,6 +117,15 @@ async def media_mutation_lock(
         return released is True
 
     async with _lock_session(acquire, release) as acquired:
+        yield acquired
+
+
+@asynccontextmanager
+async def media_mutation_lock(
+    kind: str, media_id: UUID, *, wait: bool = False
+) -> AsyncGenerator[bool]:
+    """Hold the lock of one title. Yield whether it was acquired."""
+    async with advisory_lock(media_lock_key(kind, media_id), wait=wait) as acquired:
         yield acquired
 
 

@@ -15,48 +15,22 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { DownloadMediaDialog } from "@/components/download-dialogs/download-media-dialog";
+import { RequestMediaDialog } from "@/components/request-media-dialog";
 import { SubtitleSearchDialog } from "@/components/subtitle-search-dialog";
 import { useUser } from "@/components/providers/user-provider";
 import { useFeatures } from "@/components/providers/features-provider";
 import { conflictReason } from "@/lib/api/error-detail";
 import { deleteAMovie } from "@/lib/api/gen/endpoints/movies/movies";
-import { createRequest } from "@/lib/api/gen/endpoints/requests/requests";
 import { deleteAShow } from "@/lib/api/gen/endpoints/shows/shows";
 import type { PublicMovie, PublicShow } from "@/lib/api/gen/models";
-import { REQUEST_NOTE_MAX_LENGTH } from "@/lib/request-limits";
 import { getFullyQualifiedMediaName, cn } from "@/lib/utils";
 
 type Media = PublicMovie | PublicShow;
-
-const QUALITY_OPTIONS = [
-  { value: "default", label: "Default" },
-  { value: "1", label: "4K" },
-  { value: "2", label: "1080p" },
-  { value: "3", label: "720p" },
-  { value: "4", label: "SD" },
-] as const;
 
 export function MediaActionsMenu({
   media,
@@ -81,12 +55,6 @@ export function MediaActionsMenu({
   // Search dialog
   const [searchOpen, setSearchOpen] = React.useState(false);
 
-  // Request dialog
-  const [requestOpen, setRequestOpen] = React.useState(false);
-  const [requesting, setRequesting] = React.useState(false);
-  const [requestNote, setRequestNote] = React.useState("");
-  const [requestQuality, setRequestQuality] = React.useState("default");
-
   // Delete dialog
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [deleteFilesOnDisk, setDeleteFilesOnDisk] = React.useState(false);
@@ -98,32 +66,6 @@ export function MediaActionsMenu({
   function resetDeleteState() {
     setDeleteFilesOnDisk(false);
     setDeleteConfirmText("");
-  }
-
-  async function handleRequest() {
-    setRequesting(true);
-    try {
-      const show = mediaType === "show" ? (media as PublicShow) : undefined;
-      const movie = mediaType === "movie" ? (media as PublicMovie) : undefined;
-      await createRequest({
-        media_type: mediaType,
-        title: getFullyQualifiedMediaName(media),
-        external_id: String(media.external_id),
-        metadata_provider: media.metadata_provider,
-        movie_id: movie?.id,
-        show_id: show?.id,
-        wanted_quality: requestQuality === "default" ? null : Number(requestQuality),
-        note: requestNote.trim() || null,
-      });
-      toast.success(`Request for "${getFullyQualifiedMediaName(media)}" submitted`);
-      setRequestOpen(false);
-      setRequestNote("");
-      setRequestQuality("default");
-    } catch {
-      toast.error("Failed to submit request");
-    } finally {
-      setRequesting(false);
-    }
   }
 
   async function handleDelete() {
@@ -270,58 +212,19 @@ export function MediaActionsMenu({
       )}
 
       {requestsEnabled && !isSuperuser && (
-        <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
-          <DialogTrigger render={<Button variant="outline" size="sm" />}>
-            <Inbox className="h-4 w-4" />
-            Request
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[425px]">
-            <DialogHeader>
-              <DialogTitle>Request {mediaType === "show" ? "Show" : "Movie"}</DialogTitle>
-              <DialogDescription>
-                Submit a request for <strong>{getFullyQualifiedMediaName(media)}</strong>.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid gap-2">
-                <Label>Preferred Quality</Label>
-                <Select value={requestQuality} onValueChange={setRequestQuality}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {QUALITY_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label>Note (optional)</Label>
-                <Textarea
-                  value={requestNote}
-                  maxLength={REQUEST_NOTE_MAX_LENGTH}
-                  onChange={(e) => setRequestNote(e.target.value)}
-                  placeholder="Any additional details..."
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button onClick={handleRequest} disabled={requesting}>
-                {requesting ? (
-                  <>
-                    <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                    Submitting...
-                  </>
-                ) : (
-                  "Submit Request"
-                )}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <RequestMediaDialog
+          mediaType={mediaType}
+          title={getFullyQualifiedMediaName(media)}
+          externalId={String(media.external_id)}
+          metadataProvider={media.metadata_provider}
+          movieId={mediaType === "movie" ? media.id : undefined}
+          showId={mediaType === "show" ? media.id : undefined}
+          variant="outline"
+          size="sm"
+        >
+          <Inbox className="h-4 w-4" />
+          Request
+        </RequestMediaDialog>
       )}
     </div>
   );

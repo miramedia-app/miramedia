@@ -53,6 +53,8 @@ from tests.fakes.repositories import FakeRequestRepository
 from tests.fakes.scheduler import make_request
 from tests.fakes.services import run_async
 
+pytestmark = pytest.mark.usefixtures("free_request_locks")
+
 
 @dataclass
 class _SyncActionRow:
@@ -307,7 +309,11 @@ class FakeSeerrClient:
     tv_season_raises: dict[int, Exception] = field(default_factory=dict)
     tv_lookup_calls: list[int] = field(default_factory=list)
     session_releases_before_tv_lookup: list[str] = field(default_factory=list)
+    gone_ids: set[int] = field(default_factory=set)
     _create_seq: int = 0
+
+    async def request_is_gone(self, request_id: int) -> bool:
+        return request_id in self.gone_ids
 
     async def iter_requests(self) -> list[SeerrRequest]:
         return list(self.requests)
@@ -805,7 +811,7 @@ def test_requested_season_malformed_detail_lookup_cached_and_persists() -> None:
                 tmdb_id=shared_tmdb,
                 seerr_request_id=request_id,
                 seerr_media_id=request_id,
-                season_number=2,
+                season_numbers=[2],
             )
         )
     requests = [
@@ -915,7 +921,7 @@ def test_requested_season_pull_keeps_unavailable_season_active() -> None:
     run_async(SeerrSyncService(repo, client).pull())
     row = repo.by_seerr_id[30]
     assert row.status == RequestStatus.approved
-    assert row.season_number == 2
+    assert row.season_numbers == [2]
 
     stale_id = MediaRequestId(uuid.uuid4())
     repo.seed(
@@ -930,7 +936,7 @@ def test_requested_season_pull_keeps_unavailable_season_active() -> None:
             tmdb_id=1000,
             seerr_request_id=30,
             seerr_media_id=30,
-            season_number=2,
+            season_numbers=[2],
         )
     )
     run_async(SeerrSyncService(repo, client).pull())
@@ -939,7 +945,7 @@ def test_requested_season_pull_keeps_unavailable_season_active() -> None:
     client.tv_season_availability[1000] = {2: SEERR_MEDIA_AVAILABLE}
     run_async(SeerrSyncService(repo, client).pull())
     assert repo.by_seerr_id[30].status == RequestStatus.downloaded
-    assert repo.by_seerr_id[30].season_number == 2
+    assert repo.by_seerr_id[30].season_numbers == [2]
 
 
 # ---------------------------------------------------------------------------
@@ -1218,6 +1224,45 @@ def test_pull_keeps_the_external_id_of_its_metadata_provider(
     assert row.imdb_id == "tt0018773"
 
 
+def test_pull_stores_all_seasons_of_a_request() -> None:
+    repo = SeerrSyncFakeRepository()
+    client = FakeSeerrClient(
+        requests=[_seerr_request(request_id=1, media_type="tv", seasons=[3, 1])]
+    )
+
+    run_async(SeerrSyncService(repo, client).pull())  # type: ignore[arg-type]
+
+    assert repo.by_seerr_id[1].season_numbers == [1, 3]
+
+
+def test_pull_deletes_only_the_copies_that_seerr_confirms_as_gone(
+    request_repository: RequestRepository,
+) -> None:
+    async def run() -> set[int | None]:
+        for seerr_id, overrides in (
+            (1, {}),
+            (2, {}),
+            (3, {"requested_by_id": uuid.uuid4()}),
+            (4, {}),
+        ):
+            await request_repository.save_request(
+                _linked_request(
+                    id=MediaRequestId(uuid.uuid4()),
+                    seerr_request_id=seerr_id,
+                    source=RequestSource.seerr,
+                    **overrides,
+                )
+            )
+        client = _circus_in_seerr(request_id=1)
+        # The list can miss request 4, but Seerr still has it.
+        client.gone_ids = {2, 3}
+        await SeerrSyncService(request_repository, client).pull()  # type: ignore[arg-type]
+        rows = await request_repository.get_requests()
+        return {row.seerr_request_id for row in rows}
+
+    assert run_async(run()) == {1, 3, 4}
+
+
 # ---------------------------------------------------------------------------
 # push
 # ---------------------------------------------------------------------------
@@ -1484,9 +1529,15 @@ class TrackingRequestProvider(AbstractRequestProvider):
     rows: dict[MediaRequestId, MediaRequest] = field(default_factory=dict)
 
     async def create_request(
-        self, data: MediaRequestCreate, requested_by_id: UUID, auto_approve: bool
+        self,
+        data: MediaRequestCreate,
+        requested_by_id: UUID,
+        auto_approve: bool,
+        *,
+        max_open: int | None = None,
     ) -> MediaRequest:
         self.created.append((data, requested_by_id, auto_approve))
+        self.max_open = max_open
         row = MediaRequest(
             media_type=data.media_type,
             title=data.title,
@@ -1609,7 +1660,7 @@ def test_request_service_create_pending_for_non_superuser(monkeypatch) -> None:
     monkeypatch.setattr(
         "miramedia.requests.service.MiraMediaConfig",
         lambda: SimpleNamespace(
-            requests=SimpleNamespace(auto_approve_users=False),
+            requests=SimpleNamespace(auto_approve_users=False, max_open_per_user=3),
         ),
     )
     provider = TrackingRequestProvider()
@@ -1628,13 +1679,14 @@ def test_request_service_create_pending_for_non_superuser(monkeypatch) -> None:
     assert result.status == RequestStatus.pending
     assert len(provider.created) == 1
     assert provider.created[0][2] is False
+    assert provider.max_open == 3
 
 
 def test_request_service_create_auto_approves_superuser(monkeypatch) -> None:
     monkeypatch.setattr(
         "miramedia.requests.service.MiraMediaConfig",
         lambda: SimpleNamespace(
-            requests=SimpleNamespace(auto_approve_users=False),
+            requests=SimpleNamespace(auto_approve_users=False, max_open_per_user=3),
         ),
     )
     provider = TrackingRequestProvider()
@@ -1651,6 +1703,7 @@ def test_request_service_create_auto_approves_superuser(monkeypatch) -> None:
 
     assert result.status == RequestStatus.approved
     assert provider.created[0][2] is True
+    assert provider.max_open is None
 
 
 def test_request_service_approve_reject_mark_downloading() -> None:

@@ -29,6 +29,8 @@ from tests.fakes.scheduler import (
     native_provider,
 )
 
+pytestmark = pytest.mark.usefixtures("free_request_locks")
+
 
 def _run(coro) -> None:
     asyncio.run(coro)
@@ -273,7 +275,7 @@ def test_show_with_downloaded_episode_marks_downloaded(monkeypatch) -> None:
 
     _run(scheduler.fulfill_approved_requests_task())
 
-    auto_download.assert_awaited_once_with(show.id, season_number=None)
+    auto_download.assert_awaited_once_with(show.id, season_numbers=[])
     # The file is on disk, so nothing downloads.
     assert request_service.mark_downloading_ids == []
     assert request_service.mark_downloaded_ids == [request.id]
@@ -295,12 +297,16 @@ class _Library:
         self.show.seasons.append(other)
 
         movie_service = FakeMovieService(make_movie())
-        movie_service.movie_repository = SimpleNamespace(  # type: ignore[attr-defined]
-            get_movie_files_by_movie_id=self._movie_files
+        self.movie_service = movie_service
+        movie_service.movie_repository = SimpleNamespace(
+            get_movie_files_by_movie_id=self._movie_files,
+            movie_exists_by_imdb_id=movie_service._find,
+            get_movie_by_id=movie_service._find,
         )
         show_service = FakeShowService(self.show)
-        show_service.show_repository = SimpleNamespace(  # type: ignore[attr-defined]
-            get_show_by_id=self._get_show
+        self.show_service = show_service
+        show_service.show_repository = SimpleNamespace(
+            get_show_by_id=self._get_show, show_exists_by_imdb_id=show_service._find
         )
 
         @asynccontextmanager
@@ -360,14 +366,17 @@ class _Library:
     async def get_approved_not_downloaded(self) -> list[MediaRequest]:
         return [self.request]
 
-    async def update_request(self, _request_id: Any, *, status: RequestStatus) -> None:
-        self.request = self.request.model_copy(update={"status": status})
+    async def update_request(self, _request_id: Any, **changes: Any) -> None:
+        self.request = self.request.model_copy(update=changes)
 
     async def mark_downloading(self, request_id: Any) -> None:
         await self.update_request(request_id, status=RequestStatus.downloading)
 
     async def mark_downloaded(self, request_id: Any) -> None:
         await self.update_request(request_id, status=RequestStatus.downloaded)
+
+    async def reject_request(self, request_id: Any, _decided_by_id: Any) -> None:
+        await self.update_request(request_id, status=RequestStatus.rejected)
 
     def run(self) -> tuple[int, RequestStatus]:
         _run(scheduler.fulfill_approved_requests_task())
@@ -415,8 +424,88 @@ def test_download_of_another_season_does_not_count_for_a_season_request(
     monkeypatch,
 ) -> None:
     library = _Library(
-        monkeypatch, make_request(media_type=MediaType.show, season_number=1)
+        monkeypatch, make_request(media_type=MediaType.show, season_numbers=[1])
     )
     library.start_download(season_index=1)
 
     assert library.run() == (1, RequestStatus.approved)
+
+
+@_BOTH_MEDIA_TYPES
+def test_request_links_to_its_title(monkeypatch, media_type: MediaType) -> None:
+    library = _Library(monkeypatch, make_request(media_type=media_type))
+
+    library.run()
+
+    movie_id = library.movie_service.movie.id if library.is_movie else None
+    assert library.request.movie_id == movie_id
+    assert library.request.show_id == (None if library.is_movie else library.show.id)
+
+
+@_BOTH_MEDIA_TYPES
+def test_deleted_title_closes_its_request(monkeypatch, media_type: MediaType) -> None:
+    library = _Library(
+        monkeypatch,
+        make_request(media_type=media_type, status=RequestStatus.downloading),
+    )
+
+    async def _absent(_external_id: Any = None, **_kwargs: Any) -> None:
+        return None
+
+    library.movie_service.movie_repository.movie_exists_by_imdb_id = _absent
+    library.show_service.show_repository.show_exists_by_imdb_id = _absent
+
+    assert library.run() == (0, RequestStatus.rejected)
+    assert library.movie_service.add_movie_calls == []
+    assert library.show_service.add_show_calls == []
+
+
+@pytest.mark.parametrize(
+    ("wanted", "own_choice", "expected"),
+    [
+        (Quality.uhd, None, [["4K"]]),
+        (Quality.uhd, ["1080p"], []),
+        (Quality.sd, None, []),
+        (None, None, []),
+    ],
+    ids=["set", "title-has-a-choice", "no-such-option", "no-wish"],
+)
+def test_wanted_quality_becomes_the_preference_of_the_title(
+    monkeypatch, wanted, own_choice, expected
+) -> None:
+    request = make_request().model_copy(update={"wanted_quality": wanted})
+    library = _Library(monkeypatch, request)
+    library.movie_service.movie.preferred_quality = own_choice
+
+    library.run()
+
+    assert library.movie_service.quality_calls == expected
+
+
+def test_request_that_arrives_during_a_run_is_not_missed(monkeypatch) -> None:
+    first = make_request(title="First", external_id="tt1111111")
+    second = make_request(title="Second", external_id="tt2222222")
+    request_service = TrackingRequestService(approved=[first])
+    movie_service = FakeMovieService(make_movie(), downloaded=True)
+
+    async def _search(_movie_id: Any) -> None:
+        if second not in request_service.approved:
+            request_service.approved.append(second)
+
+    _patch_fulfill_common(monkeypatch)
+    for target, replacement in (
+        (
+            "background_services.bg_request_service",
+            bg_request_service_factory(request_service),
+        ),
+        (
+            "background_services.bg_movie_service",
+            bg_movie_service_factory(movie_service),
+        ),
+        ("movies.service._try_auto_download_movie_id_impl", _search),
+    ):
+        monkeypatch.setattr(f"miramedia.{target}", replacement)
+
+    _run(scheduler.fulfill_approved_requests_task())
+
+    assert request_service.mark_downloaded_ids == [first.id, second.id]

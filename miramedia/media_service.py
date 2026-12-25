@@ -49,7 +49,7 @@ import logging
 import os
 import shutil
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -1300,21 +1300,21 @@ async def _try_auto_download_media_id_impl(
             )
 
 
-def _show_view_for_season_scope(show: Show, season_number: int | None) -> Show:
-    """Immutable show view limited to one season (request fulfillment)."""
-    if season_number is None:
+def _show_view_for_season_scope(show: Show, season_numbers: Collection[int]) -> Show:
+    """Immutable show view limited to some seasons (request fulfillment)."""
+    if not season_numbers:
         return show
-    seasons = [s for s in show.seasons if int(s.number) == season_number]
+    seasons = [s for s in show.seasons if int(s.number) in season_numbers]
     return show.model_copy(update={"seasons": seasons})
 
 
 async def _auto_download_for_show_impl(
-    show: Show, max_downloads: int, *, season_number: int | None = None
+    show: Show, max_downloads: int, *, season_numbers: Collection[int] = ()
 ) -> None:
     """Self-contained auto-download for a single show."""
     from miramedia.background_services import bg_show_service
 
-    show = _show_view_for_season_scope(show, season_number)
+    show = _show_view_for_season_scope(show, season_numbers)
 
     if show.skipped:
         log.debug("Auto-download: skipping %s (show marked as skipped)", show.name)

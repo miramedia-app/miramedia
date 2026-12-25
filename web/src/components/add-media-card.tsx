@@ -187,7 +187,6 @@ export function AddMediaCard({
                 imdbId={result.imdb_id ?? undefined}
                 metadataProvider={result.metadata_provider}
                 variant="secondary"
-                buttonText="Request"
                 className={`${canAdd ? "w-full sm:flex-1" : "w-full"} border-secondary bg-clip-border font-semibold`}
               />
             )}

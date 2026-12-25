@@ -413,6 +413,7 @@ class NativeRequestsSettingsSchema(SettingsSectionSchema):
 class RequestsSettingsSchema(SettingsSectionSchema):
     auto_approve_users: bool | None = None
     fulfill_interval_hours: int | None = None
+    max_open_per_user: int | None = Field(default=None, ge=0)
     native: NativeRequestsSettingsSchema | None = None
     seerr: SeerrSettingsSchema | None = None
 

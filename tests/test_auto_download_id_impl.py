@@ -343,7 +343,7 @@ class TestShowAutoDownloadIdImpl:
         ):
             from miramedia.shows.service import _try_auto_download_show_id_impl
 
-            run_async(_try_auto_download_show_id_impl(show.id, season_number=2))
+            run_async(_try_auto_download_show_id_impl(show.id, season_numbers=[2]))
 
         assert seasons_searched == [2]
 

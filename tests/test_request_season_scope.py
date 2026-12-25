@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 import miramedia.scheduler as scheduler
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.requests.schemas import MediaType, RequestStatus
@@ -33,6 +35,8 @@ from tests.fakes.scheduler import (
     make_request,
     native_provider,
 )
+
+pytestmark = pytest.mark.usefixtures("free_request_locks")
 
 
 def _run(coro) -> None:
@@ -116,7 +120,7 @@ def test_season_request_stays_approved_when_only_another_season_has_a_file(
         media_type=MediaType.show,
         status=RequestStatus.approved,
         external_id="tt8888888",
-        season_number=2,
+        season_numbers=[2],
     )
     request_service = TrackingRequestService(approved=[request])
     show_service = FakeShowService(show, downloaded_episodes={ep1.id})
@@ -141,7 +145,7 @@ def test_season_request_stays_approved_when_only_another_season_has_a_file(
 
     _run(scheduler.fulfill_approved_requests_task())
 
-    auto_download.assert_awaited_once_with(show.id, season_number=2)
+    auto_download.assert_awaited_once_with(show.id, season_numbers=[2])
     assert request_service.mark_downloading_ids == []
     assert request_service.mark_downloaded_ids == []
 
@@ -154,7 +158,7 @@ def test_season_request_marks_downloaded_when_scoped_episode_present(
         media_type=MediaType.show,
         status=RequestStatus.approved,
         external_id="tt7777777",
-        season_number=2,
+        season_numbers=[2],
     )
     request_service = TrackingRequestService(approved=[request])
     show_service = FakeShowService(show, downloaded_episodes={ep2.id})
@@ -185,7 +189,7 @@ def test_whole_show_request_still_completes_from_any_season(monkeypatch) -> None
         media_type=MediaType.show,
         status=RequestStatus.approved,
         external_id="tt6666666",
-        season_number=None,
+        season_numbers=[],
     )
     request_service = TrackingRequestService(approved=[request])
     show_service = FakeShowService(show, downloaded_episodes={ep1.id})
@@ -207,7 +211,7 @@ def test_whole_show_request_still_completes_from_any_season(monkeypatch) -> None
 
     _run(scheduler.fulfill_approved_requests_task())
 
-    auto_download.assert_awaited_once_with(show.id, season_number=None)
+    auto_download.assert_awaited_once_with(show.id, season_numbers=[])
     assert request_service.mark_downloaded_ids == [request.id]
 
 
@@ -217,7 +221,7 @@ def test_unknown_season_number_stays_incomplete(monkeypatch) -> None:
         media_type=MediaType.show,
         status=RequestStatus.approved,
         external_id="tt5555555",
-        season_number=99,
+        season_numbers=[99],
     )
     request_service = TrackingRequestService(approved=[request])
     show_service = FakeShowService(show, downloaded_episodes={ep1.id})
@@ -286,7 +290,7 @@ def test_auto_download_season_scope_only_queries_that_season() -> None:
     ):
         from miramedia.shows.service import _try_auto_download_show_id_impl
 
-        run_async(_try_auto_download_show_id_impl(show.id, season_number=2))
+        run_async(_try_auto_download_show_id_impl(show.id, season_numbers=[2]))
 
     assert episode_calls == [(2, 1)]
     assert len(show_repo.shows[show.id].seasons) == 2

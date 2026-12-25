@@ -56,6 +56,26 @@ export function RequestsTab({
                 How often the scheduler tries to fulfill approved requests.
               </p>
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="requests-max-open">
+                Open Requests per User
+                <OverrideMarker path={["requests", "max_open_per_user"]} />
+              </Label>
+              <Input
+                id="requests-max-open"
+                type="number"
+                min={0}
+                value={String(req.max_open_per_user ?? "")}
+                onChange={(e) =>
+                  setRequestsPath(["max_open_per_user"], Number(e.target.value) || 0)
+                }
+                placeholder="100"
+              />
+              <p className="text-xs text-muted-foreground">
+                A regular user can have at most this number of requests that are not complete. 0
+                means no limit.
+              </p>
+            </div>
           </div>
         </CardContent>
       </Card>

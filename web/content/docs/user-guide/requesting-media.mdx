@@ -16,13 +16,24 @@ feature must be enabled — see [Requests](/docs/configuration/requests).
    **Add**/**Download**.)
 3. In the "Request Show"/"Request Movie" dialog set a **Preferred Quality**
    (Default / 4K / 1080p / 720p / SD) and an optional **Note** of up to
-   5,000 characters, then **Submit Request**.
+   5,000 characters. For a show you can also set **Seasons**, for example
+   `1, 3-5`. An empty field asks for all seasons.
+4. Click **Submit Request**.
 
 ![Request Movie dialog for The Phantom of the Opera with a note for the administrator](../../screenshots/request-movie.jpg)
 
 Superusers' own requests are auto-approved. Regular users' requests are
 auto-approved only if the admin enabled `auto_approve_users`; otherwise they
 wait for review.
+
+You can have one open request for a title. MiraMedia refuses a second request
+for the same title while the first one is pending, approved, or downloading,
+unless it asks for seasons that the first one does not include.
+
+To change or remove your request, open **Requests** in the sidebar and use the
+`⋮` menu of the row. **Edit** changes the quality and the note of a request
+that is pending or approved. **Delete** removes the request. It does not remove a title
+or stop a download.
 
 The **Requests** card on the dashboard counts the pending requests. A regular
 user sees the number of their own pending requests. A superuser sees the number
@@ -37,18 +48,26 @@ date/title.
 ![Requests grouped by pending, approved, downloading, and downloaded status](../../screenshots/requests.png)
 
 - On a **pending** row: green check **Approve**, red X **Reject**, `⋮` →
-  **Delete**.
+  **Edit** or **Delete**.
 - Bulk bar: **Approve**, **Reject**, **Delete**.
 
-Approved requests are picked up by the background fulfillment job
-(`requests.fulfill_interval_hours`, default every 2 h), which adds the media
-and downloads it via the normal [search & scoring](/docs/features/search-and-scoring)
-path. The status shows the progress:
+The background fulfillment job starts when a request is approved and then runs
+every `requests.fulfill_interval_hours` (default 2 h). It adds the title and
+downloads it via the normal [search & scoring](/docs/features/search-and-scoring)
+path.
+
+A **Preferred Quality** becomes the preferred quality of the title in the
+library, with all enabled quality options of that resolution. It does not
+replace a preference that the title already has. You can change it on the page
+of the title.
+
+The status shows the progress:
 
 - **Approved** — no download has started. If a search finds no release, the
   request stays approved and the next run searches again.
 - **Downloading** — a download is linked to the title and its file is not
-  imported yet. If the download is removed, the next run searches again.
+  imported yet. If the download is removed, the next run searches again. If the
+  title is deleted from the library, the request changes to **Rejected**.
 - **Downloaded** — a file exists.
 
 ## Seerr (Overseerr / Jellyseerr)

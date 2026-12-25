@@ -951,6 +951,25 @@ class FakeRequestRepository:
         self.by_id[request.id] = request
         return request
 
+    async def create_request(
+        self,
+        request: MediaRequest,
+        *,
+        max_open: int | None,  # noqa: ARG002
+    ) -> MediaRequest:
+        return await self.save_request(request)
+
+    async def list_mirrored_seerr_ids(self) -> list[int]:
+        return [
+            seerr_id
+            for seerr_id, row in self.by_seerr_id.items()
+            if row.source == RequestSource.seerr and row.requested_by_id is None
+        ]
+
+    async def delete_mirrored_request(self, seerr_request_id: int) -> None:
+        row = self.by_seerr_id.pop(seerr_request_id)
+        self.by_id.pop(row.id, None)
+
     async def get_request(self, request_id: MediaRequestId) -> MediaRequest:
         return self.by_id[request_id]
 

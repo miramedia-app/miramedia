@@ -37,6 +37,22 @@ def _no_name_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_socket, "getaddrinfo", _local_only)
 
 
+@pytest.fixture
+def free_request_locks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Grant the PostgreSQL locks of the request jobs without a database."""
+
+    @asynccontextmanager
+    async def _granted(_key: int, *, wait: bool = False) -> AsyncGenerator[bool]:  # noqa: ARG001
+        yield True
+
+    for module in (
+        "scheduler_tasks.media",
+        "requests.sync",
+        "requests.backends.composite",
+    ):
+        monkeypatch.setattr(f"miramedia.{module}.advisory_lock", _granted)
+
+
 @pytest.fixture(autouse=True)
 def _forget_mirror_health() -> None:
     from miramedia.indexers.mirrors import mirror_health

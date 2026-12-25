@@ -237,7 +237,7 @@ const pages = {
     ], toggle('Native Watchlists', true)],
   ])),
   'set-requests': tab('Requests', () => cards([
-    ['Request Settings', 'Shared options for media requests. Requests are active whenever any backend below (Native or Seerr) is enabled.', [switchRow('Auto-approve user requests', ''), g(N('Fulfill Interval (hours)', 2, 'How often the scheduler tries to fulfill approved requests.'))]],
+    ['Request Settings', 'Shared options for media requests. Requests are active whenever any backend below (Native or Seerr) is enabled.', [switchRow('Auto-approve user requests', ''), g(N('Fulfill Interval (hours)', 2, 'How often the scheduler tries to fulfill approved requests.'), N('Open Requests per User', 100, 'A regular user can have at most this number of requests that are not complete. 0 means no limit.'))]],
     ['Native Requests', 'Built-in fulfillment via your configured indexers and torrent clients. No external service required.', [], toggle('Native Requests', true)],
     ['Seerr Integration', 'Forward requests to an existing Overseerr or Jellyseerr instance.', [g(T('URL', '', '', { ph: 'https://seerr.example.com' }), T('API Key', '', '', { ph: 'unchanged' }))], test('Seerr Integration')],
   ])),

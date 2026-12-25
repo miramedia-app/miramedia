@@ -36,7 +36,7 @@ class TestShowAutoDownloadOverlapGuard:
         entered = asyncio.Event()
         release = asyncio.Event()
 
-        async def slow_download(show, _max_downloads):
+        async def slow_download(show, _max_downloads, **_kwargs):
             entries.append(show.id)
             entered.set()
             await release.wait()
@@ -73,7 +73,7 @@ class TestShowAutoDownloadOverlapGuard:
         show_b = ShowId(uuid.uuid4())
         entries: list[ShowId] = []
 
-        async def track(show, _max_downloads):
+        async def track(show, _max_downloads, **_kwargs):
             entries.append(show.id)
 
         def make_svc(sid: ShowId):

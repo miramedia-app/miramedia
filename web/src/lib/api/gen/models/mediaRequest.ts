@@ -17,7 +17,7 @@ export interface MediaRequest {
   metadata_provider: string;
   movie_id: string | null;
   show_id: string | null;
-  season_number: number | null;
+  season_numbers: number[];
   status: RequestStatus;
   wanted_quality: number | null;
   requested_by_id: string | null;

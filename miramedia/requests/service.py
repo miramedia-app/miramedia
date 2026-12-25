@@ -94,7 +94,13 @@ class RequestService:
             if resolved:
                 data = data.model_copy(update={"imdb_id": resolved})
 
-        result = await self.provider.create_request(data, requested_by_id, auto_approve)
+        limited = not is_superuser and config.max_open_per_user > 0
+        result = await self.provider.create_request(
+            data,
+            requested_by_id,
+            auto_approve,
+            max_open=config.max_open_per_user if limited else None,
+        )
         log.info("New %s request created: %s", data.media_type, data.title)
         return result
 
@@ -157,7 +163,7 @@ class RequestService:
         return result
 
     async def reject_request(
-        self, request_id: MediaRequestId, decided_by_id: UUID
+        self, request_id: MediaRequestId, decided_by_id: UUID | None
     ) -> MediaRequest:
         result = await self.provider.reject_request(request_id, decided_by_id)
         if result.requested_by_id != decided_by_id:

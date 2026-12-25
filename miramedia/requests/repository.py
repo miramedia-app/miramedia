@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, lazyload
 
 from miramedia.exceptions import ConflictError, NotFoundError
 from miramedia.requests.models import MediaRequest, SeerrActionKind, SeerrRequestAction
@@ -23,9 +23,34 @@ from miramedia.requests.schemas import (
 log = logging.getLogger(__name__)
 
 SEERR_ACTION_ADVISORY_LOCK_BASE = 4871260100
+# Only one worker at a time can create requests in Seerr.
+SEERR_PUSH_LOCK_KEY = 4871260049
 SEERR_ACTION_DEFAULT_LEASE_SECONDS = 120
 SEERR_ACTION_RETRY_BASE_SECONDS = 30
 SEERR_ACTION_RETENTION = timedelta(days=30)
+
+_OPEN_STATUSES = (
+    RequestStatus.pending,
+    RequestStatus.approved,
+    RequestStatus.downloading,
+)
+
+
+def _covers(existing: MediaRequest, request: MediaRequestSchema) -> bool:
+    """Whether ``existing`` already asks for all of ``request``."""
+    if existing.media_type != request.media_type:
+        return False
+    same_title = (existing.metadata_provider, existing.external_id) == (
+        request.metadata_provider,
+        request.external_id,
+    ) or (request.imdb_id is not None and existing.imdb_id == request.imdb_id)
+    if not same_title:
+        return False
+    if not existing.season_numbers:
+        return True
+    return bool(request.season_numbers) and set(request.season_numbers) <= set(
+        existing.season_numbers
+    )
 
 
 @dataclass(frozen=True)
@@ -120,6 +145,37 @@ class RequestRepository:
         results = (await self.db.execute(stmt)).scalars().unique().all()
         return [MediaRequestSchema.model_validate(r) for r in results]
 
+    async def create_request(
+        self, request: MediaRequestSchema, *, max_open: int | None
+    ) -> MediaRequestSchema:
+        """Save a new request of a user.
+
+        ``max_open`` limits the open requests of the user. None means no limit.
+        """
+        if request.requested_by_id is not None:
+            # Two creates of one user cannot both miss the row of the other.
+            await self.db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"request:{request.requested_by_id}"},
+            )
+            stmt = select(MediaRequest).where(
+                MediaRequest.requested_by_id == request.requested_by_id,
+                MediaRequest.status.in_(_OPEN_STATUSES),
+            )
+            open_requests = (await self.db.execute(stmt)).scalars().unique().all()
+            if any(_covers(existing, request) for existing in open_requests):
+                await self.db.rollback()
+                msg = f"You already have an open request for {request.title}."
+                raise ConflictError(msg)
+            if max_open is not None and len(open_requests) >= max_open:
+                await self.db.rollback()
+                msg = (
+                    f"You have {len(open_requests)} open requests. "
+                    "Delete a request or wait until one is complete."
+                )
+                raise ConflictError(msg)
+        return await self.save_request(request)
+
     async def save_request(self, request: MediaRequestSchema) -> MediaRequestSchema:
         db_request = MediaRequest(
             id=request.id,
@@ -130,7 +186,7 @@ class RequestRepository:
             metadata_provider=request.metadata_provider,
             movie_id=request.movie_id,
             show_id=request.show_id,
-            season_number=request.season_number,
+            season_numbers=request.season_numbers,
             status=request.status,
             wanted_quality=request.wanted_quality,
             requested_by_id=request.requested_by_id,
@@ -163,6 +219,34 @@ class RequestRepository:
         )
         results = (await self.db.execute(stmt)).scalars().unique().all()
         return [MediaRequestSchema.model_validate(r) for r in results]
+
+    async def list_mirrored_seerr_ids(self) -> list[int]:
+        """Return the linked Seerr requests that no MiraMedia user made."""
+        stmt = select(MediaRequest.seerr_request_id).where(
+            MediaRequest.source == RequestSource.seerr,
+            MediaRequest.requested_by_id.is_(None),
+            MediaRequest.seerr_request_id.is_not(None),
+        )
+        seerr_ids = (await self.db.execute(stmt)).scalars().all()
+        return [seerr_id for seerr_id in seerr_ids if seerr_id is not None]
+
+    async def delete_mirrored_request(self, seerr_request_id: int) -> None:
+        """Delete the copy of a request that Seerr does not have any more."""
+        await self.db.execute(
+            delete(MediaRequest).where(
+                MediaRequest.seerr_request_id == seerr_request_id,
+                MediaRequest.requested_by_id.is_(None),
+            )
+        )
+        await self.db.execute(
+            update(SeerrRequestAction)
+            .where(
+                SeerrRequestAction.seerr_request_id == seerr_request_id,
+                SeerrRequestAction.acked_at.is_(None),
+            )
+            .values(acked_at=datetime.now(UTC))
+        )
+        await self.db.commit()
 
     async def upsert_seerr_request(
         self, request: MediaRequestSchema
@@ -202,7 +286,7 @@ class RequestRepository:
                 metadata_provider=request.metadata_provider,
                 movie_id=request.movie_id,
                 show_id=request.show_id,
-                season_number=request.season_number,
+                season_numbers=request.season_numbers,
                 status=pending_status or request.status,
                 wanted_quality=request.wanted_quality,
                 requested_by_id=request.requested_by_id,
@@ -237,6 +321,8 @@ class RequestRepository:
         existing.tmdb_id = request.tmdb_id or existing.tmdb_id
         existing.seerr_media_id = request.seerr_media_id
         existing.source = request.source
+        if existing.requested_by_id is None:
+            existing.season_numbers = request.season_numbers
         existing.updated_at = datetime.now(UTC)
         await self.db.commit()
         return MediaRequestSchema.model_validate(existing)
@@ -431,6 +517,8 @@ class RequestRepository:
         db_request = await self.db.get(
             MediaRequest,
             request_id,
+            # PostgreSQL cannot lock the row of the joined user.
+            options=[lazyload(MediaRequest.requested_by)],
             with_for_update=True,
             populate_existing=True,
         )

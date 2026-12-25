@@ -11,14 +11,14 @@ of truth for the status/availability of Seerr-origin rows.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from dataclasses import replace
 
 import httpx2
 
-from miramedia.exceptions import ConflictError
+from miramedia.exceptions import ConflictError, NotFoundError
+from miramedia.media_mutation_lock import advisory_lock
 from miramedia.requests.backends.seerr import (
     SEERR_MEDIA_AVAILABLE,
     SEERR_MEDIA_PARTIALLY_AVAILABLE,
@@ -32,7 +32,11 @@ from miramedia.requests.backends.seerr import (
 )
 from miramedia.requests.models import SeerrActionKind
 from miramedia.requests.notices import tell_requester
-from miramedia.requests.repository import ClaimedSeerrAction, RequestRepository
+from miramedia.requests.repository import (
+    SEERR_PUSH_LOCK_KEY,
+    ClaimedSeerrAction,
+    RequestRepository,
+)
 from miramedia.requests.schemas import (
     MediaRequest,
     MediaRequestId,
@@ -174,10 +178,8 @@ async def resolve_tmdb(
     return None
 
 
-# Process-wide: SeerrSyncService is instantiated per task run, so the lock that
-# serializes reconcile must live at module scope (bound to the broker worker
-# loop both callers share).
-_reconcile_lock = asyncio.Lock()
+# Each check is one request to Seerr. The next pull continues.
+_MAX_GONE_CHECKS = 50
 
 
 async def _dispatch_seerr_action(
@@ -271,6 +273,68 @@ async def replay_pending_seerr_actions(
     return sent
 
 
+async def push_request(
+    repository: RequestRepository, client: SeerrClient, request_id: MediaRequestId
+) -> bool:
+    """Create one local request in Seerr. The caller holds the push lock."""
+    from miramedia.database import release_session_before_external_io
+
+    try:
+        # Another worker can have sent or deleted it before the lock was free.
+        row = await repository.get_request(request_id)
+    except NotFoundError:
+        return False
+    if row.seerr_request_id is not None:
+        return False
+    try:
+        tmdb_id = await resolve_tmdb(repository, client, row)
+        if tmdb_id is None:
+            log.debug(
+                "Skipping Seerr push for %s: TMDB id unresolvable "
+                "(external_id=%s metadata_provider=%s imdb=%s)",
+                row.title,
+                row.external_id,
+                row.metadata_provider,
+                row.imdb_id,
+            )
+            return False
+        await release_session_before_external_io(repository.db)
+        created = await client.create_request(
+            _seerr_media_type_key(row.media_type),
+            tmdb_id,
+            seasons=row.season_numbers or None,
+        )
+        if created is None:
+            return False
+        # Save the link before the decision is sent. A failed approve must not
+        # cause a second create in the next cycle.
+        await repository.link_initial_seerr_request(
+            row.id,
+            seerr_request_id=created.request_id,
+            seerr_media_id=created.media_id,
+        )
+    except httpx2.HTTPError:
+        log.warning("Seerr push failed for request %s", row.title, exc_info=True)
+        return False
+    except ConflictError:
+        log.warning(
+            "Seerr answered with another request for %s, which is linked", row.title
+        )
+        return False
+    await release_session_before_external_io(repository.db)
+    try:
+        await replay_pending_seerr_actions(
+            repository, client, limit=1, seerr_request_id=created.request_id
+        )
+    except httpx2.HTTPError as exc:
+        log.warning(
+            "Seerr replay after initial link failed for request %s (%s)",
+            row.title,
+            type(exc).__name__,
+        )
+    return True
+
+
 class SeerrSyncService:
     def __init__(self, repository: RequestRepository, client: SeerrClient) -> None:
         self.repository = repository
@@ -307,7 +371,29 @@ class SeerrSyncService:
                 await self.repository.db.rollback()
         if synced:
             log.info("Mirrored %s Seerr request(s)", synced)
+        await self._delete_gone_requests(remote_ids)
         return synced
+
+    async def _delete_gone_requests(self, remote_ids: set[int]) -> None:
+        """Delete the copies of requests that were deleted in Seerr.
+
+        A request of a MiraMedia user stays. The list can miss a request, so
+        Seerr must confirm each one.
+        """
+        from miramedia.database import release_session_before_external_io
+
+        mirrored = await self.repository.list_mirrored_seerr_ids()
+        missing = [seerr_id for seerr_id in mirrored if seerr_id not in remote_ids]
+        for seerr_id in missing[:_MAX_GONE_CHECKS]:
+            await release_session_before_external_io(self.repository.db)
+            try:
+                gone = await self.client.request_is_gone(seerr_id)
+            except httpx2.HTTPError:
+                log.warning("Seerr did not answer for request %s", seerr_id)
+                return
+            if gone:
+                await self.repository.delete_mirrored_request(seerr_id)
+                log.info("Deleted the copy of Seerr request %s", seerr_id)
 
     async def _upsert_one(
         self,
@@ -381,9 +467,6 @@ class SeerrSyncService:
         # Native indexer fulfillment is IMDb-keyed; carry the IMDb id as the
         # external_id so the scheduler can resolve a release.
         external_id = imdb_id or (existing.external_id if existing else "") or ""
-        season_number = (
-            effective_sr.seasons[0] if len(effective_sr.seasons) == 1 else None
-        )
 
         row = MediaRequest(
             id=existing.id if existing else MediaRequestId(uuid.uuid4()),
@@ -394,7 +477,7 @@ class SeerrSyncService:
             metadata_provider="native" if imdb_id else "",
             movie_id=existing.movie_id if existing else None,
             show_id=existing.show_id if existing else None,
-            season_number=season_number,
+            season_numbers=sorted(set(effective_sr.seasons)),
             status=map_seerr_status(effective_sr),
             source=RequestSource.seerr,
             tmdb_id=effective_sr.tmdb_id,
@@ -411,74 +494,18 @@ class SeerrSyncService:
         from miramedia.database import release_session_before_external_io
 
         pushed = 0
-        for row in await self.repository.list_native_unsynced():
-            tmdb_id = await resolve_tmdb(self.repository, self.client, row)
-            if tmdb_id is None:
-                log.debug(
-                    "Skipping Seerr push for %s: TMDB id unresolvable "
-                    "(external_id=%s metadata_provider=%s imdb=%s)",
-                    row.title,
-                    row.external_id,
-                    row.metadata_provider,
-                    row.imdb_id,
-                )
-                continue
-            try:
-                media_type = "movie" if row.media_type == MediaType.movie else "tv"
-                seasons = [row.season_number] if row.season_number is not None else None
-                # Release before create_request. Persist the Seerr link
-                # immediately after a successful create so a failed
-                # approve/decline cannot cause a duplicate create on the
-                # next cycle; moderation state is reconciled by the
-                # regular reconcile pass.
-                await release_session_before_external_io(self.repository.db)
-                created = await self.client.create_request(
-                    media_type, tmdb_id, seasons=seasons
-                )
-                if created is None:
-                    continue
-                await self.repository.link_initial_seerr_request(
-                    row.id,
-                    seerr_request_id=created.request_id,
-                    seerr_media_id=created.media_id,
-                )
-                pushed += 1
-                await release_session_before_external_io(self.repository.db)
-                try:
-                    await replay_pending_seerr_actions(
-                        self.repository,
-                        self.client,
-                        limit=1,
-                        seerr_request_id=created.request_id,
-                    )
-                except httpx2.HTTPError as exc:
-                    log.warning(
-                        "Seerr replay after initial link failed for request %s (%s)",
-                        row.title,
-                        type(exc).__name__,
-                    )
-            except httpx2.HTTPError:
-                log.warning(
-                    "Seerr push failed for request %s",
-                    row.title,
-                    exc_info=True,
-                )
-            except ConflictError:
-                log.warning(
-                    "Seerr answered with another request for %s, which is linked",
-                    row.title,
-                )
+        await release_session_before_external_io(self.repository.db)
+        async with advisory_lock(SEERR_PUSH_LOCK_KEY, wait=True):
+            for row in await self.repository.list_native_unsynced():
+                if await push_request(self.repository, self.client, row.id):
+                    pushed += 1
         if pushed:
             log.info("Pushed %s native request(s) to Seerr", pushed)
         return pushed
 
     async def reconcile(self) -> None:
-        # Serialize across overlapping invocations (the hourly fulfill cron and
-        # a manual approve both enqueue the same task on the broker loop).
-        # Without this, two reconciles read the same `seerr_request_id IS NULL`
-        # rows and both POST to Seerr → duplicate requests created upstream.
-        async with _reconcile_lock:
-            await replay_pending_seerr_actions(self.repository, self.client)
-            await self.pull()
-            await self.push()
-            await self.repository.purge_closed_seerr_actions()
+        """Run one full pass. Only the fulfillment task calls it, one at a time."""
+        await replay_pending_seerr_actions(self.repository, self.client)
+        await self.pull()
+        await self.push()
+        await self.repository.purge_closed_seerr_actions()

@@ -8,20 +8,31 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from miramedia.config import MiraMediaConfig
+from miramedia.exceptions import NotFoundError
 from miramedia.file_status import ImportOutcome
+from miramedia.media_mutation_lock import advisory_lock
 from miramedia.metadata.dependencies import resolve_metadata_provider
+from miramedia.movies.quality_upgrades import quality_option_name_to_quality
+from miramedia.movies.schemas import Movie, MovieId
 from miramedia.requests.dependencies import build_seerr_client
-from miramedia.requests.schemas import RequestStatus
+from miramedia.requests.schemas import MediaRequest, MediaType, RequestStatus
 from miramedia.requests.sync import SeerrSyncService
 from miramedia.scheduler_tasks import dispatch as dispatch_tasks
 from miramedia.scheduler_tasks.locks import import_sweep_lock, run_unless_locked
+from miramedia.shows.schemas import ShowId
 
 if TYPE_CHECKING:
-    from miramedia.movies.schemas import Movie, MovieFile
+    from uuid import UUID
+
+    from miramedia.metadata.backends.generic import AbstractMetadataProvider
+    from miramedia.movies.schemas import MovieFile
     from miramedia.shows.schemas import EpisodeFile, Season, Show
     from miramedia.updates.schemas import UpdateInfo
 
 log = logging.getLogger(__name__)
+
+# The background lane can run this task two times at once, also in two processes.
+FULFILLMENT_LOCK_KEY = 4871260048
 
 
 async def import_all_movie_torrents() -> None:
@@ -341,21 +352,21 @@ async def _movie_request_progress(movie: Movie) -> RequestStatus:
     return RequestStatus.approved
 
 
-def _requested_seasons(show: Show, season_number: int | None) -> list[Season]:
+def _requested_seasons(show: Show, season_numbers: list[int]) -> list[Season]:
     return [
         season
         for season in show.seasons
-        if season_number is None or int(season.number) == season_number
+        if not season_numbers or int(season.number) in season_numbers
     ]
 
 
 async def _show_request_progress(
-    show: Show, season_number: int | None
+    show: Show, season_numbers: list[int]
 ) -> RequestStatus:
     from miramedia.background_services import bg_show_service
 
     async with bg_show_service() as show_service:
-        for season in _requested_seasons(show, season_number):
+        for season in _requested_seasons(show, season_numbers):
             season_files = await asyncio.to_thread(
                 show_service._scan_season_video_files,
                 await asyncio.to_thread(
@@ -374,7 +385,7 @@ async def _show_request_progress(
         show = await show_service.show_repository.get_show_by_id(show_id=show.id)
     if _has_active_download(
         file
-        for season in _requested_seasons(show, season_number)
+        for season in _requested_seasons(show, season_numbers)
         for episode in season.episodes
         for file in episode.episode_files
     ):
@@ -382,110 +393,195 @@ async def _show_request_progress(
     return RequestStatus.approved
 
 
+def _wanted_quality_options(wanted_quality: int | None) -> list[str] | None:
+    """Return the names of the quality options for the quality of a request."""
+    if wanted_quality is None:
+        return None
+    options = [
+        option.name
+        for option in MiraMediaConfig().indexers.quality_options
+        if option.enabled
+        and quality_option_name_to_quality(option.name) == wanted_quality
+    ]
+    return options or None
+
+
+async def _add_requested_movie(
+    request: MediaRequest, external_id: str, provider: AbstractMetadataProvider
+) -> Movie | None:
+    """Add the movie. Return None when its download started and it was deleted."""
+    from miramedia.background_services import bg_movie_service
+
+    async with bg_movie_service() as service:
+        if request.status == RequestStatus.downloading:
+            repository = service.movie_repository
+            try:
+                if request.movie_id is not None:
+                    return await repository.get_movie_by_id(MovieId(request.movie_id))
+                if external_id.startswith("tt"):
+                    return await repository.movie_exists_by_imdb_id(external_id)
+                return await repository.get_movie_by_external_id(
+                    external_id, provider.name
+                )
+            except NotFoundError:
+                return None
+        movie = await service.add_movie(
+            external_id=external_id, metadata_provider=provider
+        )
+        quality = _wanted_quality_options(request.wanted_quality)
+        # A choice of an administrator on the title is stronger than the request.
+        if quality and movie.preferred_quality is None:
+            await service.set_movie_preferred_quality(movie, quality)
+        return movie
+
+
+async def _add_requested_show(
+    request: MediaRequest, external_id: str, provider: AbstractMetadataProvider
+) -> Show | None:
+    """Add the show. Return None when its download started and it was deleted."""
+    from miramedia.background_services import bg_show_service
+
+    async with bg_show_service() as service:
+        if request.status == RequestStatus.downloading:
+            repository = service.show_repository
+            try:
+                if request.show_id is not None:
+                    return await repository.get_show_by_id(ShowId(request.show_id))
+                if external_id.startswith("tt"):
+                    return await repository.show_exists_by_imdb_id(external_id)
+                return await repository.get_show_by_external_id(
+                    external_id, provider.name
+                )
+            except NotFoundError:
+                return None
+        show = await service.add_show(
+            external_id=external_id, metadata_provider=provider
+        )
+        quality = _wanted_quality_options(request.wanted_quality)
+        if quality and show.preferred_quality is None:
+            await service.set_show_preferred_quality(show, quality)
+        return show
+
+
+async def _external_id_of_request(
+    request: MediaRequest, provider: AbstractMetadataProvider
+) -> str | None:
+    """Return the ID that the provider can look up."""
+    from miramedia.background_services import bg_request_service
+
+    if provider.name != "native" or request.external_id.startswith("tt"):
+        return request.external_id
+    if not request.imdb_id:
+        async with bg_request_service() as (request_service, _):
+            request = await request_service.heal_missing_imdb_id(request)
+    if not request.imdb_id:
+        log.warning(
+            "Cannot fulfill request %s: the native provider needs an IMDb ID, "
+            "but the request has only external_id=%s",
+            request.title,
+            request.external_id,
+        )
+    return request.imdb_id
+
+
+async def _fulfill_request(request: MediaRequest) -> None:
+    from miramedia.background_services import bg_request_service
+    from miramedia.movies.service import _try_auto_download_movie_id_impl
+    from miramedia.shows.service import _try_auto_download_show_id_impl
+
+    provider = resolve_metadata_provider(request.metadata_provider or "native")
+    if provider is None:
+        log.warning("No metadata provider available for request: %s", request.title)
+        return
+    external_id = await _external_id_of_request(request, provider)
+    if external_id is None:
+        return
+
+    is_movie = request.media_type == MediaType.movie
+    title = (
+        await _add_requested_movie(request, external_id, provider)
+        if is_movie
+        else await _add_requested_show(request, external_id, provider)
+    )
+    if title is None:
+        log.info("Request %s is closed: the title was deleted", request.title)
+        async with bg_request_service() as (request_service, _):
+            await request_service.reject_request(request.id, None)
+        return
+
+    link = {"movie_id" if is_movie else "show_id": title.id}
+    if (request.movie_id if is_movie else request.show_id) != title.id:
+        async with bg_request_service() as (_, repository):
+            await repository.update_request(request.id, **link)
+
+    async def progress_of() -> RequestStatus:
+        if isinstance(title, Movie):
+            return await _movie_request_progress(title)
+        return await _show_request_progress(title, request.season_numbers)
+
+    progress = request.status
+    if progress == RequestStatus.downloading:
+        progress = await progress_of()
+    if progress == RequestStatus.approved:
+        if isinstance(title, Movie):
+            await _try_auto_download_movie_id_impl(title.id)
+        else:
+            await _try_auto_download_show_id_impl(
+                title.id, season_numbers=request.season_numbers
+            )
+        progress = await progress_of()
+
+    if progress != request.status:
+        async with bg_request_service() as (request_service, repository):
+            if progress == RequestStatus.downloaded:
+                await request_service.mark_downloaded(request.id)
+            elif progress == RequestStatus.downloading:
+                await request_service.mark_downloading(request.id)
+            else:
+                await repository.update_request(
+                    request.id, status=RequestStatus.approved
+                )
+    log.info("Request %s is %s", request.title, progress.value)
+
+
 async def fulfill_approved_requests() -> None:
     """Fulfil approved media requests."""
-    from miramedia.background_services import (
-        bg_movie_service,
-        bg_request_service,
-        bg_show_service,
-    )
+    from miramedia.background_services import bg_request_service
 
     if not MiraMediaConfig().requests.enabled:
         return
 
-    seerr_client = build_seerr_client()
-    if seerr_client is not None:
-        try:
-            async with bg_request_service() as (_, request_repository):
-                await SeerrSyncService(request_repository, seerr_client).reconcile()
-        except Exception:
-            log.exception("Seerr reconcile failed")
-        finally:
-            await seerr_client.aclose()
+    async with advisory_lock(FULFILLMENT_LOCK_KEY) as acquired:
+        if not acquired:
+            # The run that holds the lock loads the requests again at its end.
+            log.info("Another run already fulfills the requests")
+            return
 
-    log.info("Checking for approved requests to download")
-    async with bg_request_service() as (request_service, _):
-        approved = await request_service.get_approved_not_downloaded()
-    if not approved:
-        return
-    log.info("Found %s approved requests not yet downloaded", len(approved))
+        seerr_client = build_seerr_client()
+        if seerr_client is not None:
+            try:
+                async with bg_request_service() as (_, request_repository):
+                    await SeerrSyncService(request_repository, seerr_client).reconcile()
+            except Exception:
+                log.exception("Seerr reconcile failed")
+            finally:
+                await seerr_client.aclose()
 
-    for request in approved:
-        try:
-            provider_name = request.metadata_provider or "native"
-            metadata_provider = resolve_metadata_provider(provider_name)
-            if metadata_provider is None:
-                log.warning(
-                    "No metadata provider available for request: %s",
-                    request.title,
-                )
-                continue
-
-            effective_id = request.external_id
-            if metadata_provider.name == "native" and not effective_id.startswith("tt"):
-                if not request.imdb_id:
-                    async with bg_request_service() as (request_service, _):
-                        request = await request_service.heal_missing_imdb_id(request)
-                if request.imdb_id:
-                    effective_id = request.imdb_id
-                else:
-                    log.warning(
-                        "Cannot fulfill request %s: native provider requires IMDb ID but request has external_id=%s and no imdb_id stored",
-                        request.title,
-                        request.external_id,
-                    )
-                    continue
-
-            if request.media_type.value == "movie":
-                from miramedia.movies.service import (
-                    _try_auto_download_movie_id_impl,
-                )
-
-                async with bg_movie_service() as movie_service:
-                    movie = await movie_service.add_movie(
-                        external_id=effective_id,
-                        metadata_provider=metadata_provider,
-                    )
-                progress = request.status
-                if progress == RequestStatus.downloading:
-                    progress = await _movie_request_progress(movie)
-                if progress == RequestStatus.approved:
-                    await _try_auto_download_movie_id_impl(movie.id)
-                    progress = await _movie_request_progress(movie)
-
-            else:
-                from miramedia.shows.service import (
-                    _try_auto_download_show_id_impl,
-                )
-
-                async with bg_show_service() as show_service:
-                    show = await show_service.add_show(
-                        external_id=effective_id,
-                        metadata_provider=metadata_provider,
-                    )
-                progress = request.status
-                if progress == RequestStatus.downloading:
-                    progress = await _show_request_progress(show, request.season_number)
-                if progress == RequestStatus.approved:
-                    await _try_auto_download_show_id_impl(
-                        show.id, season_number=request.season_number
-                    )
-                    progress = await _show_request_progress(show, request.season_number)
-
-            if progress != request.status:
-                async with bg_request_service() as (
-                    request_service,
-                    request_repository,
-                ):
-                    if progress == RequestStatus.downloaded:
-                        await request_service.mark_downloaded(request.id)
-                    elif progress == RequestStatus.downloading:
-                        await request_service.mark_downloading(request.id)
-                    else:
-                        await request_repository.update_request(
-                            request.id, status=RequestStatus.approved
-                        )
-            log.info("Request %s is %s", request.title, progress.value)
-
-        except Exception:
-            log.exception("Failed to fulfill request: %s", request.title)
+        log.info("Checking for approved requests to download")
+        done: set[UUID] = set()
+        while True:
+            async with bg_request_service() as (request_service, _):
+                approved = [
+                    request
+                    for request in await request_service.get_approved_not_downloaded()
+                    if request.id not in done
+                ]
+            if not approved:
+                return
+            log.info("Found %s approved requests not yet downloaded", len(approved))
+            for request in approved:
+                done.add(request.id)
+                try:
+                    await _fulfill_request(request)
+                except Exception:
+                    log.exception("Failed to fulfill request: %s", request.title)

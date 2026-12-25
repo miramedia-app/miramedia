@@ -35,6 +35,8 @@ from tests.fakes.scheduler import (
     patch_batch_resolve_paths,
 )
 
+pytestmark = pytest.mark.usefixtures("free_request_locks")
+
 
 def _run(coro) -> None:
     asyncio.run(coro)
@@ -160,7 +162,7 @@ def test_show_with_downloaded_episode_marks_downloaded(monkeypatch) -> None:
 
     _run(scheduler.fulfill_approved_requests_task())
 
-    auto_download.assert_awaited_once_with(show.id, season_number=None)
+    auto_download.assert_awaited_once_with(show.id, season_numbers=[])
     # The file is on disk, so nothing downloads.
     assert request_service.mark_downloading_ids == []
     assert request_service.mark_downloaded_ids == [request.id]

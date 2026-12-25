@@ -10,6 +10,7 @@ import type { SeerrSettingsSchema } from './seerrSettingsSchema';
 export interface RequestsSettingsSchema {
   auto_approve_users?: boolean | null;
   fulfill_interval_hours?: number | null;
+  max_open_per_user?: number | null;
   native?: NativeRequestsSettingsSchema | null;
   seerr?: SeerrSettingsSchema | null;
 }

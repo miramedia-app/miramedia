@@ -140,6 +140,7 @@ const requests = [cross, pauline, phantom, world, general, circus].map((m, i) =>
   imdb_id: m.imdb_id,
   metadata_provider: "native",
   status: ["pending", "pending", "approved", "downloading", "downloading", "downloaded"][i],
+  season_numbers: i === 0 ? [1] : [],
   wanted_quality: [2, 3, null, 2, 3, 2][i],
   requested_by_id: users[1 + (i % 3)].id,
   requested_by_username: users[1 + (i % 3)].email,

@@ -189,8 +189,10 @@ class _ProviderWithRepository:
         data: MediaRequestCreate,
         requested_by_id: UUID,
         auto_approve: bool,
+        *,
+        max_open: int | None = None,
     ) -> MediaRequest:
-        del requested_by_id, auto_approve
+        del requested_by_id, auto_approve, max_open
         self.created.append(data)
         return MediaRequest(
             media_type=data.media_type,
@@ -237,7 +239,7 @@ def test_create_request_releases_session_before_metadata_lookup(
     monkeypatch.setattr(
         "miramedia.requests.service.MiraMediaConfig",
         lambda: SimpleNamespace(
-            requests=SimpleNamespace(auto_approve_users=False),
+            requests=SimpleNamespace(auto_approve_users=False, max_open_per_user=0),
         ),
     )
     monkeypatch.setattr(
