@@ -429,8 +429,8 @@ Watchlists are on when `[watchlists.native] enabled` is on.
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
 | `auto_remove_watched` | boolean | `false` | Removes watched media from the custom lists of the user. | [watchlists](domains/watchlists.md) |
-| `max_lists_per_user` | integer | `0` | Maximum number of lists for each user. `0` means no limit. | [watchlists](domains/watchlists.md) |
-| `max_items_per_list` | integer | `0` | Maximum number of items in each list. `0` means no limit. | [watchlists](domains/watchlists.md) |
+| `max_lists_per_user` | integer | `0` | Maximum number of lists for each user, 0 to 500. `0` means 500. | [watchlists](domains/watchlists.md) |
+| `max_items_per_list` | integer | `0` | Maximum number of items in each list, 0 to 10,000. `0` means 10,000. | [watchlists](domains/watchlists.md) |
 
 ### `[watchlists.native]`
 
@@ -441,8 +441,8 @@ Watchlists are on when `[watchlists.native] enabled` is on.
 | `watch_next` | boolean | `true` | Turns on Watch Next. | [watchlists](domains/watchlists.md) |
 | `watch_next_include_specials` | boolean | `false` | Default for season 0 in the Watch Next queue. | [streaming and playback](domains/streaming-and-playback.md) |
 | `upcoming` | boolean | `true` | Turns on the Upcoming schedule. | [watchlists](domains/watchlists.md) |
-| `upcoming_default_past_days` | integer | `0` | Days before today in the default Upcoming window. | [library](domains/library.md) |
-| `upcoming_default_future_days` | integer | `30` | Days after today in the default Upcoming window. | [library](domains/library.md) |
+| `upcoming_default_past_days` | integer | `0` | Days before today in the default Upcoming window, 0 to 183. | [library](domains/library.md) |
+| `upcoming_default_future_days` | integer | `30` | Days after today in the default Upcoming window, 0 to 183. | [library](domains/library.md) |
 
 ### `[torrents]`
 

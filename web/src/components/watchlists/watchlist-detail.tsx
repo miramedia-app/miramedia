@@ -100,7 +100,9 @@ function sessionFromTarget(target: WatchlistPlayTarget): PlaybackSession {
 }
 
 export function WatchlistDetail({ watchlistId }: { watchlistId: string }) {
-  const detailQuery = useWatchlist(watchlistId);
+  const { custom_lists: customListsEnabled, ready: featuresReady } = useFeatures();
+  const listsOff = featuresReady && !customListsEnabled;
+  const detailQuery = useWatchlist(watchlistId, !listsOff);
   const removeItem = useRemoveWatchlistItem();
   const reorderItem = useReorderWatchlistItem();
   const [session, setSession] = useState<PlaybackSession | null>(null);
@@ -141,6 +143,21 @@ export function WatchlistDetail({ watchlistId }: { watchlistId: string }) {
     error: detailQuery.error,
     itemCount: items.length,
   });
+
+  if (listsOff) {
+    return (
+      <DataListEmpty
+        icon={<ListChecks />}
+        title="Custom lists are off"
+        description="An administrator can turn on custom lists in System → Settings → Watchlists."
+        action={
+          <Button variant="outline" size="sm" render={<Link href={WATCHLISTS_BASE} />}>
+            Back to Watchlists
+          </Button>
+        }
+      />
+    );
+  }
 
   if (viewState === "pending") {
     return (

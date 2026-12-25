@@ -46,26 +46,32 @@ export function WatchlistsTab({
               <Input
                 type="number"
                 min={0}
+                max={500}
                 value={Number(wl.max_lists_per_user ?? 0)}
                 onChange={(e) =>
                   setWatchlistsPath(["max_lists_per_user"], Number(e.target.value) || 0)
                 }
                 placeholder="0"
               />
-              <p className="text-xs text-muted-foreground">0 = unlimited.</p>
+              <p className="text-xs text-muted-foreground">
+                0 = no extra limit. The maximum is 500.
+              </p>
             </div>
             <div className="space-y-2">
               <Label>Max items per list</Label>
               <Input
                 type="number"
                 min={0}
+                max={10000}
                 value={Number(wl.max_items_per_list ?? 0)}
                 onChange={(e) =>
                   setWatchlistsPath(["max_items_per_list"], Number(e.target.value) || 0)
                 }
                 placeholder="0"
               />
-              <p className="text-xs text-muted-foreground">0 = unlimited.</p>
+              <p className="text-xs text-muted-foreground">
+                0 = no extra limit. The maximum is 10,000.
+              </p>
             </div>
           </div>
         </CardContent>
@@ -155,6 +161,7 @@ export function WatchlistsTab({
                 <Input
                   type="number"
                   min={0}
+                  max={183}
                   value={Number(native.upcoming_default_past_days ?? 0)}
                   onChange={(e) =>
                     setWatchlistsPath(
@@ -170,6 +177,7 @@ export function WatchlistsTab({
                 <Input
                   type="number"
                   min={0}
+                  max={183}
                   value={Number(native.upcoming_default_future_days ?? 30)}
                   onChange={(e) =>
                     setWatchlistsPath(
@@ -182,7 +190,8 @@ export function WatchlistsTab({
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Initial Upcoming date window when no range is chosen (e.g. today → +30).
+              Initial Upcoming date window when no range is chosen (e.g. today → +30). At most 183
+              days on each side.
             </p>
           </div>
         </CardContent>

@@ -191,3 +191,19 @@ def test_direct_file_gate_is_independent_of_streaming_flag() -> None:
 
     assert exc_info.value.status_code == 503
     assert exc_info.value.detail == "Streaming feature is disabled"
+
+
+def test_limits_have_a_technical_maximum() -> None:
+    from miramedia.watchlists.config import NativeWatchlistsConfig, WatchlistsConfig
+
+    assert WatchlistsConfig().effective_max_lists_per_user == 500
+    assert WatchlistsConfig().effective_max_items_per_list == 10_000
+    assert WatchlistsConfig(max_items_per_list=50).effective_max_items_per_list == 50
+    # An old configuration with an out-of-range value must not stop the start.
+    assert WatchlistsConfig(max_items_per_list=99_999).max_items_per_list == 10_000
+    assert WatchlistsConfig(max_lists_per_user=-1).effective_max_lists_per_user == 500
+    native = NativeWatchlistsConfig(
+        upcoming_default_past_days=-5, upcoming_default_future_days=9_999
+    )
+    assert native.upcoming_default_past_days == 0
+    assert native.upcoming_default_future_days == 183

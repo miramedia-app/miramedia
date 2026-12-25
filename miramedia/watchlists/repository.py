@@ -347,17 +347,16 @@ class WatchlistRepository:
             resolved = await self._resolve_items(user_id=user_id, items=[existing])
             return resolved[0], False
 
-        max_items = MiraMediaConfig().watchlists.max_items_per_list
-        if max_items > 0:
-            count_stmt = (
-                select(func.count())
-                .select_from(WatchlistItem)
-                .where(WatchlistItem.watchlist_id == watchlist_id)
-            )
-            current = int((await self.db.execute(count_stmt)).scalar_one())
-            if current >= max_items:
-                msg = f"Maximum of {max_items} items per list reached"
-                raise UnprocessableEntityError(msg)
+        max_items = MiraMediaConfig().watchlists.effective_max_items_per_list
+        count_stmt = (
+            select(func.count())
+            .select_from(WatchlistItem)
+            .where(WatchlistItem.watchlist_id == watchlist_id)
+        )
+        current = int((await self.db.execute(count_stmt)).scalar_one())
+        if current >= max_items:
+            msg = f"Maximum of {max_items} items per list reached"
+            raise UnprocessableEntityError(msg)
 
         position_stmt = select(
             func.coalesce(func.max(WatchlistItem.position), -1)

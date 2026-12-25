@@ -17,8 +17,8 @@ applies immediately; no restart.
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `auto_remove_watched` | `false` | Remove a custom-list item when that movie or episode is marked watched, or when playback finishes. Marking a whole show watched also removes show entries. |
-| `max_lists_per_user` | `0` | Maximum custom lists per user. `0` means no limit. |
-| `max_items_per_list` | `0` | Maximum items on one list. `0` means no limit. |
+| `max_lists_per_user` | `0` | Maximum custom lists per user. `0` means no extra limit. The technical maximum is 500. |
+| `max_items_per_list` | `0` | Maximum items on one list. `0` means no extra limit. The technical maximum is 10,000. |
 
 ## Native surfaces (`[watchlists.native]`)
 
@@ -29,8 +29,8 @@ applies immediately; no restart.
 | `watch_next` | `true` | Next downloaded episode for each started show. |
 | `watch_next_include_specials` | `false` | Include season 0 in Watch Next unless a request overrides it. |
 | `upcoming` | `true` | Release schedule for tracked library items. |
-| `upcoming_default_past_days` | `0` | Initial Upcoming window, days before today. |
-| `upcoming_default_future_days` | `30` | Initial Upcoming window, days after today. |
+| `upcoming_default_past_days` | `0` | Initial Upcoming window, days before today. From 0 to 183. |
+| `upcoming_default_future_days` | `30` | Initial Upcoming window, days after today. From 0 to 183. |
 
 Continue Watching is not a watchlist setting. It lives in
 [Playback](/docs/configuration/playback). Older configs that stored
