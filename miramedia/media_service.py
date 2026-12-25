@@ -903,13 +903,30 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         except Exception:
             log.exception("Failed to mark torrent %s import failed", torrent_id)
 
-    async def _replace_failed_download(self, torrent: Torrent) -> None:
-        """Make room for another release when the import of this one finally failed."""
-        media = await self._get_media_of_torrent(self, torrent)
-        if media is None or not _wants_automatic_download(media):
-            return
+    async def _handle_stuck_import(self, torrent: Torrent) -> None:
+        """React when no file of the download gets another automatic import."""
         if not await self.torrent_service.import_gave_up(torrent):
             return
+        media = await self._get_media_of_torrent(self, torrent)
+        if media is None:
+            return
+        if MiraMediaConfig().misc.replace_lost_files and _wants_automatic_download(
+            media
+        ):
+            await self._replace_failed_download(torrent, media)
+        elif self.notification_service:
+            await self.notification_service.send_notification_to_all_providers(
+                title="Import needs your help",
+                message=(
+                    f"No file of {torrent.title!r} matches {media.name} ({media.year}). "
+                    "MiraMedia does not try again. Select the files in Imports, or "
+                    "delete the download."
+                ),
+                event_key=f"import-stuck:{torrent.id}",
+            )
+
+    async def _replace_failed_download(self, torrent: Torrent, media: TMedia) -> None:
+        """Make room for another release when the import of this one finally failed."""
         try:
             await self.torrent_service.replace_failed_download(torrent)
         except Exception:
@@ -943,8 +960,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                 if imported_map.get(t.id, False):
                     continue
                 if not await self.torrent_service.is_due_for_retry(t):
-                    if MiraMediaConfig().misc.replace_lost_files:
-                        await self._replace_failed_download(t)
+                    await self._handle_stuck_import(t)
                     continue
                 # Preload filters media-less torrents; loop re-resolves per item.
                 media = await self._get_media_of_torrent(self, t)

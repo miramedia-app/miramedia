@@ -63,6 +63,10 @@ Three gates cover releases that ship malware instead of video:
   rejected unless it holds a real video file: at least 50 MB after
   samples/extras are ignored. Releases that pad a tiny dummy `.mkv` next to
   the real executable fail this check.
+- **Content check** — when a download ends, MiraMedia reads the first bytes of
+  each video in its folder. A Windows or Linux program, or a ZIP, RAR, or 7z
+  archive with the name of a video, does not count as a video. A download
+  without another video is deleted, and its release is blocked.
 
 If a magnet gives no file list in 15 minutes, MiraMedia cannot check it. It then
 pauses the download and sends the notification "Download paused". The data stays.

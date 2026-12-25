@@ -16,6 +16,7 @@ from miramedia.movies.models import MovieFile
 from miramedia.movies.repository import MovieRepository
 from miramedia.movies.schemas import MovieId
 from miramedia.movies.service import MovieService
+from miramedia.notifications.models import Notification
 from miramedia.shows.models import EpisodeFile, Season
 from miramedia.shows.repository import ShowRepository
 from miramedia.shows.schemas import ShowId
@@ -147,9 +148,18 @@ def test_a_finally_failed_download_is_blocked_and_removed(
         file.torrent_id, file.attempt_count = torrent.id, attempts
         await db.commit()
 
-        async with bg_movie_service() as service:
-            await service.import_all_torrents()
+        event_key = f"import-stuck:{torrent.id}"
+        for _ in range(2):
+            async with bg_movie_service() as service:
+                await service.import_all_torrents()
         db.expire_all()
+        gave_up = attempts == STUCK_IMPORT_ATTEMPTS
+        messages = await db.scalar(
+            select(func.count())
+            .select_from(Notification)
+            .where(Notification.event_key == event_key)
+        )
+        assert messages == (1 if gave_up and stays else 0)
         assert (await db.scalar(select(Torrent.id)) is not None) is stays
         assert (await db.scalar(select(MovieFile.id)) is not None) is stays
         blocked = await db.scalar(select(TorrentBlock.reason))

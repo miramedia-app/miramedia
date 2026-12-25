@@ -192,7 +192,7 @@ The client stores resume data in `<[misc] torrent_directory>/.resume_data/<hash>
 | REQ-DL-017 | After a move, the native client must remove the source directory only when that directory contains no file at any depth. It must also remove empty subdirectories. |
 | REQ-DL-018 | The native client must report `error` when libtorrent gives an error code for a torrent that is not finished, and when the move to the completed directory failed 3 times. It must continue to try the move. |
 | REQ-DL-195 | The detector of finished downloads must tell the administrators one time about each download with the status `error`. |
-| REQ-DL-203 | `POST /api/v1/torrents/client-finished` must start the detector of finished downloads when the header `X-MiraMedia-Secret` has the value of `[torrents] webhook_secret`. It must return 401 for a wrong secret and 404 when the key is empty. It must not use the content of the message, and it must permit 120 requests in a minute for each address. | |
+| REQ-DL-203 | `POST /api/v1/torrents/client-finished` must start the detector of finished downloads when the header `X-MiraMedia-Secret` has the value of `[torrents] webhook_secret`. It must return 401 for a wrong secret and 404 when the key is empty. It must not use the content of the message, and it must permit 120 requests in a minute for each address. |
 | REQ-DL-019 | The native client must report `downloading` while libtorrent checks files, allocates space, or gets metadata. |
 | REQ-DL-020 | A removal with data must leave the file delete to libtorrent, and then poll every 0.25 seconds for up to 10 seconds to remove the empty save directories. When the libtorrent session does not have the torrent, the client removes only empty directories, and the files stay. |
 | REQ-DL-021 | The native client must never delete a directory tree that still contains files. |
@@ -412,14 +412,15 @@ The metric is `torrent_screening_rejections` with the label `gate`.
 | REQ-DL-107 | A release without a video file, or with only samples of less than 50 MiB, must not count as a release with meaningful video. |
 | REQ-DL-108 | The suspicious suffixes must be `.exe`, `.msi`, `.lnk`, `.pif`, `.scr`, `.bat`, `.cmd`, `.com`, `.vbs`, `.vbe`, `.js`, `.jse`, `.wsf`, `.wsh`, `.ps1`, `.jar`, and `.apk`. |
 | REQ-DL-109 | The log warning about suspicious files must give the title of the release and the number of the files. |
-| REQ-DL-201 | With `[torrents] skip_unneeded_files`, the post-add check must tell the client not to download the files that are no video, no subtitle, and no archive. It must also skip a sample or an extra below 50 MiB. It must keep all episodes of a pack, and it must skip nothing when no video or archive would stay. | |
-| REQ-DL-202 | A failure of the file selection must not stop or remove the download. SABnzbd has no file selection. | |
+| REQ-DL-201 | With `[torrents] skip_unneeded_files`, the post-add check must tell the client not to download the files that are no video, no subtitle, and no archive. It must also skip a sample or an extra below 50 MiB. It must keep all episodes of a pack, and it must skip nothing when no video or archive would stay. |
+| REQ-DL-202 | A failure of the file selection must not stop or remove the download. SABnzbd has no file selection. |
 | REQ-DL-110 | The title check of preflight must run before the service fetches a `.torrent` file. |
 | REQ-DL-194 | The API must return 422 with the code `executable_title_flagged` for a title that the title check rejects. The field `allow_flagged_title` of a download request must skip only this check, for one download. The log must record the user ID and the title. The automatic download must never skip the check. |
 | REQ-DL-111 | Preflight must block the info-hash of a release that has no meaningful video, and return 422. |
 | REQ-DL-112 | The post-add verifier must ask the client for the file list after the add, and must check the list that the client returns. |
 | REQ-DL-113 | The completion gate must run before the detector saves the status `finished`. |
 | REQ-DL-114 | The completion gate must check the file list that the client returns. Without such a list, it must check the files in the folder with exactly the name of the title. When that folder has no files, the download continues to the import. |
+| REQ-DL-204 | The completion gate must also read the first bytes of each video in the folder with exactly the name of the title. A Windows or Linux program, or a ZIP, RAR, or 7z archive with the name of a video, must not count as a video. |
 | REQ-DL-188 | When the client gives no file list in 15 minutes after the add, the post-add verifier must pause the download, save the status `paused`, and send the notification "Download paused". It must not change a download that is paused, finished, or deleted. |
 | REQ-DL-189 | The completion gate must accept a Usenet job without a video when it holds an archive and no executable or script file. |
 | REQ-DL-115 | A rejection by the post-add verifier or the completion gate must block the release, delete the links, remove the job with its data, and delete the `torrent` row. A failure of one step must not stop the next steps. |

@@ -189,3 +189,55 @@ def test_disk_check_ignores_the_folder_of_a_similar_title(tmp_path: Path) -> Non
 
     assert len(result) == 1
     block_mock.assert_not_called()
+
+
+_PROGRAM = b"MZ".ljust(60, b"\0") + (64).to_bytes(4, "little") + b"PE\0\0"
+
+
+@pytest.mark.parametrize(
+    ("head", "kept"),
+    [
+        (_PROGRAM, False),
+        (b"Rar!\x1a\x07\x01\x00", False),
+        (b"PK\x03\x04", False),
+        (b"\x1a\x45\xdf\xa3", True),
+        # Two bytes can be there by accident.
+        (b"MZ" + bytes(100), True),
+    ],
+)
+@pytest.mark.parametrize("client_has_list", [True, False])
+def test_a_program_with_the_name_of_a_video_is_rejected(
+    tmp_path: Path, head: bytes, kept: bool, client_has_list: bool
+) -> None:
+    torrent = make_torrent()
+    folder = tmp_path / torrent.title
+    folder.mkdir()
+    with (folder / "movie.mkv").open("wb") as handle:
+        handle.write(head)
+        handle.truncate(_MIN_MEANINGFUL_BYTES + 1)
+    files = _real_video_files() if client_has_list else None
+    config = SimpleNamespace(misc=SimpleNamespace(effective_completed_path=tmp_path))
+    with patch("miramedia.torrents.paths.MiraMediaConfig", lambda: config):
+        result, block_mock = _run_gate(
+            _make_service(_StubDownloadManager(files)), [torrent]
+        )
+
+    assert bool(result) is kept
+    assert block_mock.await_count == (0 if kept else 1)
+
+
+def test_one_disguised_file_does_not_reject_a_real_video(tmp_path: Path) -> None:
+    torrent = make_torrent()
+    folder = tmp_path / torrent.title
+    folder.mkdir()
+    for name, head in (("a.mkv", b"\x1a\x45\xdf\xa3"), ("b.mkv", _PROGRAM)):
+        with (folder / name).open("wb") as handle:
+            handle.write(head)
+            handle.truncate(_MIN_MEANINGFUL_BYTES + 1)
+    config = SimpleNamespace(misc=SimpleNamespace(effective_completed_path=tmp_path))
+    with patch("miramedia.torrents.paths.MiraMediaConfig", lambda: config):
+        result, _ = _run_gate(
+            _make_service(_StubDownloadManager(_real_video_files())), [torrent]
+        )
+
+    assert result == [torrent]

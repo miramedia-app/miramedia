@@ -213,6 +213,22 @@ def suspicious_payload_files(files: list["TorrentFile"]) -> list["TorrentFile"]:
     return [f for f in files if f.path.suffix.lower() in SUSPICIOUS_FILE_SUFFIXES]
 
 
+def is_disguised_file(path: Path) -> bool:
+    """Return True when a program or an archive has the name of a video.
+
+    No video container starts with these bytes. ``MZ`` alone is too short for a
+    decision, so the header of the Windows program must also be there.
+    """
+    with path.open("rb") as handle:
+        head = handle.read(64)
+        if head.startswith((b"\x7fELF", b"PK\x03\x04", b"Rar!\x1a\x07", b"7z\xbc\xaf")):
+            return True
+        if not head.startswith(b"MZ") or len(head) < 64:
+            return False
+        handle.seek(int.from_bytes(head[60:64], "little"))
+        return handle.read(4) == b"PE\0\0"
+
+
 def unneeded_files(files: list["TorrentFile"]) -> list["TorrentFile"]:
     """Return the files that an import never uses.
 
