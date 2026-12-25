@@ -6,7 +6,6 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SecretInput } from "@/components/ui/secret-input";
 import { TestButton } from "@/components/ui/test-button";
-import { LanguageMultiCombobox } from "@/components/ui/language-multi-combobox";
 import { OverrideMarker } from "../_marker";
 import { csvToArray, type AnyObj, type SetPath } from "../_shared";
 
@@ -28,26 +27,15 @@ export function MetadataTab({
       <Card>
         <CardHeader>
           <CardTitle>Metadata Settings</CardTitle>
-          <CardDescription>Language filter and refresh interval for all providers.</CardDescription>
+          <CardDescription>
+            How often MiraMedia reads the metadata of each title again.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label>
-              Desired Languages
-              <OverrideMarker path={["metadata", "desired_languages"]} />
-            </Label>
-            <LanguageMultiCombobox
-              value={
-                Array.isArray(meta.desired_languages) ? (meta.desired_languages as string[]) : []
-              }
-              onChange={(codes) => setMetadataPath(["desired_languages"], codes)}
-              placeholder="Add a language"
-            />
-          </div>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <Label>
-                Check Interval (hours)
+                Refresh Interval (hours)
                 <OverrideMarker path={["metadata", "check_interval_hours"]} />
               </Label>
               <Input
@@ -57,7 +45,7 @@ export function MetadataTab({
                 onChange={(e) =>
                   setMetadataPath(["check_interval_hours"], Number(e.target.value) || 0)
                 }
-                placeholder="24"
+                placeholder="168"
               />
             </div>
           </div>
@@ -74,7 +62,7 @@ export function MetadataTab({
             <div className="space-y-0.5">
               <Label className="text-sm font-medium">TVmaze</Label>
               <p className="text-xs text-muted-foreground">
-                Free TV show metadata source. No API key required.
+                Free source for shows that Cinemeta does not have. No API key required.
               </p>
             </div>
             <Switch
@@ -87,7 +75,7 @@ export function MetadataTab({
             <div className="space-y-0.5">
               <Label className="text-sm font-medium">Cinemeta</Label>
               <p className="text-xs text-muted-foreground">
-                Free movie metadata + trending source. No API key required.
+                Free source for movies, shows, and trending lists. No API key required.
               </p>
             </div>
             <Switch

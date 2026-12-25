@@ -18784,24 +18784,11 @@
       },
       "MetadataSettingsSchema": {
         "properties": {
-          "desired_languages": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Desired Languages"
-          },
           "check_interval_hours": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"

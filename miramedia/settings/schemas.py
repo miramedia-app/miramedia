@@ -376,8 +376,15 @@ class TvdbSettingsSchema(SettingsSectionSchema):
 
 
 class MetadataSettingsSchema(SettingsSectionSchema):
-    desired_languages: list[str] | None = None
-    check_interval_hours: int | None = None
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_removed_keys(cls, data: object) -> object:
+        # Exported files and stored settings of old versions can have this key.
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k != "desired_languages"}
+        return data
+
+    check_interval_hours: int | None = Field(default=None, ge=1)
     failure_backoff_hours: int | None = None
     native: NativeMetadataSettingsSchema | None = None
     tmdb: TmdbSettingsSchema | None = None

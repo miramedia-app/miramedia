@@ -142,6 +142,8 @@ class TmdbMetadataProvider(AbstractMetadataProvider):
         self._metadata_cache_namespace = metadata_cache_namespace(snapshot)
         tmdb = snapshot.tmdb
         tmdbsimple.API_KEY = tmdb.api_key
+        # Without this value a stalled connection holds its thread forever.
+        tmdbsimple.REQUESTS_TIMEOUT = (10.0, 30.0)
         self.primary_languages = tmdb.primary_languages
         self.default_language = tmdb.default_language
 

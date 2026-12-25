@@ -519,6 +519,7 @@ image_repository = "ghcr.io/miramedia-app/miramedia"
 image_tag = "latest"
 
 [metadata]
+check_interval_hours = 168    # read the metadata of a title again after this time
 # On provider/DNS failures, stamp the row and skip retries for this long.
 failure_backoff_hours = 6
 

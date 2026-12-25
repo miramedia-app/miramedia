@@ -41,21 +41,6 @@ def _movie_search_hit(
     }
 
 
-def _trending_movie_hit(
-    *,
-    movie_id: int,
-    name: str,
-    year: str = "2010",
-    image: str = "/banners/test.jpg",
-) -> dict[str, Any]:
-    return {
-        "id": movie_id,
-        "name": name,
-        "year": year,
-        "image": image,
-    }
-
-
 class _CountingDelayedClient:
     """Fake TVDB client that sleeps per call and records request names."""
 
@@ -83,13 +68,6 @@ class _CountingDelayedClient:
             "overview": "Extended overview.",
             "image_url": "https://artworks.thetvdb.com/banners/extended.jpg",
         }
-
-    def get_all_movies(self, **_kwargs: object) -> list[dict[str, Any]]:
-        self._sleep("get_all_movies")
-        return [
-            _trending_movie_hit(movie_id=2000 + i, name=f"Trending {i}")
-            for i in range(20)
-        ]
 
     def get_series_extended(self, show_id: int, **_kwargs: object) -> dict[str, Any]:
         self._sleep(f"get_series_extended:{show_id}")
@@ -151,25 +129,6 @@ def test_search_movie_query_avoids_detail_fanout(
     assert len(results) == movie_count
     # The call log is the fan-out guard: one request, no per-movie detail calls.
     assert client.calls == ["search"]
-
-
-def test_search_movie_trending_avoids_detail_fanout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    provider = _tvdb_provider()
-    client = _CountingDelayedClient(delay_seconds=0)
-    _attach_client(provider, client)
-    monkeypatch.setattr(
-        provider,
-        "_TvdbMetadataProvider__get_trending_movies",
-        client.get_all_movies,
-    )
-
-    results = provider.search_movie(None)
-
-    assert len(results) == 20
-    # The call log is the fan-out guard: one request, no per-movie detail calls.
-    assert client.calls == ["get_all_movies"]
 
 
 def test_search_movie_query_preserves_order(
@@ -244,25 +203,6 @@ def test_search_movie_query_maps_search_payload_fields(
     )
 
 
-def test_search_movie_trending_maps_list_payload_fields(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    provider = _tvdb_provider()
-    monkeypatch.setattr(
-        provider,
-        "_TvdbMetadataProvider__get_trending_movies",
-        lambda: [_trending_movie_hit(movie_id=7, name="Trending", year="1999")],
-    )
-
-    results = provider.search_movie(None)
-
-    assert len(results) == 1
-    assert results[0].external_id == "7"
-    assert results[0].name == "Trending"
-    assert results[0].year == 1999
-    assert results[0].poster_path == "https://artworks.thetvdb.com/banners/test.jpg"
-
-
 @pytest.mark.parametrize("season_count", [1, 3, 5])
 def test_get_show_metadata_still_fetches_each_season_serially(
     monkeypatch: pytest.MonkeyPatch, season_count: int
@@ -289,3 +229,12 @@ def test_get_show_metadata_still_fetches_each_season_serially(
     assert all(call.startswith("get_season_extended:") for call in client.calls[1:])
     assert len(show.seasons) == season_count
     assert elapsed >= expected_calls * client.delay_seconds * 0.9
+
+
+def test_popular_titles_come_from_another_provider() -> None:
+    provider = _tvdb_provider()
+    client = _CountingDelayedClient(delay_seconds=0)
+    _attach_client(provider, client)
+
+    assert provider.search_movie() == provider.search_show() == []
+    assert client.calls == []

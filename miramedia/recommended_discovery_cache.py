@@ -65,12 +65,22 @@ class RecommendedDiscoveryCache:
     ) -> list[MetaDataProviderSearchResult]:
         try:
             results = await discover()
-            with self._lock:
-                self._cache[key] = results
+            # An empty list can come from an outage, so the next request tries again.
+            if results:
+                with self._lock:
+                    self._cache[key] = results
             return results
         finally:
             async with self._flight_guard:
                 self._in_flight.pop(key, None)
+
+
+def recommended_cache_key(skip: int) -> Hashable:
+    """A change of the metadata settings gives a new key."""
+    from miramedia.config import MiraMediaConfig
+    from miramedia.metadata.cache import metadata_cache_namespace
+
+    return metadata_cache_namespace(MiraMediaConfig().metadata), skip
 
 
 _RECOMMENDED_MOVIES_CACHE = RecommendedDiscoveryCache(
@@ -86,4 +96,5 @@ __all__ = [
     "_RECOMMENDED_SHOWS_CACHE",
     "_RECOMMENDED_TTL_SECONDS",
     "RecommendedDiscoveryCache",
+    "recommended_cache_key",
 ]

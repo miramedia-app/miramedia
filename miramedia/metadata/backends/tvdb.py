@@ -1,11 +1,12 @@
 import logging
 from typing import override
+from urllib.parse import urljoin
 
 import miramedia.metadata.utils
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.query_text import clean_alternative_titles
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
-from miramedia.metadata.backends.tvdb_client import TvdbClient
+from miramedia.metadata.backends.tvdb_client import shared_tvdb_client
 from miramedia.metadata.cache import cached, metadata_cache_namespace
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.movies.schemas import Movie
@@ -15,12 +16,21 @@ log = logging.getLogger(__name__)
 
 
 def _artwork_url(image: object) -> str | None:
-    """Absolute artwork URL for a TVDB ``image`` path, or None when absent."""
-    return (
-        f"https://artworks.thetvdb.com{image}"
-        if isinstance(image, str) and image
-        else None
-    )
+    """Absolute artwork URL for a TVDB ``image``, or None when absent."""
+    if not isinstance(image, str) or not image:
+        return None
+    return urljoin("https://artworks.thetvdb.com", image)
+
+
+def _movie_overview(movie: dict) -> str:
+    """The English overview, or the first one of another language."""
+    translations = (movie.get("translations") or {}).get("overviewTranslations") or []
+    texts = {
+        entry.get("language"): entry["overview"]
+        for entry in translations
+        if isinstance(entry, dict) and entry.get("overview")
+    }
+    return texts.get("eng") or next(iter(texts.values()), "")
 
 
 class TvdbMetadataProvider(AbstractMetadataProvider):
@@ -29,11 +39,7 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
     def __init__(self) -> None:
         snapshot = MiraMediaConfig().metadata.model_copy(deep=True)
         self._metadata_cache_namespace = metadata_cache_namespace(snapshot)
-        try:
-            self.client = TvdbClient(snapshot.tvdb.api_key)
-        except Exception:
-            log.exception("Failed to initialize TVDB client — check your API key")
-            raise
+        self.client = shared_tvdb_client(snapshot.tvdb.api_key)
 
     def __get_show(self, show_id: int) -> dict:
         try:
@@ -61,22 +67,6 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
             return self.client.get_movie_extended(movie_id)
         except Exception:
             log.exception("TVDB API error getting movie metadata for ID %s", movie_id)
-            raise
-
-    def __get_trending_tv(self) -> list[dict]:
-        try:
-            results = self.client.get_all_series()
-            return results[:20] if results else []
-        except Exception:
-            log.exception("TVDB API error getting trending TV shows")
-            raise
-
-    def __get_trending_movies(self) -> list[dict]:
-        try:
-            results = self.client.get_all_movies()
-            return results[:20] if results else []
-        except Exception:
-            log.exception("TVDB API error getting trending movies")
             raise
 
     @staticmethod
@@ -118,20 +108,20 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
             and isinstance(alias.get("name"), str)
         ]
 
+    def __download_poster(self, metadata: dict, title: Show | Movie) -> bool:
+        poster_url = _artwork_url(metadata.get("image"))
+        if poster_url is not None and miramedia.metadata.utils.download_poster_image(
+            storage_path=self.storage_path, poster_url=poster_url, uuid=title.id
+        ):
+            return True
+        log.warning("No poster image for %s", title.name)
+        return False
+
     @override
     def download_show_poster_image(self, show: Show) -> bool:
         show_metadata = self.__get_show(show_id=int(show.external_id))
 
-        if show_metadata.get("image") is not None:
-            miramedia.metadata.utils.download_poster_image(
-                storage_path=self.storage_path,
-                poster_url=show_metadata["image"],
-                uuid=show.id,
-            )
-            log.debug("Successfully downloaded poster image for show %s", show.name)
-            return True
-        log.warning("image for show %s could not be downloaded", show.name)
-        return False
+        return self.__download_poster(show_metadata, show)
 
     @override
     @cached("tvdb.get_show_metadata_by_imdb")
@@ -167,6 +157,7 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
 
     @override
     @cached("tvdb.get_show_metadata")
+    @miramedia.metadata.utils.reraise_provider_unreachable
     def get_show_metadata(self, show_id: str, language: str | None = None) -> Show:
         """
         :param show_id: The external id of the show (TVDB numeric string)
@@ -220,7 +211,7 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
             external_id=str(series["id"]),
             metadata_provider=self.name,
             seasons=seasons,
-            ended=False,
+            ended=(series.get("status") or {}).get("name") == "Ended",
             imdb_id=imdb_id,
             genres=genres,
             cast=cast,
@@ -235,74 +226,14 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
     def search_show(
         self, query: str | None = None, skip: int = 0
     ) -> list[MetaDataProviderSearchResult]:
-        if query:
-            results = self.__search(query=query)
-            formatted_results = []
-            for result in results:
-                try:
-                    if result["type"] == "series":
-                        try:
-                            year = result["year"]
-                        except KeyError:
-                            year = None
-
-                        formatted_results.append(
-                            MetaDataProviderSearchResult(
-                                poster_path=result.get("image_url"),
-                                overview=result.get("overview"),
-                                name=result["name"],
-                                external_id=str(result["tvdb_id"]),
-                                year=year,
-                                metadata_provider=self.name,
-                                added=False,
-                                vote_average=None,
-                            )
-                        )
-                except Exception:
-                    log.warning("Error processing search result", exc_info=True)
-            return formatted_results
-        results = self.__get_trending_tv()
+        if not query:
+            # TVDB has no list of popular titles. The next provider answers.
+            return []
+        results = self.__search(query=query)
         formatted_results = []
         for result in results:
             try:
-                if result.get("type") == "series":
-                    try:
-                        year = result["year"]
-                    except KeyError:
-                        year = None
-
-                    formatted_results.append(
-                        MetaDataProviderSearchResult(
-                            poster_path=_artwork_url(result.get("image")),
-                            overview=result.get("overview"),
-                            name=result["name"],
-                            external_id=str(result["id"]),
-                            year=year,
-                            metadata_provider=self.name,
-                            added=False,
-                            vote_average=None,
-                        )
-                    )
-            except Exception:
-                log.warning("Error processing search result", exc_info=True)
-        return formatted_results
-
-    @override
-    @cached("tvdb.search_movie", ttl=60 * 60)
-    @miramedia.metadata.utils.reraise_provider_unreachable
-    def search_movie(
-        self, query: str | None = None, skip: int = 0
-    ) -> list[MetaDataProviderSearchResult]:
-        if query:
-            results = self.__search(query=query)
-            results = results[:20]
-            log.debug("got %d results from TVDB search", len(results))
-            formatted_results = []
-            for result in results:
-                if result["type"] != "movie":
-                    continue
-
-                try:
+                if result["type"] == "series":
                     try:
                         year = result["year"]
                     except KeyError:
@@ -320,13 +251,27 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
                             vote_average=None,
                         )
                     )
-                except Exception:
-                    log.warning("Error processing search result", exc_info=True)
-            return formatted_results
-        results = self.__get_trending_movies()
-        log.debug("got %d results from TVDB trending", len(results))
+            except Exception:
+                log.warning("Error processing search result", exc_info=True)
+        return formatted_results
+
+    @override
+    @cached("tvdb.search_movie", ttl=60 * 60)
+    @miramedia.metadata.utils.reraise_provider_unreachable
+    def search_movie(
+        self, query: str | None = None, skip: int = 0
+    ) -> list[MetaDataProviderSearchResult]:
+        if not query:
+            # TVDB has no list of popular titles. The next provider answers.
+            return []
+        results = self.__search(query=query)
+        results = results[:20]
+        log.debug("got %d results from TVDB search", len(results))
         formatted_results = []
         for result in results:
+            if result["type"] != "movie":
+                continue
+
             try:
                 try:
                     year = result["year"]
@@ -335,10 +280,10 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
 
                 formatted_results.append(
                     MetaDataProviderSearchResult(
-                        poster_path=_artwork_url(result.get("image")),
+                        poster_path=result.get("image_url"),
                         overview=result.get("overview"),
                         name=result["name"],
-                        external_id=str(result["id"]),
+                        external_id=str(result["tvdb_id"]),
                         year=year,
                         metadata_provider=self.name,
                         added=False,
@@ -353,19 +298,11 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
     def download_movie_poster_image(self, movie: Movie) -> bool:
         movie_metadata = self.__get_movie(int(movie.external_id))
 
-        if movie_metadata.get("image") is not None:
-            miramedia.metadata.utils.download_poster_image(
-                storage_path=self.storage_path,
-                poster_url=movie_metadata["image"],
-                uuid=movie.id,
-            )
-            log.info("Successfully downloaded poster image for movie %s", movie.name)
-            return True
-        log.warning("image for movie %s could not be downloaded", movie.name)
-        return False
+        return self.__download_poster(movie_metadata, movie)
 
     @override
     @cached("tvdb.get_movie_metadata")
+    @miramedia.metadata.utils.reraise_provider_unreachable
     def get_movie_metadata(self, movie_id: str, language: str | None = None) -> Movie:
         """
         :param movie_id: the external id of the movie (TVDB numeric string)
@@ -391,7 +328,7 @@ class TvdbMetadataProvider(AbstractMetadataProvider):
 
         return Movie(
             name=movie["name"],
-            overview="Overviews are not supported with TVDB",
+            overview=_movie_overview(movie),
             year=movie.get("year"),
             release_date=miramedia.metadata.utils.parse_iso_date(release_iso),
             external_id=str(movie["id"]),

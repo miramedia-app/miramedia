@@ -2,14 +2,13 @@ import asyncio
 import html
 import logging
 import re
-import socket
 import threading
 import time
 from collections import deque
+from datetime import date
 from typing import ClassVar, override
 
 import requests
-import urllib3.util.connection
 from urllib3.util.retry import Retry
 
 import miramedia.metadata.utils
@@ -46,18 +45,10 @@ def _ipv4_session() -> requests.Session:
 
         class _Ipv4Adapter(requests.adapters.HTTPAdapter):
             def init_poolmanager(self, *args: object, **kwargs: object) -> None:
-                kwargs["socket_options"] = [
-                    (socket.IPPROTO_TCP, socket.TCP_NODELAY, 1),
-                ]
-                # urllib3 default already picks v4 when this is patched.
-                kwargs["source_address"] = None
+                # An IPv4 source address makes each IPv6 attempt fail at once,
+                # and only for the connections of this session.
+                kwargs["source_address"] = ("0.0.0.0", 0)  # noqa: S104
                 return super().init_poolmanager(*args, **kwargs)
-
-        # urllib3's address-family helper — flip globally so any pool manager
-        # spawned by our adapter prefers AF_INET. (Other unrelated requests
-        # calls won't be affected because they go through their own sessions
-        # that we don't modify.)
-        urllib3.util.connection.allowed_gai_family = lambda: socket.AF_INET
 
         # Retry transient failures (DNS hiccups, dropped connections, 5xx)
         # a couple of times with exponential backoff before giving up. A NAS
@@ -91,33 +82,6 @@ def close_ipv4_session() -> None:
                 _ipv4_session_singleton = None
     except Exception:  # noqa: S110 — best-effort shutdown cleanup, failure non-fatal
         pass
-
-
-# ISO 639-1 code → TVMaze language name (for language filtering)
-_ISO_TO_TVMAZE_LANG: dict[str, str] = {
-    "en": "English",
-    "ja": "Japanese",
-    "ko": "Korean",
-    "zh": "Chinese",
-    "es": "Spanish",
-    "fr": "French",
-    "de": "German",
-    "it": "Italian",
-    "pt": "Portuguese",
-    "ru": "Russian",
-    "ar": "Arabic",
-    "hi": "Hindi",
-    "th": "Thai",
-    "tr": "Turkish",
-    "nl": "Dutch",
-    "sv": "Swedish",
-    "da": "Danish",
-    "no": "Norwegian",
-    "fi": "Finnish",
-    "pl": "Polish",
-    "cs": "Czech",
-    "he": "Hebrew",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +218,16 @@ class RateLimiter:
             await asyncio.sleep(delay)
 
 
+# TVmaze counts the requests of one address, so all providers share the limit.
+_tvmaze_limiter = RateLimiter(max_requests=20, period=10.0)
+
+
+def _air_date(episode: dict) -> date | None:
+    """The day of ``airstamp``, so that it belongs to the air time."""
+    parse = miramedia.metadata.utils.parse_iso_date
+    return parse(episode.get("airstamp")) or parse(episode.get("airdate"))
+
+
 # ---------------------------------------------------------------------------
 # Native metadata provider
 # ---------------------------------------------------------------------------
@@ -265,8 +239,6 @@ class NativeMetadataProvider(AbstractMetadataProvider):
     def __init__(self) -> None:
         snapshot = MiraMediaConfig().metadata.model_copy(deep=True)
         self._metadata_cache_namespace = metadata_cache_namespace(snapshot)
-        self._tvmaze_limiter = RateLimiter(max_requests=20, period=10.0)
-        self._desired_languages = snapshot.desired_languages
         self._tvmaze_enabled = snapshot.native.tvmaze.enabled
         self._cinemeta_enabled = snapshot.native.cinemeta.enabled
 
@@ -279,7 +251,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
         if not self._tvmaze_enabled:
             msg = "TVmaze provider is disabled"
             raise RuntimeError(msg)
-        self._tvmaze_limiter.wait()
+        _tvmaze_limiter.wait()
         url = f"{TVMAZE_BASE}{path}"
         response = _ipv4_session().get(url, params=params, timeout=60)
         response.raise_for_status()
@@ -310,19 +282,6 @@ class NativeMetadataProvider(AbstractMetadataProvider):
         except Exception:
             log.debug("TVmaze lookup failed for IMDb ID %s", imdb_id)
         return None
-
-    # ------------------------------------------------------------------
-    # Language filtering helpers
-    # ------------------------------------------------------------------
-
-    def _tvmaze_language_matches(self, tvmaze_language: str | None) -> bool:
-        """Check if a TVMaze language name matches the desired languages."""
-        if not self._desired_languages or not tvmaze_language:
-            return True
-        tvmaze_allowed = {
-            _ISO_TO_TVMAZE_LANG.get(code, code) for code in self._desired_languages
-        }
-        return tvmaze_language in tvmaze_allowed
 
     # ------------------------------------------------------------------
     # TV Shows
@@ -645,9 +604,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
                     Episode(
                         title=ep.get("name") or f"Episode {ep['number']}",
                         number=EpisodeNumber(ep["number"]),
-                        air_date=miramedia.metadata.utils.parse_iso_date(
-                            ep.get("airdate")
-                        ),
+                        air_date=_air_date(ep),
                         # airstamp is the UTC datetime; airdate is date-only.
                         air_time=miramedia.metadata.utils.parse_iso_time(
                             ep.get("airstamp")
@@ -692,9 +649,7 @@ class NativeMetadataProvider(AbstractMetadataProvider):
                     Episode(
                         title=ep.get("name") or f"Special {i}",
                         number=EpisodeNumber(i),
-                        air_date=miramedia.metadata.utils.parse_iso_date(
-                            ep.get("airdate")
-                        ),
+                        air_date=_air_date(ep),
                         air_time=miramedia.metadata.utils.parse_iso_time(
                             ep.get("airstamp")
                         ),

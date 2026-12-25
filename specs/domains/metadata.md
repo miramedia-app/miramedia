@@ -92,7 +92,7 @@ These library columns belong to the exchange between the two domains:
 | REQ-META-001 | The service must offer `tmdb` only when `[metadata.tmdb] enabled` is true and the key is not empty. |
 | REQ-META-002 | The service must offer `tvdb` only when `[metadata.tvdb] enabled` is true and the key is not empty. |
 | REQ-META-003 | The service must offer `native` when at least one of its two sources is enabled. |
-| REQ-META-004 | `get_metadata_provider` must raise HTTP 400 with a reason when the named provider is off, has no key, or does not exist. Exception: a failed TVDB login raises `TvdbError`, not HTTP 400. |
+| REQ-META-004 | `get_metadata_provider` must raise HTTP 400 with a reason when the named provider is off, has no key, or does not exist. |
 | REQ-META-005 | `resolve_metadata_provider` must try the original provider first and then the `native` provider. It must return nothing when neither is available. It must not give a TMDB title to TVDB, or a TVDB title to TMDB, because the external ID belongs to one provider. |
 | REQ-META-006 | `get_all_enabled_providers` must skip a provider that raises any error during construction. |
 | REQ-META-007 | Each provider instance must copy the metadata settings when it is constructed. |
@@ -112,11 +112,11 @@ The match uses the IMDb ID first, then the external ID with the provider name. T
 | REQ-META-011 | Discovery must continue with the next provider after `MetadataProviderUnavailableError` or an empty result. |
 | REQ-META-012 | Discovery must raise `MetadataProviderUnavailableError` (HTTP 503) only when providers exist and none was reachable. |
 | REQ-META-013 | Discovery must return an empty list when no provider is enabled. |
-| REQ-META-014 | The service must compute `added` and `id` from the database for each response, also for cached results. Exception: a cached recommendation keeps its old `id` when its title is no longer in the library. Its `added` value is then false. |
+| REQ-META-014 | The service must compute `added` and `id` from the database for each response, also for cached results. |
 | REQ-META-015 | A TMDB search with a query must read up to 5 result pages and stop at the first empty page. |
 | REQ-META-016 | A TMDB request without a query must return the daily trending list. |
 | REQ-META-017 | A TVDB movie search must read only the first 20 results and keep only the type `movie`. |
-| REQ-META-018 | A TVDB request without a query must use the first 20 rows of the TVDB series or movie list. For shows it must then keep only rows with the type `series`. |
+| REQ-META-018 | A TVDB request without a query must return an empty list, because TVDB has no list of popular titles. The next provider then answers. |
 | REQ-META-019 | The native show search with a query must ask Cinemeta first. It must ask TVmaze when Cinemeta is off, has no result, or fails. It must not call a source that is off. A request for popular shows uses only Cinemeta. |
 | REQ-META-020 | The native show search must return an empty list when Cinemeta answered with no result and TVmaze is unreachable. |
 | REQ-META-021 | The native provider must drop TVmaze results that have no IMDb ID. |
@@ -129,7 +129,7 @@ The match uses the IMDb ID first, then the external ID with the provider name. T
 
 | ID | Requirement |
 |---|---|
-| REQ-META-030 | The recommendation cache must keep an entry for 3600 seconds. |
+| REQ-META-030 | The recommendation cache must keep an entry for 3600 seconds. It must not keep an empty list. A change of an effective `[metadata]` value must give new entries. |
 | REQ-META-031 | Each recommendation cache must hold at most 8 pages. |
 | REQ-META-032 | Requests for the same page at the same time must share one provider call. |
 | REQ-META-033 | A cancelled waiter must not cancel the shared provider call. |
@@ -162,8 +162,8 @@ The match uses the IMDb ID first, then the external ID with the provider name. T
 | REQ-META-043 | The TVDB provider must import only seasons with type ID 1, the aired order. |
 | REQ-META-044 | The TMDB provider must continue without content rating, cast, or alternative titles when those calls fail. |
 | REQ-META-045 | The TMDB provider must fail the lookup when the title, a season, or the external ID call fails. |
-| REQ-META-046 | The service must convert an air datetime with a zone to the configured timezone before it takes the date and the time. Exception: the TVmaze date comes from the separate `airdate` field without a conversion. Only the TVmaze time is converted. |
-| REQ-META-047 | `parse_iso_date` and `parse_iso_time` must return null for a bad or missing value. A datetime with a zone at the limit of the supported date range raises an error instead. See Known gaps. The TMDB year does not use these functions. An empty TMDB date gives no year. A missing date field, or a date that does not start with a number, fails the TMDB lookup. |
+| REQ-META-046 | The service must convert an air datetime with a zone to the configured timezone before it takes the date and the time. The date and the time of an episode must come from the same value when the provider gives one. |
+| REQ-META-047 | `parse_iso_date` and `parse_iso_time` must return null for a bad or missing value. The TMDB year does not use these functions. An empty TMDB date gives no year. A missing date field, or a date that does not start with a number, fails the TMDB lookup. |
 
 ### Alternative titles
 
@@ -251,7 +251,7 @@ The pixel limit is set to 64,000,000 in Pillow. Pillow raises its bomb error abo
 |---|---|---|---|
 | TVmaze | 60 seconds | 2 retries with backoff factor 0.5, also on HTTP 502, 503, and 504 | 20 requests in 10 seconds per provider instance |
 | Cinemeta | 60 seconds | Same as TVmaze | None |
-| TMDB | None, unless `TMDB_REQUESTS_TIMEOUT` is set | None | None |
+| TMDB | 30 seconds, connect 10 seconds | None | None |
 | TVDB | 30 seconds, connect 10 seconds | None | None |
 | Poster hosts | 60 seconds | None | None |
 
@@ -261,9 +261,10 @@ The native provider uses one shared HTTP session that prefers IPv4. Shutdown clo
 
 | ID | Requirement |
 |---|---|
-| REQ-META-100 | The TVmaze limiter must delay a request when the last 20 requests of the instance fall in the 10 second window. |
-| REQ-META-101 | Native provider HTTP calls must use IPv4. |
-| REQ-META-102 | A TVDB client must log in when it is constructed and send the token as a bearer header. |
+| REQ-META-100 | The TVmaze limiter must delay a request when the last 20 requests of the process fall in the 10 second window. |
+| REQ-META-101 | Native provider HTTP calls must use IPv4. This rule must not change other HTTP calls of the process. |
+| REQ-META-102 | All TVDB providers with one API key must share one client and one login. The client must log in for the first request, and one time again when TVDB refuses the token. |
+| REQ-META-129 | A connection error or a 5xx answer of TVDB must count as an unreachable provider: discovery uses the next provider, and other calls return HTTP 503. |
 
 ### Language handling
 
@@ -322,8 +323,7 @@ The tasks run from `miramedia/scheduler.py`. [Library](library.md) owns the firs
 
 | Key | Default | Effect |
 |---|---|---|
-| `[metadata] desired_languages` | `["en"]` | No current effect. See Known gaps. |
-| `[metadata] check_interval_hours` | `24` | Minimum age of the last check before the weekly refresh includes a title. |
+| `[metadata] check_interval_hours` | `168` | Age of the last check at which the daily refresh includes a title. |
 | `[metadata] failure_backoff_hours` | `6` | Time to skip a title after a failed scheduled refresh. |
 | `[metadata.native] enabled` | Not a stored key | Legacy form. The config model copies it to both source flags. |
 | `[metadata.native.tvmaze] enabled` | `true` | Allow TVmaze calls. |
@@ -348,7 +348,7 @@ The process reads both variables at import. A change needs a restart. The `[meta
 |---|---|---|
 | `/dashboard` | `web/src/components/recommended-media-carousel.tsx` | See 5 recommended shows and 5 recommended movies. |
 | `/dashboard/shows/add`, `/dashboard/movies/add` | `web/src/components/add-media-search.tsx`, `web/src/components/add-media-card.tsx` | Browse popular titles, search, add, request, or view a title. |
-| `/dashboard/system/settings` | `web/src/app/(dashboard)/dashboard/system/settings/tabs/metadata-tab.tsx` | Change providers, languages, and the check interval. Test TMDB and TVDB keys. |
+| `/dashboard/system/settings` | `web/src/app/(dashboard)/dashboard/system/settings/tabs/metadata-tab.tsx` | Change providers and the refresh interval. Test TMDB and TVDB keys. |
 
 The search box shows at most 8 suggestions (`web/src/lib/media-search.ts`). A provider failure shows an error with **Retry** or "Search unavailable". It does not look like an empty result. A movie card without a rating and an overview calls the lookup route. The settings tab has no field for `failure_backoff_hours`.
 
@@ -357,7 +357,7 @@ The search box shows at most 8 suggestions (`web/src/lib/media-search.ts`). A pr
 - An unreachable provider gives HTTP 503 with the text "The metadata provider is currently unreachable."
 - `is_provider_unreachable` treats every `requests` exception, `OSError`, and `TimeoutError` as unreachable. This includes HTTP 4xx answers from TMDB, TVmaze, and Cinemeta.
 - A required TMDB call that fails sends one notification with the title "TMDB API Error". A delivery failure does not hide the first error.
-- Provider calls run in worker threads. The refresh code calls `release_session_before_external_io` before each data request, so no transaction stays open during the request. The search routes, the "added" check, and the TVDB login of the scheduled refresh do not follow this rule yet. See Known gaps.
+- Provider calls run in worker threads. The refresh code calls `release_session_before_external_io` before each data request, so no transaction stays open during the request.
 - One failed title does not stop the scheduled refresh of the other titles.
 - The original provider identity of a title stays the same when a fallback provider supplies data.
 
@@ -384,58 +384,23 @@ The search box shows at most 8 suggestions (`web/src/lib/media-search.ts`). A pr
 | Library flags | `tests/test_added_status_annotation.py` |
 | Search screen | `web/src/components/add-media-search.test.tsx`, `web/src/components/media-search-input.test.tsx` |
 
-The tests listed here do not cover a TVDB login failure during discovery, the TVmaze limiter across instances, or an empty Cinemeta movie answer.
+The tests listed here do not cover the TVmaze limiter across instances.
 
 ## Known gaps
 
-Conflicts between the docs and the code:
-
-- `web/content/docs/configuration/metadata.mdx` lists `desired_languages` and does not say that it has no effect. The Settings tab calls it a language filter. The native provider stores the value, but no code calls the filter `_tvmaze_language_matches`.
-- The same page says that `check_interval_hours` sets how often metadata is refreshed. The refresh task runs only on Monday at 00:00. The value only filters the rows of that run.
-- The same page and the Settings tab describe Cinemeta as a movie and trending source and TVmaze as the show source. The code uses Cinemeta first for shows too.
-
-Defects:
-
-- `miramedia/metadata/dependencies.py` (`get_discovery_providers`) catches only `HTTPException`. A TVDB login failure raises `TvdbError`, so discovery fails instead of moving to the next provider.
-- `miramedia/metadata/backends/tvdb_client.py` turns transport errors into `ValueError`. `is_provider_unreachable` does not recognize this type, so a TVDB outage does not give HTTP 503 and does not start the fallback.
-- `miramedia/metadata/backends/tvdb.py` logs in on each construction. The async discovery code constructs providers on the event loop, so the login blocks the loop. The "added" check constructs one provider per unmatched result when the library has native rows. No caller closes the client.
-- `miramedia/metadata/backends/tvdb.py` returns success and logs success when the poster download fails.
-- `miramedia/metadata/backends/tvdb.py` always returns `ended` as false and stores the text "Overviews are not supported with TVDB" as the movie overview.
-- `miramedia/metadata/backends/native.py` keeps the TVmaze limiter on the instance. Each request can construct a new instance, so the limit does not hold for the process.
-- `miramedia/metadata/backends/native.py` (`_ipv4_session`) changes a global function in `urllib3`. All later `urllib3` connections in the process use IPv4, not only the native provider.
-- `miramedia/metadata/backends/tmdb.py` sets no HTTP timeout. A stalled TMDB connection can hold a worker thread without a limit.
-- `miramedia/recommended_discovery_cache.py` stores an empty result for one hour. A change of `[metadata]` does not clear this cache.
-- `miramedia/media_service.py` (`_assign_search_result_id`) does not clear an old ID. The recommendation cache stores results that already have an `id`. After a user deletes the title, the result has `added` false and the ID of the deleted title for up to one hour.
-- `miramedia/metadata/backends/native.py` (`_build_show_from_tvmaze`) takes the date from `airdate` and the time from the converted `airstamp`. The date and the time of one episode can belong to different days when the configured timezone is not the timezone of the channel.
-- `miramedia/movies/router.py` and `miramedia/shows/router.py` do not release the session before a search with a query. The recommended routes do.
-- `miramedia/media_service.py` (`_bridge_native_added_status`) asks the provider for IMDb IDs after a database read and does not release the session first. This affects the search routes and the recommended routes when the library has native rows.
-- `miramedia/media_service.py` (`_try_update_media_metadata_id_impl`) reads the title and then constructs the provider without a session release. The TVDB login runs with the transaction open.
-- `miramedia/metadata/utils.py` (`parse_iso_date`, `parse_iso_time`) does not catch `OverflowError`. The value `0001-01-01T00:00:00Z` raises it when the configured timezone is behind UTC, and the title lookup fails.
-- `miramedia/media_service.py` does not treat `MetadataProviderUnavailableError` as an unreachable provider in the scheduled refresh. A TMDB outage gives a full traceback and the reason "unexpected failure". The backoff still applies.
-
 Limits:
 
-- TMDB and TVDB ignore `skip` for popular titles. The browser removes repeated titles, but it can request more pages with the same content.
+- TMDB ignores `skip` for popular titles. The browser removes repeated titles, but it can request more pages with the same content.
 - The caches are per process. Other workers keep their own entries.
-- `last_metadata_check` has no index. No measurement of the effect is recorded.
-- A forced refresh of a movie through the IMDb fallback has no rating from the native provider, so it clears the stored rating.
-
-Not verified:
-
-- Whether TVDB list rows contain the `type` field that the popular shows filter needs. Without it, the list is empty and the next provider answers.
-- Whether the TVDB `image` field always contains an absolute URL. The poster download needs one.
+- The refresh job runs one time each day, so a `check_interval_hours` below 24 has the same effect as 24.
 
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-META-01 | Add an index for `last_metadata_check` on shows and movies. The intent is faster selection of due rows in large libraries. Measure a large library first. | Candidate | Plan 489 (local plan) |
 | FUT-META-02 | Refresh stored titles from Seerr when a title is renamed at the provider. The current code reuses the stored title until the title identity changes. [Requests](requests.md) owns the behavior. | Candidate | Plan 586 (local plan) |
 | FUT-META-03 | Page recommendations the same way for all providers. The discovery hub in Design 312 needs this. [Requests](requests.md) owns the hub. | Candidate | Design 312 (local plan) |
-| FUT-META-04 | Make TVDB failures follow the same fallback and HTTP 503 rules as the other providers, and reuse one TVDB login. | Proposal | Known gaps |
 
 Open questions:
 
-- Must `desired_languages` filter results, or must the setting go away?
-- Must the refresh run more often than weekly, so that `check_interval_hours` has the meaning that the docs give it?
 - How must recommendations page when the first provider has no page parameter?

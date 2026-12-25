@@ -21,9 +21,10 @@ TMDB/TVDB as optional direct integrations.
 
 ## Shared settings (`[metadata]`)
 
-- `desired_languages` — ISO 639-1 codes. Default `["en"]`.
-- `check_interval_hours` — how often metadata is refreshed. Default `24`. A
-  weekly bulk refresh also runs and triggers continuous download.
+- `check_interval_hours` — how old the metadata of a title can be before
+  MiraMedia reads it again. Default `168`, one week. The refresh job runs each
+  day at 00:00 UTC and takes the titles that are due, so a value below `24`
+  has the same effect as `24`. The job also starts continuous download.
 - `failure_backoff_hours` — after a provider or DNS failure the affected row
   is stamped and retries are skipped for this long, so one dead provider can't
   turn every refresh cycle into a timeout storm. Default `6`.
@@ -32,10 +33,11 @@ TMDB/TVDB as optional direct integrations.
 
 Two sub-providers, both enabled by default:
 
-- `[metadata.native.tvmaze]` `enabled` — TV shows. Extracts the IMDb id from
-  TVmaze; shows without an IMDb id are skipped (the native indexer matches by
-  IMDb id).
-- `[metadata.native.cinemeta]` `enabled` — movies and trending lists.
+- `[metadata.native.cinemeta]` `enabled` — movies, shows, and trending lists.
+  It is the first source for both kinds.
+- `[metadata.native.tvmaze]` `enabled` — shows that Cinemeta does not have, and
+  the episode lists. Shows without an IMDb id are skipped, because the native
+  indexer matches by IMDb id.
 
 <Callout type="info">
 
@@ -86,8 +88,7 @@ regardless of folder format. See [Paths & Naming](/docs/configuration/paths-and-
 
 ```toml title="config.toml"
 [metadata]
-desired_languages = ["en"]
-check_interval_hours = 24
+check_interval_hours = 168
 
 [metadata.native]
 [metadata.native.tvmaze]

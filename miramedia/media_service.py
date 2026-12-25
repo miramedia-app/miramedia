@@ -147,8 +147,8 @@ def _metadata_provider_for(name: str) -> AbstractMetadataProvider:
 def _assign_search_result_id(
     copy: MetaDataProviderSearchResult, media_id: TMediaId | None
 ) -> None:
-    if media_id is not None:
-        copy.id = media_id
+    # Also clear the id of a title that was deleted after the cache stored it.
+    copy.id = media_id
 
 
 class MediaService(ABC, Generic[TMedia, TMediaId]):
@@ -423,6 +423,9 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         native_index = await self._native_imdb_index()
         if not native_index:
             return
+        from miramedia.database import release_session_before_external_io
+
+        await release_session_before_external_io(self.media_repository.db)
 
         async def _resolve(copy: MetaDataProviderSearchResult) -> None:
             try:
@@ -1167,7 +1170,8 @@ async def _update_all_media_metadata_impl(
     """Per-iteration bg-service worker for metadata refresh."""
     check_interval = timedelta(hours=MiraMediaConfig().metadata.check_interval_hours)
     now = datetime.now(UTC)
-    cutoff = now - check_interval
+    # The last run checked its titles some minutes after its start.
+    cutoff = now - check_interval + timedelta(hours=1)
     batch_size = 200
     total_checked = 0
     seen_ids: set[TMediaId_inv] = set()

@@ -510,7 +510,7 @@ def test_tvdb_get_movie_metadata_maps_fields(monkeypatch: pytest.MonkeyPatch) ->
     assert movie.genres == ["Science Fiction"]
     assert movie.cast == ["Leonardo DiCaprio"]
     assert movie.release_date == date(2010, 7, 16)
-    assert movie.overview == "Overviews are not supported with TVDB"
+    assert movie.overview == "A thief enters dreams."
     assert movie.metadata_provider == "tvdb"
 
 

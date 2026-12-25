@@ -160,7 +160,7 @@ A new container works without an external service because the example file turns
 
 `misc.trusted_proxy_hosts` also has the private networks in the example file. All other keys in the example file have the code default. Many optional keys are in the example file as comments only, for example `misc.timezone`, `misc.csp_enforce`, and `auth.allow_registration`.
 
-The keys that follow are not in the example file: `notifications.subject_prefix`, `[notifications.native]`, `metadata.desired_languages`, `metadata.check_interval_hours`, `indexers.minimum_seeders`, `indexers.maximum_seeders`, `indexers.preferred_languages`, `indexers.rejected_languages`, `indexers.recency_bonus`, `indexers.recency_decay_days`, `auth.admin_emails`, `[metadata.native.tvmaze]`, `[metadata.native.cinemeta]`, and six subtitle providers.
+The keys that follow are not in the example file: `notifications.subject_prefix`, `[notifications.native]`, `indexers.minimum_seeders`, `indexers.maximum_seeders`, `indexers.preferred_languages`, `indexers.rejected_languages`, `indexers.recency_bonus`, `indexers.recency_decay_days`, `auth.admin_emails`, `[metadata.native.tvmaze]`, `[metadata.native.cinemeta]`, and six subtitle providers.
 
 | ID | Requirement |
 |---|---|
@@ -800,8 +800,7 @@ The legacy keys `allow_in_app_apply`, `docker_socket_path`, and `container_name`
 
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
-| `desired_languages` | list of strings | `["en"]` | ISO 639-1 codes of the metadata languages. Not in the example file. | [metadata](domains/metadata.md) |
-| `check_interval_hours` | integer | `24` | Age at which the metadata of a title is due for a refresh. Not in the example file. | [metadata](domains/metadata.md) |
+| `check_interval_hours` | integer | `168` | Age at which the metadata of a title is due for a refresh. | [metadata](domains/metadata.md) |
 | `failure_backoff_hours` | integer | `6` | Wait time after a provider failure. The minimum is 1. | [metadata](domains/metadata.md) |
 
 ### `[metadata.native]`
