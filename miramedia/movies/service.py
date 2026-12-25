@@ -1134,7 +1134,7 @@ class MovieService(MediaService[Movie, MovieId]):
             codec=codec, hdr=hdr, source=detected_source, variant=variant, extra=extra
         )
         stem = movie_file_stem(movie, chosen_quality, parts)
-        target_video = (root / stem).with_suffix(source_file.suffix)
+        target_video = root / f"{stem}{source_file.suffix}"
 
         # The source already lives in the destination dir when scan drops files
         # straight into the canonical movie folder. Hardlinking a new canonical

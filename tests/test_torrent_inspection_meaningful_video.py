@@ -49,6 +49,21 @@ def test_exe_plus_tiny_video_is_not_meaningful() -> None:
     assert has_meaningful_video(files) is False
 
 
+def test_large_readme_video_does_not_validate_an_executable_payload() -> None:
+    files = [
+        TorrentFile(Path("Show.S01E01.EXE"), 1_201_588_661),
+        TorrentFile(Path("readme/ReadMe.mkv"), 298_191_454),
+    ]
+    assert has_meaningful_video(files) is False
+
+    files.append(TorrentFile(Path("Show.S01E01.mkv"), _BIG))
+    assert has_meaningful_video(files) is True
+
+
+def test_readme_video_without_executable_is_preserved() -> None:
+    assert has_meaningful_video([TorrentFile(Path("Readme.mkv"), _BIG)]) is True
+
+
 def test_unknown_size_non_sample_video_is_meaningful() -> None:
     files = [TorrentFile(Path("Show.S01E01.mkv"), 0)]
 

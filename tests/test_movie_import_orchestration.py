@@ -89,7 +89,7 @@ def _enter_patches(stack: ExitStack, *extra) -> None:
 
 class TestImportMovieFromFile:
     def test_fresh_import_hardlinks_and_inserts_row(self, tmp_path: Path) -> None:
-        movie = make_movie(name="Test Movie", year=2020)
+        movie = make_movie(name="Test vs. Movie", year=2020)
         repo = FakeMovieRepository()
         repo.add_movie(movie)
 
@@ -116,6 +116,7 @@ class TestImportMovieFromFile:
         assert len(movie_repo.movie_files) == 1
         linked = list((tmp_path / "movies").rglob("*.mkv"))
         assert len(linked) == 1
+        assert linked[0].name == "Test vs. Movie (2020) - 1080p [h264].mkv"
         src_stat = source.stat()
         linked_stat = linked[0].stat()
         assert linked_stat.st_ino == src_stat.st_ino

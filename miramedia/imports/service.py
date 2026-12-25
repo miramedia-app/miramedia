@@ -32,7 +32,11 @@ from miramedia.exceptions import (
     NotFoundError,
     UnprocessableEntityError,
 )
-from miramedia.file_status import ImportOutcome
+from miramedia.file_status import (
+    STUCK_IMPORT_ATTEMPTS,
+    ImportOutcome,
+    can_auto_retry_import,
+)
 from miramedia.imports.repository import ImportsRepository
 from miramedia.imports.schemas import (
     IgnoreRequest,
@@ -78,7 +82,6 @@ _SCAN_ENTRY_NOT_FOUND = "scan entry not found"
 _SCAN_ENTRY_NOT_ELIGIBLE = "scan entry not eligible"
 _TORRENT_ID_MUST_BE_UUID = "torrent id must be a uuid"
 
-_RETRY_CAP_ATTEMPTS = 5  # past this many file-level attempts we call it "stuck"
 _IMPORT_ITEM_ADAPTER = TypeAdapter(ImportItem)
 
 
@@ -331,7 +334,7 @@ class ImportsService:
             f.import_status == ImportOutcome.failed_io for f in entry.files
         )
         is_capped = any(
-            (f.attempt_count or 0) >= _RETRY_CAP_ATTEMPTS
+            (f.attempt_count or 0) >= STUCK_IMPORT_ATTEMPTS
             and f.import_status != ImportOutcome.imported
             for f in entry.files
         )
@@ -345,13 +348,16 @@ class ImportsService:
     @staticmethod
     def _backoff_seconds(entry: ImportStatusEntry) -> int | None:
         """Approximate seconds until next auto-retry sweep, or None if N/A."""
-        if not entry.files:
+        retryable = [
+            f
+            for f in entry.files
+            if can_auto_retry_import(f.import_status, f.attempt_count)
+        ]
+        if not retryable:
             return None
         max_attempts = 0
         latest: datetime | None = None
-        for f in entry.files:
-            if f.import_status == ImportOutcome.imported:
-                continue
+        for f in retryable:
             if (f.attempt_count or 0) > max_attempts:
                 max_attempts = f.attempt_count or 0
             if f.last_attempt_at is not None:

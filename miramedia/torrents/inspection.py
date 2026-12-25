@@ -131,14 +131,19 @@ def has_meaningful_video(
 ) -> bool:
     """Return True if the file list looks like a real video release.
 
-    A video that meets ``min_video_bytes`` always passes, regardless of its
-    name. Otherwise, filters sample/extras/trailer files and accepts a video
+    Ignore README clips packaged with a large executable. Other videos that
+    meet ``min_video_bytes`` pass regardless of name. Below that threshold,
+    filter sample/extras/trailer files and accept a video
     only when its size is unknown. A torrent with only tiny decoy videos
     alongside an ``.exe`` fails this check.
     """
     from miramedia.torrents.parsing import is_sample_or_extra, is_video_file
 
     videos = [f for f in files if is_video_file(f.path)]
+    # A fake episode can pair a movie-sized executable with a README clip
+    # well above the size floor. Keep any independently named video eligible.
+    if any(f.size >= min_video_bytes for f in suspicious_payload_files(files)):
+        videos = [f for f in videos if f.path.stem.casefold() != "readme"]
     # The name filter also matches normal titles and release folders. It must
     # not reject a full-size video: a False result can delete the download.
     if any(f.size >= min_video_bytes for f in videos):

@@ -111,7 +111,9 @@ Scan); group by either:
   Pick the correct destination and confirm.
 - **Retry** — I/O failures or items that hit the attempt cap. The scheduler
   also retries due items automatically with exponential backoff (1, 2, 4 …
-  up to 120 min).
+  up to 120 min). If every remaining file has failed to match after at least
+  five attempts, automatic retries stop. Use **Review** to match the files
+  or retry the import manually.
 - **Done** — fully imported items.
 
 The dashboard shows a banner when failed/ambiguous imports exist. For the

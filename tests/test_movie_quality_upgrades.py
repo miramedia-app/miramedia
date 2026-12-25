@@ -243,6 +243,55 @@ class TestMovieQualityUpgradeAutoDownload:
 
         assert searched == []
 
+    @pytest.mark.parametrize(
+        ("variant", "expected"), [("", Quality.uhd), ("extended", Quality.fullhd)]
+    )
+    def test_missing_path_respects_existing_movie_variant(
+        self, variant: str, expected: Quality
+    ) -> None:
+        from miramedia.media_service import _auto_download_for_movie_impl
+
+        repo = FakeMovieRepository()
+        movie = repo.add_movie(make_movie())
+        existing = MovieFile(
+            movie_id=movie.id,
+            quality=Quality.fullhd,
+            variant=variant,
+            import_status=ImportOutcome.imported,
+        )
+        run_async(repo.add_movie_file(existing))
+        svc, _, _ = build_movie_service(movie_repo=repo)
+        candidates = [_indexer_result("Movie.1080p"), _indexer_result("Movie.2160p")]
+
+        async def download(*, public_indexer_result_id, movie):
+            result = next(r for r in candidates if r.id == public_indexer_result_id)
+            await repo.add_movie_file(
+                MovieFile(movie_id=movie.id, quality=result.quality)
+            )
+
+        with (
+            self._bg_movie(svc),
+            self._config_patch(quality_upgrades=False),
+            patch.object(svc, "is_movie_downloaded", AsyncMock(return_value=False)),
+            patch.object(
+                svc,
+                "get_all_available_torrents_for_movie",
+                AsyncMock(return_value=candidates),
+            ),
+            patch.object(
+                svc.torrent_service,
+                "filter_deny_listed",
+                AsyncMock(return_value=candidates),
+            ),
+            patch.object(svc, "download_torrent", download),
+        ):
+            run_async(_auto_download_for_movie_impl(movie, 1))
+
+        assert [(f.quality, f.variant) for f in repo.movie_files.values()] == [
+            (Quality.fullhd, variant),
+            (expected, ""),
+        ]
+
     def test_upgrade_downloads_strictly_better_candidate(self) -> None:
         movie = make_movie(quality_upgrades=True)
         existing_file = MovieFile(
@@ -285,6 +334,7 @@ class TestMovieQualityUpgradeAutoDownload:
             run_async(_try_auto_download_movie_id_impl(movie.id))
 
         mock_download.assert_awaited_once()
+        assert mock_download.await_args is not None
         passed_results = mock_download.await_args.kwargs["results"]
         assert len(passed_results) == 1
         assert passed_results[0].quality == Quality.fullhd
