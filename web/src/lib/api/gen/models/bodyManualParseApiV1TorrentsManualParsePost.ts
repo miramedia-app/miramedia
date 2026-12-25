@@ -8,4 +8,5 @@
 export interface BodyManualParseApiV1TorrentsManualParsePost {
   magnet_link?: string | null;
   torrent_file?: Blob | File | null;
+  nzb_file?: Blob | File | null;
 }

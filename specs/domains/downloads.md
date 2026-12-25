@@ -144,7 +144,7 @@ A new download of the same info-hash updates the descriptive columns. It keeps `
 | Column | Type | Meaning | Constraints |
 |---|---|---|---|
 | `id` | UUID | The download token that the client gets | Primary key |
-| `payload` | JSONB | The parsed release, with its magnet URI | Not null |
+| `payload` | JSONB | The parsed release, with its magnet URI or the content of its `.nzb` file | Not null |
 | `created_at` | timestamp with time zone | Time of the parse | Index |
 
 ## Behavior
@@ -160,7 +160,7 @@ A new download of the same info-hash updates the descriptive columns. It keeps `
 | REQ-DL-003 | The manager must try the next enabled torrent client when the constructor of one client fails. |
 | REQ-DL-004 | The manager must send a Usenet release to SABnzbd only. |
 | REQ-DL-005 | The manager must raise `RuntimeError` with the text "No torrent download client configured" when no torrent client exists. |
-| REQ-DL-006 | The manager must raise `RuntimeError` with the text "No usenet download client configured" when no Usenet client exists. |
+| REQ-DL-006 | The manager must raise `DownloadClientNotConfiguredError` when no client exists for the kind of a release. The API must return HTTP 409 with a text that says which client to turn on. |
 | REQ-DL-007 | A settings change must close the current clients and drop the manager, so that the next operation builds the manager from the new settings. The native client is an exception. See "Known gaps". |
 
 ### The client interface
@@ -314,21 +314,22 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 
 ### Manual add
 
-A superuser adds a magnet link or a `.torrent` file in two calls.
+A superuser adds a magnet link, a `.torrent` file, or an `.nzb` file in two calls.
 
-1. `POST /api/v1/torrents/manual/parse` reads the input, converts a file to a magnet URI, and saves it under a new token.
+1. `POST /api/v1/torrents/manual/parse` reads the input, converts a `.torrent` file to a magnet URI, and saves it under a new token. The token keeps the content of an `.nzb` file, and the download sends it to SABnzbd with `mode=addfile`.
 2. The response has the token, the parsed title, quality, seasons, episodes, and the candidate titles with a confidence. `find_candidate_media_matches` in `miramedia/imports/matching.py` makes the fuzzy match.
 3. `POST /api/v1/torrents/manual/download` sends the token and the chosen title. It takes the token from the database, saves the release as an indexer result, and runs the download flow.
 
 | ID | Requirement |
 |---|---|
-| REQ-DL-076 | The parse route must return 400 when the request has no `magnet_link` and no `torrent_file`. |
+| REQ-DL-076 | The parse route must return 400 when the request has no `magnet_link`, no `torrent_file`, and no `nzb_file`. |
 | REQ-DL-077 | The parse route must return 413 for a file larger than 5 MiB. |
 | REQ-DL-078 | The parse route must return 400 with a fixed text when it cannot read the input. |
 | REQ-DL-079 | The parse route must compare the title with all shows and movies in the library. |
 | REQ-DL-080 | A token must work once and only for 30 minutes after the parse (`MANUAL_PARSE_TOKEN_TTL_MINUTES`). The service must delete it and read it in one statement. |
 | REQ-DL-081 | The download route must return 404 for a token that does not exist or that is older than 30 minutes. |
 | REQ-DL-082 | The parse response must not contain the magnet URI. |
+| REQ-DL-193 | The parse route must return 409 for an `.nzb` file when SABnzbd is off. It must refuse a file that declares XML entities, has another root than `nzb`, or has no segment. The file name without `.nzb` is the title, and the sum of the segments is the size. |
 
 ### Automatic download
 
@@ -355,7 +356,7 @@ For a movie, the search stops for a future release date, a backoff, or a file ro
 | REQ-DL-086 | A movie with a file row that points at a torrent must not start a new download. |
 | REQ-DL-087 | The search must request a season pack only when the missing episodes are more than half of the season, and the season is not 0. |
 | REQ-DL-088 | The search must remove a release with a blocked info-hash in its magnet link, and a blocked Usenet release, before it selects one. A blocked release with a `.torrent` URL stays in the list, and the add rejects it. |
-| REQ-DL-089 | The search must try the next release when one fails. After 3 failures that are not a rejection, or when no client is configured, the attempt must end with the error. |
+| REQ-DL-089 | The search must try the next release when one fails. It must skip each Usenet release when no Usenet client is configured, and each torrent when no torrent client is configured. After 3 failures that are not a rejection the attempt must end with the error. When nothing started and no torrent client is configured, it must also end with an error. |
 | REQ-DL-090 | When a search finds only blocked releases or releases with an executable title, the title must go into backoff for the larger of 12 hours and two times `[misc] auto_download_interval_hours`. For a show, this applies only when no search of the run found a usable release. A quality upgrade search must not set the backoff. |
 | REQ-DL-091 | The backoff must clear for a show when a download starts, and for a movie when a usable release exists. |
 | REQ-DL-092 | A movie search must drop a release whose quality already has a file row with an empty variant. |
@@ -548,7 +549,7 @@ All routes need a signed-in user. The column "Access" gives the stricter rule.
 | GET | `/api/v1/torrents/search/stream` | superuser | The same search as server-sent events. |
 | POST | `/api/v1/torrents/acquisition-explanations` | superuser, browser session only | Explain one search. Body: `context`, `media_id`, `season_number`, `episode_number`, `query`, `indexer_result_id`, `max_candidates` (1 to 50), `max_events` (1 to 200). |
 | POST | `/api/v1/torrents/download` | superuser, or API token with `downloads:write` | Download a search result. Body: `indexer_result_id`, `media_type`, `media_id`, `variant`, `quality_override`, `library`. |
-| POST | `/api/v1/torrents/manual/parse` | superuser | Read a magnet link or a `.torrent` file. Form: `magnet_link`, `torrent_file`. |
+| POST | `/api/v1/torrents/manual/parse` | superuser | Read a magnet link, a `.torrent` file, or an `.nzb` file. Form: `magnet_link`, `torrent_file`, `nzb_file`. |
 | POST | `/api/v1/torrents/manual/download` | superuser | Download a parsed release. Body: `download_token`, `media_type`, `media_id`, `variant`, `quality_override`, `library`. |
 | POST | `/api/v1/torrents/{torrent_id}/pause` | superuser | Pause the download. |
 | POST | `/api/v1/torrents/{torrent_id}/resume` | superuser | Resume the download. |
@@ -572,11 +573,11 @@ Error answers:
 |---|---|
 | 400 | Bad cursor, unknown library, unreadable manual input, missing `state` |
 | 404 | Unknown torrent, title, season, or integrity file, or a token that is unknown or older than 30 minutes |
-| 409 | File row with the same quality and variant exists, or no target of the release is wanted, or the integrity row changed |
+| 409 | File row with the same quality and variant exists, or no target of the release is wanted, no client is configured for the release, or the integrity row changed |
 | 413 | Upload larger than 5 MiB |
 | 422 | No meaningful video, executable title, blocked release, or unsafe title |
 | 429, 499, 504 | Diagnose: already running, client disconnected, time limit |
-| 500 | The indexer result does not exist, no client is configured for the release type, the client refuses it, or the fetch of the `.torrent` file fails |
+| 500 | The indexer result does not exist, the client refuses it, or the fetch of the `.torrent` file fails |
 
 ## Background tasks
 
@@ -657,7 +658,7 @@ The route `/dashboard/torrents` is in `web/src/app/(dashboard)/dashboard/torrent
 
 `web/src/components/torrents/add-torrent-dialog.tsx` has three steps.
 
-1. Enter a magnet link or select a `.torrent` file.
+1. Enter a magnet link or select a `.torrent` file. When SABnzbd is on, an `.nzb` file is also possible.
 2. Select one of the matched titles. Set the quality and the variant. The first match is selected.
 3. When no title fits, search the metadata providers and add a new title. A title that is queued needs a new start of the dialog.
 
@@ -668,7 +669,8 @@ The route `/dashboard/torrents` is in `web/src/app/(dashboard)/dashboard/torrent
 - The user can search one movie, one season, one episode, several seasons, or several episodes.
 - The user can filter by quality and codec, and can enter a custom query. A custom query is not available for a selection of several items.
 - Results arrive while the search runs. The dialog removes results with the same title and size. It sorts by score, then Usenet first, then seeders or age, then size.
-- A 409 answer shows the advice to use a variant.
+- A 409 answer shows its text, for example the advice to use a variant.
+- The Download button of a Usenet release is off when SABnzbd is off, and a text gives the reason.
 - "Diagnose" opens the report in `web/src/components/acquisition/acquisition-explanation.tsx`. It asks for 50 candidates and 200 events. It uses the custom search text. It is not available for a selection of several items. The score of each result opens the report for that release.
 
 ### Related screens
@@ -753,8 +755,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-01 | Controls for quality upgrades. Add a global switch and a cutoff in Settings. Add an API and a control for the two fields on a movie. Today an operator edits `config.toml`, and the fields on a movie have no write path. | Planned | Design 309 and plan 469 (local plans) |
 | FUT-DL-02 | Quality upgrades for shows. An episode can get a better resolution. The old file stays. The feature is opt-in, with the same ladder and cutoff rules as movies. | Planned | Design 309 and plan 473 (local plans) |
 | FUT-DL-03 | A codec and HDR ladder for upgrades, in addition to resolution. | Candidate | Design 309 (local plan) |
-| FUT-DL-04 | Clear Usenet behavior without a client. The API returns 409 with a clear message when SABnzbd is off. A capability signal turns off the Download button. Automatic download skips Usenet results. | Planned | Design 319 (local plan) |
-| FUT-DL-05 | Upload of an `.nzb` file of up to 5 MiB in the manual add. The file goes to SABnzbd. | Planned | Design 319 and plan 361 (local plans) |
 | FUT-DL-07 | An override for the executable title check. A superuser confirms it for one download. The request has a field `allow_flagged_title`. Without it, the API returns 422 with the code `executable_title_flagged`. The log records each override. The content checks still apply. Automatic download never uses it. | Candidate | Design 536 (local plan) |
 | FUT-DL-08 | Detection of a native move that always fails. The client reads the failure alert of libtorrent, or counts 5 failed attempts. The torrent gets the status `error`, and the user gets one notification and a way to try again. | Candidate | Design 541 (local plan) |
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |

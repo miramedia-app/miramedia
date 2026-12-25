@@ -716,18 +716,22 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
     ) -> IndexerQueryResult | None:
         """Start the first release that the checks and the client accept.
 
-        Return ``None`` when the checks rejected each one.
+        Return ``None`` when the checks rejected each one. A Usenet release without
+        a Usenet client counts as rejected.
         """
         from miramedia.exceptions import (
+            DownloadClientNotConfiguredError,
             MediaSkippedError,
             NoVideoFilesError,
             UnsafeTorrentTitleError,
         )
-        from miramedia.torrents.manager import DownloadClientNotConfiguredError
 
         failure: Exception | None = None
         failures = 0
+        no_client: set[bool] = set()
         for candidate in results:
+            if candidate.usenet in no_client:
+                continue
             log.info("Auto-download: downloading %s: %s", label, candidate.title)
             try:
                 await download(candidate)
@@ -737,8 +741,11 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                 MediaSkippedError,
             ) as exc:
                 log.info("Auto-download: skipping %s: %s", candidate.title, exc)
-            except DownloadClientNotConfiguredError:
-                raise
+            except DownloadClientNotConfiguredError as exc:
+                no_client.add(candidate.usenet)
+                log.info("Auto-download: skipping %s: %s", candidate.title, exc)
+                if not candidate.usenet:
+                    failure = exc
             except Exception as exc:
                 failure = exc
                 failures += 1

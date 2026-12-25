@@ -10,7 +10,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from miramedia.exceptions import ConflictError, MediaSkippedError
+from miramedia.exceptions import (
+    ConflictError,
+    DownloadClientNotConfiguredError,
+    MediaSkippedError,
+)
 from miramedia.file_status import ImportOutcome
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.movies.schemas import MovieFile, Quality
@@ -18,7 +22,6 @@ from miramedia.shows.schemas import (
     EpisodeFile,
     ShowId,
 )
-from miramedia.torrents.manager import DownloadClientNotConfiguredError
 from miramedia.torrents.schemas import (
     HashConflictMode,
     MediaType,

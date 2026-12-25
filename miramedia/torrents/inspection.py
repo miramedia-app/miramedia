@@ -1,9 +1,12 @@
 import logging
+import re
 import typing
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
 
 import libtorrent
 
+from miramedia import xml_safety
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.fetch import _guarded_fetch_torrent, _redact_torrent_url
@@ -208,6 +211,28 @@ SUSPICIOUS_FILE_SUFFIXES = frozenset(
 def suspicious_payload_files(files: list["TorrentFile"]) -> list["TorrentFile"]:
     """Return files with an executable or script suffix for log-only signals."""
     return [f for f in files if f.path.suffix.lower() in SUSPICIOUS_FILE_SUFFIXES]
+
+
+def parse_nzb_file(content: bytes, filename: str) -> tuple[str, int]:
+    """Return the release name and the size of an .nzb file.
+
+    The file name is the release name, as in SABnzbd. Raises ``ValueError`` when
+    the content is no NZB document with at least one segment.
+    """
+    try:
+        root = xml_safety.fromstring(content)
+    except ParseError as exc:
+        msg = "Failed to decode the .nzb file"
+        raise ValueError(msg) from exc
+    if root.tag.rpartition("}")[2] != "nzb":
+        msg = "The file is no NZB document"
+        raise ValueError(msg)
+    sizes = [int(s.get("bytes") or 0) for s in root.iterfind(".//{*}segment")]
+    name = re.sub(r"\.nzb$", "", filename.strip(), flags=re.IGNORECASE)
+    if not sizes or min(sizes) < 0 or not name:
+        msg = "The .nzb file has no segments or no name"
+        raise ValueError(msg)
+    return name, sum(sizes)
 
 
 def parse_magnet_or_torrent_file(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -132,6 +133,61 @@ def test_manual_parse_requires_magnet_or_file() -> None:
         response = client.post(PREFIX, data={})
 
     assert response.status_code == 400
+
+
+NZB = b"""<?xml version="1.0" encoding="UTF-8"?>
+<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><file><segments>
+<segment bytes="700" number="1">a@b</segment><segment bytes="300" number="2">c@d</segment>
+</segments></file></nzb>"""
+
+
+def _post_nzb(
+    monkeypatch: pytest.MonkeyPatch, content: bytes, *, enabled: bool = True
+) -> tuple[Any, AsyncMock]:
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().torrents.sabnzbd, "enabled", enabled)
+    with manual_parse_client() as (client, _, _, save_token):
+        response = client.post(
+            PREFIX,
+            files={"nzb_file": ("Inception.2010.1080p.nzb", content, "text/xml")},
+        )
+    return response, save_token
+
+
+def test_manual_parse_keeps_an_nzb_file_for_the_download(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from miramedia.indexers.schemas import IndexerQueryResult
+
+    response, save_token = _post_nzb(monkeypatch, NZB)
+    assert response.status_code == 200
+    assert response.json()["title"] == "Inception.2010.1080p"
+    # The download step builds the result from the stored JSON payload.
+    payload = json.loads(json.dumps(save_token.await_args.kwargs["payload"]))
+    result = IndexerQueryResult.model_validate(payload)
+    assert (result.usenet, result.size, result.nzb) == (True, 1000, NZB)
+    assert "nzb" not in result.model_dump()
+
+
+@pytest.mark.parametrize(
+    ("content", "enabled", "status_code"),
+    [
+        (NZB, False, 409),
+        (b"no xml", True, 400),
+        (b"<rss/>", True, 400),
+        (b"<nzb/>", True, 400),
+        (b'<!DOCTYPE nzb [<!ENTITY a "b">]>' + NZB[39:], True, 400),
+        (b"x" * (5 * 1024 * 1024 + 1), True, 413),
+    ],
+    ids=["no_client", "no_xml", "other_root", "no_segments", "entity", "too_large"],
+)
+def test_manual_parse_refuses_a_wrong_nzb_file(
+    monkeypatch: pytest.MonkeyPatch, content: bytes, enabled: bool, status_code: int
+) -> None:
+    response, save_token = _post_nzb(monkeypatch, content, enabled=enabled)
+    assert response.status_code == status_code
+    save_token.assert_not_awaited()
 
 
 class _AsyncSession:

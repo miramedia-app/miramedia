@@ -6,8 +6,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from miramedia.exceptions import DownloadClientUnavailableError
-from miramedia.torrents.manager import DownloadClientNotConfiguredError
+from miramedia.exceptions import (
+    DownloadClientNotConfiguredError,
+    DownloadClientUnavailableError,
+)
 from miramedia.torrents.schemas import TorrentStatus
 from tests.fakes import build_torrent_service, run_async
 from tests.fakes.repositories import make_torrent

@@ -3990,7 +3990,7 @@
           "torrents"
         ],
         "summary": "Manual Parse",
-        "description": "Parse a magnet link or .torrent file upload.\nReturns parsed metadata and candidate media matches.",
+        "description": "Parse a magnet link, or an uploaded .torrent or .nzb file.\nReturns parsed metadata and candidate media matches.",
         "operationId": "manual_parse_api_v1_torrents_manual_parse_post",
         "requestBody": {
           "content": {
@@ -14781,6 +14781,19 @@
               }
             ],
             "title": "Torrent File"
+          },
+          "nzb_file": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "binary",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nzb File"
           }
         },
         "type": "object",
@@ -17449,6 +17462,10 @@
           "downloads": {
             "type": "boolean",
             "title": "Downloads"
+          },
+          "usenet": {
+            "type": "boolean",
+            "title": "Usenet"
           }
         },
         "type": "object",
@@ -17466,7 +17483,8 @@
           "upcoming_default_future_days",
           "continue_watching",
           "streaming",
-          "downloads"
+          "downloads",
+          "usenet"
         ],
         "title": "FeatureFlags"
       },

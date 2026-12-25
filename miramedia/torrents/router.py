@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 import time
@@ -34,7 +35,12 @@ from miramedia.auth.users import (
     current_active_user,
     current_superuser,
 )
-from miramedia.exceptions import ConflictError, NotFoundError
+from miramedia.config import MiraMediaConfig
+from miramedia.exceptions import (
+    ConflictError,
+    DownloadClientNotConfiguredError,
+    NotFoundError,
+)
 from miramedia.imports.matching import find_candidate_media_matches
 from miramedia.imports.schemas import ManualParseCandidate, ManualParseResponse
 from miramedia.indexers import explanation as movie_explanation
@@ -70,7 +76,10 @@ from miramedia.torrents.dependencies import (
     torrent_repository_dep,
     torrent_service_dep,
 )
-from miramedia.torrents.inspection import parse_magnet_or_torrent_file
+from miramedia.torrents.inspection import (
+    parse_magnet_or_torrent_file,
+    parse_nzb_file,
+)
 from miramedia.torrents.integrity import (
     INTEGRITY_MISMATCH_DEFAULT_LIMIT,
     INTEGRITY_MISMATCH_MAX_LIMIT,
@@ -458,6 +467,13 @@ async def download_torrent_unified(
 # -----------------------------------------------------------------------------
 
 
+async def _read_upload(upload: UploadFile) -> bytes:
+    content = await upload.read(MAX_TORRENT_UPLOAD_BYTES + 1)
+    if len(content) > MAX_TORRENT_UPLOAD_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The file is too large")
+    return content
+
+
 @router.post(
     "/manual/parse",
     status_code=status.HTTP_200_OK,
@@ -470,44 +486,40 @@ async def manual_parse(
     torrent_repository: torrent_repository_dep,
     magnet_link: Annotated[str | None, Form()] = None,
     torrent_file: Annotated[UploadFile | None, File()] = None,
+    nzb_file: Annotated[UploadFile | None, File()] = None,
 ) -> ManualParseResponse:
     """
-    Parse a magnet link or .torrent file upload.
+    Parse a magnet link, or an uploaded .torrent or .nzb file.
     Returns parsed metadata and candidate media matches.
     """
-    if not magnet_link and not torrent_file:
+    if not magnet_link and not torrent_file and not nzb_file:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Either magnet_link or torrent_file must be provided",
+            "Either magnet_link, torrent_file, or nzb_file must be provided",
         )
+    if nzb_file and not MiraMediaConfig().torrents.sabnzbd.enabled:
+        msg = "An .nzb file needs SABnzbd. Turn it on in the settings."
+        raise DownloadClientNotConfiguredError(msg)
 
-    torrent_file_content = None
-    if torrent_file:
-        if (
-            torrent_file.size is not None
-            and torrent_file.size > MAX_TORRENT_UPLOAD_BYTES
-        ):
-            raise HTTPException(
-                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                "Torrent file too large",
-            )
-        torrent_file_content = await torrent_file.read(MAX_TORRENT_UPLOAD_BYTES + 1)
-        if len(torrent_file_content) > MAX_TORRENT_UPLOAD_BYTES:
-            raise HTTPException(
-                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                "Torrent file too large",
-            )
-
+    upload = nzb_file or torrent_file
+    content = await _read_upload(upload) if upload else None
     try:
-        name, _info_hash, magnet_uri = parse_magnet_or_torrent_file(
-            magnet_link=magnet_link,
-            torrent_file_content=torrent_file_content,
-        )
+        if nzb_file and content is not None:
+            magnet_uri = ""
+            name, size = await asyncio.to_thread(
+                parse_nzb_file, content, nzb_file.filename or ""
+            )
+        else:
+            size = 0
+            name, _info_hash, magnet_uri = parse_magnet_or_torrent_file(
+                magnet_link=magnet_link,
+                torrent_file_content=content,
+            )
     except Exception:
         log.exception("Failed to parse manual torrent input")
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Failed to parse torrent input",
+            "Failed to parse the file" if upload else "Failed to parse torrent input",
         ) from None
 
     # Build a synthetic IndexerQueryResult
@@ -516,8 +528,8 @@ async def manual_parse(
         download_url=magnet_uri,
         seeders=0,
         flags=[],
-        size=0,
-        usenet=False,
+        size=size,
+        usenet=nzb_file is not None,
         age=0,
         indexer="manual",
     )
@@ -532,6 +544,7 @@ async def manual_parse(
             "id": str(synthetic_result.id),
             "title": synthetic_result.title,
             "download_url": synthetic_result.download_url,
+            "nzb": base64.b64encode(content).decode() if nzb_file and content else None,
             "seeders": synthetic_result.seeders,
             "flags": synthetic_result.flags,
             "size": synthetic_result.size,

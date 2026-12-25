@@ -64,16 +64,20 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
         # SABnzbd names the job folder after this value.
         job_name = torrent_title_path_component(indexer_result.title)
         try:
-            # Add NZB to SABnzbd queue
-            response = self.client.add_uri(
-                url=str(indexer_result.download_url), nzbname=job_name
-            )
+            if indexer_result.nzb is not None:
+                response = self.client.add_file(
+                    content=indexer_result.nzb, nzbname=job_name
+                )
+            else:
+                response = self.client.add_uri(
+                    url=str(indexer_result.download_url), nzbname=job_name
+                )
             if not response["status"]:
                 raise RuntimeError(f"Failed to add NZB to SABnzbd: {response}")  # noqa: EM102, TRY003, TRY301
 
             nzo_ids = response.get("nzo_ids") or []
             if not nzo_ids or not str(nzo_ids[0]).strip():
-                msg = "SABnzbd addurl succeeded but returned no nzo_id"
+                msg = "SABnzbd accepted the NZB but returned no nzo_id"
                 raise RuntimeError(msg)  # noqa: TRY301
 
             # ``Torrent.hash`` stores the opaque SABnzbd nzo_id for API round-trips.

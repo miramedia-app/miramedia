@@ -44,6 +44,7 @@ import type {
 } from "@/lib/api/gen/models";
 import { getTorrentQualityString, qualityToNumber } from "@/lib/utils";
 import { MatchConfidencePill } from "@/components/match-confidence-pill";
+import { useFeatures } from "@/components/providers/features-provider";
 import { FilePathSuffixSelector } from "@/components/torrents/file-path-suffix-selector";
 
 type SearchResult = MetaDataProviderSearchResult;
@@ -53,6 +54,8 @@ type Step = "input" | "review" | "add-new";
 
 export function AddTorrentDialog() {
   const queryClient = useQueryClient();
+  const { usenet } = useFeatures();
+  const fileKinds = usenet ? ".torrent or .nzb" : ".torrent";
   const [open, setOpen] = React.useState(false);
   const [step, setStep] = React.useState<Step>("input");
   const [isLoading, setIsLoading] = React.useState(false);
@@ -166,7 +169,7 @@ export function AddTorrentDialog() {
 
   async function handleParse() {
     if (!magnetLink && !torrentFile) {
-      toast.error("Please provide a magnet link or upload a .torrent file.");
+      toast.error("Please provide a magnet link or a file.");
       return;
     }
     const session = sessionRef.current;
@@ -175,13 +178,15 @@ export function AddTorrentDialog() {
     try {
       const parsed = await manualParse({
         ...(magnetLink ? { magnet_link: magnetLink } : {}),
-        ...(torrentFile ? { torrent_file: torrentFile } : {}),
+        ...(torrentFile
+          ? { [/\.nzb$/i.test(torrentFile.name) ? "nzb_file" : "torrent_file"]: torrentFile }
+          : {}),
       });
       if (sessionRef.current !== session) return;
       setParseResult(parsed);
       setSelectedCandidate(parsed.candidates[0] ?? null);
       setStep("review");
-      toast.success("Torrent parsed successfully!");
+      toast.success("Release parsed successfully!");
     } catch (e) {
       if (sessionRef.current !== session) return;
       const msg = e instanceof Error ? e.message : "unknown error";
@@ -308,7 +313,7 @@ export function AddTorrentDialog() {
           </ResponsiveDialogTitle>
           <ResponsiveDialogDescription>
             {step === "input"
-              ? "Paste a magnet link or upload a .torrent file to add a torrent manually."
+              ? `Paste a magnet link or upload a ${fileKinds} file to start a download manually.`
               : "Review the parsed torrent and assign it to a media item."}
           </ResponsiveDialogDescription>
         </ResponsiveDialogHeader>
@@ -339,9 +344,14 @@ export function AddTorrentDialog() {
             <div className="flex flex-col gap-2">
               <Label htmlFor="torrent-file" className="flex items-center gap-2">
                 <Upload size={16} />
-                .torrent File
+                {fileKinds} File
               </Label>
-              <Input id="torrent-file" type="file" accept=".torrent" onChange={handleFileChange} />
+              <Input
+                id="torrent-file"
+                type="file"
+                accept={usenet ? ".torrent,.nzb" : ".torrent"}
+                onChange={handleFileChange}
+              />
               {torrentFile && (
                 <p className="text-sm text-muted-foreground">Selected: {torrentFile.name}</p>
               )}

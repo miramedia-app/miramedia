@@ -374,6 +374,7 @@ The details route also returns `version` and `message`. The container health che
 | `continue_watching` | `[playback] continue_watching` |
 | `streaming` | `[streams] enabled` |
 | `downloads` | `[streams] downloads` |
+| `usenet` | `[torrents.sabnzbd] enabled` |
 
 | ID | Requirement |
 |---|---|

@@ -6,7 +6,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from miramedia.exceptions import NoVideoFilesError, UnsafeTorrentTitleError
+from miramedia.exceptions import (
+    DownloadClientNotConfiguredError,
+    NoVideoFilesError,
+    UnsafeTorrentTitleError,
+)
 from miramedia.indexers.schemas import IndexerQueryResult
 from tests.fakes import build_movie_service, build_show_service, run_async
 from tests.fakes.repositories import make_movie, make_show
@@ -107,3 +111,33 @@ def test_a_failed_start_tries_the_next_release_but_not_all_of_them() -> None:
     with pytest.raises(ConnectionError):
         run_async(svc._try_download_first_valid(results, movie))
     assert len(tried) == 3
+
+
+@pytest.mark.parametrize("no_client", [{True}, {False}, {True, False}])
+def test_a_release_without_a_client_is_skipped(no_client: set[bool]) -> None:
+    movie = make_movie()
+    svc, _, _ = build_movie_service()
+    usenet, torrent = _result("Usenet.1080p"), _result("Torrent.1080p")
+    usenet.usenet = True
+    results = [usenet, torrent, _result("Usenet.720p"), _result("Torrent.720p")]
+    results[2].usenet = True
+    by_id = {r.id: r for r in results}
+    tried: list[str] = []
+
+    async def _download(*, public_indexer_result_id, movie):  # noqa: ARG001
+        release = by_id[public_indexer_result_id]
+        tried.append(release.title)
+        if release.usenet in no_client:
+            msg = "no client"
+            raise DownloadClientNotConfiguredError(msg)
+
+    svc.download_torrent = AsyncMock(side_effect=_download)
+    if no_client == {True, False}:
+        with pytest.raises(DownloadClientNotConfiguredError):
+            run_async(svc._try_download_first_valid(results, movie))
+        assert tried == ["Usenet.1080p", "Torrent.1080p"]
+    else:
+        picked = run_async(svc._try_download_first_valid(results, movie))
+        assert picked is (torrent if no_client == {True} else usenet)
+    if no_client == {True}:
+        assert run_async(svc._try_download_first_valid([usenet], movie)) is None
