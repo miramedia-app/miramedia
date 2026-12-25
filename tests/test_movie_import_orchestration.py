@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from miramedia.exceptions import ConflictError
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import DiskSpaceError
 from miramedia.movies.schemas import MovieFile
 from miramedia.torrents.mediainfo import MediaFileInfo
-from miramedia.torrents.schemas import Quality
-from tests.fakes import build_movie_service, run_async
+from miramedia.torrents.route_orchestration import map_torrent_files
+from miramedia.torrents.schemas import (
+    ManualMapItem,
+    ManualMapRequest,
+    ManualMapTargetType,
+    Quality,
+)
+from tests.fakes import build_movie_service, build_show_service, run_async
 from tests.fakes.config import fake_config
 from tests.fakes.repositories import (
     FakeMovieRepository,
@@ -514,6 +521,88 @@ class TestImportMovieFromTorrent:
         assert updated.import_status == ImportOutcome.imported
         assert list((tmp_path / "movies").rglob("*.mkv"))
         assert not list((tmp_path / "movies").rglob("readme.txt"))
+
+    def test_a_manual_map_completes_the_waiting_row(self, tmp_path: Path) -> None:
+        completed = tmp_path / "completed"
+        movie = make_movie(name="Test Movie", year=2020)
+        torrent = make_torrent(title="Unclear.Release")
+        rows = [
+            MovieFile(
+                id=uuid.uuid4(),
+                movie_id=movie.id,
+                quality=Quality.fullhd,
+                torrent_id=torrent.id,
+                import_status=status,
+            )
+            for status in (ImportOutcome.imported, ImportOutcome.failed_no_match)
+        ]
+        repo = FakeMovieRepository()
+        repo.add_movie(movie)
+        repo.movie_files = {row.id: row for row in rows}
+        torrent_repo = FakeTorrentRepository()
+        torrent_repo.movie_files[torrent.id] = rows
+        svc, movie_repo, _ = build_movie_service(repo, torrent_repo)
+        show_svc, show_repo, _ = build_show_service(torrent_repo=torrent_repo)
+        source = completed / torrent.title / "first.mkv"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"video-bytes")
+        item = ManualMapItem(
+            relative_path="first.mkv",
+            target_type=ManualMapTargetType.movie,
+            movie_id=movie.id,
+            quality_override=Quality.uhd,
+        )
+
+        with ExitStack() as stack:
+            for p in _patch_config(tmp_path, completed=completed):
+                stack.enter_context(p)
+            _enter_patches(stack)
+            result = run_async(
+                map_torrent_files(
+                    torrent=torrent,
+                    body=ManualMapRequest(items=[item]),
+                    show_service=show_svc,
+                    movie_service=svc,
+                    show_repository=show_repo,  # type: ignore[arg-type]
+                    movie_repository=movie_repo,  # type: ignore[arg-type]
+                )
+            )
+            history = show_svc.torrent_service.record_import_history
+            history.assert_awaited_once()  # type: ignore[attr-defined]
+
+        assert (result.mapped, result.failed) == (1, 0)
+        assert set(movie_repo.movie_files) == {row.id for row in rows}
+        mapped = movie_repo.movie_files[rows[1].id]
+        assert mapped.import_status == ImportOutcome.imported
+        assert mapped.quality == Quality.uhd
+
+    def test_a_sweep_skips_a_title_that_is_in_use(self) -> None:
+        movie = make_movie()
+        torrent = make_torrent()
+        torrent_repo = FakeTorrentRepository()
+        torrent_repo.torrents[torrent.id] = torrent
+        svc, _, _ = build_movie_service(torrent_repo=torrent_repo)
+
+        @asynccontextmanager
+        async def _bg():
+            yield svc
+
+        with (
+            patch.object(svc, "_bg_service", _bg),
+            patch.object(
+                svc.torrent_service, "is_due_for_retry", AsyncMock(return_value=True)
+            ),
+            patch.object(svc, "_get_media_of_torrent", AsyncMock(return_value=movie)),
+            patch.object(
+                svc,
+                "_import_media_from_torrent",
+                AsyncMock(side_effect=ConflictError("busy")),
+            ) as attempt,
+            patch.object(svc, "_mark_torrent_import_failed", AsyncMock()) as failed,
+        ):
+            run_async(svc.import_all_torrents())
+        attempt.assert_awaited_once()
+        failed.assert_not_awaited()
 
     def test_missing_video_files_mark_failed_io(self, tmp_path: Path) -> None:
         movie = make_movie(name="Test Movie", year=2020)

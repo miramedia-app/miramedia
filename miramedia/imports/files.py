@@ -156,17 +156,24 @@ def rename_media_slot(directory: Path, old_stem: str, new_stem: str) -> None:
     Moves the video and all its siblings (subtitles, ``.nfo``…) from the old
     canonical stem to ``new_stem`` in one shot, preserving each file's tail
     (language/flag/extension). A no-op when ``old_stem == new_stem``.
+
+    The video comes first. Raise ``ImportConflictError`` when it cannot move, so
+    that no row names a file that does not exist.
     """
     if old_stem == new_stem:
         return
-    for f in files_matching_stem(directory, old_stem):
+    files = files_matching_stem(directory, old_stem)
+    for f in sorted(files, key=is_video_file, reverse=True):
         tail = f.name[len(old_stem) :]
         dst = directory / (new_stem + tail)
         if f == dst:
             continue
         try:
             f.replace(dst)
-        except OSError:
+        except OSError as exc:
+            if is_video_file(f):
+                msg = f"Could not rename {f.name} to {dst.name}: {exc.strerror}"
+                raise ImportConflictError(msg) from exc
             log.warning("Failed to rename %s -> %s during slot rename", f, dst)
 
 

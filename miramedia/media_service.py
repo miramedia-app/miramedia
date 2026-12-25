@@ -62,7 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult
-from miramedia.exceptions import BadRequestError
+from miramedia.exceptions import BadRequestError, ConflictError
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
     DiskSpaceError,
@@ -841,6 +841,10 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                         continue
                     await self._import_media_from_torrent(fresh_svc, t, media)
                 imported_count += 1
+            except ConflictError:
+                log.info(
+                    "Skipping %s in this sweep: its files are in use", torrent_title
+                )
             except Exception as exc:
                 self._log_import_all_failure(torrent_title, media, exc)
                 await self._mark_torrent_import_failed(

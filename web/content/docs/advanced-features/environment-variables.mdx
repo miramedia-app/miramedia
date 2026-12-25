@@ -74,7 +74,7 @@ small NAS, raise them on bigger hardware.
 | `MIRAMEDIA_SCHEDULER_DISABLED`                                         | `false`          | Set `true` on the API when a second container runs the scheduler. |
 | `MIRAMEDIA_EVENT_BRIDGE_DISABLED`                                      | `false`          | Disable the Postgres LISTEN/NOTIFY SSE bridge (leave unset with a dedicated scheduler). |
 | `MIRAMEDIA_TORRENT_RPC_CONCURRENCY`                                    | `10`             | Concurrent torrent-client status calls.                |
-| `MIRAMEDIA_DISK_SCAN_CONCURRENCY` / `_CACHE_TTL`                       | `8` / `30`       | Concurrent library disk-scan stats and their cache TTL (s). |
+| `MIRAMEDIA_DISK_SCAN_CACHE_TTL`                                       | `30`             | How long a library disk scan stays in the cache (s). |
 | `MIRAMEDIA_SHA1_CONCURRENCY`                                           | `4`              | Integrity-audit hashing concurrency.                   |
 | `MIRAMEDIA_MEDIAINFO_CONCURRENCY`                                      | `2`              | Concurrent ffprobe calls.                              |
 | `MIRAMEDIA_INDEXER_FANOUT_LIMIT` / `_FANOUT_TIMEOUT`                   | `8` / `300`      | Concurrent indexer queries and the fan-out timeout (s). |

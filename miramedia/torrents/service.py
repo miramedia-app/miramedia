@@ -868,7 +868,7 @@ class TorrentService(TorrentScreeningMixin):
         )
 
     async def reset_import_status(self, torrent: Torrent) -> int:
-        """Reset every linked file back to ``ImportOutcome.pending``.
+        """Reset each linked file that is not imported to ``ImportOutcome.pending``.
 
         Used by the retry-import endpoint so the next scheduler sweep (or
         manual call) tries the torrent fresh. Returns count of rows reset.
@@ -878,19 +878,30 @@ class TorrentService(TorrentScreeningMixin):
         from miramedia.movies.models import MovieFile
         from miramedia.shows.models import EpisodeFile
 
+        fresh = {
+            "import_status": ImportOutcome.pending,
+            "import_error": None,
+            "attempt_count": 0,
+        }
         db = self.torrent_repository.db
         ep_count = (
             await db.execute(
                 update(EpisodeFile)
-                .where(EpisodeFile.torrent_id == torrent.id)
-                .values(import_status=ImportOutcome.pending, import_error=None)
+                .where(
+                    EpisodeFile.torrent_id == torrent.id,
+                    EpisodeFile.import_status != ImportOutcome.imported,
+                )
+                .values(**fresh)
             )
         ).rowcount
         mv_count = (
             await db.execute(
                 update(MovieFile)
-                .where(MovieFile.torrent_id == torrent.id)
-                .values(import_status=ImportOutcome.pending, import_error=None)
+                .where(
+                    MovieFile.torrent_id == torrent.id,
+                    MovieFile.import_status != ImportOutcome.imported,
+                )
+                .values(**fresh)
             )
         ).rowcount
         await db.commit()

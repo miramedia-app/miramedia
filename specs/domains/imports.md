@@ -186,7 +186,7 @@ The columns `import_status`, `import_error`, `imported_at`, `last_attempt_at`, `
 | Status | Meaning | Allowed next states | Who changes it |
 |---|---|---|---|
 | `pending` | No import result exists. | `imported`, `failed_no_match`, `failed_io`, `ambiguous` | The import run |
-| `imported` | The library file exists and the row names it. | `pending`, any result | A manual retry of the torrent, or a sweep that another file row of the same torrent causes |
+| `imported` | The library file exists and the row names it. | `pending`, any result | None. A retry keeps the row |
 | `failed_no_match` | No source file matches the episode. | `pending`, any result | A sweep below five attempts, or a manual retry or map |
 | `failed_io` | The files are missing, the disk is full, or the import raised an error. | `pending`, any result | A sweep or a manual retry |
 | `ambiguous` | Two movie videos have a similar size. | `pending`, any result | A sweep, a manual retry, or a manual map |
@@ -433,7 +433,7 @@ The sweep interval limits the precision. With the default interval of 5 minutes,
 | ID | Requirement |
 |---|---|
 | REQ-IMP-069 | An `imported` file row must not cause a retry. |
-| REQ-IMP-070 | A `failed_no_match` file row with 5 or more attempts must not cause an automatic retry. It must wait for a manual match or a manual retry. The row still gets a new attempt when another file row of the same torrent causes an import, because the import processes all rows. |
+| REQ-IMP-070 | A `failed_no_match` file row with 5 or more attempts must not cause an automatic retry. It must wait for a manual match or a manual retry. The row still gets a new attempt when another file row of the same torrent causes an import, because the import processes all rows that are not imported. |
 | REQ-IMP-071 | `failed_io`, `ambiguous`, and `pending` file rows must stay eligible for automatic retry. The number of attempts has no limit. |
 | REQ-IMP-072 | A torrent with an eligible file row that has no attempt must be due immediately. |
 | REQ-IMP-073 | The retry delay must double after each attempt and must not exceed 120 minutes. |
@@ -536,7 +536,10 @@ The user recovers a torrent item in three ways: map, retry, or remove. The map d
 
 | ID | Requirement |
 |---|---|
-| REQ-IMP-113 | A torrent retry must set the linked file rows to `pending`, clear the error, and run the import. The resolve route runs the retry in the background. The routes `/api/v1/torrents/{torrent_id}/retry-import` and `/api/v1/torrents/bulk-retry-import` run it in the request. |
+| REQ-IMP-158 | An import must hold the media lock of its movie, or of all episodes of its show. A torrent import waits a maximum of 5 seconds, and a folder import waits a maximum of 10 minutes. When the lock stays busy, a sweep must skip the torrent without a failed attempt, and a manual action must return status 409. |
+| REQ-IMP-159 | A manual map must complete the waiting file row of the torrent for that episode or movie. It must use the quality of the user, write a history row, and update the queue. |
+| REQ-IMP-160 | When the video of a library copy cannot get its new name, the import must fail and the file row must not change. |
+| REQ-IMP-113 | A torrent retry must set the linked file rows that are not imported to `pending`, clear the error, set the number of attempts to 0, and run the import. The resolve route runs the retry in the background. The routes `/api/v1/torrents/{torrent_id}/retry-import` and `/api/v1/torrents/bulk-retry-import` run it in the request. |
 | REQ-IMP-114 | The `map` action of the resolve route must not change a torrent or its file rows. The route returns 202 with `ok` true. For a torrent with linked media, the job then logs that the caller must use the map route. A scan item ignores the action and starts an import. |
 | REQ-IMP-115 | A manual map must refuse a source path outside the torrent folder. An error on one file must not stop the other files. |
 | REQ-IMP-116 | An ignore action on a torrent must stop the download, delete the torrent row, and remove its queue rows in the same request. A `RuntimeError` from the client step or a failed row delete does not stop the action. Another client error fails the request before the row delete. For an unknown torrent, the action removes only the queue rows. |
@@ -760,7 +763,6 @@ The full list of keys is in [configuration](../configuration.md).
 |---|---|---|
 | `MIRAMEDIA_MEDIAINFO_CONCURRENCY` | 2 | Parallel `ffprobe` calls |
 | `MIRAMEDIA_SHA1_CONCURRENCY` | 4 | Parallel hash jobs in the audit |
-| `MIRAMEDIA_DISK_SCAN_CONCURRENCY` | 8 | Planned limit for parallel folder reads. The app reads the value, but no code applies it. |
 | `MIRAMEDIA_DISK_SCAN_CACHE_TTL` | 30 | Seconds that a folder read stays in memory |
 | `MIRAMEDIA_LIBRARY_WATCHER` | `false` | Turn on the library watcher |
 | `MIRAMEDIA_LIBRARY_WATCHER_INTERVAL` | 120 | Seconds between watcher cycles, at least 30 |
@@ -865,36 +867,13 @@ The topic of each file comes from its name and test names. This spec does not cl
 - An import starts by polling. A download client cannot notify the app.
 - The scheduler locks work only in one process.
 - Some network file systems do not support folder locks. There, only the database claim protects a source folder. A second worker can then start after a crash while an old file thread still runs.
-- A torrent import has no check of the show or movie title. A wrong link at download time gives a wrong import when the episode numbers match.
 - The library watcher does not react to file events.
-
-### Docs and code differ
-
-- `web/content/docs/configuration/imports.mdx` and `config.example.toml` say that Import is a secondary action below `[misc] auto_pick_confidence_threshold`. `web/src/components/imports/import-row-actions.tsx` does not use the value. In the backend it controls the provider search.
-- `config.example.toml` says that every imported file gets a stored SHA1. The import code stores none. The first audit pass stores it.
-- The docs say that a movie folder with several primary videos is ambiguous. The size check exists only for torrent imports. A scan import takes each selected video.
-- The docs say that absolute anime numbers match. `match_episode_file` compares only season and episode.
-- The docs name two types in the type filter. The page has four.
-- The model text in `miramedia/imports/models.py` names two kinds. The code uses four.
+- A torrent import does not compare the release title with the title that the user selected for the download.
+- Absolute anime numbers do not match. The user maps such files.
 
 ### Defects
 
-- `miramedia/movies/service.py`: the movie import runs file discovery on the event loop. The show import uses a thread. The early exits of both imports, for example when no video exists, skip the history row.
-- `miramedia/torrents/service.py`: `reset_import_status` also resets imported file rows. It keeps `attempt_count`, so the next automatic delay stays long.
-- `miramedia/torrents/integrity.py`: the audit has a shorter list of video extensions than the import. It never checks `.flv`, `.mpg`, `.mpeg`, `.m2ts`, `.vob`, and `.iso` files.
-- `miramedia/library_watcher.py`: the watcher ignores `show_directory` and `movie_directory`. It stops when only the default roots are set.
-- `miramedia/imports/repository.py`: `delete_scan_cache_entry` accepts a queued row and does not reset `import_batch`. An ignore action on such a row can leave an old total.
-- `miramedia/shows/service.py` and `miramedia/movies/service.py`: the delete methods do not clear the disk scan cache. The show service can report a deleted episode file as present for up to `MIRAMEDIA_DISK_SCAN_CACHE_TTL` seconds.
-- `miramedia/imports/repository.py`: `add_ignored_path` reads and then inserts. Two equal requests at the same time can fail on the unique constraint.
-- `miramedia/disk_scan.py`: no code uses `DISK_SCAN_CONCURRENCY`. The variable `MIRAMEDIA_DISK_SCAN_CONCURRENCY` has no effect, although `web/content/docs/advanced-features/environment-variables.mdx` and the performance guide describe it.
-- `miramedia/imports/schemas.py`: the field `source_dir` of an imported item is never filled.
 - `miramedia/imports/router.py`: the resolve route holds business rules and creates HTTP errors itself. Other domains do this in the service.
-- `miramedia/imports/files.py`: `rename_media_slot` only logs a failed rename. The import of a renamed copy still updates the file row to the new name, so the row can name a file that does not exist.
-- `miramedia/torrents/route_orchestration.py`: `map_torrent_files` does not pass the ID of the existing file row to the import. A manual map creates a new row or updates a duplicate, and the failed row of the download stays. The map writes no history row and does not update the import queue.
-
-### Not verified
-
-- Not verified: a manual torrent retry and a sweep can import the same torrent at the same time. The retry job takes no scheduler lock and no claim, and the code has no other guard. The result of such an overlap was not tested.
 
 ## Future direction
 

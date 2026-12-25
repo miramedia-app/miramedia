@@ -85,7 +85,6 @@ function media(): MediaImport {
     media_name: "Some Movie",
     media_year: null,
     torrent_title: "",
-    source_dir: "",
     imported_at: null,
     progress: {
       total: 1,

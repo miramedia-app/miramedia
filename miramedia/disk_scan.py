@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -18,9 +17,7 @@ from miramedia.disk_scan_cache import (
 
 __all__ = [
     "DISK_SCAN_CACHE_TTL",
-    "DISK_SCAN_CONCURRENCY",
     "_DISK_SCAN_CACHE_TTL",
-    "_DISK_SCAN_CONCURRENCY",
     "_scan_cache",
     "_scan_cache_lock",
     "invalidate_disk_scan_cache",
@@ -28,21 +25,6 @@ __all__ = [
     "scan_cache_lock",
     "scan_rows_for_files",
 ]
-
-
-def _disk_scan_concurrency() -> int:
-    try:
-        return max(1, int(os.getenv("MIRAMEDIA_DISK_SCAN_CONCURRENCY", "8")))
-    except (TypeError, ValueError):
-        return 8
-
-
-# Cap concurrent directory scans on the list endpoints. Unbounded, a large
-# library fans out hundreds of stat-heavy threads at once, saturating the anyio
-# threadpool (so every other to_thread queues) and the NAS disk — the "idle CPU
-# but slow" symptom. Mirrors the torrents-list RPC semaphore.
-DISK_SCAN_CONCURRENCY = _disk_scan_concurrency()
-_DISK_SCAN_CONCURRENCY = DISK_SCAN_CONCURRENCY
 
 
 def scan_rows_for_files[K, T](

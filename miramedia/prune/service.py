@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from miramedia import database
 from miramedia.config import MiraMediaConfig
+from miramedia.disk_scan_cache import invalidate_disk_scan_cache
 from miramedia.media_mutation_lock import media_mutation_lock
 from miramedia.owned_tasks import wait_owned
 from miramedia.prune.backends.abstract import AbstractPruneBackend
@@ -255,6 +256,7 @@ class PruneService:
                 ) as acquired:
                     if acquired:
                         await _apply_title(backends, candidate, outcome)
+                        invalidate_disk_scan_cache()
             except Exception as exc:
                 log.exception(
                     "Prune failed for %s %s", candidate.kind, candidate.media_id

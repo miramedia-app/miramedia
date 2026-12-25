@@ -6,7 +6,8 @@ import _socket
 import logging
 import re
 import socket
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -131,6 +132,23 @@ def task_queue_calls(
     yield calls
     if refused:
         pytest.fail(refused[0])
+
+
+@pytest.fixture(autouse=True)
+def _media_locks_without_postgres(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every title lock is free. The tests of the locks override this fixture."""
+    if request.node.get_closest_marker("postgresql") or request.node.get_closest_marker(
+        "integration"
+    ):
+        return
+
+    @asynccontextmanager
+    async def _free(_targets: object) -> AsyncGenerator[None]:
+        yield
+
+    monkeypatch.setattr("miramedia.media_mutation_lock.media_mutation_locks", _free)
 
 
 @pytest.fixture(autouse=True)

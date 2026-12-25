@@ -18036,11 +18036,6 @@
             "title": "Torrent Title",
             "default": ""
           },
-          "source_dir": {
-            "type": "string",
-            "title": "Source Dir",
-            "default": ""
-          },
           "imported_at": {
             "anyOf": [
               {
@@ -18072,7 +18067,6 @@
           "media_name",
           "media_year",
           "torrent_title",
-          "source_dir",
           "imported_at",
           "progress",
           "files"

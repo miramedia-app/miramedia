@@ -21,6 +21,7 @@ from miramedia.disk_scan import (
     scan_rows_for_files,
 )
 from miramedia.exceptions import (
+    BadRequestError,
     NotFoundError,
 )
 from miramedia.file_status import ImportOutcome
@@ -45,6 +46,11 @@ from miramedia.indexers.schemas import (
 from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
 from miramedia.indexers.utils import evaluate_indexer_query_results
+from miramedia.media_mutation_lock import (
+    FOLDER_IMPORT_LOCK_WAIT_SECONDS,
+    MediaTarget,
+    import_media_files,
+)
 from miramedia.media_service import (
     BgMediaSessionProtocol,
     MediaFileRowProtocol,
@@ -393,7 +399,10 @@ class ShowService(MediaService[Show, ShowId]):
         return await self.show_repository.get_total_downloaded_episodes_count()
 
     async def set_show_library(self, show: Show, library: str) -> None:
-        await self.show_repository.set_show_library(show_id=show.id, library=library)
+        """Change only the library name. The files stay where they are."""
+        if library not in self._valid_library_names():
+            raise BadRequestError(self._unknown_library_message(library))
+        await self._set_media_library(show.id, library)
 
     async def delete_show(
         self,
@@ -1847,7 +1856,10 @@ class ShowService(MediaService[Show, ShowId]):
             old_stem = dup_stem
 
             await release_session_before_external_io(self.show_repository.db)
-            await asyncio.to_thread(rename_media_slot, season_dir, old_stem, stem)
+            try:
+                await asyncio.to_thread(rename_media_slot, season_dir, old_stem, stem)
+            except ImportConflictError as exc:
+                return ImportOutcome.failed_io, str(exc)
             await self.show_repository.finalize_episode_file_import(
                 file_id=dup_row.id,
                 quality=chosen_quality,
@@ -2002,6 +2014,11 @@ class ShowService(MediaService[Show, ShowId]):
                 episode_file_id,
             )
 
+    @staticmethod
+    def _import_targets(show: Show) -> list[MediaTarget]:
+        episodes = (e.id for season in show.seasons for e in season.episodes)
+        return [("show", show.id), *(("episode", e) for e in episodes)]
+
     async def import_show_from_torrent(self, show: Show, torrent: Torrent) -> None:
         """Public import entry point. Runs the import then notifies the imports
         queue so the dashboard reflects the new file statuses (incl. the Done
@@ -2009,7 +2026,11 @@ class ShowService(MediaService[Show, ShowId]):
         success, partial, failed_io, early-return — via ``finally``.
         """
         try:
-            await self._run_import_show_from_torrent(show=show, torrent=torrent)
+            await import_media_files(
+                self.show_repository.db,
+                self._import_targets(show),
+                lambda: self._run_import_show_from_torrent(show=show, torrent=torrent),
+            )
         finally:
             # Targeted torrent + history sync: cleanup_after_import may delete the
             # live torrent while the durable Done row is upserted separately.
@@ -2073,6 +2094,7 @@ class ShowService(MediaService[Show, ShowId]):
                 status=ImportOutcome.failed_io,
                 error="Source files missing on disk.",
             )
+            await self.torrent_service.record_import_history(torrent)
             return
 
         imported_episodes_by_season: dict[int, list[int]] = {}
@@ -2087,6 +2109,11 @@ class ShowService(MediaService[Show, ShowId]):
                 msg = f"Season not found for episode {episode_file.episode_id}"
                 raise NotFoundError(msg)
             season, episode = pair
+
+            # An earlier attempt imported this file already.
+            if episode_file.import_status == ImportOutcome.imported:
+                outcomes.append(ImportOutcome.imported)
+                continue
 
             matched_video = next(
                 (
@@ -2533,7 +2560,13 @@ class ShowService(MediaService[Show, ShowId]):
         inside the same dir is a safe no-op (``import_file`` is inode-checked).
         """
         canonical_dir = self.get_root_show_directory(show=show, write=False)
-        imported = await self._import_show_folder(show, source_directory)
+        # A download import of the same title can copy for minutes.
+        imported = await import_media_files(
+            self.show_repository.db,
+            self._import_targets(show),
+            lambda: self._import_show_folder(show, source_directory),
+            wait_seconds=FOLDER_IMPORT_LOCK_WAIT_SECONDS,
+        )
         if imported:
             await asyncio.to_thread(
                 hide_imported_folder, source_directory, canonical_dir

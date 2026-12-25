@@ -35,12 +35,14 @@ matches — see [Configuration → Imports](/docs/configuration/imports).
 
 ### File requirements
 
-- **Movie folders** must contain exactly one primary video file. If several
-  large videos look equally plausible, the item is marked _ambiguous_ and
-  waits for you instead of being guessed.
+- **Movie downloads** must contain one main video. When two videos have almost
+  the same size, the item is marked _ambiguous_ and waits for you. A scanned
+  folder is different: MiraMedia imports each video of 100 MB or more as a
+  version of the movie.
 - **Episode files** must encode season + episode in the filename. Recognized
-  forms include `S01E01`, `1x01`, `Season 1 Episode 1`, and anime absolute
-  numbering. Season-folder layout doesn't matter.
+  forms include `S01E01`, `1x01`, and `Season 1 Episode 1`. Absolute anime
+  numbers do not match. Use **Map** on the row for them. The layout of the season
+  folders does not matter.
 - Samples, trailers, featurettes and other extras are detected and skipped.
 - Subtitle files next to a video are imported too; language is parsed from
   the filename (e.g. `Movie.en.srt`, `Show.S01E01.en.forced.srt`).
@@ -71,14 +73,14 @@ Columns:
   with a confidence pill (scan rows). Clicking the chip opens a **Choose
   destination** dialog listing every candidate, labelled `LIBRARY` (already
   in your library) or `SEARCH` (provider match).
-- **Type** — Download / Scan.
+- **Type** — Download or Scan.
 - **Progress** — `imported / total` badge for torrents, `N videos` for scans.
 - **Status** — a pill reflecting the import outcome: Failed, Ambiguous,
   Imported, or Pending (download rows also show the live torrent state, e.g.
   Downloading). The Status _facet_ groups everything into Review / Retry / Done.
 
 The toolbar has a **Status** facet (Review / Retry / Done), a **Type** facet
-(Download / Scan), search, sort, group-by (default Status), and the **Scan**
+(Downloads / Scans / Imported / Integrity), search, sort, group-by (default Status), and the **Scan**
 and **Refresh** buttons.
 
 ## Resolving items
@@ -97,9 +99,7 @@ and **Refresh** buttons.
 **Scan rows** (media found on disk):
 
 - Primary action **Import** uses the top candidate shown in the Destination
-  chip. The button is rendered prominently when the candidate's confidence
-  is at or above `misc.auto_pick_confidence_threshold` (default `0.8`);
-  below it, **Import** is still available but secondary.
+  chip. Check the confidence next to the match before you click.
 - Click the **Destination** chip to open the **Choose destination** dialog
   and pick a different match (existing library entries labelled `LIBRARY`, or
   provider search results labelled `SEARCH`). Selecting one stages it and

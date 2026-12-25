@@ -479,8 +479,12 @@ async def set_show_library(
     """
     Set the library path for a Show.
     """
-    await show_service.set_show_library(show=show, library=library)
-    return
+    await mutate_media_files(
+        show_service.show_repository.db,
+        "episode",
+        [e.id for season in show.seasons for e in season.episodes],
+        lambda: show_service.set_show_library(show=show, library=library),
+    )
 
 
 @router.post(

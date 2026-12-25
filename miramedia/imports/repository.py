@@ -664,6 +664,7 @@ class ImportsRepository:
     async def delete_scan_cache_entry(self, directory: str) -> bool:
         stmt = delete(ScanResultCache).where(ScanResultCache.directory == directory)
         result = await self.db.execute(stmt)
+        await self._reset_import_batch_if_idle_in_tx()
         await self.db.commit()
         if (result.rowcount or 0) > 0:
             from miramedia.imports.queue_hooks import schedule_scan_queue_sync
@@ -1242,19 +1243,14 @@ class ImportsRepository:
         return list((await self.db.execute(stmt)).scalars().all())
 
     async def add_ignored_path(self, path: str) -> None:
-        existing = (
-            await self.db.execute(
-                select(IgnoredImportPath).where(IgnoredImportPath.path == path)
-            )
-        ).scalar_one_or_none()
-        if existing is not None:
-            return
-        self.db.add(
-            IgnoredImportPath(
+        await self.db.execute(
+            insert(IgnoredImportPath)
+            .values(
                 id=uuid.uuid4(),
                 path=path,
-                created_at=datetime.now(UTC).replace(tzinfo=None),
+                created_at=datetime.now(UTC),
             )
+            .on_conflict_do_nothing(index_elements=["path"])
         )
         await self.db.commit()
 

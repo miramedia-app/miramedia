@@ -6,11 +6,12 @@ import logging
 import uuid
 from typing import TYPE_CHECKING
 
-from miramedia.exceptions import NotFoundError
+from miramedia.exceptions import ConflictError, NotFoundError
 from miramedia.file_status import ImportOutcome
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.movies.schemas import MovieId
-from miramedia.shows.schemas import EpisodeId, ShowId
+from miramedia.media_mutation_lock import import_media_files
+from miramedia.movies.schemas import MovieFile, MovieId
+from miramedia.shows.schemas import EpisodeFile, EpisodeId, ShowId
 from miramedia.torrents.paths import resolve_within
 from miramedia.torrents.schemas import (
     ManualMapRequest,
@@ -57,6 +58,8 @@ def safe_bulk_item_error_message(exc: Exception, *, fallback: str) -> str:
         return fallback
     if isinstance(exc, NotFoundError):
         return "not found"
+    if isinstance(exc, ConflictError):
+        return "files in use; try again later"
     from miramedia.imports.files import DiskSpaceError
 
     if isinstance(exc, DiskSpaceError):
@@ -73,22 +76,11 @@ async def apply_library_override(
     movie_service: MovieService,
 ) -> None:
     """Reassign the show/movie library before linking so files land under it."""
-    from miramedia.config import MiraMediaConfig
-
-    cfg = MiraMediaConfig().misc
     if media_type == MediaType.show:
-        valid = {"Default", *(lib.name for lib in cfg.show_libraries)}
-        if library not in valid:
-            msg = f"Unknown show library '{library}'"
-            raise ValueError(msg)
         show = await show_service.get_show_by_id(ShowId(media_id))
         if show.library != library:
             await show_service.set_show_library(show=show, library=library)
     else:
-        valid = {"Default", *(lib.name for lib in cfg.movie_libraries)}
-        if library not in valid:
-            msg = f"Unknown movie library '{library}'"
-            raise ValueError(msg)
         movie = await movie_service.get_movie_by_id(MovieId(media_id))
         if movie.library != library:
             await movie_service.set_movie_library(movie=movie, library=library)
@@ -146,10 +138,67 @@ async def map_torrent_files(
     movie_repository: MovieRepository,
 ) -> ManualMapResult:
     """Apply a user-supplied mapping of source files to target media."""
+    from miramedia.imports.queue_hooks import schedule_import_completion_queue_sync
+
+    targets = [
+        *(("episode", i.episode_id) for i in body.items if i.episode_id is not None),
+        *(("movie", i.movie_id) for i in body.items if i.movie_id is not None),
+    ]
+
+    async def run() -> ManualMapResult:
+        result = await _map_torrent_files(
+            torrent=torrent,
+            body=body,
+            show_service=show_service,
+            movie_service=movie_service,
+            show_repository=show_repository,
+            movie_repository=movie_repository,
+        )
+        await show_service.torrent_service.record_import_history(torrent)
+        return result
+
+    try:
+        return await import_media_files(show_repository.db, targets, run)
+    finally:
+        schedule_import_completion_queue_sync(torrent.id)
+
+
+def _row_to_map(
+    rows: list[EpisodeFile] | list[MovieFile], variant: str, used: set[uuid.UUID]
+) -> uuid.UUID | None:
+    """Return the waiting row of the download that this file completes."""
+    waiting = [
+        row
+        for row in rows
+        if row.import_status != ImportOutcome.imported and row.id not in used
+    ]
+    waiting.sort(key=lambda row: row.variant != variant)
+    if not waiting:
+        return None
+    used.add(waiting[0].id)
+    return waiting[0].id
+
+
+async def _map_torrent_files(
+    *,
+    torrent: Torrent,
+    body: ManualMapRequest,
+    show_service: ShowService,
+    movie_service: MovieService,
+    show_repository: ShowRepository,
+    movie_repository: MovieRepository,
+) -> ManualMapResult:
     from miramedia.torrents.paths import get_torrent_filepath
 
     root = get_torrent_filepath(torrent)
     result = ManualMapResult(mapped=0, skipped=0, failed=0, errors=[])
+    episode_rows = await show_service.torrent_service.get_episode_files_of_torrent(
+        torrent=torrent
+    )
+    movie_rows = await show_service.torrent_service.get_movie_files_of_torrent(
+        torrent=torrent
+    )
+    used_rows: set[uuid.UUID] = set()
 
     episode_ids = list(
         dict.fromkeys(
@@ -204,7 +253,8 @@ async def map_torrent_files(
             result.errors.append(f"missing source: {item.relative_path}")
             continue
 
-        item_variant, _ = resolve_variant_quality(item)
+        item_variant, item_quality = resolve_variant_quality(item)
+        row_id: uuid.UUID | None = None
         outcome: ImportOutcome = ImportOutcome.failed_io
         error: str | None = None
         try:
@@ -221,6 +271,11 @@ async def map_torrent_files(
                 if show is None:
                     msg = f"Show with id {season.show_id} not found."
                     raise NotFoundError(msg)  # noqa: TRY301
+                row_id = _row_to_map(
+                    [r for r in episode_rows if r.episode_id == episode.id],
+                    item_variant,
+                    used_rows,
+                )
                 outcome, error = await show_service.import_episode_from_file(
                     show=show,
                     season=season,
@@ -229,7 +284,13 @@ async def map_torrent_files(
                     torrent_id=torrent.id,
                     source_info_hash=torrent.deny_key,
                     variant=item_variant,
+                    quality=item_quality,
+                    existing_file_id=row_id,
                 )
+                if row_id is not None and outcome != ImportOutcome.imported:
+                    await show_repository.update_episode_file_import_status(
+                        file_id=row_id, status=outcome, error=error
+                    )
             elif item.target_type == ManualMapTargetType.movie:
                 if item.movie_id is None:
                     msg = "movie_id required for target_type=movie"
@@ -238,13 +299,24 @@ async def map_torrent_files(
                 if movie is None:
                     msg = f"Movie with id {item.movie_id} not found."
                     raise NotFoundError(msg)  # noqa: TRY301
+                row_id = _row_to_map(
+                    [r for r in movie_rows if r.movie_id == movie.id],
+                    item_variant,
+                    used_rows,
+                )
                 outcome, error = await movie_service.import_movie_from_file(
                     movie=movie,
                     source_file=source,
                     torrent_id=torrent.id,
                     source_info_hash=torrent.deny_key,
                     variant=item_variant,
+                    quality=item_quality,
+                    existing_file_id=row_id,
                 )
+                if row_id is not None and outcome != ImportOutcome.imported:
+                    await movie_repository.update_movie_file_import_status(
+                        file_id=row_id, status=outcome, error=error
+                    )
             else:
                 msg = f"unknown target_type {item.target_type}"
                 raise ValueError(msg)  # noqa: TRY301
