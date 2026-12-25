@@ -90,7 +90,7 @@ def backoff_delay(
 
 def should_fast_fail_response(response: httpx2.Response) -> bool:
     """Cloudflare/DDOS challenge pages must not be retried on the plain path."""
-    from miramedia.cloudflare.bypass import is_cloudflare_challenge
+    from miramedia.cloudflare.challenge import is_cloudflare_challenge
 
     if is_cloudflare_challenge(cast(Any, response)):
         return True

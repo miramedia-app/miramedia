@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 import httpx2
 
-from miramedia.cloudflare.bypass import CloudflareBypass
+from miramedia.cloudflare.challenge import cookie_domain_matches
 from miramedia.cloudflare.solvers import SolveResult
 from miramedia.cloudflare.solvers.logging import solver_log_url
 
@@ -121,7 +121,7 @@ class FlareSolverrSolver:
             for c in solution.get("cookies", [])
             if isinstance(c, dict)
             and c.get("name")
-            and CloudflareBypass._cookie_domain_matches(
+            and cookie_domain_matches(
                 c.get("domain") or _host_of(final_url), _host_of(url).lower()
             )
         }

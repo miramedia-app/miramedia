@@ -14,6 +14,10 @@ import pytest
 
 from miramedia.cloudflare.bypass import (
     CloudflareBypass,
+)
+from miramedia.cloudflare.challenge import (
+    cookie_domain_matches,
+    is_blank_body,
     is_cloudflare_challenge,
 )
 from miramedia.cloudflare.config import CloudflareConfig
@@ -121,7 +125,6 @@ def test_is_cloudflare_challenge_cf_mitigated_header() -> None:
         text="<html>blocked</html>",
     )
     assert is_cloudflare_challenge(resp) is True
-    assert CloudflareBypass.is_cloudflare_challenge(resp) is True
 
 
 def test_is_cloudflare_challenge_turnstile_body_markers() -> None:
@@ -169,19 +172,14 @@ def test_is_cloudflare_challenge_blank_or_markerless_cloudflare_body() -> None:
 
 
 def test_is_blank_body_characterizes_empty_body() -> None:
-    assert CloudflareBypass._is_blank_body("<html><body></body></html>") is True
+    assert is_blank_body("<html><body></body></html>") is True
+    assert is_blank_body("<html><body>   <span></span>  </body></html>") is True
     assert (
-        CloudflareBypass._is_blank_body("<html><body>   <span></span>  </body></html>")
-        is True
-    )
-    assert (
-        CloudflareBypass._is_blank_body(
-            "<html><body><p>Search results for ubuntu</p></body></html>"
-        )
+        is_blank_body("<html><body><p>Search results for ubuntu</p></body></html>")
         is False
     )
     # No <body> tag → conservative False (characterizes current behavior).
-    assert CloudflareBypass._is_blank_body("<html><head></head></html>") is False
+    assert is_blank_body("<html><head></head></html>") is False
 
 
 # ---------------------------------------------------------------------------
@@ -205,10 +203,7 @@ def test_cookie_domain_matches(
     domain_suffix: str,
     expected: bool,
 ) -> None:
-    assert (
-        CloudflareBypass._cookie_domain_matches(cookie_domain, domain_suffix)
-        is expected
-    )
+    assert cookie_domain_matches(cookie_domain, domain_suffix) is expected
 
 
 def test_domain_of_normalizes_host_and_port() -> None:
@@ -337,7 +332,10 @@ def test_browser_solve_reports_the_final_page_and_keeps_only_tracker_cookies(
             "_navigate_with_recycle",
             AsyncMock(return_value=_Page(host, cookie_domain)),
         ),
-        patch.object(bypass, "_solve_challenge_on_page", AsyncMock(return_value=True)),
+        patch(
+            "miramedia.cloudflare.challenge.solve_challenge_on_page",
+            AsyncMock(return_value=True),
+        ),
     ):
         page = asyncio.run(bypass._async_solve_locked("https://tracker.example/q"))
 
@@ -353,7 +351,10 @@ def test_browser_solve_caches_cookies_for_a_tracker_with_a_port() -> None:
     page = _Page("tracker.example", "tracker.example")
     with (
         patch.object(bypass, "_navigate_with_recycle", AsyncMock(return_value=page)),
-        patch.object(bypass, "_solve_challenge_on_page", AsyncMock(return_value=True)),
+        patch(
+            "miramedia.cloudflare.challenge.solve_challenge_on_page",
+            AsyncMock(return_value=True),
+        ),
     ):
         asyncio.run(bypass._async_solve_locked("https://tracker.example:8443/q"))
 

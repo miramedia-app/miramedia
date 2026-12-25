@@ -13,7 +13,8 @@ Public API:
     )
 """
 
-from miramedia.cloudflare.bypass import CloudflareBypass, is_cloudflare_challenge
+from miramedia.cloudflare.bypass import CloudflareBypass
+from miramedia.cloudflare.challenge import is_cloudflare_challenge
 from miramedia.cloudflare.session import CloudflareSession
 from miramedia.cloudflare.singleton import get_cloudflare_bypass
 

@@ -323,7 +323,7 @@ The clause contains parameter names only. The values stay bound parameters.
 
 | ID | Requirement | Source |
 |---|---|---|
-| REQ-SEC-074 | The app must start a process with an argument list and without a shell. | `miramedia/torrents/mediainfo.py`, `miramedia/streams/transcode.py`, `miramedia/encode/backends/native.py`, `miramedia/cloudflare/bypass.py` |
+| REQ-SEC-074 | The app must start a process with an argument list and without a shell. | `miramedia/torrents/mediainfo.py`, `miramedia/streams/transcode.py`, `miramedia/encode/backends/native.py`, `miramedia/cloudflare/chromium.py` |
 | REQ-SEC-075 | The media probe, the HLS encode, and the library encode must pass a file name with a `file:` prefix, so that the FFmpeg tools do not read the name as a network protocol. The embedded subtitles provider must pass an absolute path. | `_run_ffprobe` in `miramedia/torrents/mediainfo.py`, `miramedia/streams/transcode.py`, `miramedia/encode/ffmpeg.py`, `miramedia/subtitles/plugins/adapter.py` |
 | REQ-SEC-076 | A media probe must have a time limit. | `miramedia/torrents/mediainfo.py` |
 | REQ-SEC-077 | Encode values that reach ffmpeg must pass range or allowlist checks. | `miramedia/encode/ffmpeg.py`, `miramedia/encode/config.py` |

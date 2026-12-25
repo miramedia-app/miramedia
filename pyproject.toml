@@ -225,7 +225,10 @@ missing-union-attribute = "ignore"
 # patched_connect, patched_request). ty correctly flags the assignments and
 # argument mismatches — these are intentional bypass shims.
 [[tool.ty.overrides]]
-include = ["miramedia/cloudflare/bypass.py"]
+include = [
+    "miramedia/cloudflare/bypass.py",
+    "miramedia/cloudflare/nodriver_patches.py",
+]
 
 [tool.ty.overrides.rules]
 missing-attribute = "ignore"
