@@ -420,6 +420,14 @@ const files = [train, elaine, raider, circus, houdini].map((m, i) => ({
   state: "healthy",
   path: null,
 }));
+const missingFile = {
+  ...files[0],
+  file_id: id(2010),
+  media_id: phantom.id,
+  media_title: phantom.name,
+  library: phantom.library,
+  state: "missing",
+};
 const GB = 1073741824;
 
 function encodeRoutes() {
@@ -611,14 +619,15 @@ const data = {
     integrity_check_enabled: true,
     integrity_check_interval_hours: 168,
     freshness_note: "",
+    missing_checked_at: ago(200),
     counts: {
-      imported: 5,
+      imported: 6,
       healthy: 5,
       unknown: 0,
       corrupt: 0,
       orphaned: 0,
       pending: 0,
-      missing: 0,
+      missing: 1,
     },
     libraries: [
       { name: "Serials", kind: "show", path: "/shows/serials", ok: true, error: null },
@@ -636,7 +645,14 @@ const data = {
       },
     ],
   },
-  "diagnostics/storage/files": { total: 5, items: files, offset: 0, limit: 50, next_offset: null },
+  "diagnostics/storage/files": {
+    total: 6,
+    items: [missingFile, ...files],
+    offset: 0,
+    limit: 50,
+    next_offset: null,
+  },
+  [`diagnostics/storage/files/movie/${missingFile.file_id}`]: missingFile,
   "encode/previews": { items: [], total: 0, offset: 0, limit: 50 },
   "indexers/sites": ["Archive", "Serials", "Silent cinema", "Short films"].map((name, i) => ({
     id: id(3000 + i),
@@ -686,7 +702,12 @@ const data = {
     genres: ["Western", "Comedy", "Adventure"],
     decades: [1900, 1920],
   },
-  "auth/metadata": { oauth_providers: ["OpenID"], password_login: true, password_reset: true, allow_registration: false },
+  "auth/metadata": {
+    oauth_providers: ["OpenID"],
+    password_login: true,
+    password_reset: true,
+    allow_registration: false,
+  },
   "auth/setup": { setup_required: false },
   "torrents/blocks": [
     ["The General (1926) 480p", "user_blocked"],

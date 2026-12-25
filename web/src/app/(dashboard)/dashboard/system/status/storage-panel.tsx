@@ -3,9 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import { HardDrive, LoaderCircle } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { HardDrive, LoaderCircle, SearchCheck } from "lucide-react";
+import { toast } from "sonner";
 
+import { confirmAction } from "@/components/confirm-dialog";
 import { DataList, useListFilters } from "@/components/data-list";
 import type { ColumnDef, FacetDef } from "@/components/data-list";
 import { StatCard } from "@/components/stats/card";
@@ -24,9 +26,11 @@ import {
 import { StatusPill } from "@/components/ui/status-pill";
 import { TypePill, MetaPill } from "@/components/ui/type-pill";
 import {
+  checkDiagnosticsStorage,
   getDiagnosticsStorage,
   getDiagnosticsStorageFile,
   listDiagnosticsStorageFiles,
+  repairDiagnosticsStorageFile,
 } from "@/lib/api/gen/endpoints/diagnostics/diagnostics";
 import type {
   PaginatedStorageHealthFiles as StorageHealthFilesPage,
@@ -36,6 +40,7 @@ import type {
 import {
   STORAGE_HEALTH_COPY,
   STORAGE_HEALTH_ERROR_MESSAGE,
+  STORAGE_REPAIRS,
   STORAGE_SEARCH_INVALID_MESSAGE,
   formatBytes,
   parseStorageHealthSearch,
@@ -51,7 +56,9 @@ import {
   volumeUsedPercent,
   type StorageHealthListParams,
   type StorageHealthSqlState,
+  type StorageRepair,
 } from "@/lib/status";
+import { ApiError } from "@/lib/api/fetch";
 import { qk } from "@/lib/query-keys";
 import { qualityToString } from "@/lib/utils";
 
@@ -96,10 +103,53 @@ export function StatusStoragePanel() {
   };
   const searchProblem = storageSearchQueryProblem(parsed.q);
 
+  const queryClient = useQueryClient();
+  // The end time of the last check when the user started a new one.
+  const [checkStart, setCheckStart] = React.useState<{ last: string | null } | null>(null);
   const summaryQuery = useQuery({
     queryKey: qk.diagnostics.storage.summary(),
     queryFn: ({ signal }): Promise<StorageHealthSummary> => getDiagnosticsStorage({ signal }),
+    refetchInterval: checkStart ? 5000 : false,
   });
+  const checkedAt = summaryQuery.data?.missing_checked_at ?? null;
+  const [repairing, setRepairing] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!checkStart || checkedAt === checkStart.last) return;
+    setCheckStart(null);
+    toast.success("The check for missing files is done");
+    void queryClient.invalidateQueries({ queryKey: qk.diagnostics.storage.summary() });
+  }, [checkStart, checkedAt, queryClient]);
+
+  const startCheck = async () => {
+    setCheckStart({ last: checkedAt });
+    try {
+      await checkDiagnosticsStorage();
+    } catch {
+      setCheckStart(null);
+      toast.error("Could not start the check");
+    }
+  };
+
+  const repair = async (file: StorageHealthFile, step: StorageRepair) => {
+    const { title, description, label } = step;
+    if (!(await confirmAction({ title, description, confirmLabel: label }))) return;
+    setRepairing(true);
+    try {
+      await repairDiagnosticsStorageFile(file.media_type, file.file_id, { action: step.action });
+      toast.success(step.done);
+      if (step.action === "remove_record") closeDetail();
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError && typeof error.detail === "string"
+          ? error.detail
+          : "The repair failed",
+      );
+    } finally {
+      setRepairing(false);
+      void queryClient.invalidateQueries({ queryKey: qk.diagnostics.storage.summary() });
+    }
+  };
 
   const listQuery = useQuery({
     queryKey: qk.diagnostics.storage.list(listParams),
@@ -218,6 +268,7 @@ export function StatusStoragePanel() {
         id: "state",
         label: "State",
         options: [
+          { value: "missing", label: "Missing" },
           { value: "corrupt", label: "Corrupt" },
           { value: "unknown", label: "Not hashed" },
           { value: "orphaned", label: "Orphaned" },
@@ -282,7 +333,7 @@ export function StatusStoragePanel() {
       <div>
         <p className="text-sm text-muted-foreground">
           {summaryQuery.data?.freshness_note ??
-            "Read-only library file condition. Integrity mismatch times are last import attempt, not audit time."}
+            "Library file condition. Integrity mismatch times are last import attempt, not audit time."}
         </p>
         {summaryQuery.data && (
           <p className="mt-1 text-xs text-muted-foreground">
@@ -377,6 +428,16 @@ export function StatusStoragePanel() {
           )}
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Link href={filterHref("missing")} className="text-left">
+              <StatCard
+                title="Missing"
+                footer={
+                  checkedAt ? `Checked ${new Date(checkedAt).toLocaleString()}` : "Not checked yet"
+                }
+              >
+                {countsView.counts.missing}
+              </StatCard>
+            </Link>
             <Link href={filterHref("corrupt")} className="text-left">
               <StatCard title="Corrupt" footer="SHA1 mismatch stamps">
                 {countsView.counts.corrupt}
@@ -419,7 +480,18 @@ export function StatusStoragePanel() {
             </div>
           </div>
           {unknownHint && <p className="text-xs text-muted-foreground">{unknownHint}</p>}
-          <p className="text-xs text-muted-foreground">{STORAGE_HEALTH_COPY.missingNote}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={checkStart !== null}
+              onClick={() => void startCheck()}
+            >
+              {checkStart ? <LoaderCircle className="animate-spin" /> : <SearchCheck />}
+              Check for Missing Files
+            </Button>
+            <p className="text-xs text-muted-foreground">{STORAGE_HEALTH_COPY.missingNote}</p>
+          </div>
           {storageHealthAllClear(countsView.counts) && (
             <p className="text-sm text-muted-foreground">{STORAGE_HEALTH_COPY.allClear}</p>
           )}
@@ -453,7 +525,7 @@ export function StatusStoragePanel() {
         density="compact"
         emptyIcon={<HardDrive />}
         emptyTitle="No matching files"
-        emptyDescription={STORAGE_HEALTH_COPY.missingNote}
+        emptyDescription="Change the search or the filters."
         onRowOpen={openDetail}
       />
 
@@ -470,7 +542,7 @@ export function StatusStoragePanel() {
               {detailQuery.data?.episode ? ` ${detailQuery.data.episode}` : ""}
             </SheetTitle>
             <SheetDescription>
-              Read-only file condition. Repair actions live on Imports.
+              The condition of one library file. A repair never deletes a file.
             </SheetDescription>
           </SheetHeader>
           <div className="flex flex-col gap-3 px-4 pb-6">
@@ -506,6 +578,16 @@ export function StatusStoragePanel() {
                   <dd className="font-mono text-xs break-all">{detailQuery.data.path || "—"}</dd>
                 </dl>
                 <div className="flex flex-col gap-2">
+                  {STORAGE_REPAIRS[detailQuery.data.state]?.map((step) => (
+                    <Button
+                      key={step.action}
+                      size="sm"
+                      disabled={repairing}
+                      onClick={() => void repair(detailQuery.data, step)}
+                    >
+                      {step.label}
+                    </Button>
+                  ))}
                   <Button
                     variant="outline"
                     size="sm"

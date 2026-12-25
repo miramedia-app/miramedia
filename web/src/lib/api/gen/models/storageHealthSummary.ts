@@ -17,4 +17,5 @@ export interface StorageHealthSummary {
   libraries: StorageHealthLibraryProbe[];
   unconfigured_library_names: string[];
   volumes: StorageVolume[];
+  missing_checked_at: string | null;
 }

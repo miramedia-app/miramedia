@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from miramedia.auth.token_scopes import SCOPE_LIBRARY_WRITE, SCOPE_OPS_READ, token_scope
 from miramedia.auth.users import current_superuser
 from miramedia.config import MiraMediaConfig
-from miramedia.core.schemas import ResponseModel
+from miramedia.core.schemas import QueuedResponse, ResponseModel
 from miramedia.database import DbSessionDependency
 from miramedia.viewing_sync.config import JellyfinViewingSyncConfig
 from miramedia.viewing_sync.jellyfin.client import (
@@ -34,10 +34,6 @@ router = APIRouter(
 
 Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0)]
-
-
-class QueuedResponse(ResponseModel):
-    queued: bool
 
 
 class ExternalUserRead(ResponseModel):

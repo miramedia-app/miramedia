@@ -46,7 +46,7 @@ class ImportQueueItem(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    # torrent | scan | media | integrity
+    # torrent | scan | media
     kind: Mapped[str] = mapped_column(sa.String(16))
     ref_id: Mapped[str] = mapped_column(Text)
     # review | retry | done | all

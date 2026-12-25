@@ -48,7 +48,6 @@ from miramedia.imports.schemas import (
     ImportCounts,
     ImportItem,
     ImportTab,
-    IntegrityImportItem,
     MediaImportItem,
     PaginatedImports,
     ResolveImportTaskPayload,
@@ -116,7 +115,6 @@ class ImportsService:
         tab: ImportTab,
         offset: int,
         limit: int,
-        include_integrity: bool = False,
         q: str | None = None,
     ) -> PaginatedImports:
         from miramedia.imports.queue.sync import list_queue_page_for_request
@@ -128,7 +126,6 @@ class ImportsService:
             tab=tab,
             offset=offset,
             limit=limit,
-            include_integrity=include_integrity,
             q=q,
         )
         items = [_IMPORT_ITEM_ADAPTER.validate_python(p) for p in payloads]
@@ -139,13 +136,11 @@ class ImportsService:
             limit=limit,
         )
 
-    async def get_counts(self, *, include_integrity: bool = False) -> ImportCounts:
+    async def get_counts(self) -> ImportCounts:
         from miramedia.imports.queue.sync import count_queue_by_tab_for_request
 
         db = self.repository.db
-        by_tab = await count_queue_by_tab_for_request(
-            db, self, include_integrity=include_integrity
-        )
+        by_tab = await count_queue_by_tab_for_request(db, self)
         return ImportCounts(
             review=by_tab.get(ImportTab.review.value, 0),
             retry=by_tab.get(ImportTab.retry.value, 0),
@@ -157,8 +152,8 @@ class ImportsService:
 
     async def _collect_items(
         self,
-    ) -> list[TorrentImportItem | ScanImportItem | IntegrityImportItem]:
-        out: list[TorrentImportItem | ScanImportItem | IntegrityImportItem] = []
+    ) -> list[TorrentImportItem | ScanImportItem | MediaImportItem]:
+        out: list[TorrentImportItem | ScanImportItem | MediaImportItem] = []
 
         entries = await self.torrent_service.build_all_import_status_entries()
         for entry in entries:
@@ -185,44 +180,7 @@ class ImportsService:
         # ``torrent_history`` log, so successful imports survive
         # cleanup_after_import deleting the live torrent row.
         out.extend(await self._collect_history_items())
-
-        out.extend(await self._collect_integrity_items())
         return out
-
-    async def _collect_integrity_items(self) -> list[IntegrityImportItem]:
-        """All integrity-audit mismatches, as needs-review rows.
-
-        The queue stores every mismatch (they are rare — bit-rot on imported
-        files); superuser gating happens at page/count time via
-        ``include_integrity``, not here.
-        """
-        from miramedia.torrents.integrity import INTEGRITY_MISMATCH_MAX_LIMIT
-
-        items: list[IntegrityImportItem] = []
-        offset = 0
-        while True:
-            try:
-                page = await self.torrent_service.list_integrity_mismatches(
-                    offset=offset,
-                    limit=INTEGRITY_MISMATCH_MAX_LIMIT,
-                    show_service=self.show_service,
-                    movie_service=self.movie_service,
-                )
-            except Exception:
-                # A failing audit listing must not blank the torrent/scan rows.
-                log.exception("Failed to collect integrity mismatches for queue")
-                return items
-            items.extend(
-                IntegrityImportItem(
-                    id=f"integrity:{m.media_type}:{m.file_id}",
-                    mismatch=m,
-                )
-                for m in page.items
-            )
-            if page.next_offset is None:
-                break
-            offset = page.next_offset
-        return items
 
     async def build_scan_import_item(self, directory: str) -> ScanImportItem | None:
         cache_row = await self.repository.get_scan_cache_entry(directory)
@@ -248,25 +206,6 @@ class ImportsService:
         if history is None or history.outcome != TorrentHistoryOutcome.imported.value:
             return None
         return self._media_import_item_from_history(history)
-
-    async def build_integrity_import_item(
-        self, *, media_type: str, file_id: uuid.UUID
-    ) -> IntegrityImportItem | None:
-        from miramedia.imports.queue.projector import integrity_ref_id
-        from miramedia.torrents.schemas import MediaType
-
-        mismatch = await self.torrent_service.get_integrity_mismatch(
-            media_type=MediaType(media_type),
-            file_id=file_id,
-            show_service=self.show_service,
-            movie_service=self.movie_service,
-        )
-        if mismatch is None:
-            return None
-        return IntegrityImportItem(
-            id=integrity_ref_id(media_type, file_id),
-            mismatch=mismatch,
-        )
 
     def _media_import_item_from_history(
         self, h: TorrentHistory
@@ -304,10 +243,7 @@ class ImportsService:
 
     def _tab_matches(
         self,
-        item: TorrentImportItem
-        | ScanImportItem
-        | MediaImportItem
-        | IntegrityImportItem,
+        item: TorrentImportItem | ScanImportItem | MediaImportItem,
         tab: ImportTab,
     ) -> bool:
         # A fully-imported live torrent is represented by its torrent_history
@@ -318,10 +254,6 @@ class ImportsService:
 
         if tab == ImportTab.all:
             return True
-
-        if isinstance(item, IntegrityImportItem):
-            # A corrupt file needs a human decision → Review.
-            return tab == ImportTab.review
 
         if isinstance(item, ScanImportItem):
             # Imported scans are finished → Done; pending ones need a human

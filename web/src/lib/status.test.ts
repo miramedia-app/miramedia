@@ -4,14 +4,12 @@ import {
   STATUS_ERROR_MESSAGE,
   STORAGE_HEALTH_COPY,
   STORAGE_HEALTH_ERROR_MESSAGE,
-  STORAGE_HEALTH_FORBIDDEN_ACTIONS,
   formatBytes,
   humanizeCron,
   parseStatusTab,
   parseStorageHealthSearch,
   storageHealthAllClear,
   storageHealthFilterParam,
-  storageHealthHasMutationControls,
   storageHealthImportsHref,
   storageHealthTitleHref,
   storageHealthUnknownHint,
@@ -53,33 +51,14 @@ describe("storageHealthViewState", () => {
         corrupt: 0,
         orphaned: 0,
         pending: 0,
-        missing: null,
+        missing: 0,
       },
     });
     expect(view.status).toBe("success");
     if (view.status === "success") {
       expect(view.counts.unknown).toBe(10);
       expect(view.counts.healthy).toBe(0);
-      expect(view.counts.missing).toBeNull();
-    }
-  });
-
-  it("materializes OpenAPI-optional missing as explicit null", () => {
-    const view = storageHealthViewState({
-      isPending: false,
-      isError: false,
-      data: {
-        imported: 1,
-        healthy: 1,
-        unknown: 0,
-        corrupt: 0,
-        orphaned: 0,
-        pending: 0,
-      },
-    });
-    expect(view.status).toBe("success");
-    if (view.status === "success") {
-      expect(view.counts.missing).toBeNull();
+      expect(view.counts.missing).toBe(0);
     }
   });
 });
@@ -325,33 +304,6 @@ describe("parseStatusTab", () => {
 });
 
 describe("storage health copy", () => {
-  it("does not advertise repair actions", () => {
-    const haystack = [
-      STORAGE_HEALTH_COPY.missingNote,
-      STORAGE_HEALTH_COPY.integrityOff,
-      STORAGE_HEALTH_COPY.integrityOnUnknown,
-      STORAGE_HEALTH_COPY.allClear,
-      STORAGE_HEALTH_COPY.inaccessible,
-      STORAGE_HEALTH_COPY.hashingDisabled,
-      STATUS_ERROR_MESSAGE,
-      ...STORAGE_HEALTH_FORBIDDEN_ACTIONS,
-    ].join(" ");
-    expect(storageHealthHasMutationControls(haystack)).toBe(true);
-    expect(
-      storageHealthHasMutationControls(
-        [
-          STORAGE_HEALTH_COPY.missingNote,
-          STORAGE_HEALTH_COPY.integrityOff,
-          STORAGE_HEALTH_COPY.integrityOnUnknown,
-          STORAGE_HEALTH_COPY.allClear,
-          STORAGE_HEALTH_COPY.inaccessible,
-          STORAGE_HEALTH_COPY.hashingDisabled,
-          STATUS_ERROR_MESSAGE,
-        ].join(" "),
-      ),
-    ).toBe(false);
-  });
-
   it("treats integrity-off unknown as informational", () => {
     expect(storageHealthUnknownHint({ integrityEnabled: false, unknown: 4 })).toBe(
       STORAGE_HEALTH_COPY.integrityOff,
@@ -378,7 +330,7 @@ describe("storage health copy", () => {
         corrupt: 0,
         orphaned: 0,
         pending: 0,
-        missing: null,
+        missing: 0,
       }),
     ).toBe(true);
   });

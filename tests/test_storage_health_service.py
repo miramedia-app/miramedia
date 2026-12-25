@@ -59,6 +59,7 @@ class FakeStorageHealthRepository:
     async def count_buckets(self) -> dict[str, int]:
         counts = {
             "imported": 0,
+            "missing": 0,
             "healthy": 0,
             "unknown": 0,
             "corrupt": 0,
@@ -76,6 +77,9 @@ class FakeStorageHealthRepository:
                 counts["imported"] += 1
             counts[sql] += 1
         return counts
+
+    async def missing_checked_at(self) -> None:
+        return None
 
     async def paginate_keys(
         self,
@@ -216,7 +220,8 @@ def test_summary_unknown_not_healthy_when_integrity_off(tmp_path: Path) -> None:
     assert summary.counts.unknown == 10
     assert summary.counts.healthy == 0
     assert summary.counts.corrupt == 0
-    assert summary.counts.missing is None
+    assert summary.counts.missing == 0
+    assert summary.missing_checked_at is None
     assert summary.integrity_check_enabled is False
     assert summary.volumes
     assert any(volume.label.startswith("Shows") for volume in summary.volumes)

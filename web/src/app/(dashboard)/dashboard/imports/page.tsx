@@ -76,7 +76,6 @@ export default function ImportsPage() {
     resolveTorrentRetry,
     pickScanCandidate,
     pickProviderCandidate,
-    resolveIntegrity,
     ignoreItem,
     bulkRetry,
     bulkImport,
@@ -135,7 +134,6 @@ export default function ImportsPage() {
         queuedScanIds,
         effectiveChoiceFor,
         onChooseDestination: (item) => setCandidateModalScan(item),
-        onResolveIntegrity: (item, action) => void resolveIntegrity(item, action),
         onMapTorrent: setMapDialogTorrent,
         onRetryTorrent: (item) => void resolveTorrentRetry(item),
         onIgnore: (item) => void ignoreItem(item),
@@ -147,7 +145,6 @@ export default function ImportsPage() {
       busyId,
       queuedScanIds,
       effectiveChoiceFor,
-      resolveIntegrity,
       resolveTorrentRetry,
       ignoreItem,
       pickScanCandidate,
@@ -163,7 +160,6 @@ export default function ImportsPage() {
         busyId={busyId}
         queuedScanIds={queuedScanIds}
         effectiveChoiceFor={effectiveChoiceFor}
-        onResolveIntegrity={(item, action) => void resolveIntegrity(item, action)}
         onMapTorrent={setMapDialogTorrent}
         onRetryTorrent={(item) => void resolveTorrentRetry(item)}
         onIgnore={(item) => void ignoreItem(item)}
@@ -176,7 +172,6 @@ export default function ImportsPage() {
       busyId,
       queuedScanIds,
       effectiveChoiceFor,
-      resolveIntegrity,
       resolveTorrentRetry,
       ignoreItem,
       pickScanCandidate,

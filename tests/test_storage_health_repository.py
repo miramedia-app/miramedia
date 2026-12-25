@@ -22,6 +22,7 @@ class _CountRow:
     imported: int = 0
     healthy: int = 0
     unknown: int = 0
+    missing: int = 0
     corrupt: int = 0
     orphaned: int = 0
     pending: int = 0

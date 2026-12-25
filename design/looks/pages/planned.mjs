@@ -126,27 +126,7 @@ const usenet = () => searchDialog({
   foot: [`<p class="pl-nzb">${btn('Upload .nzb', { v: 'outline', icon: 'upload', off: true })}<span class="tiny">An .nzb file can be up to 5 MiB. Needs SABnzbd.</span></p>`],
 });
 
-/* ---------- Storage repairs and recovery ---------- */
-const FILES = [['The Great Train Robbery', 'Movie', 'Corrupt', 'sd'], ['The Exploits of Elaine S01E01', 'Show', 'Healthy', 'hd'], ['The Lightning Raider S01E01', 'Show', 'Healthy', 'hd'], ['The Circus', 'Movie', 'Healthy', 'fullhd'], ['The Master Mystery S01E01', 'Show', 'Healthy', 'fullhd']];
-const storageBody = () => [
-  tiny('Integrity audit on · interval 168h'),
-  card({ title: 'Library', desc: code('/media'), body: ['<p>68 GB free · 32 GB of 100 GB</p>', '<p class="num">32% used</p>', '<div class="progress" role="progressbar" aria-label="32% used" aria-valuenow="32" aria-valuemin="0" aria-valuemax="100"><i style="width:32%"></i></div>'] }),
-  stats([stat('Corrupt', 1, 'SHA1 mismatch stamps'), stat('Orphaned', 0, 'Ghost failed rows'), stat('Pending', 0, 'Acquisition recovery'), stat('Unknown', 0, 'Not yet hashed'), stat('Healthy', 4, '4 imported')]).replace('class="stats"', 'class="stats pl-n3"'),
-  toolbar('Search titles or episodes…', { count: 0 }),
-  list({ label: 'Imported files', select: false, actionsW: '96px', cols: [{ label: 'Title', w: 'minmax(0,3fr)', m: 'title' }, { label: 'Type', w: '80px' }, { label: 'State', w: '100px', m: 'status' }, { label: 'Quality', w: '90px' }],
-    rows: FILES.map(([title, kind, state, q]) => ({ cells: [title, badge(kind, 'line'), badge(state, state === 'Corrupt' ? 'danger' : 'solid'), badge(q, 'line')], actions: state === 'Corrupt' ? [btn('Repair', { v: 'outline', size: 'sm', icon: 'wrench' })] : [] })) }),
-  pager(5),
-];
-const repair = () => dialog({
-  title: 'Dismiss mismatch', desc: 'The Great Train Robbery (1903).webm', w: 520,
-  body: [
-    facts([['Stored SHA1', code('9f2c4e1a…b7d04c11')], ['On disk now', code('3b7d88c0…5a1e02c9')], ['Checked', '10/1/2026, 6:02:00 PM']]),
-    note('The file changed after the last audit. Dismissing clears the mismatch mark and keeps the stored SHA1. The next audit can set the mark again.', { v: 'warn', title: 'The check still finds a difference' }),
-    tiny('MiraMedia records who did this, when, and the result.'),
-  ],
-  foot: [btn('Check again', { v: 'ghost', icon: 'refresh-cw' }), cancel, btn('Dismiss mismatch')],
-});
-
+/* ---------- Recovery ---------- */
 const step = ([title, cmd]) => `<li><div class="pl-step-h"><b>${title}</b>${small('Copy command', 'copy')}</div><pre>${cmd}</pre></li>`;
 const BACKUP = [['Stop the API', 'docker compose stop api'], ['Dump the database', 'docker compose exec -T db pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/miramedia.dump'], ['Copy the dump and write a checksum', 'docker compose cp db:/tmp/miramedia.dump ./backup/postgres/miramedia.dump\nsha256sum ./backup/postgres/miramedia.dump > ./backup/sha256sums'], ['Start the API', 'docker compose start api']];
 const RESTORE = [['Start an empty database', 'docker compose up -d db'], ['Restore the dump', 'docker compose cp ./backup/postgres/miramedia.dump db:/tmp/miramedia.dump\ndocker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /tmp/miramedia.dump'], ['Start the API. It migrates the schema.', 'docker compose up -d api']];
@@ -195,7 +175,6 @@ export default {
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),
-  'storage-repair': () => status('Storage', storageBody(), repair()),
   recovery,
   sessions,
   'user-access': () => ({ ...system.users(), over: editAccess() }),

@@ -59,7 +59,7 @@ def test_get_movies_by_ids_scalar_mapping(db, run_async) -> None:
         loaded = await repo.get_movies_by_ids([MovieId(movie.id)])
         row = loaded[MovieId(movie.id)]
         assert row.name == "Integration Movie"
-        assert row.library == ""
+        assert row.library == "Default"
         assert row.id == movie.id
 
     run_async(_run_test())

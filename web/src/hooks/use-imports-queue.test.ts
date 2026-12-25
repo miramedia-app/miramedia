@@ -41,14 +41,12 @@ import {
   ignoreItem,
   pickProviderCandidate,
   pickScanCandidate,
-  resolveIntegrity,
   resolveTorrentRetry,
 } from "@/hooks/use-imports-queue-actions";
 import { qk } from "@/lib/query-keys";
 import { stubApiFetch } from "@/test-utils/api-fetch";
 import type {
   ImportItem,
-  IntegrityImport,
   ScanCandidate,
   ScanImport,
   ScanProviderCandidate,
@@ -148,24 +146,6 @@ function torrentItem(id = "t1", title = "Some.Release.1080p"): TorrentImport {
         last_attempt_at: null,
       },
       files: [],
-    },
-  };
-}
-
-function integrityItem(): IntegrityImport {
-  return {
-    kind: "integrity",
-    id: "integrity:show:00000000-0000-0000-0000-0000000000aa",
-    mismatch: {
-      file_id: "00000000-0000-0000-0000-0000000000aa",
-      media_type: "show",
-      media_title: "Some Show",
-      episode: "S01E01",
-      path: "/data/tv/Some Show/Season 01/ep.mkv",
-      quality: 2,
-      variant_tag: "",
-      import_error: "sha1 mismatch",
-      detected_at: "2026-07-01T00:00:00Z",
     },
   };
 }
@@ -681,8 +661,6 @@ describe("row and bulk invalidations", () => {
   let api: ReturnType<typeof stubApiFetch>;
   const RESOLVE = "POST /api/v1/imports/resolve";
   const IGNORE = "POST /api/v1/imports/ignore";
-  const REBASELINE =
-    "POST /api/v1/torrents/integrity/show/00000000-0000-0000-0000-0000000000aa/rebaseline";
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -694,7 +672,6 @@ describe("row and bulk invalidations", () => {
     api = stubApiFetch({
       [RESOLVE]: () => ({ body: { ok: true, detail: "" } }),
       [IGNORE]: () => ({ body: { ok: true, detail: "" } }),
-      [REBASELINE]: () => ({ body: { ok: true, detail: "" } }),
     });
   });
 
@@ -757,13 +734,6 @@ describe("row and bulk invalidations", () => {
     await ignoreItem(torrentItem(), { setBusyId, refreshAll });
     expect(api.calls).toHaveLength(0);
     expect(refreshAll).not.toHaveBeenCalled();
-  });
-
-  it("resolveIntegrity rebaseline invalidates all after confirm", async () => {
-    confirmAction.mockResolvedValue(true);
-    await resolveIntegrity(integrityItem(), "rebaseline", { setBusyId, refreshAll });
-    expect(mocks.success).toHaveBeenCalledWith('Accepted current file for "Some Show".');
-    expect(refreshAll).toHaveBeenCalledOnce();
   });
 
   it("bulkRetry invalidates all after queueing torrent retries", async () => {

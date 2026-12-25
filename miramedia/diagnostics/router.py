@@ -1,4 +1,4 @@
-"""Superuser-only read-only diagnostics routes."""
+"""Superuser-only diagnostics routes."""
 
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from starlette import status
 
 from miramedia.auth.token_scopes import (
+    SCOPE_LIBRARY_WRITE,
     SCOPE_OPS_READ,
     token_scope,
 )
-from miramedia.auth.users import current_superuser
+from miramedia.auth.users import SuperuserDep, current_superuser
+from miramedia.core.schemas import QueuedResponse
 from miramedia.database import DbSessionDependency
 from miramedia.diagnostics.database import get_database_diagnostics
 from miramedia.diagnostics.notifications import (
@@ -29,11 +31,15 @@ from miramedia.diagnostics.schemas import (
 from miramedia.encode.schemas import EncodeStatus
 from miramedia.encode.service import EncodeService
 from miramedia.exceptions import NotFoundError
-from miramedia.storage.dependencies import storage_health_service_dep
+from miramedia.storage.dependencies import (
+    storage_health_service_dep,
+    storage_repair_service_dep,
+)
 from miramedia.storage.schemas import (
     PaginatedStorageHealthFiles,
     StorageHealthFile,
     StorageHealthSummary,
+    StorageRepairRequest,
 )
 from miramedia.storage.states import ListFilterState
 from miramedia.torrents.integrity import (
@@ -91,6 +97,34 @@ async def get_diagnostics_storage_file(
         return await service.get_file(media_type=media_type, file_id=file_id)
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
+
+
+@router.post("/storage/check", status_code=status.HTTP_202_ACCEPTED)
+@token_scope(SCOPE_LIBRARY_WRITE)
+async def check_diagnostics_storage() -> QueuedResponse:
+    """Look for missing files now, not at the next daily check."""
+    from miramedia.scheduler import check_missing_files_task
+
+    await check_missing_files_task.enqueue()
+    return QueuedResponse(queued=True)
+
+
+@router.post(
+    "/storage/files/{media_type}/{file_id}/repair",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+@token_scope(SCOPE_LIBRARY_WRITE)
+async def repair_diagnostics_storage_file(
+    media_type: Literal["show", "movie"],
+    file_id: UUID,
+    body: StorageRepairRequest,
+    user: SuperuserDep,
+    service: storage_repair_service_dep,
+) -> None:
+    """Repair one record. A repair never deletes a file."""
+    await service.repair(
+        media_type=media_type, file_id=file_id, action=body.action, user_id=user.id
+    )
 
 
 @router.get("/database", status_code=status.HTTP_200_OK)

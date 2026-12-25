@@ -1020,6 +1020,7 @@ class ShowRepository:
                     import_status=status,
                     import_error=error,
                     last_attempt_at=now,
+                    missing_since=None,
                     attempt_count=EpisodeFile.attempt_count + 1,
                     imported_at=(
                         now
@@ -1091,6 +1092,7 @@ class ShowRepository:
                     import_status=status,
                     import_error=error,
                     last_attempt_at=now,
+                    missing_since=None,
                     attempt_count=EpisodeFile.attempt_count + 1,
                     imported_at=(
                         now

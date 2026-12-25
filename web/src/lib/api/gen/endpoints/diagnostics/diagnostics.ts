@@ -11,11 +11,33 @@ import type {
   EncodeStatus,
   ListDiagnosticsStorageFilesParams,
   PaginatedStorageHealthFiles,
+  QueuedResponse,
   StorageHealthFile,
-  StorageHealthSummary
+  StorageHealthSummary,
+  StorageRepairRequest
 } from '../../models';
 
 import { apiFetch } from '../../../fetch';
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 export const getGetDiagnosticsStorageUrl = () => {
 
@@ -91,6 +113,57 @@ export const getDiagnosticsStorageFile = async (mediaType: 'show' | 'movie',
     method: 'GET'
 
 
+  }
+);}
+
+
+export const getCheckDiagnosticsStorageUrl = () => {
+
+
+
+
+  return `/api/v1/diagnostics/storage/check`
+}
+
+/**
+ * Look for missing files now, not at the next daily check.
+ * @summary Check Diagnostics Storage
+ */
+export const checkDiagnosticsStorage = async ( options?: Parameters<typeof apiFetch>[1]): Promise<QueuedResponse> => {
+
+  return apiFetch<QueuedResponse>(getCheckDiagnosticsStorageUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export const getRepairDiagnosticsStorageFileUrl = (mediaType: 'show' | 'movie',
+    fileId: string,) => {
+
+
+
+
+  return `/api/v1/diagnostics/storage/files/${mediaType}/${fileId}/repair`
+}
+
+/**
+ * Repair one record. A repair never deletes a file.
+ * @summary Repair Diagnostics Storage File
+ */
+export const repairDiagnosticsStorageFile = async (mediaType: 'show' | 'movie',
+    fileId: string,
+    storageRepairRequest: StorageRepairRequest, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getRepairDiagnosticsStorageFileUrl(mediaType,fileId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(storageRepairRequest)
   }
 );}
 

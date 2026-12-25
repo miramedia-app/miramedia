@@ -12,7 +12,6 @@ import {
 } from "@/lib/imports";
 import type {
   ImportItem,
-  IntegrityImport,
   MediaImport,
   ScanCandidate,
   ScanImport,
@@ -99,33 +98,14 @@ function media(): MediaImport {
   };
 }
 
-function integrity(): IntegrityImport {
-  return {
-    kind: "integrity",
-    id: "integrity:show:00000000-0000-0000-0000-0000000000aa",
-    mismatch: {
-      file_id: "00000000-0000-0000-0000-0000000000aa",
-      media_type: "show",
-      media_title: "Some Show",
-      episode: "S01E01",
-      path: "/data/tv/Some Show/Season 01/ep.mkv",
-      quality: 2,
-      variant_tag: "",
-      import_error: "sha1 mismatch",
-      detected_at: "2026-07-01T00:00:00Z",
-    },
-  };
-}
-
 describe("kind vocabulary and buckets", () => {
   it("labels every server kind and orders them", () => {
     expect(KIND_LABELS).toEqual({
       torrent: "Downloads",
       scan: "Scans",
       media: "Imported",
-      integrity: "Integrity",
     });
-    expect(KIND_ORDER).toEqual(["torrent", "scan", "media", "integrity"]);
+    expect(KIND_ORDER).toEqual(["torrent", "scan", "media"]);
   });
 
   it("orders buckets Review before Retry before Done", () => {
@@ -151,15 +131,14 @@ describe("kind vocabulary and buckets", () => {
     expect(bucketOf(torrent({ total: 0, imported: 0 }))).toBe("Review");
   });
 
-  it("buckets scans by result status, media as Done and integrity as Review", () => {
+  it("buckets scans by result status, media as Done", () => {
     expect(bucketOf(scan("imported"))).toBe("Done");
     expect(bucketOf(scan("pending"))).toBe("Review");
     expect(bucketOf(media())).toBe("Done");
-    expect(bucketOf(integrity())).toBe("Review");
   });
 
   it("keeps every kind inside the label vocabulary", () => {
-    const items: ImportItem[] = [torrent({}), scan("pending"), media(), integrity()];
+    const items: ImportItem[] = [torrent({}), scan("pending"), media()];
     for (const it of items) expect(KIND_LABELS[it.kind]).toBeTruthy();
   });
 });

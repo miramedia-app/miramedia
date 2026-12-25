@@ -1,4 +1,4 @@
-"""Read-only storage-health API schemas (design 387 Slice A)."""
+"""Storage-health API schemas."""
 
 from __future__ import annotations
 
@@ -18,11 +18,6 @@ StorageMediaType = Literal["show", "movie"]
 FRESHNESS_NOTE = (
     "Mismatch 'detected' timestamps are last import attempt, not audit time. "
     "SHA1 unknown until verify_imported_files_task baselines a row."
-)
-
-MISSING_SUMMARY_NOTE = (
-    "Missing files are shown on title pages and in row detail when a directory "
-    "is readable."
 )
 
 
@@ -50,7 +45,7 @@ class StorageHealthCounts(ResponseModel):
     corrupt: int
     orphaned: int
     pending: int
-    missing: None = None
+    missing: int
 
 
 class StorageHealthSummary(ResponseModel):
@@ -62,6 +57,8 @@ class StorageHealthSummary(ResponseModel):
     libraries: list[StorageHealthLibraryProbe]
     unconfigured_library_names: list[str]
     volumes: list[StorageVolume]
+    # The last finished check for missing files. Null before the first one.
+    missing_checked_at: datetime | None
 
 
 class StorageHealthFile(ResponseModel):
@@ -89,6 +86,13 @@ class PaginatedStorageHealthFiles(ResponseModel):
     offset: int
     limit: int
     next_offset: int | None = None
+
+
+type RepairAction = Literal["remove_record", "accept_checksum", "dismiss_mismatch"]
+
+
+class StorageRepairRequest(BaseModel):
+    action: RepairAction
 
 
 class StorageHealthListQuery(BaseModel):

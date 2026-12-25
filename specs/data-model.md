@@ -377,6 +377,7 @@ One expected or imported file for one episode.
 | `imported_at`, `last_attempt_at` | timestamptz, null | Time of the import and of the last attempt |
 | `attempt_count` | integer | Number of import attempts |
 | `sha1` | varchar, null | Checksum for the integrity audit. NULL means "not computed". |
+| `missing_since` | timestamptz, null | The disk check that first did not find the file. NULL when the file is there. |
 
 | `import_status` value | Meaning |
 |---|---|
@@ -735,7 +736,7 @@ The total for the "Importing N/M" progress message. Singleton.
 
 ### `import_queue_item`
 
-A derived index for the Imports page. It gives SQL paging and search over torrents, scans, history, and integrity findings. A rebuild can recreate every row.
+A derived index for the Imports page. It gives SQL paging and search over torrents, scans, and history. A rebuild can recreate every row.
 
 - Model: `ImportQueueItem` in `miramedia/imports/models.py`.
 - Primary key: `id`.
@@ -745,8 +746,8 @@ A derived index for the Imports page. It gives SQL paging and search over torren
 
 | Column | Type | Meaning |
 |---|---|---|
-| `kind` | varchar(16) | `torrent`, `scan`, `media`, or `integrity` |
-| `ref_id` | text | Torrent ID, scan directory, `torrent_history` ID, or `integrity:<media type>:<file ID>` |
+| `kind` | varchar(16) | `torrent`, `scan`, or `media` |
+| `ref_id` | text | Torrent ID, scan directory, or `torrent_history` ID |
 | `tab` | varchar(16) | `review`, `retry`, `done`, or `all` |
 | `bucket_rank` | integer | Order in a tab. 0 is Review, 1 is Retry, 2 is Done. |
 | `sort_at` | timestamptz | Sort time |
@@ -1397,7 +1398,7 @@ The application keeps these derived values correct. The database does not check 
 
 - `episode.downloaded`, `movie.downloaded`, and the counts and `list_progress_status` in `show`.
 - `indexer_site.available_urls`, which follows `mirrors`.
-- `import_queue_item`, which follows torrents, scan rows, history, and integrity findings.
+- `import_queue_item`, which follows torrents, scan rows, and history.
 - `media_file_inventory`, which follows the disk.
 
 ### Data that belongs to a user
@@ -1550,7 +1551,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 47 | `c54226fbf26d` | Several seasons of a request | Schema and data | Replaces `season_number` of `media_request` with the list `season_numbers`. The downgrade keeps one season, and it changes several seasons to the whole show. |
 | 48 | `7a2f0c91be64` | Indexes that match the queries | Schema | Removes the repeated indexes of `media_file_inventory` and `encode_preview_item`, adds `ix_movie_imdb_id`, and makes the rule on list positions deferrable. The downgrade reverses each step. |
 | 49 | `fcdb40fa3dbf` | Feed names and URLs | Schema and data | Adds `feed_source.name` and `uq_feed_item_source_url`. Deletes repeated `feed_item` rows without a GUID and an info-hash. |
-| 50 | `3d9b6f0c8e17` | Quality upgrades for shows | Schema | Adds `quality_upgrades` and `upgrade_until_quality` to `show`, and `quality_upgrade_checked_at` to `show` and `movie`. Head. |
+| 50 | `3d9b6f0c8e17` | Quality upgrades for shows | Schema | Adds `quality_upgrades` and `upgrade_until_quality` to `show`, and `quality_upgrade_checked_at` to `show` and `movie`. |
+| 51 | `f1d6082fb621` | Missing file check | Schema and data | Adds `missing_since` to `episode_file` and `movie_file`. Deletes the queue rows of kind `integrity`, so the queue is built again. Head. |
 
 ### Downgrade
 

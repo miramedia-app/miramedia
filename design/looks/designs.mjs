@@ -24,7 +24,7 @@ export const GROUPS = [
     ['account', 'My account'], ['api-token', 'Create an API token'], ['users', 'Users'], ['edit-user', 'Edit a user'], ['invite-user', 'Invite a user'], ['indexers', 'Indexers'], ['mirrors', 'Mirrors of an indexer'], ['logs', 'Logs'], ['log-entry', 'A log entry'], ['mirror-health', 'Health of the mirrors'],
   ] },
   { key: 'status', label: 'Status', pages: [
-    ['storage', 'Storage'], ['database', 'Database'], ['tasks', 'Scheduled tasks'], ['notification-delivery', 'Notifications'], ['encode-status', 'Encodes'], ['release-feeds', 'Release feeds'], ['blocked-releases', 'Blocked releases'], ['ignored-imports', 'Ignored imports'],
+    ['storage', 'Storage'], ['storage-repair', 'Repair one file'], ['database', 'Database'], ['tasks', 'Scheduled tasks'], ['notification-delivery', 'Notifications'], ['encode-status', 'Encodes'], ['release-feeds', 'Release feeds'], ['blocked-releases', 'Blocked releases'], ['ignored-imports', 'Ignored imports'],
   ] },
   { key: 'settings', label: 'Settings', pages: [
     ['set-general', 'General'], ['set-updates', 'Updates'], ['set-metadata', 'Metadata'], ['set-torrents', 'Torrents'], ['set-indexers', 'Indexers'], ['set-scores', 'Scores'], ['set-subtitles', 'Subtitles'], ['set-imports', 'Imports'], ['set-libraries', 'Libraries'],
@@ -38,7 +38,7 @@ export const GROUPS = [
   ] },
   { key: 'planned', label: 'Planned pages', pages: [
     ['discover', 'Discover (FUT-FE-01)'], ['collections', 'Smart collections (FUT-FE-02)'], ['collection-rules', 'Collection rules (FUT-FE-02)'], ['saved-views', 'Saved list views (FUT-FE-04)'], ['calendar-link', 'Calendar subscription (FUT-FE-12)'],
-    ['storage-repair', 'Storage repairs (FUT-FE-17)'], ['recovery', 'Backup and recovery (FUT-ARCH-01)'],
+    ['recovery', 'Backup and recovery (FUT-ARCH-01)'],
     ['sessions', 'Second factor and sessions (FUT-SEC-13)'], ['user-access', 'Library access per user (FUT-SEC-12)'],
   ] },
   { key: 'mail', label: 'Emails', pages: [

@@ -35,7 +35,6 @@ from miramedia.imports.queue.projector import ImportQueueItemLike, project_queue
 from miramedia.imports.queue.sync import _list_queue_statement, list_queue_page
 from miramedia.imports.schemas import (
     ImportTab,
-    IntegrityImportItem,
     MediaImportItem,
     PaginatedImports,
     ScanImportItem,
@@ -47,7 +46,6 @@ from miramedia.torrents.schemas import (
     ImportFileDetail,
     ImportProgress,
     ImportStatusEntry,
-    IntegrityMismatch,
     MediaType,
     Quality,
     TorrentId,
@@ -75,7 +73,7 @@ _CORPUS = json.loads(
 )
 _REVISION = "d0e1f2a3b4c5"
 _PREDECESSOR = "c9d0e1f2a3b4"
-_KINDS = ("torrent", "media", "integrity", "scan")
+_KINDS = ("torrent", "media", "scan")
 _TABS = tuple(ImportTab)
 _WORDS = ("alpha", "beta", "gamma")
 _BASE_TS = datetime(2026, 1, 1, tzinfo=UTC)
@@ -88,7 +86,6 @@ const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
 function fields(it) {
   if (it.kind === "torrent") return [it.entry.torrent_title, it.entry.media?.media_name ?? ""];
   if (it.kind === "media") return [it.media_name, it.torrent_title];
-  if (it.kind === "integrity") return [it.mismatch.media_title, it.mismatch.path ?? ""];
   return [it.result.detected_name, it.result.directory];
 }
 const out = input.queries.map((raw) => {
@@ -191,23 +188,6 @@ def _media(i: int) -> MediaImportItem:
     )
 
 
-def _integrity(i: int) -> IntegrityImportItem:
-    return IntegrityImportItem(
-        id=f"i{i:06d}",
-        mismatch=IntegrityMismatch(
-            file_id=uuid.UUID(int=i + 1),
-            media_type="show",
-            media_title=_title(i),
-            episode="S01E01",
-            path=f"/synthetic/{_WORDS[(i + 1) % 3]}/f{i}.mkv" if i % 2 else None,
-            quality=Quality.hd,
-            variant_tag="needle",
-            import_error="needle hash mismatch",
-            detected_at=_ts(i),
-        ),
-    )
-
-
 def _scan(i: int) -> ScanImportItem:
     return ScanImportItem(
         id=f"s{i:06d}",
@@ -224,7 +204,6 @@ def _scan(i: int) -> ScanImportItem:
 _BUILDERS: dict[str, Callable[[int], ImportQueueItemLike]] = {
     "torrent": _torrent,
     "media": _media,
-    "integrity": _integrity,
     "scan": _scan,
 }
 
@@ -275,22 +254,21 @@ def _order_key(row: dict) -> tuple:
 
 
 def _expected(
-    rows: list[dict], matches: list[bool], *, tab: ImportTab, superuser: bool
+    rows: list[dict], matches: list[bool], *, tab: ImportTab
 ) -> list[tuple[str, str]]:
     keep = [
         row
         for row, hit in zip(rows, matches, strict=True)
-        if hit and row["tab"] == tab.value and (superuser or row["kind"] != "integrity")
+        if hit and row["tab"] == tab.value
     ]
     return [(r["kind"], r["ref_id"]) for r in sorted(keep, key=_order_key)]
 
 
 async def _walk(
-    db: AsyncSession, *, tab: ImportTab, superuser: bool, q: str
-) -> tuple[list[tuple[str, str]], set[int], list[dict]]:
+    db: AsyncSession, *, tab: ImportTab, q: str
+) -> tuple[list[tuple[str, str]], set[int]]:
     ids: list[tuple[str, str]] = []
     totals: set[int] = set()
-    payloads: list[dict] = []
     offset = 0
     while True:
         page, total, _bootstrapped = await list_queue_page(
@@ -298,12 +276,10 @@ async def _walk(
             tab=tab,
             offset=offset,
             limit=_WALK_LIMIT,
-            include_integrity=superuser,
             q=q,
         )
         assert len(page) <= _WALK_LIMIT
         totals.add(total)
-        payloads.extend(page)
         ids.extend((p["kind"], p["id"]) for p in page)
         offset += _WALK_LIMIT
         if offset >= total:
@@ -313,12 +289,11 @@ async def _walk(
                 tab=tab,
                 offset=total + _WALK_LIMIT,
                 limit=_WALK_LIMIT,
-                include_integrity=superuser,
                 q=q,
             )
             assert past == []
             totals.add(past_total)
-            return ids, totals, payloads
+            return ids, totals
 
 
 def _assert_parity(
@@ -330,17 +305,12 @@ def _assert_parity(
     matrix = _oracle_matches([r["payload"] for r in rows], queries)
     for q, matches in zip(queries, matrix, strict=True):
         for tab in _TABS:
-            for superuser in (False, True):
-                expected = _expected(rows, matches, tab=tab, superuser=superuser)
-                ids, totals, payloads = run_async(
-                    _walk(db, tab=tab, superuser=superuser, q=q)
-                )
-                label = f"q={q!r} tab={tab.value} superuser={superuser}"
-                assert ids == expected, label
-                assert totals == {len(expected)}, label
-                assert len(set(ids)) == len(ids), label
-                if not superuser:
-                    assert all(p["kind"] != "integrity" for p in payloads), label
+            expected = _expected(rows, matches, tab=tab)
+            ids, totals = run_async(_walk(db, tab=tab, q=q))
+            label = f"q={q!r} tab={tab.value}"
+            assert ids == expected, label
+            assert totals == {len(expected)}, label
+            assert len(set(ids)) == len(ids), label
 
 
 def _queries(n: int) -> list[str]:
@@ -373,7 +343,7 @@ def test_mixed_kinds_parity(run_async: Callable, db: AsyncSession) -> None:
 def test_equal_timestamp_ties_use_kind_then_ref(
     run_async: Callable, db: AsyncSession
 ) -> None:
-    items = [_BUILDERS[_KINDS[i % 4]](i) for i in range(20)]
+    items = [_BUILDERS[_KINDS[i % 3]](i) for i in range(20)]
     rows = _rows(items, tie=True)
     run_async(_seed(db, rows))
     _assert_parity(run_async, db, rows, ["synthetic", "beta"])
@@ -387,7 +357,7 @@ def test_compatibility_corpus(run_async: Callable, db: AsyncSession) -> None:
     rows = _rows(items)
     run_async(_seed(db, rows))
     for n, case in enumerate(_CORPUS["matches"]):
-        ids, _, _ = run_async(_walk(db, tab=ImportTab.all, superuser=True, q=case["q"]))
+        ids, _ = run_async(_walk(db, tab=ImportTab.all, q=case["q"]))
         hit = (case["item"]["kind"], f"c{n:04d}") in ids
         assert hit is case["expected"], case["name"]
 
@@ -410,13 +380,11 @@ def test_in_flight_statement_reads_one_snapshot(
     for row in added_rows:
         row["sort_at"] = _BASE_TS + timedelta(days=1)
     q, tab = "beta", ImportTab.all
-    stmt = _list_queue_statement(
-        tab=tab, offset=0, limit=50, include_integrity=False, needle=q
-    )
+    stmt = _list_queue_statement(tab=tab, offset=0, limit=50, needle=q)
 
     def state(all_rows: list[dict]) -> tuple[int, list[tuple[str, str]]]:
         (matches,) = _oracle_matches([r["payload"] for r in all_rows], [q])
-        expected = _expected(all_rows, matches, tab=tab, superuser=False)
+        expected = _expected(all_rows, matches, tab=tab)
         return len(expected), expected[:50]
 
     old_total, old_page = state(rows)
@@ -647,7 +615,6 @@ def test_cost_ceiling_on_10000_tab_rows(
                 tab=ImportTab.review,
                 offset=0,
                 limit=50,
-                include_integrity=False,
                 needle=needle,
             )
             compiled = stmt.compile(dialect=engine.dialect)

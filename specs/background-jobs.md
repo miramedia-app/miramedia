@@ -78,7 +78,7 @@ Most task bodies catch and log their own errors. Such a job ends as successful i
 
 ## Tasks
 
-`miramedia/scheduler.py` defines 28 tasks. All cron times are UTC. The task names in the table have the module prefix `miramedia.scheduler:` in the database.
+`miramedia/scheduler.py` defines 29 tasks. All cron times are UTC. The task names in the table have the module prefix `miramedia.scheduler:` in the database.
 
 A schedule with "from config" uses the key in [config-driven schedules](#config-driven-schedules).
 
@@ -101,6 +101,7 @@ A schedule with "from config" uses the key in [config-driven schedules](#config-
 | `fulfill_approved_requests_task` | background | From config, default `0 */2 * * *` | Adds and downloads approved requests | [requests](domains/requests.md) | A title is not added twice, and a request with a linked download starts no other download |
 | `check_for_updates_task` | background | From config, default `0 0 * * *` | Checks for a new release | [system](domains/system.md) | It only reads the release list and can send one notification |
 | `verify_imported_files_task` | background | From config, default `0 0 * * 0` | Compares files with their stored checksums | [imports](domains/imports.md) | It writes a result only if the row did not change after the read |
+| `check_missing_files_task` | background | `45 4 * * *` | Marks library files that are not on the disk | [system](domains/system.md) | It writes the same marks again |
 | `reclaim_stale_queued_imports_task` | background | `*/10 * * * *` | Releases imports that stopped | [imports](domains/imports.md) | A claim token prevents a change to an import that another run owns |
 | `cleanup_old_logs_task` | background | `0 3 * * *` | Deletes old activity log rows | [system](domains/system.md) | It deletes by age |
 | `cleanup_poster_variants_task` | background | `30 3 * * *` | Deletes unused resized images and keeps the cache below 512 MiB | [metadata](domains/metadata.md) | The image route makes a deleted variant again |
@@ -113,7 +114,7 @@ A schedule with "from config" uses the key in [config-driven schedules](#config-
 | `save_native_resume_data_task` | background | `*/5 * * * *` | Saves the resume data of the native torrent client | [downloads](domains/downloads.md) | It replaces the same files with current data |
 | `purge_old_task_runs_task` | background | `30 3 * * *` | Deletes old job records | This spec | It deletes by age |
 
-`miramedia/imports/tasks.py` registers two more tasks: `run_library_scan_task` and `resolve_import_task`. Both use the interactive lane and have no schedule. A user action starts them. The application thus has 30 tasks in total. See [imports](domains/imports.md).
+`miramedia/imports/tasks.py` registers two more tasks: `run_library_scan_task` and `resolve_import_task`. Both use the interactive lane and have no schedule. A user action starts them. The application thus has 31 tasks in total. See [imports](domains/imports.md).
 
 Some tasks stop at once when their feature is off:
 

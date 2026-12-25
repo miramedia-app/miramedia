@@ -1,6 +1,4 @@
 import type {
-  IntegrityImportItem,
-  IntegrityMismatch as IntegrityMismatchModel,
   MediaImportItem,
   ScanCandidate as ScanCandidateModel,
   ScanImportItem,
@@ -11,12 +9,10 @@ import type {
 export type TorrentImport = TorrentImportItem;
 export type ScanImport = ScanImportItem;
 export type MediaImport = MediaImportItem;
-export type IntegrityImport = IntegrityImportItem;
-export type IntegrityMismatch = IntegrityMismatchModel;
 export type ScanCandidate = ScanCandidateModel;
 export type ScanProviderCandidate = ScanProviderCandidateModel;
 
-export type ImportItem = TorrentImport | ScanImport | MediaImport | IntegrityImport;
+export type ImportItem = TorrentImport | ScanImport | MediaImport;
 
 /** Imports API `tab` query values. */
 export type ImportTabApi = "all" | "review" | "retry" | "done";
@@ -100,13 +96,9 @@ export const KIND_LABELS: Record<ImportItem["kind"], string> = {
   torrent: "Downloads",
   scan: "Scans",
   media: "Imported",
-  integrity: "Integrity",
 };
 
-export const KIND_ORDER: ImportItem["kind"][] = ["torrent", "scan", "media", "integrity"];
-
-/** Row status pill label for corrupt (integrity-mismatch) files. */
-export const CORRUPT_LABEL = "Corrupt";
+export const KIND_ORDER: ImportItem["kind"][] = ["torrent", "scan", "media"];
 
 export function isTorrent(item: ImportItem): item is TorrentImport {
   return item.kind === "torrent";
@@ -116,15 +108,9 @@ export function isMedia(item: ImportItem): item is MediaImport {
   return item.kind === "media";
 }
 
-export function isIntegrity(item: ImportItem): item is IntegrityImport {
-  return item.kind === "integrity";
-}
-
 export function bucketOf(it: ImportItem): ImportBucket {
   if (it.kind === "scan") return it.result.status === "imported" ? "Done" : "Review";
   if (it.kind === "media") return "Done";
-  // A corrupt file needs a human decision (accept current / dismiss).
-  if (it.kind === "integrity") return "Review";
   const p = it.entry.progress;
   if ((p.failed ?? 0) > 0 || (p.ambiguous ?? 0) > 0) return "Review";
   if (p.imported >= p.total && p.total > 0) return "Done";

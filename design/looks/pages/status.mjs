@@ -1,5 +1,5 @@
 // Status: storage, database, scheduled tasks, notification delivery, encodes, blocked releases, ignored imports.
-import { badge, btn, card, code, facts, list, pager, progress, section, sideTabs, stat, stats, toolbar } from '../parts.mjs';
+import { badge, btn, card, code, facts, list, pager, progress, section, sheet, sideTabs, stat, stats, toolbar } from '../parts.mjs';
 
 const TABS = [['Storage', 'storage'], ['Database', 'database'], ['Scheduled Tasks', 'tasks'], ['Notifications', 'notification-delivery'], ['Encodes', 'encode-status'], ['Release Feeds', 'release-feeds'], ['Blocked Releases', 'blocked-releases'], ['Ignored Imports', 'ignored-imports']];
 const tab = (name, body) => () => ({ title: 'Status', nav: 'storage', crumbs: [['Dashboard', 'dashboard'], ['System', 'users'], ['Status']], body: sideTabs(TABS, name, body(), 'Status') });
@@ -7,9 +7,9 @@ const grid = (items, n) => stats(items).replace('class="stats"', `class="stats s
 const lines = (...text) => `<div class="status-text">${text.map((t) => `<p class="tiny">${t}</p>`).join('')}</div>`;
 const sec = (title, body) => section(title, body).replace('<h2>', '<h2 class="is-sm">');
 const search = (label) => toolbar(label, { count: 0 });
-const fileRow = ([title, type, quality]) => ({ cells: [title, badge(type, 'line'), badge('Healthy', 'solid'), badge(quality, 'line')] });
+const fileRow = ([title, type, quality, state = 'Healthy']) => ({ cells: [title, badge(type, 'line'), badge(state, state === 'Missing' ? 'danger' : 'solid'), badge(quality, 'line')] });
 
-const healthy = [['The Great Train Robbery', 'Movie', 'sd'], ['The Exploits of Elaine S01E01', 'Show', 'hd'], ['The Lightning Raider S01E01', 'Show', 'hd'], ['The Circus', 'Movie', 'fullhd'], ['The Master Mystery S01E01', 'Show', 'fullhd']];
+const files = [['The Phantom of the Opera', 'Movie', 'fullhd', 'Missing'], ['The Great Train Robbery', 'Movie', 'sd'], ['The Exploits of Elaine S01E01', 'Show', 'hd'], ['The Lightning Raider S01E01', 'Show', 'hd'], ['The Circus', 'Movie', 'fullhd'], ['The Master Mystery S01E01', 'Show', 'fullhd']];
 const tables = [['episode', '480 KB', '384 KB', '96 KB', 44], ['movie', '320 KB', '256 KB', '64 KB', 4], ['show', '160 KB', '128 KB', '32 KB', 3]];
 const schedules = [['Auto Download Missing Episodes', 'Hourly', '0 * * * *'], ['Auto Download Missing Movies', 'Hourly', '0 * * * *'], ['Detect Finished Downloads', 'Every minute', '* * * * *'], ['Import All Movie Torrents', 'Every 5 minutes', '*/5 * * * *'], ['Import All Show Torrents', 'Every 5 minutes', '*/5 * * * *'], ['Jellyfin Viewing State Dry Run', 'Every 15 minutes', '*/15 * * * *'], ['Observe Release Feeds', 'Every 15 minutes', '*/15 * * * *']];
 const workers = ['Tasks', 'Encode', 'Preview'];
@@ -19,17 +19,26 @@ const ignored = [['/movies/silent/Trailers', '10/1/2026, 5:50:00 AM'], ['/shows/
 const DECISIONS = { would_grab: ['Match', 'solid'], already_have: ['Have it', 'soft'], drop_score: ['Rejected', 'soft'], unmatched: ['Not in library', 'soft'] };
 const releases = [['The Phantom of the Opera 1925 1080p H.264', 'The Phantom of the Opera', 'would_grab', 310, '512 MB', '10/1/2026, 5:56:00 PM'], ['The Great Train Robbery 1903 720p H.264', 'The Great Train Robbery', 'already_have', 210, '266 MB', '10/1/2026, 5:41:00 PM'], ['The Circus 1928 480p', 'The Circus', 'drop_score', -40, '72 MB', '10/1/2026, 5:26:00 PM'], ['Public Domain Shorts Volume 4 720p', '', 'unmatched', '—', '390 MB', '10/1/2026, 5:11:00 PM']];
 
+const storage = tab('Storage', () => [
+  lines('Integrity audit on · interval 168h'),
+  card({ cls: 'status-lib', title: 'Library', desc: code('/media'), body: ['<p>68 GB free · 32 GB of 100 GB</p>', '<p class="tiny">32% used</p>'.replace('tiny', 'num'), progress(32, '32% used')] }),
+  `<p class="chips">${badge('Serials · show', 'line')}${badge('Silent cinema · movie', 'line')}</p>`,
+  grid([stat('Missing', 1, 'Checked 10/1/2026, 4:45:00 AM', 'imports.html'), stat('Corrupt', 0, 'SHA1 mismatch stamps', 'imports.html'), stat('Orphaned', 0, 'Ghost failed rows', 'imports.html'), `<div class="stat-link">${stat('Pending', 0, 'Acquisition recovery', 'imports.html')}${btn('Open Imports', { v: 'link', href: 'imports.html' })}</div>`, stat('Unknown', 0, 'Not yet hashed', 'imports.html'), stat('Healthy', 5, '6 imported', 'imports.html')], 3),
+  `<div class="foot">${btn('Check for Missing Files', { v: 'outline', size: 'sm', icon: 'search' })}<p class="tiny">A daily check looks for missing files. It ignores a library folder that is absent, empty, or not readable.</p></div>`,
+  search('Search titles or episodes…'),
+  list({ label: 'Imported files', select: false, cols: [{ label: 'Title', w: 'minmax(0,3fr)', m: 'title' }, { label: 'Type', w: '80px', m: 'meta' }, { label: 'State', w: '100px', m: 'status' }, { label: 'Quality', w: '90px' }], rows: files.map(fileRow) }),
+  pager(6),
+]);
+
+const repair = () => sheet({ title: 'The Phantom of the Opera', desc: 'The condition of one library file. A repair never deletes a file.', body: [
+  badge('Missing', 'danger'),
+  facts([['Library', 'Silent cinema'], ['Quality', '1080p'], ['Variant', '—'], ['Import', 'imported'], ['Error', '—'], ['SHA1', '—'], ['Path', '—']]),
+  btn('Remove the Record', { cls: 'btn-wide' }), btn('Open title', { v: 'outline', href: 'movie.html', cls: 'btn-wide' }), btn('Open Imports', { v: 'outline', href: 'imports.html', cls: 'btn-wide' }),
+] });
+
 export default {
-  storage: tab('Storage', () => [
-    lines('Integrity audit on · interval 168h'),
-    card({ cls: 'status-lib', title: 'Library', desc: code('/media'), body: ['<p>68 GB free · 32 GB of 100 GB</p>', '<p class="tiny">32% used</p>'.replace('tiny', 'num'), progress(32, '32% used')] }),
-    `<p class="chips">${badge('Serials · show', 'line')}${badge('Silent cinema · movie', 'line')}</p>`,
-    grid([stat('Corrupt', 0, 'SHA1 mismatch stamps', 'imports.html'), stat('Orphaned', 0, 'Ghost failed rows', 'imports.html'), `<div class="stat-link">${stat('Pending', 0, 'Acquisition recovery', 'imports.html')}${btn('Open Imports', { v: 'link', href: 'imports.html' })}</div>`, stat('Unknown', 0, 'Not yet hashed', 'imports.html'), stat('Healthy', 5, '5 imported', 'imports.html')], 3),
-    lines('Missing files are shown on title pages and in row detail when a directory is readable.'), '<p class="muted">No imported file issues in the database. On-disk missing is not counted here.</p>',
-    search('Search titles or episodes…'),
-    list({ label: 'Imported files', select: false, cols: [{ label: 'Title', w: 'minmax(0,3fr)', m: 'title' }, { label: 'Type', w: '80px', m: 'meta' }, { label: 'State', w: '100px', m: 'status' }, { label: 'Quality', w: '90px' }], rows: healthy.map(fileRow) }),
-    pager(5),
-  ]),
+  storage,
+  'storage-repair': () => ({ ...storage(), over: repair() }),
   database: tab('Database', () => [
     '<p class="muted">miramedia@db:5432/miramedia · PostgreSQL 17.6</p>', lines('Server started 9/29/2026, 10:40:00 PM'),
     grid([stat('Database size', '56 MB', '100 max connections'), stat('Connections', 4, '1 active · 3 idle'), stat('Request pool', 5, '1 checked out · overflow 0'), stat('Background pool', 3, '0 checked out · overflow 0')], 3),

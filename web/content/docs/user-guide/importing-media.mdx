@@ -80,7 +80,7 @@ Columns:
   Downloading). The Status _facet_ groups everything into Review / Retry / Done.
 
 The toolbar has a **Status** facet (Review / Retry / Done), a **Type** facet
-(Downloads / Scans / Imported / Integrity), search, sort, group-by (default Status), and the **Scan**
+(Downloads / Scans / Imported), search, sort, group-by (default Status), and the **Scan**
 and **Refresh** buttons.
 
 ## Resolving items
@@ -125,8 +125,9 @@ without you. This page is for the ones that need a human decision.
 - The container log records anything that couldn't be imported, with the
   reason. **System → Logs** surfaces the same entries in the UI.
 - With the optional integrity audit enabled (`misc.integrity_check_enabled`),
-  imported files are SHA1-checked on a schedule and any mismatch is logged —
-  see [Downloads & Imports](/docs/features/downloads-and-imports).
+  imported files are SHA1-checked on a schedule. **System → Status → Storage**
+  shows each mismatch — see
+  [Downloads & Imports](/docs/features/downloads-and-imports).
 
 Empty page: "No imports yet — Run a scan to surface library candidates." The
 toolbar **Scan** button still works from there.

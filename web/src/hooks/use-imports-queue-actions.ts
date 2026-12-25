@@ -5,15 +5,10 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import { ignoreItem as postIgnoreItem, resolveItem } from "@/lib/api/gen/endpoints/imports/imports";
-import {
-  dismissIntegrityMismatch,
-  rebaselineIntegrityFile,
-} from "@/lib/api/gen/endpoints/torrents/torrents";
 import { bulkMutate } from "@/lib/bulk-mutate";
-import { isIntegrity, isMedia, isTorrent } from "@/lib/imports";
+import { isMedia, isTorrent } from "@/lib/imports";
 import type {
   ImportItem,
-  IntegrityImport,
   ScanCandidate,
   ScanImport,
   ScanProviderCandidate,
@@ -118,52 +113,6 @@ export async function pickProviderCandidate(
   }
 }
 
-// Corrupt-file rows resolve through the dedicated integrity endpoints, not
-// /imports/resolve: "rebaseline" accepts the on-disk file (checksum re-read
-// next audit), "dismiss" keeps the original checksum and re-verifies.
-export async function resolveIntegrity(
-  item: IntegrityImport,
-  action: "rebaseline" | "dismiss",
-  {
-    setBusyId,
-    refreshAll,
-  }: {
-    setBusyId: (id: string | null) => void;
-    refreshAll: () => void;
-  },
-) {
-  const m = item.mismatch;
-  const confirmed = await confirmAction(
-    action === "rebaseline"
-      ? {
-          title: `Accept the current file for "${m.media_title}"?`,
-          description: "Its checksum will be re-baselined from disk on the next audit.",
-          confirmLabel: "Accept file",
-        }
-      : {
-          title: `Dismiss the mismatch for "${m.media_title}"?`,
-          description: "The original checksum is kept and re-verified on the next audit.",
-          confirmLabel: "Dismiss",
-        },
-  );
-  if (!confirmed) return;
-  setBusyId(item.id);
-  try {
-    if (action === "rebaseline") await rebaselineIntegrityFile(m.media_type, m.file_id);
-    else await dismissIntegrityMismatch(m.media_type, m.file_id);
-    toast.success(
-      action === "rebaseline"
-        ? `Accepted current file for "${m.media_title}".`
-        : `Dismissed mismatch for "${m.media_title}".`,
-    );
-    refreshAll();
-  } catch {
-    toast.error("Action failed.");
-  } finally {
-    setBusyId(null);
-  }
-}
-
 export async function ignoreItem(
   item: ImportItem,
   {
@@ -174,7 +123,7 @@ export async function ignoreItem(
     refreshAll: () => void;
   },
 ) {
-  if (isMedia(item) || isIntegrity(item)) return;
+  if (isMedia(item)) return;
   const isTor = isTorrent(item);
   const label = isTor ? item.entry.torrent_title : item.result.detected_name;
   const confirmed = await confirmAction(
@@ -344,12 +293,6 @@ export function useImportsQueueActions({
     [markQueued, unmarkQueued, refreshAll],
   );
 
-  const resolveIntegrityCb = React.useCallback(
-    async (item: IntegrityImport, action: "rebaseline" | "dismiss") =>
-      resolveIntegrity(item, action, { setBusyId, refreshAll }),
-    [refreshAll],
-  );
-
   const ignoreItemCb = React.useCallback(
     async (item: ImportItem) => ignoreItem(item, { setBusyId, refreshAll }),
     [refreshAll],
@@ -378,7 +321,6 @@ export function useImportsQueueActions({
     resolveTorrentRetry: resolveTorrentRetryCb,
     pickScanCandidate: pickScanCandidateCb,
     pickProviderCandidate: pickProviderCandidateCb,
-    resolveIntegrity: resolveIntegrityCb,
     ignoreItem: ignoreItemCb,
     bulkRetry: bulkRetryCb,
     bulkImport: bulkImportCb,

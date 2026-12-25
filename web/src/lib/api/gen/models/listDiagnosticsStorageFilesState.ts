@@ -9,6 +9,7 @@ export type ListDiagnosticsStorageFilesState = typeof ListDiagnosticsStorageFile
 
 
 export const ListDiagnosticsStorageFilesState = {
+  missing: 'missing',
   corrupt: 'corrupt',
   unknown: 'unknown',
   orphaned: 'orphaned',

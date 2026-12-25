@@ -51,6 +51,7 @@ const listRoutes = {
       integrity_check_enabled: false,
       integrity_check_interval_hours: 168,
       freshness_note: "",
+      missing_checked_at: null,
       counts: {
         imported: 0,
         healthy: 0,
@@ -58,7 +59,7 @@ const listRoutes = {
         corrupt: 0,
         orphaned: 0,
         pending: 0,
-        missing: null,
+        missing: 0,
       },
       libraries: [],
       unconfigured_library_names: [],

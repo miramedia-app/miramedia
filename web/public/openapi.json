@@ -12667,6 +12667,7 @@
               "anyOf": [
                 {
                   "enum": [
+                    "missing",
                     "corrupt",
                     "unknown",
                     "orphaned",
@@ -12798,6 +12799,110 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/diagnostics/storage/check": {
+      "post": {
+        "tags": [
+          "diagnostics"
+        ],
+        "summary": "Check Diagnostics Storage",
+        "description": "Look for missing files now, not at the next daily check.",
+        "operationId": "check_diagnostics_storage_api_v1_diagnostics_storage_check_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/diagnostics/storage/files/{media_type}/{file_id}/repair": {
+      "post": {
+        "tags": [
+          "diagnostics"
+        ],
+        "summary": "Repair Diagnostics Storage File",
+        "description": "Repair one record. A repair never deletes a file.",
+        "operationId": "repair_diagnostics_storage_file_api_v1_diagnostics_storage_files__media_type___file_id__repair_post",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "media_type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "show",
+                "movie"
+              ],
+              "type": "string",
+              "title": "Media Type"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageRepairRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -19515,31 +19620,6 @@
         ],
         "title": "IntegrityActionResult"
       },
-      "IntegrityImportItem": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "integrity",
-            "title": "Kind",
-            "default": "integrity"
-          },
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "mismatch": {
-            "$ref": "#/components/schemas/IntegrityMismatch"
-          }
-        },
-        "type": "object",
-        "required": [
-          "kind",
-          "id",
-          "mismatch"
-        ],
-        "title": "IntegrityImportItem",
-        "description": "An imported library file the integrity audit flagged as corrupt.\n\nSuperuser-only: excluded from the queue page/counts for ordinary users at\nthe SQL layer. Resolution goes through the existing\n``/torrents/integrity/{media_type}/{file_id}/(rebaseline|dismiss)``\nendpoints, not ``/imports/resolve``."
-      },
       "IntegrityMismatch": {
         "properties": {
           "file_id": {
@@ -22810,15 +22890,11 @@
                 },
                 {
                   "$ref": "#/components/schemas/MediaImportItem"
-                },
-                {
-                  "$ref": "#/components/schemas/IntegrityImportItem"
                 }
               ],
               "discriminator": {
                 "propertyName": "kind",
                 "mapping": {
-                  "integrity": "#/components/schemas/IntegrityImportItem",
                   "media": "#/components/schemas/MediaImportItem",
                   "scan": "#/components/schemas/ScanImportItem",
                   "torrent": "#/components/schemas/TorrentImportItem"
@@ -25301,6 +25377,14 @@
         ],
         "title": "RecycledTitle"
       },
+      "RepairAction": {
+        "type": "string",
+        "enum": [
+          "remove_record",
+          "accept_checksum",
+          "dismiss_mismatch"
+        ]
+      },
       "ReplacedFileRead": {
         "properties": {
           "kind": {
@@ -27098,7 +27182,7 @@
             "title": "Pending"
           },
           "missing": {
-            "type": "null",
+            "type": "integer",
             "title": "Missing"
           }
         },
@@ -27224,12 +27308,12 @@
           "state": {
             "type": "string",
             "enum": [
+              "missing",
               "corrupt",
               "unknown",
               "orphaned",
               "pending",
               "healthy",
-              "missing",
               "inaccessible"
             ],
             "title": "State"
@@ -27353,6 +27437,18 @@
             },
             "type": "array",
             "title": "Volumes"
+          },
+          "missing_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Checked At"
           }
         },
         "type": "object",
@@ -27364,9 +27460,22 @@
           "counts",
           "libraries",
           "unconfigured_library_names",
-          "volumes"
+          "volumes",
+          "missing_checked_at"
         ],
         "title": "StorageHealthSummary"
+      },
+      "StorageRepairRequest": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RepairAction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "StorageRepairRequest"
       },
       "StorageVolume": {
         "properties": {

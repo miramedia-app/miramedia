@@ -12,6 +12,5 @@ export interface StorageHealthCounts {
   corrupt: number;
   orphaned: number;
   pending: number;
-  /** @nullable */
-  missing: null;
+  missing: number;
 }

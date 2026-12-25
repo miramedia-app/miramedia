@@ -1,4 +1,4 @@
-"""Read-only storage-health orchestration (SQL + bounded library/path overlay)."""
+"""Storage-health orchestration (SQL + bounded library/path overlay)."""
 
 from __future__ import annotations
 
@@ -167,6 +167,7 @@ class StorageHealthService:
         started = time.monotonic()
         buckets = await self.repository.count_buckets()
         title_libraries = await self.repository.list_title_library_pairs()
+        missing_checked_at = await self.repository.missing_checked_at()
         misc = self._misc()
         configured = configured_library_pairs(misc)
         missing_names: set[str] = set()
@@ -191,11 +192,12 @@ class StorageHealthService:
                 corrupt=buckets["corrupt"],
                 orphaned=buckets["orphaned"],
                 pending=buckets["pending"],
-                missing=None,
+                missing=buckets["missing"],
             ),
             libraries=libraries,
             unconfigured_library_names=unconfigured,
             volumes=volumes,
+            missing_checked_at=missing_checked_at,
         )
 
     async def list_files(

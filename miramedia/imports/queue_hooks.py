@@ -46,13 +46,6 @@ def schedule_media_queue_sync(history_id: UUID) -> None:
     schedule_reference_queue_sync("media", str(history_id))
 
 
-def schedule_integrity_queue_sync(*, media_type: str, file_id: UUID) -> None:
-    """Targeted queue row refresh for one integrity mismatch."""
-    from miramedia.imports.queue.projector import integrity_ref_id
-
-    schedule_reference_queue_sync("integrity", integrity_ref_id(media_type, file_id))
-
-
 def schedule_import_completion_queue_sync(torrent_id: UUID) -> None:
     """Refresh torrent rows and any durable Done history row after import."""
     _pending_completions[str(torrent_id)] = None
@@ -148,7 +141,6 @@ async def _flush_incremental_queue() -> None:
         from miramedia.background_services import bg_imports_service
         from miramedia.imports.queue.refresh import (
             sync_import_completion_queue,
-            sync_integrity_import_queue,
             sync_media_import_queue,
             sync_scan_import_queue,
             sync_torrent_import_queue,
@@ -164,16 +156,6 @@ async def _flush_incremental_queue() -> None:
                     await sync_scan_import_queue(db, service, ref_id)
                 elif kind == "media":
                     await sync_media_import_queue(db, service, UUID(ref_id))
-                elif kind == "integrity":
-                    prefix = "integrity:"
-                    body = ref_id.removeprefix(prefix)
-                    media_type, _, file_id_str = body.partition(":")
-                    await sync_integrity_import_queue(
-                        db,
-                        service,
-                        media_type=media_type,
-                        file_id=UUID(file_id_str),
-                    )
                 else:
                     log.warning(
                         "Unknown import queue reference %s/%s",

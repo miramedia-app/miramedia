@@ -199,7 +199,13 @@ export const scenes = [
   shot("logs.png", logs, 1540, 449, "feed_decision"),
   logEntry("quality-upgrades.png", "no better release", 610),
 
-  panel("storage.png", "Storage", "The Circus", 1490, 1070),
+  panel("storage.png", "Storage", "The Circus", 1490, 1170),
+  shot("storage-repair.png", status, 1490, 760, "Remove the Record", {
+    tab: "Storage",
+    open: (p) => p.getByText("The Phantom of the Opera", { exact: true }).click(),
+    ...dialogFrame,
+    scale: 1.5,
+  }),
   panel("database.png", "Database", "Database size", 1400, 735),
   panel("scheduled-tasks.png", "Scheduled Tasks", "Every 15 minutes", 1550, 1160),
   panel("notification-delivery.png", "Notifications", "Suppressed", 1410, 692),

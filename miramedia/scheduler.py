@@ -20,6 +20,7 @@ from miramedia.scheduler_tasks.maintenance import (  # noqa: F401
     POSTER_VARIANT_WIDTHS,
     evict_poster_variants,
 )
+from miramedia.storage import missing as missing_files
 from miramedia.task_runtime import TaskSpec, sync_schedules, task
 
 log = logging.getLogger(__name__)
@@ -176,6 +177,11 @@ async def verify_imported_files_task() -> None:
 
 
 @task("background")
+async def check_missing_files_task() -> None:
+    await missing_files.check_missing_files()
+
+
+@task("background")
 async def check_for_updates_task() -> None:
     await media_tasks.check_for_updates()
 
@@ -211,6 +217,7 @@ _FIXED_CRONS: dict[TaskSpec, str] = {
     purge_old_indexer_query_results_task: "15 3 * * *",
     cleanup_old_notifications_task: "0 3 * * *",
     prune_task: "0 4 * * *",
+    check_missing_files_task: "45 4 * * *",
     cleanup_expired_manual_parse_tokens_task: "*/15 * * * *",
     save_native_resume_data_task: "*/5 * * * *",
     purge_old_task_runs_task: "30 3 * * *",

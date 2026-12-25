@@ -10,10 +10,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { isIntegrity, isMedia, isTorrent } from "@/lib/imports";
+import { isMedia, isTorrent } from "@/lib/imports";
 import type {
   ImportItem,
-  IntegrityImport,
   ScanCandidate,
   ScanImport,
   ScanProviderCandidate,
@@ -26,7 +25,6 @@ export interface ImportRowActionsProps {
   busyId: string | null;
   queuedScanIds: Set<string>;
   effectiveChoiceFor: (item: ScanImport) => StagedChoice | null;
-  onResolveIntegrity: (item: IntegrityImport, action: "rebaseline" | "dismiss") => void;
   onMapTorrent: (payload: { id: string; title: string }) => void;
   onRetryTorrent: (item: TorrentImport) => void;
   onIgnore: (item: ImportItem) => void;
@@ -41,7 +39,6 @@ export function ImportRowActions({
   busyId,
   queuedScanIds,
   effectiveChoiceFor,
-  onResolveIntegrity,
   onMapTorrent,
   onRetryTorrent,
   onIgnore,
@@ -51,37 +48,6 @@ export function ImportRowActions({
 }: ImportRowActionsProps): React.ReactNode {
   const busy = busyId === it.id;
   if (isMedia(it)) return null;
-  if (isIntegrity(it)) {
-    return (
-      <>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => onResolveIntegrity(it, "rebaseline")}
-          title="Re-baseline the checksum from the file on disk next audit"
-        >
-          {busy ? (
-            <LoaderCircle className="mr-1 h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Check className="mr-1 h-3.5 w-3.5" />
-          )}
-          Accept current
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-muted-foreground"
-          disabled={busy}
-          onClick={() => onResolveIntegrity(it, "dismiss")}
-          title="Keep the original checksum; re-verify next audit"
-        >
-          <X className="mr-1 h-3.5 w-3.5" />
-          Dismiss
-        </Button>
-      </>
-    );
-  }
   if (isTorrent(it)) {
     return (
       <>

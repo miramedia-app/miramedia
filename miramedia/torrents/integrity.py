@@ -192,7 +192,7 @@ def scan_directory_for_stem_prefixes(
     Memory is O(len(stem_prefixes)), not O(directory size). When several files
     share a prefix, the lexicographically smallest filename wins.
     """
-    if not stem_prefixes or not directory.exists() or not directory.is_dir():
+    if not stem_prefixes:
         return {}
     best: dict[str, Path] = {}
     try:
