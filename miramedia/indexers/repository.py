@@ -27,6 +27,7 @@ from miramedia.indexers.schemas import (
     MirrorEntry,
 )
 from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites import get_preloaded_sites
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,14 @@ def _refuse_key_for_new_origin(urls: list[str], *, known: list[str]) -> None:
             "together with the API key."
         )
         raise MirrorRuleError(msg)
+
+
+_CLASS_OWNED_FIELDS = (
+    "name",
+    "supports_tv",
+    "supports_movies",
+    "cloudflare_protected",
+)
 
 
 class IndexerRepository:
@@ -163,6 +172,9 @@ class IndexerRepository:
             source="user",
         )
         if data.site_type == "native":
+            if data.name not in get_preloaded_sites():
+                msg = f"There is no built-in site with the name {data.name!r}"
+                raise BadRequestError(msg)
             try:
                 mirrors = apply_user_update(
                     [], mirrors, data.url, validate_new_urls=True
@@ -199,6 +211,16 @@ class IndexerRepository:
         # Mirror fields are reconciled separately (see below), not blindly set.
         update_data.pop("mirrors", None)
         update_data.pop("available_urls", None)
+        if site.site_type == "native":
+            # The class of the site owns these values. The search reads them there.
+            changed = [
+                key
+                for key in _CLASS_OWNED_FIELDS
+                if key in update_data and update_data[key] != getattr(site, key)
+            ]
+            if changed:
+                msg = f"A built-in site has a fixed value for: {', '.join(changed)}"
+                raise MirrorRuleError(msg)
         for key, value in update_data.items():
             setattr(site, key, value)
 

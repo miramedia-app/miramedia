@@ -7,7 +7,7 @@ import logging
 import time
 from collections.abc import Callable
 
-import requests
+import httpx2
 
 from miramedia.indexers.repository import IndexerRepository
 from miramedia.indexers.schemas import (
@@ -64,17 +64,12 @@ async def run_site_test(
 
     _emit(f"Connecting to {site.url}…")
 
-    ua = (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/125.0.0.0 Safari/537.36"
-    )
-
     # For preloaded native sites the class is the source of truth for both the
     # Cloudflare flag and what URL is representative to probe. Probing the bare
     # root misreads sites whose root is Cloudflare-gated while their data
     # endpoint serves fine (e.g. apibay.org/ 403s, apibay.org/q.php?q= is 200).
     from miramedia.indexers.sites import get_preloaded_sites
+    from miramedia.indexers.sites.base import _get_http_client
 
     site_cls = (
         get_preloaded_sites().get(site.name) if site.site_type != "torznab" else None
@@ -99,17 +94,18 @@ async def run_site_test(
                 seen.add(normalized)
                 probe_urls.append(mirror)
 
-    def _probe(base_url: str) -> requests.Response:
+    # The same client as a search, so the test gets the same answer.
+    client = _get_http_client()
+
+    def _probe(base_url: str) -> httpx2.Response:
         if site.site_type == "torznab":
             params = {"t": "caps"}
             if site.api_key:
                 params["apikey"] = site.api_key
-            return requests.get(
-                base_url, params=params, timeout=15, headers={"User-Agent": ua}
-            )
+            return client.get(base_url, params=params, timeout=15)
         test_path = getattr(site_cls, "test_path", "") or ""
         probe_url = base_url.rstrip("/") + test_path if test_path else base_url
-        return requests.get(probe_url, timeout=15, headers={"User-Agent": ua})
+        return client.get(probe_url, timeout=15)
 
     try:
         from miramedia.cloudflare import get_cloudflare_bypass, is_cloudflare_challenge
@@ -118,17 +114,18 @@ async def run_site_test(
         # Cloudflare-walled or errored mirror doesn't abort the sweep — we fall
         # through to the next one, and only reach for the bypass if every
         # reachable mirror is CF-gated.
-        first_cf_detected = False
+        # None until the active URL answers. Silence says nothing about Cloudflare.
+        first_cf_detected: bool | None = None
         challenged_urls: list[str] = []
         working_url: str | None = None
-        working_response: requests.Response | None = None
-        last_bad_response: requests.Response | None = None
+        working_response: httpx2.Response | None = None
+        last_bad_response: httpx2.Response | None = None
         last_error_message: str | None = None
 
         for idx, base_url in enumerate(probe_urls):
             try:
                 response = await asyncio.to_thread(_probe, base_url)
-            except requests.Timeout:
+            except httpx2.TimeoutException:
                 log.warning(
                     "Indexer test %s (%s): mirror timed out (15s)",
                     site.name,
@@ -136,9 +133,9 @@ async def run_site_test(
                 )
                 last_error_message = "Connection timed out"
                 continue
-            except requests.ConnectionError as exc:
-                # Never log the exception itself: for torznab probes the wrapped
-                # urllib3 error's str() embeds the full URL including the
+            except httpx2.TransportError as exc:
+                # Never log the exception itself: for torznab probes the error
+                # text can contain the full URL including the
                 # ``apikey`` query parameter, and logs are persisted to the DB.
                 log.warning(
                     "Indexer test %s (%s): mirror connection error (%s)",
@@ -151,7 +148,7 @@ async def run_site_test(
 
             if tracker is not None:
                 try:
-                    tracker._require_tracker_origin(response.url, base_url)
+                    tracker._require_tracker_origin(str(response.url), base_url)
                 except RuntimeError:
                     log.warning(
                         "Indexer test %s (%s): mirror redirects to another domain",
@@ -164,7 +161,7 @@ async def run_site_test(
             cf = is_cloudflare_challenge(response)
             if idx == 0:
                 first_cf_detected = cf
-            if not cf and response.ok:
+            if not cf and response.is_success:
                 working_url = base_url
                 working_response = response
                 break
@@ -173,7 +170,9 @@ async def run_site_test(
                 challenged_urls.append(base_url)
             else:
                 last_bad_response = response
-                last_error_message = f"HTTP {response.status_code}: {response.reason}"
+                last_error_message = (
+                    f"HTTP {response.status_code}: {response.reason_phrase}"
+                )
 
         # Persist the Cloudflare flag. For preloaded native sites trust the
         # class declaration — a single probe can't decide it (a 200 now doesn't
@@ -182,7 +181,7 @@ async def run_site_test(
         flag_value = (
             site_cls.cloudflare_protected if site_cls is not None else first_cf_detected
         )
-        if site.cloudflare_protected != flag_value:
+        if flag_value is not None and site.cloudflare_protected != flag_value:
             await repo.update_site(
                 site_id, IndexerSiteUpdate(cloudflare_protected=flag_value)
             )
@@ -303,12 +302,12 @@ async def run_site_test(
                 "Indexer test %s: FAILED — HTTP %s %s",
                 site.name,
                 last_bad_response.status_code,
-                last_bad_response.reason,
+                last_bad_response.reason_phrase,
             )
             return IndexerSiteTestResult(
                 success=False,
                 message=last_error_message
-                or f"HTTP {last_bad_response.status_code}: {last_bad_response.reason}",
+                or f"HTTP {last_bad_response.status_code}: {last_bad_response.reason_phrase}",
             )
 
         log.warning(
@@ -321,7 +320,7 @@ async def run_site_test(
             message=last_error_message or "Connection failed — check the URL",
         )
 
-    except requests.RequestException as exc:
+    except httpx2.HTTPError as exc:
         log.warning(
             "Indexer test %s (%s): FAILED — request error (%s)",
             site.name,

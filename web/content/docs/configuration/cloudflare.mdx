@@ -53,9 +53,9 @@ Enable `native` on the slim image and you'll get a single log warning
 
 The bypass is gated by the `enabled` master switch (default `false`). When on,
 it kicks in automatically only when a request hits a Cloudflare challenge and
-the site is flagged `cloudflare_protected`. For native indexer sites, the
-connectivity test in **System → Indexers** auto-detects this flag and saves
-it. When `enabled = false` (the default) the bypass is never invoked — no
+the site is flagged `cloudflare_protected`. The flag of a built-in indexer site
+is fixed in the code. For a custom Torznab site, the connectivity test in
+**System → Indexers** detects the flag and saves it. When `enabled = false` (the default) the bypass is never invoked — no
 chromium warmup, no auto-activation, no resources consumed; CF-protected sites
 simply fail to fetch.
 
@@ -162,10 +162,15 @@ base_url = "https://api.firecrawl.dev"   # override only for a self-hosted Firec
   (`byparr`, `flaresolverr`, `browser_run`, `firecrawl`) — they spawn no local
   chromium.
 
+A change of these settings applies to the next solve, without a restart. A
+wrong `solver` name, or `remote` without a valid endpoint, stops the solve and
+writes an error to the log. MiraMedia does not start a local browser instead.
+
 ### Timeouts (seconds)
 
 These apply to the `native` and `remote` backends (the ones that drive a
-chromium under our control); external solvers do their own timing. A protected
+chromium under our control). An external solver gets the **sum** as its limit.
+A search or a site test can give a solve less time than that. A protected
 request runs four phases in order: start browser → load page → wait for
 challenge JS → solve & recheck. The whole-operation budget is their **sum**
 (~580s with the defaults). Bump these on slow NAS hardware.

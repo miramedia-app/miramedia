@@ -97,7 +97,7 @@ class FeedItem(Base):
     indexer: Mapped[str | None] = mapped_column(String(128), nullable=True)
     usenet: Mapped[bool] = mapped_column(default=False, server_default="false")
     seeders: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    age: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    age: Mapped[int | None] = mapped_column(Integer)  # days
     imdb_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     tmdb_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     tvdb_id: Mapped[str | None] = mapped_column(String(32), nullable=True)

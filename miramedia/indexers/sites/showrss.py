@@ -11,11 +11,10 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from xml.etree.ElementTree import Element
 
 from miramedia import xml_safety
+from miramedia.indexers.age import age_from_rfc822
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.sites.base import BaseSite, build_magnet
 from miramedia.movies.schemas import Movie
@@ -40,18 +39,6 @@ def _matches(query_tokens: list[str], text: str) -> bool:
     """
     words = _tokens(text)
     return all(any(w.startswith(t) for w in words) for t in query_tokens)
-
-
-def _age_days(pub_date: str | None) -> int:
-    if not pub_date:
-        return 0
-    try:
-        published = parsedate_to_datetime(pub_date)
-    except (TypeError, ValueError):
-        return 0
-    if published.tzinfo is None:
-        published = published.replace(tzinfo=UTC)
-    return max(0, (datetime.now(UTC) - published).days)
 
 
 def _text(item: Element, tag: str) -> str:
@@ -142,6 +129,6 @@ class ShowRssSite(BaseSite):
             flags=[],
             size=0,  # nor sizes
             usenet=False,
-            age=_age_days(item.findtext("pubDate")),
+            age=age_from_rfc822(item.findtext("pubDate")),
             indexer="showrss",
         )

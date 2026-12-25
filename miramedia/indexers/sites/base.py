@@ -15,7 +15,11 @@ import httpx2
 
 from miramedia.indexers.http_retry import indexer_fanout_deadline, indexer_get
 from miramedia.indexers.metrics import inc_mirror_failure
-from miramedia.indexers.mirrors import MirrorPreference, is_allowed_mirror_origin
+from miramedia.indexers.mirrors import (
+    MirrorPreference,
+    is_allowed_mirror_origin,
+    mirror_health,
+)
 from miramedia.indexers.schemas import IndexerQueryResult
 
 _T = TypeVar("_T")
@@ -177,6 +181,15 @@ def build_magnet(info_hash: str, name: str) -> str:
     return f"magnet:?xt=urn:btih:{cleaned}&dn={quote(name, safe='')}&{trackers}"
 
 
+def _remaining(deadline: float) -> float:
+    """Seconds left of the search budget."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        msg = "search budget exhausted"
+        raise RuntimeError(msg)
+    return remaining
+
+
 class BaseSite(ABC):
     """Base class for all native indexer site definitions."""
 
@@ -245,6 +258,18 @@ class BaseSite(ABC):
             self._mirror_pref = MirrorPreference(self._mirror_list())
         return self._mirror_pref
 
+    def _ordered_mirrors(self) -> tuple[str, ...]:
+        """All mirrors: the last good one first, the ones that keep failing last."""
+        return mirror_health.demoted_last(self.name, self._get_mirror_pref().ordered())
+
+    def _mirror_succeeded(self, origin: str) -> None:
+        mirror_health.record_success(self.name, origin)
+        self._get_mirror_pref().mark_success(origin)
+
+    def _mirror_failed(self, origin: str) -> None:
+        mirror_health.record_failure(self.name, origin)
+        inc_mirror_failure(self.name)
+
     def _fetch_over_mirrors(
         self,
         path: str,
@@ -264,8 +289,7 @@ class BaseSite(ABC):
         """
         if deadline is None:
             deadline = indexer_fanout_deadline()
-        pref = self._get_mirror_pref()
-        mirrors = pref.ordered()
+        mirrors = self._ordered_mirrors()
         last_exc: Exception | None = None
         for index, origin in enumerate(mirrors):
             remaining = deadline - time.monotonic()
@@ -296,9 +320,9 @@ class BaseSite(ABC):
             except Exception as exc:  # record error and try the next mirror
                 last_exc = exc
                 log.debug("%s: mirror %s failed: %s", self.name, origin, exc)
-                inc_mirror_failure(self.name)
+                self._mirror_failed(origin)
                 continue
-            pref.mark_success(origin)
+            self._mirror_succeeded(origin)
             return payload
         if last_exc is not None:
             raise last_exc
@@ -310,11 +334,7 @@ class BaseSite(ABC):
         bypass: CloudflareBypass | None = None,
         timeout: int | None = None,
     ) -> None:
-        # ``self.timeout`` governs ONLY the non-CF httpx2 fast path. CF-
-        # protected sites route through the chromium bypass, whose timing is
-        # owned entirely by the Cloudflare settings (browser launch / page
-        # load / challenge wait / solve), so ``_fetch`` passes no timeout for
-        # them and lets ``solve`` read its budget from config.
+        # Limit of one HTTP request. The Cloudflare settings limit a solve.
         self.bypass = bypass
         self.timeout = timeout if timeout is not None else 120
         # Per-instance override of the live failover mirror list. The native
@@ -367,6 +387,8 @@ class BaseSite(ABC):
         request even when we replay the correct ``cf_clearance`` cookie —
         cookies alone aren't enough, the JA3/JA4 fingerprint has to match.
         """
+        if deadline is None:
+            deadline = indexer_fanout_deadline()
         if self.cloudflare_protected:
             full_url = url
             if params:
@@ -379,7 +401,9 @@ class BaseSite(ABC):
             # page directly. On a fresh challenge (no cookie yet, or expired) it
             # returns None — it only DETECTS the challenge, it doesn't solve.
             html = self._fetch_via_cloudflare_session(
-                full_url, tracker_only=allowed_origins is not None
+                full_url,
+                tracker_only=allowed_origins is not None,
+                timeout=min(float(self.timeout), _remaining(deadline)),
             )
             if html is not None:
                 return html
@@ -389,9 +413,9 @@ class BaseSite(ABC):
             # and caches cf_clearance so the NEXT search rides it via curl_cffi
             # (step 1) and skips chromium.
             if self.bypass:
-                # No timeout passed — the bypass uses the Cloudflare config
-                # (solve_timeout for the whole op, page_load for navigation).
-                page = self.bypass.solve(full_url)
+                # The Cloudflare config limits each phase. The search budget
+                # limits the whole operation.
+                page = self.bypass.solve(full_url, timeout=_remaining(deadline))
                 if page and page.html:
                     if allowed_origins is not None and page.final_url:
                         self._require_tracker_origin(page.final_url, full_url)
@@ -410,7 +434,7 @@ class BaseSite(ABC):
             url,
             params=params,
             timeout=self.timeout,
-            deadline=deadline if deadline is not None else indexer_fanout_deadline(),
+            deadline=deadline,
         )
         response.raise_for_status()
         if allowed_origins is not None:
@@ -418,7 +442,7 @@ class BaseSite(ABC):
         return response.text
 
     def _fetch_via_cloudflare_session(
-        self, url: str, *, tracker_only: bool = False
+        self, url: str, *, tracker_only: bool = False, timeout: float
     ) -> str | None:
         """Fetch ``url`` through ``CloudflareSession`` (curl_cffi).
 
@@ -473,7 +497,7 @@ class BaseSite(ABC):
         }
 
         try:
-            response = session.get(url, headers=headers, timeout=self.timeout)
+            response = session.get(url, headers=headers, timeout=timeout)
         except Exception as exc:
             log.warning(
                 "curl_cffi request failed for %s (%s)", safe_url, type(exc).__name__

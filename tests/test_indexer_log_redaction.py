@@ -6,16 +6,16 @@ import logging
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import httpx2
 import pytest
 import requests
 
 from miramedia.cloudflare.bypass import CloudflareBypass
 from miramedia.cloudflare.config import CloudflareConfig
 from miramedia.indexers.backends.generic import GenericIndexer
-from miramedia.indexers.config import TorznabSiteConfig
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.service import IndexerService
-from miramedia.indexers.sites.torznab_site import TorznabSite
+from miramedia.indexers.sites.torznab_site import TorznabSite, TorznabSiteConfig
 from miramedia.torrents.inspection import load_torrent
 
 _FAKE_KEY = "FAKEKEY123"
@@ -224,6 +224,7 @@ def test_site_test_unexpected_error_log_hides_exception_url(
     import asyncio
 
     import miramedia.indexers.site_test as site_test
+    import miramedia.indexers.sites.base as base
 
     secret_url = "http://URLUSERSECRET:URLPASSSECRET@t.example/PRIVATEPASSKEY/api?apikey=FAKEKEY123"
     site = SimpleNamespace(
@@ -242,7 +243,7 @@ def test_site_test_unexpected_error_log_hides_exception_url(
         async def update_site(self, *_args: object) -> None:
             pass
 
-    monkeypatch.setattr(site_test.requests, "get", fail)
+    monkeypatch.setattr(base, "_get_http_client", lambda: SimpleNamespace(get=fail))
     with caplog.at_level(logging.DEBUG):
         result = asyncio.run(site_test.run_site_test(site, "site-1", Repo()))
 
@@ -258,6 +259,7 @@ def test_torznab_probe_timeout_log_hides_path_and_query_credentials(
     import asyncio
 
     import miramedia.indexers.site_test as site_test
+    import miramedia.indexers.sites.base as base
 
     secret_path = "PRIVATEPASSKEY"
     site = SimpleNamespace(
@@ -269,13 +271,13 @@ def test_torznab_probe_timeout_log_hides_path_and_query_credentials(
     )
 
     def timeout(*_args: object, **_kwargs: object) -> None:
-        raise requests.Timeout
+        raise httpx2.ReadTimeout("")  # noqa: EM101
 
     class Repo:
         async def update_site(self, *_args: object) -> None:
             pass
 
-    monkeypatch.setattr(site_test.requests, "get", timeout)
+    monkeypatch.setattr(base, "_get_http_client", lambda: SimpleNamespace(get=timeout))
     with caplog.at_level(logging.DEBUG):
         result = asyncio.run(
             site_test.run_site_test(site, "site-1", Repo(), progress=None)

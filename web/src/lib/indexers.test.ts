@@ -14,6 +14,7 @@ import {
   indexerSearchMatch,
   renameRuleInRulesets,
   siteHealthGroup,
+  mirrorFailureMark,
   siteMirrors,
   sitePriority,
   siteTestFacetValue,
@@ -352,5 +353,28 @@ describe("isOrphanedRule", () => {
     expect(isOrphanedRule({ name: "x " }, referencedRuleNames([{ rule_names: ["x"] }]))).toBe(true);
     expect(definedRuleNames([{ name: " " }])).toEqual([" "]);
     expect(selectableRuleNames(["x "], { rule_names: ["x"] })).toEqual(["x ", "x"]);
+  });
+});
+
+describe("mirrorFailureMark", () => {
+  const health = {
+    url: "https://a.example",
+    consecutive_failures: 0,
+    demoted: false,
+    last_success_at: null,
+    last_failure_at: null,
+  };
+
+  it("marks only a mirror that fails", () => {
+    expect(mirrorFailureMark(undefined)).toBeNull();
+    expect(mirrorFailureMark(health)).toBeNull();
+    expect(mirrorFailureMark({ ...health, consecutive_failures: 1 })).toEqual({
+      status: "warning",
+      label: "Failing ×1",
+    });
+    expect(mirrorFailureMark({ ...health, consecutive_failures: 4, demoted: true })).toEqual({
+      status: "failed",
+      label: "Failing ×4",
+    });
   });
 });

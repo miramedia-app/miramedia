@@ -1,3 +1,5 @@
+from urllib.parse import urlparse
+
 from pydantic import BaseModel
 
 from miramedia.settings_base import SettingsSection
@@ -25,6 +27,16 @@ class RemoteSolverConfig(BaseModel):
     endpoint: str = (
         ""  # e.g. http://host.docker.internal:9222 or http://192.168.1.50:9222
     )
+
+    def address(self) -> tuple[str, int] | None:
+        """``(host, port)`` of ``endpoint``, or None when it does not have both."""
+        endpoint = self.endpoint.strip()
+        try:
+            parsed = urlparse(endpoint if "//" in endpoint else f"http://{endpoint}")
+            host, port = parsed.hostname, parsed.port
+        except ValueError:
+            return None
+        return (host, port) if host and port else None
 
 
 class FlareSolverrConfig(BaseModel):
@@ -62,6 +74,7 @@ class FirecrawlConfig(BaseModel):
 # hand the whole fetch to an external service over HTTP. The bypass skips its
 # own browser warmup/launch for these.
 EXTERNAL_SOLVERS = frozenset({"byparr", "flaresolverr", "browser_run", "firecrawl"})
+BROWSER_SOLVERS = frozenset({"native", "remote"})
 
 
 class CloudflareConfig(SettingsSection):
@@ -154,6 +167,18 @@ class CloudflareConfig(SettingsSection):
         """True when the solver hands fetches to an external HTTP service
         (no local/remote chromium under our control → skip browser warmup)."""
         return self.solver_name in EXTERNAL_SOLVERS
+
+    def solver_problem(self) -> str | None:
+        """Why the configured solver cannot run, or None when it can.
+
+        A wrong name or endpoint must not start a local browser instead.
+        """
+        name = self.solver_name
+        if name not in EXTERNAL_SOLVERS | BROWSER_SOLVERS:
+            return f"unknown Cloudflare solver {name!r}"
+        if name == "remote" and self.remote.address() is None:
+            return "the remote solver needs an endpoint such as http://host:9222"
+        return None
 
     @property
     def total_timeout_seconds(self) -> float:

@@ -36,8 +36,9 @@ smtp_host = "mail.example.com"
 enabled = true
 
 [indexers]
-[[indexers.native.custom_torznab_sites]]
+[[indexers.title_scoring_rules]]
 name = "Example"
+keywords = ["example"]
 
 [[indexers.indexer_flag_scoring_rules]]
 name = "Freeleech"

@@ -3,6 +3,7 @@
 import logging
 import re
 
+from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, build_magnet
@@ -98,7 +99,7 @@ class ThePirateBaySite(BaseSite):
                     flags=[],
                     size=size,
                     usenet=False,
-                    age=0,
+                    age=age_from_unix(item.get("added")),
                     indexer="thepiratebay",
                 )
             )

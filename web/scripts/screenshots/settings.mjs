@@ -64,7 +64,7 @@ const demo = {
     timeout_seconds: 60,
     prowlarr: { enabled: false },
     jackett: { enabled: false },
-    native: { enabled: true, max_concurrent_searches: 5, disabled_sites: [] },
+    native: { enabled: true, max_concurrent_searches: 5 },
     quality_options: [
       { name: "4K (UHD)", score_modifier: 400, enabled: true },
       { name: "1080p (Full HD)", score_modifier: 300, enabled: true },
@@ -87,13 +87,12 @@ const demo = {
         score_modifier: 100,
         enabled: true,
       },
-      { name: "reject_nuked", flags: ["nuked"], score_modifier: -10000, enabled: true },
     ],
     scoring_rule_sets: [
       {
         name: "default",
         libraries: ["ALL_TV", "ALL_MOVIES"],
-        rule_names: ["avoid_cam", "avoid_exe", "reject_nuked", "prefer_freeleech"],
+        rule_names: ["avoid_cam", "avoid_exe", "prefer_freeleech"],
       },
     ],
     min_seeders: 2,

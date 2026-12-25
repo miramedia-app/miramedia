@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from typing import ClassVar, cast
 from urllib.parse import parse_qs, urlparse
 
+from miramedia.indexers.age import age_from_rfc822
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.sites.base import BaseSite, build_magnet
 from miramedia.movies.schemas import Movie
@@ -51,18 +50,6 @@ def subsplease_query(query: str) -> str:
     text = _EPISODE_RE.sub(_season_episode, text)
     text = " ".join(text.split())
     return _TRAILING_YEAR_RE.sub("", text).strip()
-
-
-def _age_days(value: object) -> int:
-    if not isinstance(value, str) or not value.strip():
-        return 0
-    try:
-        released = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
-        return 0
-    if released.tzinfo is None:
-        released = released.replace(tzinfo=UTC)
-    return max(0, (datetime.now(UTC).date() - released.astimezone(UTC).date()).days)
 
 
 class SubsPleaseSite(BaseSite):
@@ -125,7 +112,7 @@ class SubsPleaseSite(BaseSite):
             return []
         show = str(entry.get("show") or "").strip()
         episode = str(entry.get("episode") or "").strip()
-        age = _age_days(entry.get("release_date"))
+        age = age_from_rfc822(entry.get("release_date"))
 
         results: list[IndexerQueryResult] = []
         for download in downloads:

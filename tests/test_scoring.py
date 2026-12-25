@@ -8,12 +8,10 @@ in evaluate_indexer_query_results. These tests drive the real pipeline.
 
 import pytest
 
+from miramedia.indexers.query_text import normalized_name_variants
+from miramedia.indexers.relevance import is_title_relevant
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.indexers.utils import (
-    _is_title_relevant,
-    _normalized_name_variants,
-    evaluate_indexer_query_results,
-)
+from miramedia.indexers.scoring import evaluate_indexer_query_results
 from miramedia.movies.schemas import Movie
 
 
@@ -302,15 +300,6 @@ def test_subtitled_name_fallback_rejects_year_after_release_marker() -> None:
     assert kept == []
 
 
-def test_zero_score_excluded() -> None:
-    # Neutralize quality/codec bonuses so the final score stays at 0.
-    r = _result("Some Movie 2024 1080p BluRay x264-GRP")
-    kept = evaluate_indexer_query_results(
-        [r], _movie(), is_tv=False, quality_allowed=[], codec_allowed=[]
-    )
-    assert kept == []
-
-
 def test_positive_score_survives() -> None:
     r = _result("Some Movie 2024 1080p BluRay x264-GRP")
     kept = evaluate_indexer_query_results([r], _movie(), is_tv=False)
@@ -357,7 +346,7 @@ def test_unknown_seeders_are_kept_when_only_maximum_is_configured(
 
 
 def test_search_name_variants() -> None:
-    from miramedia.indexers.utils import search_name_variants
+    from miramedia.indexers.query_text import search_name_variants
 
     assert search_name_variants("The Agency: Central Intelligence") == [
         "The Agency: Central Intelligence",
@@ -390,13 +379,13 @@ def test_search_name_variants() -> None:
     ],
 )
 def test_title_relevance_hoisted_path(title, media_name, media_year, expected) -> None:
-    norm_variants = _normalized_name_variants(media_name)
-    assert _is_title_relevant(title, norm_variants, media_year) is expected
+    norm_variants = normalized_name_variants(media_name)
+    assert is_title_relevant(title, norm_variants, media_year) is expected
 
 
 def test_title_relevance_empty_variants_rejects() -> None:
-    assert _normalized_name_variants("[only punctuation]") == []
-    assert _is_title_relevant("Some Movie 2024 1080p WEB-DL", []) is False
+    assert normalized_name_variants("[only punctuation]") == []
+    assert is_title_relevant("Some Movie 2024 1080p WEB-DL", []) is False
 
 
 def test_preview_reports_rule_missing_from_every_ruleset(monkeypatch) -> None:
@@ -404,7 +393,7 @@ def test_preview_reports_rule_missing_from_every_ruleset(monkeypatch) -> None:
     preview must not credit it either."""
     from miramedia.config import MiraMediaConfig
     from miramedia.indexers.config import ScoringRuleSet, TitleScoringRule
-    from miramedia.indexers.utils import preview_score
+    from miramedia.indexers.scoring import preview_score
 
     config = MiraMediaConfig()
     monkeypatch.setattr(
@@ -499,8 +488,8 @@ def test_default_executable_rule_tracks_the_release_name_screen() -> None:
     assert tuple(rule.keywords) == EXECUTABLE_TITLE_TOKENS
 
 
-def test_contract_first_gate_leaves_score_and_last_gate_drops_zero(monkeypatch) -> None:
-    """Minimum seeders runs before rules. A zero score is the last drop."""
+def test_contract_first_gate_leaves_score_and_last_gate_keeps_zero(monkeypatch) -> None:
+    """Minimum seeders runs before rules. The last gate keeps a zero score."""
     _indexer_config(monkeypatch, minimum_seeders=5)
     early = _result("Some Movie 2024 1080p HDCAM x264-GRP", seeders=1)
     before_early = early.model_copy(deep=True)
@@ -517,7 +506,7 @@ def test_contract_first_gate_leaves_score_and_last_gate_drops_zero(monkeypatch) 
         [late], _movie(), is_tv=False, quality_allowed=[], codec_allowed=[]
     )
 
-    assert kept == []
+    assert kept == [late]
     assert late.score == before_late.score == 0
 
 

@@ -7,15 +7,15 @@ from typing import Literal
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.config import CodecOption, QualityOption, ScoringRuleSet
 from miramedia.indexers.query_text import (
-    _normalized_name_variants,
     normalized_alias_names,
+    normalized_name_variants,
     sanitize_search_query,
 )
 from miramedia.indexers.relevance import (
-    _is_title_relevant,
-    _is_year_relevant,
-    _looks_like_episode,
     is_search_query_relevant,
+    is_title_relevant,
+    is_year_relevant,
+    looks_like_episode,
 )
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.scoring_observer import (
@@ -104,6 +104,11 @@ def _record_quality_rejection(
     )
 
 
+def _has_flag(wanted: list[str], flags: list[str]) -> bool:
+    present = {flag.lower() for flag in flags}
+    return any(flag.lower() in present for flag in wanted)
+
+
 def evaluate_indexer_query_result(
     query_result: IndexerQueryResult,
     ruleset: ScoringRuleSet,
@@ -181,7 +186,7 @@ def evaluate_indexer_query_result(
                 )
                 continue
             log.debug("Applying rule %s to %s", rule.name, query_result.title)
-            matched = any(flag in query_result.flags for flag in rule.flags)
+            matched = _has_flag(rule.flags, query_result.flags)
             if matched:
                 log.debug(
                     "Rule %s with flags %s matched for %s with flags %s",
@@ -211,7 +216,7 @@ def evaluate_indexer_query_result(
             )
     # passed=False does not drop the row. The batch runs every matching
     # ruleset, then applies the score floor once.
-    if query_result.score <= 0:
+    if query_result.score < 0:
         return query_result, False
 
     return query_result, True
@@ -415,7 +420,7 @@ def _apply_language_and_recency_scoring(
 
     if config.recency_bonus > 0 and config.recency_decay_days > 0:
         bonus = 0
-        if result.age <= config.recency_decay_days:
+        if result.age is not None and result.age <= config.recency_decay_days:
             bonus = max(
                 0,
                 int(
@@ -507,7 +512,7 @@ def preview_score(
                 "not in any ruleset",
             )
             continue
-        matched = any(flag in flags for flag in rule.flags)
+        matched = _has_flag(rule.flags, flags)
         _record(
             f"flag:{rule.name}",
             matched,
@@ -765,11 +770,11 @@ def evaluate_indexer_query_results(
         pending = kept_relevance
         relevance_label = query_override
     else:
-        norm_name_variants = _normalized_name_variants(media.name)
+        norm_name_variants = normalized_name_variants(media.name)
         norm_aliases = normalized_alias_names(media)
         kept_relevance = []
         for occurrence, result in pending:
-            if result.id_matched or _is_title_relevant(
+            if result.id_matched or is_title_relevant(
                 result.title, norm_name_variants, media.year, norm_aliases
             ):
                 kept_relevance.append((occurrence, result))
@@ -802,7 +807,7 @@ def evaluate_indexer_query_results(
         )
         kept_tv: list[tuple[int, IndexerQueryResult]] = []
         for occurrence, result in pending:
-            if _looks_like_episode(result.title) or query_requests_special:
+            if looks_like_episode(result.title) or query_requests_special:
                 kept_tv.append((occurrence, result))
             elif observer is not None:
                 observer.record_gate(
@@ -828,7 +833,7 @@ def evaluate_indexer_query_results(
         before_tv = len(pending)
         kept_movie_tv: list[tuple[int, IndexerQueryResult]] = []
         for occurrence, result in pending:
-            if not _looks_like_episode(result.title):
+            if not looks_like_episode(result.title):
                 kept_movie_tv.append((occurrence, result))
             elif observer is not None:
                 observer.record_gate(
@@ -855,7 +860,7 @@ def evaluate_indexer_query_results(
         before_year = len(pending)
         kept_year: list[tuple[int, IndexerQueryResult]] = []
         for occurrence, result in pending:
-            if _is_year_relevant(result.title, media_year):
+            if is_year_relevant(result.title, media_year):
                 kept_year.append((occurrence, result))
             elif observer is not None:
                 observer.record_gate(
@@ -927,7 +932,8 @@ def evaluate_indexer_query_results(
 
     accepted: list[tuple[int, IndexerQueryResult]] = []
     for occurrence, result in pending:
-        if result.score > 0:
+        # 0 is a valid score: "Any" for quality and codec adds no points.
+        if result.score >= 0:
             accepted.append((occurrence, result))
         elif observer is not None:
             observer.record_score_rejected(occurrence, final_score=result.score)

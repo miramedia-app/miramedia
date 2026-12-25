@@ -58,14 +58,15 @@ class CloudflareSolver(Protocol):
     ) -> SolveResult | None: ...
 
 
-def get_solver(config: CloudflareConfig) -> CloudflareSolver:
+def get_solver(config: CloudflareConfig, timeout: float) -> CloudflareSolver:
     """Build the external solver named by ``config.solver``.
+
+    ``timeout`` limits the whole call, in seconds.
 
     Only valid for the external HTTP backends (``config.uses_external_solver``);
     ``native``/``remote`` are driven by :class:`CloudflareBypass` directly.
     """
     name = config.solver_name
-    timeout = config.total_timeout_seconds
     if name in ("byparr", "flaresolverr"):
         from miramedia.cloudflare.solvers.proxy import FlareSolverrSolver
 

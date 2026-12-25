@@ -14,6 +14,7 @@ import httpx2
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from miramedia.cloudflare.session import CloudflareSession
+from miramedia.indexers.age import age_from_date, age_from_label
 from miramedia.indexers.http_retry import indexer_fanout_deadline_seconds
 from miramedia.indexers.mirrors import response_origin
 from miramedia.indexers.schemas import IndexerQueryResult
@@ -22,6 +23,7 @@ from miramedia.indexers.sites.base import (
     _DEFAULT_USER_AGENT,
     _DETAIL_FETCH_WORKERS,
     BaseSite,
+    _remaining,
     parse_size_to_bytes,
 )
 from miramedia.movies.schemas import Movie
@@ -30,23 +32,10 @@ from miramedia.shows.schemas import Show
 log = logging.getLogger(__name__)
 
 # Same sentinel 1337x uses: unknown ages must not earn a recency bonus.
-UNKNOWN_AGE_DAYS = 36_500
 _MAX_MAGNET_REQUESTS = 3
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,:;!?])")
-_RELATIVE_AGE_RE = re.compile(
-    r"(?:an?\s+)?(\d+)?\s*(minute|hour|day|week|month|year)s?",
-    re.IGNORECASE,
-)
-_RELATIVE_AGE_DAYS = {
-    "minute": 1 / (24 * 60),
-    "hour": 1 / 24,
-    "day": 1.0,
-    "week": 7.0,
-    "month": 30.0,
-    "year": 365.0,
-}
 
 
 class ExtCloudflareBlockedError(RuntimeError):
@@ -58,11 +47,7 @@ class _ExtRow(TypedDict):
     title: str
     seeders: int | None
     size: int
-    age: int
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
+    age: int | None
 
 
 def parse_ext_title(title_link: LexborNode) -> str:
@@ -75,21 +60,19 @@ def parse_ext_age_days(
     age_span: LexborNode | None,
     *,
     now: datetime | None = None,
-) -> int:
+) -> int | None:
     """Age in days from an EXT ``Age`` cell.
 
     Prefers the absolute ``title`` date (``15 January 2022``) and falls
-    back to relative phrases (``8 months ago``). Missing/unparseable values
-    return ``UNKNOWN_AGE_DAYS`` so they do not score as brand-new.
+    back to relative phrases (``8 months ago``).
     """
     if age_span is None:
-        return UNKNOWN_AGE_DAYS
+        return None
     absolute = (age_span.attributes.get("title") or "").strip()
     parsed = _parse_absolute_date(absolute)
     if parsed is not None:
-        reference = (now or _now()).date()
-        return max(0, (reference - parsed).days)
-    return _parse_relative_age(age_span.text(strip=True))
+        return age_from_date(parsed, now=now)
+    return age_from_label(age_span.text(strip=True))
 
 
 def _parse_absolute_date(value: str) -> date | None:
@@ -101,18 +84,6 @@ def _parse_absolute_date(value: str) -> date | None:
         except ValueError:
             continue
     return None
-
-
-def _parse_relative_age(value: str) -> int:
-    lowered = value.strip().lower()
-    if lowered in {"just now", "today", "now"}:
-        return 0
-    match = _RELATIVE_AGE_RE.search(lowered)
-    if not match:
-        return UNKNOWN_AGE_DAYS
-    count = int(match.group(1) or 1)
-    unit = match.group(2).lower()
-    return int(count * _RELATIVE_AGE_DAYS[unit])
 
 
 def _close_session(session: object) -> None:
@@ -301,8 +272,10 @@ class ExtSite(BaseSite):
     ) -> tuple[str, str] | None:
         if self.bypass is None:
             return None
-        self._timeout_within(deadline)
-        solved = self.bypass.solve(f"{origin}/browse/?{urlencode({'q': query})}")
+        solved = self.bypass.solve(
+            f"{origin}/browse/?{urlencode({'q': query})}",
+            timeout=None if deadline is None else _remaining(deadline),
+        )
         result = self._request_search(session, origin, query, deadline=deadline)
         if result is not None:
             return result
@@ -323,7 +296,7 @@ class ExtSite(BaseSite):
         challenge_origins: list[str] = []
         plain = self._build_plain_session()
         try:
-            for origin in self._get_mirror_pref().ordered():
+            for origin in self._ordered_mirrors():
                 try:
                     result = self._request_search(
                         plain, origin, query, deadline=deadline
@@ -331,12 +304,13 @@ class ExtSite(BaseSite):
                 except Exception as exc:
                     last_error = exc
                     log.debug("EXT mirror %s failed: %s", origin, exc)
+                    self._mirror_failed(origin)
                     continue
                 if result is None:
                     challenge_origins.append(origin)
                     continue
                 html, final_origin = result
-                self._get_mirror_pref().mark_success(origin)
+                self._mirror_succeeded(origin)
                 return html, plain, final_origin
         except Exception:
             _close_session(plain)
@@ -358,16 +332,18 @@ class ExtSite(BaseSite):
                 except Exception as exc:
                     last_error = exc
                     log.debug("EXT Cloudflare mirror %s failed: %s", origin, exc)
+                    self._mirror_failed(origin)
                     _close_session(session)
                     continue
                 if result is None:
                     last_error = RuntimeError(
                         "browser session could not be established"
                     )
+                    self._mirror_failed(origin)
                     _close_session(session)
                     continue
                 html, final_origin = result
-                self._get_mirror_pref().mark_success(origin)
+                self._mirror_succeeded(origin)
                 return html, session, final_origin
 
         if last_error is not None:
@@ -442,11 +418,7 @@ class ExtSite(BaseSite):
         """Per-request timeout, clamped to what is left of the search budget."""
         if deadline is None:
             return float(self.timeout)
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            msg = "EXT search budget exhausted"
-            raise RuntimeError(msg)
-        return min(float(self.timeout), remaining)
+        return min(float(self.timeout), _remaining(deadline))
 
     def _parse_row(
         self, row: LexborNode, *, now: datetime | None = None

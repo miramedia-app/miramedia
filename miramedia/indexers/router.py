@@ -14,6 +14,7 @@ from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency, release_session_before_external_io
 from miramedia.indexers.dependencies import indexer_repository_dep
 from miramedia.indexers.mirror_state import MirrorRuleError
+from miramedia.indexers.mirrors import mirror_health
 from miramedia.indexers.repository import IndexerRepository
 from miramedia.indexers.schemas import (
     IndexerSiteCreate,
@@ -21,11 +22,12 @@ from miramedia.indexers.schemas import (
     IndexerSiteRead,
     IndexerSiteTestResult,
     IndexerSiteUpdate,
+    MirrorHealthRead,
     mask_indexer_site_read,
     strip_indexer_api_key_sentinel,
 )
+from miramedia.indexers.scoring import preview_score
 from miramedia.indexers.site_test import run_site_test
-from miramedia.indexers.utils import preview_score
 from miramedia.settings.validation import SECRET_MASK
 
 log = logging.getLogger(__name__)
@@ -92,6 +94,33 @@ async def update_indexer_site(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Site not found"
         ) from None
+
+
+@router.get("/sites/{site_id}/mirrors/health")
+async def get_mirror_health(
+    site_id: IndexerSiteId,
+    repo: indexer_repository_dep,
+) -> list[MirrorHealthRead]:
+    """Search results of each mirror since this API process started."""
+    try:
+        site = await repo.get_site(site_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Site not found"
+        ) from None
+    result = []
+    for mirror in site.mirrors:
+        health = mirror_health.get(site.name, mirror.url.rstrip("/"))
+        result.append(
+            MirrorHealthRead(
+                url=mirror.url,
+                consecutive_failures=health.consecutive_failures,
+                last_success_at=health.last_success_at,
+                last_failure_at=health.last_failure_at,
+                demoted=health.demoted,
+            )
+        )
+    return result
 
 
 @router.delete("/sites/{site_id}", status_code=status.HTTP_204_NO_CONTENT)

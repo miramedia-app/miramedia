@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 from typing import ClassVar, cast
 
+from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, build_magnet
@@ -31,17 +31,6 @@ def _non_negative_int(value: object) -> int:
         except ValueError:
             return 0
     return 0
-
-
-def _age_days(uploaded_at_ms: object) -> int:
-    millis = _non_negative_int(uploaded_at_ms)
-    if not millis:
-        return 0
-    try:
-        uploaded = datetime.fromtimestamp(millis / 1000, tz=UTC)
-    except (OverflowError, OSError, ValueError):
-        return 0
-    return max(0, (datetime.now(UTC).date() - uploaded.date()).days)
 
 
 class NekoBtSite(BaseSite):
@@ -123,6 +112,6 @@ class NekoBtSite(BaseSite):
             flags=[],
             size=_non_negative_int(row.get("filesize")),
             usenet=False,
-            age=_age_days(row.get("uploaded_at")),
+            age=age_from_unix(_non_negative_int(row.get("uploaded_at")) / 1000),
             indexer="nekobt",
         )

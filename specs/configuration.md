@@ -534,24 +534,6 @@ The legacy lists `quality_scoring_rules` and `codec_scoring_rules` become `quali
 | `enabled` | boolean | `false` | Turns on the built-in site search. | [indexers](domains/indexers.md) |
 | `max_concurrent_searches` | integer | `5` | Number of parallel site searches. Also limits the browser tabs of the Cloudflare bypass. | [indexers](domains/indexers.md) |
 | `allow_private_network` | boolean | `false` | Permits torrent files from each private address that a search result names. | [downloads](domains/downloads.md) |
-| `disabled_sites` | list of strings | `[]` | No code reads this key. See [Known gaps](#known-gaps). | [indexers](domains/indexers.md) |
-
-### `[[indexers.native.custom_torznab_sites]]`
-
-Not in the shipped example file.
-
-The code default is an empty list. No code outside the settings module reads this list. Custom Torznab sites that work are rows in the database, see [indexers](domains/indexers.md).
-
-| Key | Type | Code default | Effect | Owner |
-|---|---|---|---|---|
-| `name` | string | `""` | Site name. | [indexers](domains/indexers.md) |
-| `url` | string | `""` | Torznab URL. | [indexers](domains/indexers.md) |
-| `api_key` | string | `""` | Torznab API key. A secret. | [indexers](domains/indexers.md) |
-| `supports_tv` | boolean | `true` | Site has TV releases. | [indexers](domains/indexers.md) |
-| `supports_movies` | boolean | `true` | Site has movie releases. | [indexers](domains/indexers.md) |
-| `categories_tv` | string | `"5000"` | Torznab category for TV. | [indexers](domains/indexers.md) |
-| `categories_movies` | string | `"2000"` | Torznab category for movies. | [indexers](domains/indexers.md) |
-| `cloudflare_protected` | boolean | `false` | Site needs the Cloudflare bypass. | [indexers](domains/indexers.md) |
 
 ### `[[indexers.quality_options]]`
 
@@ -995,7 +977,7 @@ Column "Example" shows whether the variable is in `.env.example`.
 | `MIRAMEDIA_INDEXER_CIRCUIT_COOLDOWN_SECONDS` | `300` | Length of that pause. | Yes |
 | `MIRAMEDIA_BYPASS_BREAKER_THRESHOLD` | `3` | Failed solves in sequence until the bypass is paused. | Yes |
 | `MIRAMEDIA_BYPASS_BREAKER_COOLDOWN` | `600` | Seconds of that pause. | Yes |
-| `MIRAMEDIA_BYPASS_MAX_FETCHES` | `25` | Requests that can reuse one solved session. | Yes |
+| `MIRAMEDIA_BYPASS_MAX_FETCHES` | `25` | Pages that one browser opens before a restart. | Yes |
 | `MIRAMEDIA_CHROMIUM_NUKE` | not set | `1` permits the bypass to stop all Chromium processes in the container. | Yes |
 | `MIRAMEDIA_LIBRARY_WATCHER` | `false` | `true` turns on the watcher that refreshes media state and clears the folder scan cache at an interval. | Yes |
 | `MIRAMEDIA_LIBRARY_WATCHER_INTERVAL` | `120` | Seconds between watcher runs. The minimum is 30. | Yes |
@@ -1100,7 +1082,6 @@ These keys set a job schedule. See [background jobs](background-jobs.md).
 | All environment variables | Restart. |
 | `misc.cors_urls`, `misc.trusted_proxy_hosts`, `misc.metrics_public` | Read when `miramedia/main.py` is imported, before the overrides load. An override has no effect, also not after a restart. Use the file or the environment. |
 | `misc.development` | The log level changes only at startup. The update check reads the new value at once. |
-| `[cloudflare]` | The bypass object keeps the configuration from its first use. Restart after a change. |
 | `[torrents.native]` limits and port, `misc.torrent_directory` for resume data | The native client is made one time in each process. Restart after a change. |
 | `updates.cache_ttl_seconds` | Read when the update service is made. Restart after a change. |
 | `misc.show_libraries`, `misc.movie_libraries` for the library watcher | The watcher starts only when one of the lists has an entry. It reads them one time. Restart after you add the first entry. |
@@ -1113,8 +1094,7 @@ All other editable keys apply at run time.
 |---|---|
 | REQ-CFG-066 | Each stored value of a field named `password`, `api_key`, `api_token`, `client_secret`, `smtp_password`, or `shim_api_key` must be shown as `********` in the effective values, the overrides, and the defaults. The same rule applies to `notifications.pushover.user`, and to `cloudflare.proxy` when the address contains a credential. |
 | REQ-CFG-067 | An empty secret must not be masked, so that the page can show that no value is stored. |
-| REQ-CFG-068 | A masked value in an update must keep the stored secret. For a secret in a list, REQ-CFG-069 applies. |
-| REQ-CFG-069 | A masked secret in a list must be restored from the stored entry with the same `url`. When no stored entry has that address, the masked value must be removed. |
+| REQ-CFG-068 | A masked value in an update must keep the stored secret. No setting has a secret in a list. |
 | REQ-CFG-110 | An update must answer 400 with the code `CREDENTIAL_REQUIRED` when it would send a stored secret to another target. This applies when a field of REQ-CFG-085 or `configuration_endpoint` changes, or when the update turns off a transport check of REQ-CFG-101, and the request has no new value for the secret. |
 | REQ-CFG-111 | An update with a `revision` that is not the stored revision must answer 409 with the code `SETTINGS_CHANGED` and change nothing. `GET /api/v1/system/settings` returns the revision, and the settings page sends it with each save. |
 | REQ-CFG-070 | `auth.token_secret` must not be in a response of the settings API. |
@@ -1126,7 +1106,7 @@ All other editable keys apply at run time.
 | REQ-CFG-071 | `GET /api/v1/system/settings/export` must return `schema_version` (1), `exported_at`, and the overrides without `auth.token_secret` and the values that REQ-CFG-066 masks. |
 | REQ-CFG-072 | `POST /api/v1/system/settings/import` must accept `overrides` and `mode`. The mode is `merge` (default) or `replace`. |
 | REQ-CFG-073 | `merge` must keep the overrides that are not in the file. `replace` must remove them, except the stored secrets of REQ-CFG-074. |
-| REQ-CFG-074 | `replace` must keep a stored secret that the file does not contain, because an export does not contain the fields of REQ-CFG-066. A secret in a list stays only when the file has a list entry with the same `url`. |
+| REQ-CFG-074 | `replace` must keep a stored secret that the file does not contain, because an export does not contain the fields of REQ-CFG-066. |
 | REQ-CFG-112 | An import must clear a stored secret when the file changes the target of its connection, as REQ-CFG-110 defines. |
 | REQ-CFG-075 | An unknown section in an import must give 400. |
 
@@ -1232,7 +1212,7 @@ These editable keys have no control on the page. Use the API, the file, or the e
 - `misc.quality_upgrades`, `misc.upgrade_until_quality`
 - `misc.release_feeds_enabled`, `misc.release_feeds_poll_interval_minutes`, `misc.release_feeds_maxage_days`
 - `torrents.sabnzbd.verify_tls`, `torrents.native.listen_port_start`
-- `indexers.jackett.indexers`, `indexers.native.disabled_sites`, `indexers.native.custom_torznab_sites`
+- `indexers.jackett.indexers`
 - `metadata.failure_backoff_hours`
 - `updates.request_timeout_seconds`, `updates.image_repository`, `updates.image_tag`
 
@@ -1276,12 +1256,9 @@ See [security](security.md).
 Defects:
 
 - `miramedia/main.py`: overrides of `misc.cors_urls`, `misc.trusted_proxy_hosts`, and `misc.metrics_public` are saved but have no effect. The settings page lets the user edit the CORS origins and says that changes apply without a restart.
-- `miramedia/cloudflare/bypass.py`: the bypass object keeps the old configuration after a save, until a restart.
 - `miramedia/torrents/backends/native.py`: the native client keeps the old port, limits, and resume folder until a restart.
-- `miramedia/indexers/config.py`: `indexers.native.disabled_sites` and `indexers.native.custom_torznab_sites` are accepted and documented, but no code uses them. The site list comes from the database.
 - `miramedia/torrents/config.py`: the code default `localhost` for `torrents.sabnzbd.host` has no scheme, so the SABnzbd client refuses it.
-- `miramedia/settings/validation.py`: a masked secret in a list is restored by index. A list secret that is only in the TOML file is lost, because the restore reads only the stored overrides. The only secret in a list is `api_key` in `indexers.native.custom_torznab_sites`, which no code uses.
-- Many numbers have no limits. `misc.log_retention_days = -5`, `imports.auto_import_min_confidence = 5`, and an unknown `cloudflare.solver` are accepted. The settings page sends 0 for an empty number field.
+- Many numbers have no limits. `misc.log_retention_days = -5`, and `imports.auto_import_min_confidence = 5` are accepted. The settings page sends 0 for an empty number field.
 - `misc.timezone` is checked only in `PUT /api/v1/system/settings`. An import accepts an unknown zone.
 - An import does not check `schema_version`.
 - `miramedia/library_watcher.py`: the watcher stops at startup when no extra library is configured, although the default folders `misc.show_directory` and `misc.movie_directory` exist.
@@ -1324,6 +1301,5 @@ Conflicts between the docs and the code:
 ### Open questions
 
 - When can the conversion of legacy keys be removed? The code has no removal date.
-- Should `indexers.native.disabled_sites` and `indexers.native.custom_torznab_sites` control the sites, or be removed?
 - Should a key that is read only at startup show "restart necessary" on the settings page?
 - Should an unknown key in the TOML file stop the start, or only log a warning?

@@ -23,7 +23,7 @@ def get_cloudflare_bypass() -> CloudflareBypass:
                 # Local import to avoid circular import with miramedia.config
                 from miramedia.config import MiraMediaConfig
 
-                _instance = CloudflareBypass(MiraMediaConfig().cloudflare)
+                _instance = CloudflareBypass(lambda: MiraMediaConfig().cloudflare)
     return _instance
 
 

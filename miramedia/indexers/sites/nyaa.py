@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers.age import age_from_iso, age_from_unix
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 from miramedia.indexers.sites.base import BaseSite, parse_size_to_bytes
@@ -100,6 +101,12 @@ class NyaaSite(BaseSite):
         size_text = cells[3].text(strip=True)
         size_bytes = parse_size_to_bytes(size_text)
 
+        # Date (column 5) — ``data-timestamp`` is the exact UTC time.
+        date_cell = cells[4]
+        age = age_from_unix(date_cell.attributes.get("data-timestamp"))
+        if age is None:
+            age = age_from_iso(date_cell.text(strip=True))
+
         seeders: int | None = None
         try:
             seeders = parse_seeders(cells[5].text(strip=True))
@@ -113,6 +120,6 @@ class NyaaSite(BaseSite):
             flags=[],
             size=size_bytes,
             usenet=False,
-            age=0,
+            age=age,
             indexer="nyaa",
         )

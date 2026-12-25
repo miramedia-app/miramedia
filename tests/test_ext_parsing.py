@@ -15,7 +15,6 @@ from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from miramedia.cloudflare.solvers import SolveResult
 from miramedia.indexers.sites.ext import (
-    UNKNOWN_AGE_DAYS,
     ExtCloudflareBlockedError,
     ExtSite,
 )
@@ -133,7 +132,7 @@ def test_parse_unknown_age_does_not_score_as_new() -> None:
         now=NOW,
     )
     assert parsed is not None
-    assert parsed["age"] == UNKNOWN_AGE_DAYS
+    assert parsed["age"] is None
 
 
 def test_search_uses_page_tokens_to_fetch_magnets() -> None:
@@ -615,7 +614,7 @@ def test_solved_page_counts_only_from_a_configured_mirror(
 ) -> None:
     bypass = MagicMock()
     bypass.config.enabled = True
-    bypass.solve.side_effect = lambda url: SolveResult(
+    bypass.solve.side_effect = lambda url, **_: SolveResult(
         FIXTURE.read_text(),
         final_url=final_url if url.startswith("https://ext.to/") else url,
     )

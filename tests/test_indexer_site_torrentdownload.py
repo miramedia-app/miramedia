@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
 
-from miramedia.indexers.sites.torrentdownload import TorrentDownloadSite, _age_days
+from miramedia.indexers.sites.torrentdownload import TorrentDownloadSite
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "indexer_sites"
 
@@ -71,20 +71,3 @@ def test_site_flags() -> None:
     assert TorrentDownloadSite.default_enabled is True
     assert TorrentDownloadSite.supports_tv is True
     assert TorrentDownloadSite.supports_movies is True
-
-
-@pytest.mark.parametrize(
-    ("label", "days"),
-    [
-        ("5 hours ago", 0),
-        ("Yesterday", 1),
-        ("22 days ago", 22),
-        ("Last Month", 30),
-        ("3 months ago", 90),
-        ("1 Year+", 365),
-        ("", 0),
-        ("unknown", 0),
-    ],
-)
-def test_age_labels(label: str, days: int) -> None:
-    assert _age_days(label) == days

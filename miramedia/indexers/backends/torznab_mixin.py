@@ -1,91 +1,95 @@
 import logging
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
+from xml.etree.ElementTree import Element
 
 from miramedia import xml_safety
+from miramedia.indexers.age import age_from_rfc822
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
 
 log = logging.getLogger(__name__)
 
+# Torrent indexers use the first namespace, usenet indexers the second one.
+_ATTR_TAGS = (
+    "{http://torznab.com/schemas/2015/feed}attr",
+    "{http://www.newznab.com/DTD/2010/feeds/attributes/}attr",
+)
+_DOWNLOAD_FACTOR_FLAGS = {
+    0.0: "freeleech",
+    0.25: "freeleech25",
+    0.5: "halfleech",
+    0.75: "freeleech75",
+}
+
+
+def torznab_attrs(item: Element) -> dict[str, str]:
+    """The ``torznab:attr`` and ``newznab:attr`` values by lowercase name."""
+    return {
+        attribute.attrib.get("name", "").lower(): attribute.attrib.get("value", "")
+        for tag in _ATTR_TAGS
+        for attribute in item.findall(tag)
+    }
+
+
+def _factor(value: str | None) -> float | None:
+    try:
+        return float(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def parse_torznab_item(
+    item: Element, attrs: dict[str, str]
+) -> IndexerQueryResult | None:
+    """Map one RSS item. ``None`` when it has no download or no valid size."""
+    title = item.findtext("title") or "unknown"
+    enclosure = item.find("enclosure")
+    if enclosure is None or not enclosure.attrib.get("url"):
+        log.warning("Torznab item %s has no enclosure, skipping.", title)
+        return None
+    try:
+        size = int(item.findtext("size") or "")
+    except ValueError:
+        log.warning("Torznab item %s has no valid size, skipping.", title)
+        return None
+
+    usenet = enclosure.attrib.get("type") != "application/x-bittorrent"
+    flags: list[str] = []
+    seeders: int | None = None
+    if not usenet:
+        seeders = parse_seeders(attrs.get("seeders"))
+        download_factor = _factor(attrs.get("downloadvolumefactor"))
+        if download_factor in _DOWNLOAD_FACTOR_FLAGS:
+            flags.append(_DOWNLOAD_FACTOR_FLAGS[download_factor])
+        if _factor(attrs.get("uploadvolumefactor")) == 2:
+            flags.append("doubleupload")
+
+    age = age_from_rfc822(attrs.get("usenetdate")) if usenet else None
+    if age is None:
+        age = age_from_rfc822(item.findtext("pubDate"))
+
+    return IndexerQueryResult(
+        title=title,
+        download_url=enclosure.attrib["url"],
+        seeders=seeders,
+        flags=flags,
+        size=size,
+        usenet=usenet,
+        age=age,
+        indexer=item.findtext("prowlarrindexer")
+        or item.findtext("jackettindexer")
+        or "unknown",
+    )
+
 
 class TorznabMixin:
-    def process_search_result(self, xml: str) -> list[IndexerQueryResult]:
-        result_list: list[IndexerQueryResult] = []
-        xml_tree = xml_safety.fromstring(xml)
-        xmlns = {
-            "torznab": "http://torznab.com/schemas/2015/feed",
-            "atom": "http://www.w3.org/2005/Atom",
-        }
-        for item in xml_tree.findall("channel/item"):
+    def process_search_result(self, xml: str | bytes) -> list[IndexerQueryResult]:
+        results: list[IndexerQueryResult] = []
+        for item in xml_safety.fromstring(xml).findall("channel/item"):
             try:
-                flags = []
-                seeders: int | None = None
-                age = 0
-                indexer_name = "unknown"
-
-                if item.find("jackettindexer") is not None:
-                    indexer_name = item.find("jackettindexer").text
-                if item.find("prowlarrindexer") is not None:
-                    indexer_name = item.find("prowlarrindexer").text
-
-                is_usenet = (
-                    item.find("enclosure").attrib["type"] != "application/x-bittorrent"
-                )
-
-                attributes = list(item.findall("torznab:attr", xmlns))
-                for attribute in attributes:
-                    if is_usenet:
-                        if attribute.attrib["name"] == "usenetdate":
-                            posted_date = parsedate_to_datetime(
-                                attribute.attrib["value"]
-                            )
-                            if posted_date.tzinfo is None:
-                                posted_date = posted_date.replace(tzinfo=UTC)
-                            now = datetime.now(UTC)
-                            age = int((now - posted_date).total_seconds())
-                    else:
-                        if attribute.attrib["name"] == "seeders":
-                            seeders = parse_seeders(attribute.attrib["value"])
-
-                        if attribute.attrib["name"] == "downloadvolumefactor":
-                            download_volume_factor = float(attribute.attrib["value"])
-                            if download_volume_factor == 0:
-                                flags.append("freeleech")
-                            if download_volume_factor == 0.5:
-                                flags.append("halfleech")
-                            if download_volume_factor == 0.75:
-                                flags.append("freeleech75")
-                            if download_volume_factor == 0.25:
-                                flags.append("freeleech25")
-
-                        if attribute.attrib["name"] == "uploadvolumefactor":
-                            upload_volume_factor = int(attribute.attrib["value"])
-                            if upload_volume_factor == 2:
-                                flags.append("doubleupload")
-
-                title = item.find("title").text
-                size_str = item.find("size")
-                if size_str is None or size_str.text is None:
-                    log.warning("Torznab item %s has no size, skipping.", title)
-                    continue
-                try:
-                    size = int(size_str.text or "0")
-                except ValueError:
-                    log.warning("Torznab item %s has invalid size, skipping.", title)
-                    continue
-
-                result = IndexerQueryResult(
-                    title=title or "unknown",
-                    download_url=str(item.find("enclosure").attrib["url"]),
-                    seeders=seeders,
-                    flags=flags,
-                    size=size,
-                    usenet=is_usenet,
-                    age=age,
-                    indexer=indexer_name,
-                )
-                result_list.append(result)
+                result = parse_torznab_item(item, torznab_attrs(item))
             except Exception:
                 log.exception("1 Torznab search result failed")
-        return result_list
+                continue
+            if result is not None:
+                results.append(result)
+        return results

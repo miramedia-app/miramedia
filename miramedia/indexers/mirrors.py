@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 
@@ -53,6 +56,63 @@ def response_origin(response: object, fallback: str) -> str:
     if parsed.scheme and parsed.netloc:
         return f"{parsed.scheme}://{parsed.netloc}"
     return fallback.rstrip("/")
+
+
+@dataclass
+class MirrorHealth:
+    consecutive_failures: int = 0
+    last_success_at: datetime | None = None
+    last_failure_at: datetime | None = None
+    demoted_until: float = 0.0
+
+    @property
+    def demoted(self) -> bool:
+        return self.demoted_until > 0 and time.monotonic() < self.demoted_until
+
+
+class MirrorHealthRegistry:
+    """Search results of each mirror, in the memory of this process.
+
+    A mirror with several failures in a row goes to the end of the order for some
+    minutes. It is never left out, because it can be the only one that works.
+    """
+
+    _FAILURES_TO_DEMOTE = 3
+    _DEMOTE_SECONDS = 300.0
+
+    def __init__(self) -> None:
+        self._entries: dict[tuple[str, str], MirrorHealth] = {}
+        self._lock = threading.Lock()
+
+    def record_success(self, site: str, mirror: str) -> None:
+        with self._lock:
+            entry = self._entries.setdefault((site, mirror), MirrorHealth())
+            entry.consecutive_failures = 0
+            entry.demoted_until = 0.0
+            entry.last_success_at = datetime.now(UTC)
+
+    def record_failure(self, site: str, mirror: str) -> None:
+        with self._lock:
+            entry = self._entries.setdefault((site, mirror), MirrorHealth())
+            entry.consecutive_failures += 1
+            entry.last_failure_at = datetime.now(UTC)
+            if entry.consecutive_failures >= self._FAILURES_TO_DEMOTE:
+                entry.demoted_until = time.monotonic() + self._DEMOTE_SECONDS
+
+    def get(self, site: str, mirror: str) -> MirrorHealth:
+        with self._lock:
+            return replace(self._entries.get((site, mirror), MirrorHealth()))
+
+    def demoted_last(self, site: str, mirrors: Iterable[str]) -> tuple[str, ...]:
+        """``mirrors`` in the same order, with the demoted ones at the end."""
+        return tuple(sorted(mirrors, key=lambda mirror: self.get(site, mirror).demoted))
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+mirror_health = MirrorHealthRegistry()
 
 
 class MirrorPreference:

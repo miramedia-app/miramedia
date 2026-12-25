@@ -94,7 +94,7 @@ The table has no state column. The state comes from the other columns:
 | `indexer` | string, 128 | Indexer name | Nullable |
 | `usenet` | boolean | The release is a Usenet release | Default false |
 | `seeders` | integer | Number of seeders | Nullable |
-| `age` | integer | Age of a Usenet release in seconds | Default 0 |
+| `age` | integer, null | Age of a Usenet release in days | Null for a torrent or an unknown date |
 | `imdb_id`, `tmdb_id`, `tvdb_id` | string, 32 | External IDs from the feed | Nullable |
 | `bound_media_type` | string, 16 | `show` or `movie` | Nullable |
 | `bound_media_id` | UUID | The matched title | Nullable, no foreign key |

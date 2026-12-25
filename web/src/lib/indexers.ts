@@ -1,3 +1,5 @@
+import type { MirrorHealthRead } from "@/lib/api/gen/models";
+
 export type MirrorSource = "seeded" | "user";
 
 export type MirrorEntry = {
@@ -70,6 +72,17 @@ export function siteMirrors(s: Site): MirrorEntry[] {
     enabled: true,
     source: "user" as const,
   }));
+}
+
+/** Mark of a mirror whose last searches failed, or null when there is nothing to report. */
+export function mirrorFailureMark(
+  health: MirrorHealthRead | undefined,
+): { status: "failed" | "warning"; label: string } | null {
+  if (!health || health.consecutive_failures === 0) return null;
+  return {
+    status: health.demoted ? "failed" : "warning",
+    label: `Failing ×${health.consecutive_failures}`,
+  };
 }
 
 /** Carry a rule rename into every ruleset that referenced the old name. */

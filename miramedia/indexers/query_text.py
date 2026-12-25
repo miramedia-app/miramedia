@@ -33,7 +33,7 @@ def search_name_variants(media_name: str) -> list[str]:
     return variants
 
 
-def _normalized_name_variants(media_name: str) -> list[str]:
+def normalized_name_variants(media_name: str) -> list[str]:
     """Normalized, lowercased search-name variants; empty entries dropped."""
     out = []
     for variant in search_name_variants(media_name):
@@ -97,7 +97,7 @@ def alias_search_names(media: object) -> list[str]:
 
 
 def normalized_alias_names(media: object) -> list[str]:
-    """Every alternative title, normalised like ``_normalized_name_variants``."""
+    """Every alternative title, normalised like ``normalized_name_variants``."""
     custom, provider = _media_alternative_titles(media)
     return [sanitize_search_query(title).lower() for title in (*custom, *provider)]
 

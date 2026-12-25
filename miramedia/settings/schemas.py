@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from miramedia.core.schemas import ResponseModel
 from miramedia.settings.normalize import (
+    drop_removed_native_indexer_keys,
     migrate_native_metadata_enabled,
     migrate_requests_section,
     migrate_subtitles_section,
@@ -231,23 +232,16 @@ class JackettSettingsSchema(SettingsSectionSchema):
     indexers: list[str] | None = None
 
 
-class TorznabSiteSettingsSchema(SettingsSectionSchema):
-    name: str | None = None
-    url: str | None = None
-    api_key: str | None = None
-    supports_tv: bool | None = None
-    supports_movies: bool | None = None
-    categories_tv: str | None = None
-    categories_movies: str | None = None
-    cloudflare_protected: bool | None = None
-
-
 class NativeIndexerSettingsSchema(SettingsSectionSchema):
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_removed_keys(cls, data: object) -> object:
+        # Exported files of old versions can have these keys.
+        return drop_removed_native_indexer_keys(data)
+
     enabled: bool | None = None
     allow_private_network: bool | None = None
     max_concurrent_searches: int | None = None
-    custom_torznab_sites: list[TorznabSiteSettingsSchema] | None = None
-    disabled_sites: list[str] | None = None
 
 
 class CloudflareRemoteSettingsSchema(SettingsSectionSchema):

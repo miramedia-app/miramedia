@@ -112,7 +112,7 @@ Code: `miramedia/indexers/models.py` (`IndexerQueryResult`).
 | `episode` | integer[] | Episode numbers from the title. Empty means a pack. |
 | `size` | bigint | Bytes. |
 | `usenet` | boolean | True for a usenet result. |
-| `age` | integer | See the known gaps for the unit. |
+| `age` | integer, null | Age in full days when the search ran. Null means that the source gives no date. |
 | `score` | integer | Default 0. |
 | `indexer` | text, null | Name of the source. |
 | `created_at` | timestamptz | Default is the insert time. The purge task uses it. |
@@ -126,6 +126,7 @@ The table has no foreign key to a movie, a show, or a site.
 - `alembic/versions/3ae9e0afdc49_initial_schema.py` creates both tables.
 - `alembic/versions/v0w1x2y3z4a5_add_indexer_mirrors.py` adds `mirrors` and fills it from `available_urls`.
 - `alembic/versions/f5a6b7c8d9e0_nullable_indexer_query_result_seeders.py` lets `seeders` be null.
+- `alembic/versions/52d2c1e81c75_release_age_in_days_and_removed_settings.py` lets `age` be null and changes the stored ages to days.
 
 ## Behavior
 
@@ -145,10 +146,10 @@ Custom Torznab is not a separate backend. A custom Torznab endpoint is an `index
 | REQ-IDX-002 | The Prowlarr backend must send the API key in the `X-Api-Key` header. |
 | REQ-IDX-003 | The Prowlarr backend must keep the indexer list in memory for 30 seconds. The list belongs to one backend object, and each `IndexerService` object creates its own. |
 | REQ-IDX-004 | For each query, the Prowlarr backend must search at most 4 indexers at the same time and must request at most 500 results from each. |
-| REQ-IDX-005 | The Prowlarr backend must select indexers by the TV and movie search capabilities that Prowlarr reports. |
+| REQ-IDX-005 | The Prowlarr backend must select the enabled indexers by the TV and movie search capabilities that Prowlarr reports. |
 | REQ-IDX-006 | The Jackett backend must read the capabilities of an indexer before it searches the indexer. |
-| REQ-IDX-007 | The Jackett backend must skip an indexer that fails and must continue with the other indexers. |
-| REQ-IDX-008 | A custom Torznab site must return an empty list when its search request fails. |
+| REQ-IDX-007 | The Prowlarr and Jackett backends must skip an indexer that fails and must continue with the other indexers. When all indexers fail, the backend must report an error. |
+| REQ-IDX-008 | A custom Torznab site must try its next enabled URL after a failed request or an answer that is not valid XML. It must return an empty list when all URLs fail. |
 | REQ-IDX-009 | The Torznab parser must skip an item that it cannot parse and must keep the other items. |
 | REQ-IDX-010 | The Torznab parser must read XML through `miramedia/xml_safety.py`. |
 | REQ-IDX-011 | The Torznab parser must skip an item with a missing or invalid size. |
@@ -347,18 +348,20 @@ The rejection text does not repeat a password from a URL.
 | REQ-IDX-127 | The app must keep solver cookies only for the host of the tracker. |
 | REQ-IDX-128 | The magnet request of `ext` must check each redirect and follow at most 2 redirects. |
 | REQ-IDX-061 | A mirror failure must increase the `indexer_mirror_failures` counter in the shared fetch. |
+| REQ-IDX-130 | The app must record the consecutive failures of each mirror in memory. After 3 consecutive failures, the search must try the mirror last for 300 seconds. It must not skip the mirror. |
+| REQ-IDX-131 | A Cloudflare request or solve of a search must not use more time than the remaining time of that search. |
 
 The shared fetch stops at the first mirror that answers, also when the answer has no results. If all mirrors fail, the site returns no results. `yts`, `ext`, and `1337x` have their own mirror loops. `ext` tries the next mirror when a page has no result table.
 
 ### Seeding at startup
 
-`miramedia/startup.py` calls `seed_preloaded_sites` (`miramedia/indexers/seed.py`) at each start. The step commits one time and then clears the native backend cache of the process.
+`miramedia/startup.py` calls `seed_preloaded_sites` (`miramedia/indexers/seed.py`) at each start. The step commits one time.
 
 | ID | Requirement |
 |---|---|
 | REQ-IDX-062 | Seeding must create a row for each site in the registry that has no row. |
 | REQ-IDX-063 | Seeding must give each preloaded site a fixed ID that comes from its name. |
-| REQ-IDX-064 | Seeding must keep the active URL, the enabled value, the priority, and the mirror order of an existing row, unless the active URL is retired. |
+| REQ-IDX-064 | Seeding must keep the active URL, the enabled value, the priority, and the mirror order of an existing row, unless the active URL is retired. It must copy the supported kinds and the Cloudflare flag from the class. |
 | REQ-IDX-065 | Seeding must add a new code mirror to an existing row as an enabled `seeded` mirror. |
 | REQ-IDX-066 | Seeding must change a mirror that the code dropped to a `user` mirror, unless the mirror is retired (REQ-IDX-068). |
 | REQ-IDX-125 | Seeding must change a `user` mirror to `seeded` when the code has the same URL. |
@@ -376,13 +379,15 @@ The shared fetch stops at the first mirror that answers, also when the answer ha
 | REQ-IDX-073 | An update with the mask as the API key must keep the stored key. It must answer 400 when a stored key would go to a scheme, host, or port that the site did not have before. |
 | REQ-IDX-074 | A creation request with the mask as the API key must store an empty key. |
 | REQ-IDX-075 | The app must reject the deletion of a preloaded site with status 403. |
-| REQ-IDX-076 | The app must clear the native backend cache of the process after each site change. |
+| REQ-IDX-076 | The native backend must use a change of a site, of `[indexers.native]`, of the timeout, or of `[cloudflare]` at the next search, in each process. |
+| REQ-IDX-132 | The API must answer 400 when a client changes the name, the supported kinds, or the Cloudflare flag of a native site. |
+| REQ-IDX-133 | The API must accept only the site types `native` and `torznab`. A native site must have a name from the registry. |
 
 An update ignores fields with a null value, so a client cannot set a field to null.
 
 ### Site test
 
-`miramedia/indexers/site_test.py` tests one site. It uses a separate HTTP client from the search.
+`miramedia/indexers/site_test.py` tests one site. It uses the same HTTP client as the search.
 
 1. For a Torznab site, the test requests `t=caps` at the active URL.
 2. For a native site, the test requests `test_path` at each mirror until one answers with success and no challenge.
@@ -394,9 +399,9 @@ An update ignores fields with a null value, so a client cannot set a field to nu
 | REQ-IDX-077 | Each test request must have a timeout of 15 seconds. |
 | REQ-IDX-078 | A test must fail with a hint to enable the bypass when no mirror answers with success, one or more mirrors show a challenge, and the bypass is disabled. |
 | REQ-IDX-079 | When no mirror answers with success and the bypass is enabled, a test must succeed without a new solve if the session cache has a clearance for the domain of a challenged mirror. |
-| REQ-IDX-080 | A test must give a `native` or `remote` solve a limit of 180 seconds. The test can first wait up to 185 seconds for another solve of the same domain, and it waits up to 190 seconds for the result. The other solvers do not use this limit. See the known gaps. |
+| REQ-IDX-080 | A test must give a solve a limit of 180 seconds, also with an external solver. The test can first wait up to 185 seconds for another solve of the same domain, and it waits up to 190 seconds for the result. |
 | REQ-IDX-081 | A successful test must also set `last_success_at`. |
-| REQ-IDX-082 | A test of a custom site must save `cloudflare_protected` as true when the first response is a challenge. It must save false for any other response, and also after a timeout or a connection error. |
+| REQ-IDX-082 | A test of a custom site must save `cloudflare_protected` as true when the first response is a challenge, and as false for any other response. It must keep the value after a timeout or a connection error. |
 | REQ-IDX-083 | A test of a native site whose name is in the registry must save the class value of `cloudflare_protected`. For an unknown name, REQ-IDX-082 applies. An unexpected request error ends the test before the save. |
 | REQ-IDX-129 | A test of a native site must not accept an answer from a domain that is not a configured mirror. It must then try the next mirror. |
 
@@ -428,7 +433,7 @@ The test proves that the site is reachable. It does not prove that the parser wo
 | 8 | Rule sets of the library | Add or subtract |
 | 9 | Quality option, then codec option | Add, or drop |
 | 10 | Languages and recency | Add or subtract |
-| 11 | Score is 0 or less | Drop |
+| 11 | Score is less than 0 | Drop |
 | 12 | Sort | Order the list |
 
 | ID | Requirement |
@@ -446,14 +451,14 @@ The test proves that the site is reachable. It does not prove that the parser wo
 | REQ-IDX-097 | A rule set must apply when it names the library of the media, or `ALL_TV` for a show, or `ALL_MOVIES` for a movie. |
 | REQ-IDX-098 | In each rule set that applies, a title rule must add its modifier one time when one or more of its keywords match. |
 | REQ-IDX-099 | A title keyword must match as a full word, without a difference between uppercase and lowercase. |
-| REQ-IDX-100 | A flag rule must compare flags as exact text. |
+| REQ-IDX-100 | A flag rule must compare flags without a difference between uppercase and lowercase. |
 | REQ-IDX-101 | A disabled rule or option must have no effect on the score. The `quality` and `codec` filters of the search routes still accept the name of a disabled option. |
 | REQ-IDX-102 | The first enabled quality option that matches must set the quality modifier, unless the quality preference is an empty list. |
 | REQ-IDX-103 | The first enabled codec option that matches must set the codec modifier, unless the codec preference is an empty list. |
 | REQ-IDX-104 | A rejected language in the title must subtract 10000. |
 | REQ-IDX-105 | One or more preferred languages in the title must add 100 one time. |
-| REQ-IDX-106 | The recency bonus must decrease in a straight line to 0 at `recency_decay_days`. |
-| REQ-IDX-107 | The app must return only results with a score of more than 0. |
+| REQ-IDX-106 | The recency bonus must decrease in a straight line to 0 at `recency_decay_days`. A result with an unknown age must get no bonus. |
+| REQ-IDX-107 | The app must return only results with a score of 0 or more. |
 
 A media item has one preference list for quality and one for codec:
 
@@ -471,6 +476,7 @@ The final order is:
 2. Score, from high to low.
 3. Usenet before torrent.
 4. For usenet, the greater `age` value first. For torrents, more seeders first.
+5. The smaller size first.
 
 Quality comes before score. A higher score cannot move an `hd` result before a `fullhd` result.
 
@@ -478,7 +484,7 @@ The [downloads](downloads.md) domain uses the first result of this list for an a
 
 ### Score preview
 
-`POST /api/v1/indexers/scoring/preview` scores one title that the client supplies. It returns the total and one entry for each rule. The preview uses -10000000 for a failed quality, codec, or seeder check. It reports a rule that is in no rule set. It does not check size, relevance, or year.
+`POST /api/v1/indexers/scoring/preview` scores one title that the client supplies. It returns the total and one entry for each rule. The preview uses -10000000 for a failed quality, codec, or seeder check. It reports a rule that is in no rule set. It counts a rule one time, also when two rule sets have the rule. It does not check size, relevance, or year.
 
 ### Decision trace
 
@@ -499,7 +505,7 @@ One `CloudflareBypass` object exists in each process (`miramedia/cloudflare/sing
 The flow for a `cloudflare_protected` site has these steps:
 
 1. `CloudflareSession` (`miramedia/cloudflare/session.py`) requests the page with `curl_cffi`. It uses a browser profile, the cached cookies, and the cached user agent.
-2. If the answer is a challenge or an HTTP error, the site calls the solver for the same URL. `ext` calls the solver only for a challenge.
+2. If the answer is a challenge or an HTTP error, the site calls the solver for the same URL. `ext` calls the solver only for a challenge. `1337x` does the same for its detail pages.
 3. The solver returns the page HTML. It caches the cookies when it gets cookies.
 4. The next request uses the cached clearance without a solve.
 
@@ -526,12 +532,14 @@ With a solver that returns no cookies, each protected request needs a new solve.
 | REQ-IDX-116 | A successful request of the shared fetch or of `1337x` must extend the clearance by `cookie_ttl_seconds` when its session holds a `cf_clearance` or `__cf_bm` cookie. The cookie can be new or cached. `ext` and the subtitle provider `subsource` do not extend it. |
 | REQ-IDX-117 | The app must send the cached user agent together with the cached cookies. |
 | REQ-IDX-118 | The app must run only one solve at a time for each domain. |
-| REQ-IDX-119 | The app must stop solves for a domain for 600 seconds after 3 consecutive failures. |
+| REQ-IDX-119 | The app must stop solves for a domain for 600 seconds after 3 consecutive failures. After the pause, one more failure must start the pause again, until a solve succeeds. |
 | REQ-IDX-120 | One process must run at most `MIRAMEDIA_CHROMIUM_CONCURRENCY` solves with the `native` or `remote` solver at the same time. The default is 1, and a lower value becomes 1. The warm-up at startup does not count. |
 | REQ-IDX-121 | The app must restart its local browser after `MIRAMEDIA_BYPASS_MAX_FETCHES` navigations. The default is 25, and a value of 0 or less disables the restart. For a remote browser, the app opens a new connection and does not restart the browser. |
 | REQ-IDX-122 | The app must stop only the browser processes that it started, unless `MIRAMEDIA_CHROMIUM_NUKE` is `1`. |
 | REQ-IDX-123 | A failure of an external solver must give no result. The bypass must catch an error that the solver raises. |
 | REQ-IDX-124 | A solve that returns no HTML must count as a failure. For the `native` and `remote` solvers, a page with an empty body must also count as a failure. |
+| REQ-IDX-134 | An unknown solver name or an invalid remote endpoint must give an error. The app must not start a local browser in its place. |
+| REQ-IDX-135 | The app must use a change of the `[cloudflare]` settings without a restart. A change of the solver, the endpoint, or the browser path must close the old browser. |
 
 A page has one of these states during a native or remote solve:
 
@@ -559,6 +567,7 @@ All routes need a superuser. The code is `miramedia/indexers/router.py`.
 | GET | `/api/v1/indexers/sites/{site_id}` | Superuser | Get one site. Returns 404 for an unknown ID. |
 | PUT | `/api/v1/indexers/sites/{site_id}` | Superuser | Update a site and its mirrors. |
 | DELETE | `/api/v1/indexers/sites/{site_id}` | Superuser | Delete a custom site. Returns 204. |
+| GET | `/api/v1/indexers/sites/{site_id}/mirrors/health` | Superuser | Give the failures of each mirror since the process started. |
 | GET | `/api/v1/indexers/sites/{site_id}/test/stream` | Superuser | Test a site and stream the progress. |
 | POST | `/api/v1/indexers/scoring/preview` | Superuser | Score one title. |
 
@@ -611,10 +620,8 @@ The defaults are the code defaults in `miramedia/indexers/config.py` and `mirame
 | `[indexers.jackett] indexers` | `["all"]` | Names of the Jackett indexers to search. |
 | `[indexers.native] enabled` | false | Enables the native backend. The example file sets true. |
 | `[indexers.native] max_concurrent_searches` | 5 | Sites that one query searches at the same time. |
-| `[indexers.native] disabled_sites` | Empty list | No effect. See the known gaps. |
-| `[indexers.native] custom_torznab_sites` | Empty list | No effect. See the known gaps. |
 
-The table `[[indexers.native.custom_torznab_sites]]` accepts `name`, `url`, `api_key`, `supports_tv`, `supports_movies`, `categories_tv`, `categories_movies`, and `cloudflare_protected`.
+The app ignores the removed keys `disabled_sites` and `custom_torznab_sites` of `[indexers.native]`. The site list in the database replaces them.
 
 ### Section `[[indexers.quality_options]]`
 
@@ -695,9 +702,9 @@ The page `/dashboard/system/indexers` is `web/src/app/(dashboard)/dashboard/syst
 - Bulk actions enable or disable the selected sites.
 - Row actions are Test, Edit, Manage Mirrors, and Delete. Delete is only for custom sites.
 - The add dialog creates a custom Torznab site. It uses the categories 5000 and 2000.
-- The edit dialog changes the name, the active URL, the priority, the enabled value, and the supported kinds. It shows the Cloudflare switch only when the bypass is enabled.
+- The edit dialog changes the active URL, the priority, and the enabled value. For a custom site, it also changes the name, the supported kinds, and, when the bypass is enabled, the Cloudflare switch.
 
-The dialog `web/src/components/providers/manage-urls-dialog.tsx` manages mirrors. The user can change the order, enable or disable a mirror, select the active mirror, and add a mirror. The user can delete only user mirrors. Save sends one request with the full list.
+The dialog `web/src/components/providers/manage-urls-dialog.tsx` manages mirrors. The user can change the order, enable or disable a mirror, select the active mirror, and add a mirror. The user can delete only user mirrors. A mirror that fails has a mark with the number of failures. Save sends one request with the full list.
 
 The settings pages have the other options:
 
@@ -723,7 +730,7 @@ The user guides are `web/content/docs/configuration/indexers.mdx`, `web/content/
 | A backend fails 3 times | The search skips the backend for 300 seconds. |
 | A challenge does not clear | The site returns no results. The domain failure count increases. |
 | Chromium is not installed | The log shows one hint. Protected requests fail. |
-| The app restarts | Clearances, breakers, and mirror preferences are lost. |
+| The app restarts | Clearances, breakers, mirror preferences, and mirror failures are lost. |
 | The client closes a site test | The app cancels the task. A solve that runs in a thread stops at its own limit. |
 
 These statements are always true:
@@ -731,7 +738,7 @@ These statements are always true:
 - `available_urls` is equal to the enabled mirrors after each write through the repository.
 - A mirror preference changes the order only. It never removes a mirror.
 - The app does not hold a database connection during the network requests of a search that does not stream.
-- Each circuit breaker, session cache, and backend cache belongs to one process.
+- Each circuit breaker, session cache, backend cache, and mirror failure count belongs to one process.
 
 `miramedia/indexers/metrics.py` has the counters `indexer_site_searches` and `indexer_mirror_failures`. The first counter has the outcomes `results`, `empty`, `error`, and `timeout`. All custom sites use the label `custom`.
 
@@ -759,9 +766,10 @@ See [security](../security.md).
 | Mirrors | `tests/test_indexer_mirrors.py`, `tests/test_indexer_mirror_state.py`, `tests/test_indexer_mirror_wiring.py` |
 | Seeding | `tests/test_indexer_seed.py` |
 | Site test | `tests/test_indexer_site_test.py` |
+| Release age | `tests/test_indexer_age.py` |
 | Site parsers | `tests/test_indexer_site_parsing.py`, `tests/test_ext_parsing.py`, `tests/test_torrentdownloads_parsing.py`, `tests/test_indexer_site_knaben.py`, `tests/test_indexer_site_nekobt.py`, `tests/test_indexer_site_showrss.py`, `tests/test_indexer_site_subsplease.py`, `tests/test_indexer_site_tokyotosho.py`, `tests/test_indexer_site_torrentdownload.py`, `tests/test_indexer_site_torrentscsv.py`, `tests/test_indexer_site_uindex.py` |
 | Size and seeders | `tests/test_indexer_parse_size.py`, `tests/test_indexer_seeders.py`, `tests/test_indexer_result_seeders_contract.py`, `tests/integration/test_indexer_query_result_seeders.py` |
-| Prowlarr, Jackett, Torznab | `tests/test_prowlarr.py`, `tests/test_jackett_log_redaction.py`, `tests/test_torznab_mixin.py` |
+| Prowlarr, Jackett, Torznab | `tests/test_prowlarr.py`, `tests/test_indexer_backend_failures.py`, `tests/test_jackett_log_redaction.py`, `tests/test_torznab_mixin.py` |
 | Log redaction | `tests/test_indexer_log_redaction.py` |
 | Cloudflare | `tests/test_cloudflare_session.py`, `tests/test_cloudflare_solvers.py`, `tests/test_cloudflare_state.py` |
 | Purge task | `tests/test_scheduler_maintenance_tasks.py` |
@@ -771,59 +779,18 @@ Test gaps:
 
 - No test runs the browser solve against a real challenge.
 - No test runs a parser against a live site. A change of a site layout is visible only in use.
-- The Jackett tests cover log redaction, not the search parameters.
 
 ## Known gaps
 
 ### Defects in the code
 
-- `[indexers.native] disabled_sites` and `[indexers.native] custom_torznab_sites` have no effect. No code reads them. The guide and `config.example.toml` describe them as active.
-- A media item with "Any" for quality and codec gets a score of 0 from the options. The final check then drops the result, unless another rule adds points. The guide says that the app keeps it.
-- The age of a usenet result is in seconds, but the recency bonus uses days (`miramedia/indexers/backends/torznab_mixin.py`). A usenet result almost never gets the bonus.
-- A Torznab torrent always has age 0. The sites `yts`, `eztv`, `thepiratebay`, `nyaa`, `limetorrents`, and `torrentdownloads` do the same. These results always get the full recency bonus.
-- One Prowlarr indexer that fails removes all Prowlarr results of the query (`miramedia/indexers/backends/prowlarr.py`).
-- The Prowlarr backend does not check the response status and does not skip disabled Prowlarr indexers.
-- The Jackett backend reads the wrong capability for the TV IMDb ID, and it uses TV capabilities for movie IDs (`miramedia/indexers/backends/jackett.py`).
-- The Jackett backend fails for an indexer whose capabilities have no TV or movie search element.
-- The Torznab parser reads the upload factor as an integer. A value such as `1.0` removes the item.
-- The search uses the class values of `supports_tv`, `supports_movies`, and `cloudflare_protected` for native sites. The same switches in the edit dialog have no effect on the search.
-- A new name for a preloaded site breaks the link to its class. The search then skips the site with a warning.
-- The API accepts any `site_type` text.
-- A site test with an external Cloudflare solver ignores its limit of 180 seconds. The solver uses the sum of the four `[cloudflare]` timeouts, which is 580 seconds by default. `byparr` and `flaresolverr` get 30 seconds more. The code is in `miramedia/cloudflare/bypass.py` and `miramedia/cloudflare/solvers/__init__.py`.
-- A test of a custom site saves `cloudflare_protected` as false after a timeout or a connection error (`miramedia/indexers/site_test.py`). The next search of a protected site then does not use the bypass.
-- The Cloudflare flow of the shared fetch and of `ext` does not obey the mirror deadline. `1337x` gives its remaining time to the solve.
-- A custom Torznab site raises an error when the answer is not valid XML (`miramedia/indexers/sites/torznab_site.py`). The native backend then records a site error.
-- A custom Torznab site uses only its active URL. Its other mirrors have no effect on the search.
-- `1337x` reads its detail pages with the plain client, also after a solve. A challenge there can remove the rows.
-- The size step of the result order never runs, because an earlier step always returns first (`miramedia/indexers/schemas.py`).
-- The first failure after the 600-second pause stops the solves for that domain again, because the failure count remains.
-- An empty or invalid remote endpoint starts a local browser. An unknown solver name also uses the native solver.
-- `miramedia/indexers/utils.py` is a deprecated module that only exports names from other modules.
 
 ### Limits
 
-- The native backend keeps its timeout and its site limit until the next site change or a restart. A settings change alone does not update them.
-- The Cloudflare bypass keeps the configuration object that it got when it started. A settings save replaces the live section, so the bypass needs a restart to use the change. The limit of parallel solves is different, because the bypass reads it from the live configuration.
-- A site change clears the backend cache only in the process that handles the request. Other API processes and a separate scheduler process keep the old site list until a restart or their own change.
 - The native backend hides the errors of its sites. The backend breaker almost never opens for it, and no breaker exists for each site.
 - The site limit applies to each query variant, not to the full search.
 - Priority changes the start order of the sites. It does not change the order of the results.
-- Seeding does not refresh the supported kinds or the Cloudflare flag of an existing row.
-- The site test uses a different HTTP client from the search. A site can pass the test and fail in a search.
-- The score preview counts a rule one time, also when two rule sets have the rule.
-- The example rule `reject_nuked` has no effect, because no parser sets the flag `nuked`.
 - The Jackett name list has no field in the settings page.
-
-### Differences between the guides and the code
-
-- `web/content/docs/configuration/scoring.mdx` says that each word of the title must appear. The code compares the start of the title.
-- The same guide says that a rule set can drop a result. The code drops a result only at the final check.
-- The same guide says that flags match without a difference between uppercase and lowercase. The code compares exact text.
-- The same guide names the default rules of the example file, not the code defaults. It also says that the bare words `cam` and `ts` are not in the rule, but the example file has them.
-- The same guide says that size decides between equal results. This step never runs.
-- `web/content/docs/configuration/cloudflare.mdx` says that the site test detects the Cloudflare flag. This is true only for custom sites.
-- `.env.example` describes `MIRAMEDIA_BYPASS_MAX_FETCHES` as a limit for `curl_cffi` requests. The code counts browser navigations.
-- The log hint for a missing browser names the image tag `miramedia:latest-cf`. The guide names a separate image repository without a `latest` tag.
 
 ### Not verified
 
@@ -833,25 +800,11 @@ Test gaps:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-IDX-01 | Record the health of each mirror in memory. Move a mirror to the end for 300 seconds after 3 consecutive failures, and never skip it. | Candidate | Design 553 (local plan) |
-| FUT-IDX-02 | Show failing mirrors in the mirror dialog, through a new read route. | Candidate | Design 553 (local plan) |
-| FUT-IDX-03 | Show the provider kind of a site as a label. | Candidate | Native indexer refactor (local plan) |
-| FUT-IDX-04 | Use one HTTP client and one Cloudflare rule for the site test and the search. | Candidate | Plan 550 (local plan) |
-| FUT-IDX-05 | Remove `miramedia/indexers/utils.py` and give the relevance helpers public names. | Candidate | Plan 551 (local plan) |
 | FUT-IDX-06 | Add tests for the browser solver, then divide `miramedia/cloudflare/bypass.py` into smaller modules. | Candidate | Plan 512 (local plan) |
 | FUT-IDX-07 | Replay the decision for one selected candidate. | Candidate | Design 577 (local plan) |
 | FUT-IDX-08 | Explain searches for specials and custom queries. | Candidate | Plan 632 (local plan) |
-| FUT-IDX-09 | Remove `disabled_sites` and `custom_torznab_sites`, or make them work. | Proposal | Known gaps |
-| FUT-IDX-10 | Keep an "Any" result with a score of 0. | Proposal | Known gaps |
-| FUT-IDX-11 | Use days for `age` in all parsers, and null for an unknown age. | Proposal | Known gaps |
-| FUT-IDX-12 | Keep the results of the other Prowlarr indexers when one indexer fails. | Proposal | Known gaps |
-| FUT-IDX-13 | Correct the Jackett capability checks. | Proposal | Known gaps |
-| FUT-IDX-14 | Apply indexer and Cloudflare settings changes without a restart. | Proposal | Known gaps |
-| FUT-IDX-15 | Make the name and the class flags of a native site read-only in the API and the page. | Proposal | Known gaps |
 
 Open questions:
 
-- Must the per-mirror health replace the plan for a circuit breaker for each site?
-- Is the replay of one candidate necessary, now that the explanation route exists?
 - Must the live search stream also explain its decisions?
 - Must priority change the order of equal results, or is the start order sufficient?

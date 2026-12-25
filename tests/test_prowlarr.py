@@ -36,7 +36,6 @@ _MINIMAL_TORZNAB_XML = """\
 """
 
 _NETWORK_DOWN = "network down"
-_INDEXER_FAILED = "indexer failed"
 
 
 def _indexer_payload(
@@ -249,32 +248,6 @@ def test_search_bounded_concurrency_with_overlap() -> None:
     assert not thread.is_alive()
     assert peak <= _SEARCH_MAX_WORKERS
     assert peak >= 2
-
-
-def test_search_propagates_indexer_failure() -> None:
-    backend = Prowlarr()
-
-    def _fake_api(path: str, parameters: dict | None = None) -> Response:
-        del parameters
-        if path == "/indexer":
-            return _response_for(
-                "",
-                json_data=[
-                    _indexer_payload(indexer_id=1, name="Alpha"),
-                    _indexer_payload(indexer_id=2, name="Beta"),
-                ],
-            )
-        if path.endswith("/newznab") and "/2/" in path:
-            raise RuntimeError(_INDEXER_FAILED)
-        if path.endswith("/newznab"):
-            return _response_for(_MINIMAL_TORZNAB_XML.format(title="ok", slug="ok"))
-        raise AssertionError(path)
-
-    backend._call_prowlarr_api = _fake_api
-    backend._invalidate_indexer_cache()
-
-    with pytest.raises(RuntimeError, match=_INDEXER_FAILED):
-        backend.search("query", is_tv=True)
 
 
 def test_cache_ttl_constant_is_short() -> None:

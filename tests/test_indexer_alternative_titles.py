@@ -3,12 +3,12 @@
 import pytest
 
 from miramedia.indexers.query_text import (
-    _normalized_name_variants,
     alias_search_names,
     clean_alternative_titles,
     normalized_alias_names,
+    normalized_name_variants,
 )
-from miramedia.indexers.relevance import _is_title_relevant
+from miramedia.indexers.relevance import is_title_relevant
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.scoring import evaluate_indexer_query_results
 from miramedia.indexers.service import _query_variants
@@ -124,25 +124,25 @@ def test_query_variants_append_alias_queries_after_existing_ones() -> None:
 
 
 def test_title_filter_accepts_alias_like_the_name() -> None:
-    variants = _normalized_name_variants(SVU)
+    variants = normalized_name_variants(SVU)
     aliases = ["law and order svu"]
     title = "Law.and.Order.SVU.S26.1080p.x265-ELiTE"
 
-    assert not _is_title_relevant(title, variants, 1999)
-    assert _is_title_relevant(title, variants, 1999, aliases)
-    assert _is_title_relevant("Law and Order SVU", variants, 1999, aliases)
+    assert not is_title_relevant(title, variants, 1999)
+    assert is_title_relevant(title, variants, 1999, aliases)
+    assert is_title_relevant("Law and Order SVU", variants, 1999, aliases)
     # The alias must lead the title and be followed by a release marker.
-    assert not _is_title_relevant(
+    assert not is_title_relevant(
         "Law and Order SVU Fan Film S01E01 1080p", variants, 1999, aliases
     )
-    assert not _is_title_relevant(
+    assert not is_title_relevant(
         "Best of Law and Order SVU S26E01 1080p", variants, 1999, aliases
     )
     # Other shows of the franchise stay rejected.
-    assert not _is_title_relevant(
+    assert not is_title_relevant(
         "Law and Order S26E01 1080p WEB h264", variants, 1999, aliases
     )
-    assert not _is_title_relevant(
+    assert not is_title_relevant(
         "Law and Order Organized Crime S05E01 1080p", variants, 1999, aliases
     )
 

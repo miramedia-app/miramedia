@@ -39,12 +39,18 @@ export function EditIndexerDialog({
   onSave,
   cfEnabled,
 }: EditIndexerDialogProps) {
+  // The search reads these values from the code of a built-in site.
+  const builtIn = editSite?.site_type === "native";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
           <DialogTitle>Edit Indexer</DialogTitle>
-          <DialogDescription>Modify settings for this indexer.</DialogDescription>
+          <DialogDescription>
+            {builtIn
+              ? "The name, the media types, and the Cloudflare switch of a built-in indexer are fixed."
+              : "Modify settings for this indexer."}
+          </DialogDescription>
         </DialogHeader>
         {editSite && (
           <div className="space-y-5">
@@ -53,6 +59,7 @@ export function EditIndexerDialog({
               <Input
                 id="edit-indexer-name"
                 value={editSite.name}
+                disabled={builtIn}
                 onChange={(e) => setEditSite((s) => (s ? { ...s, name: e.target.value } : s))}
               />
             </div>
@@ -132,6 +139,7 @@ export function EditIndexerDialog({
                   <Switch
                     id="edit-indexer-tv"
                     checked={editSite.supports_tv}
+                    disabled={builtIn}
                     onCheckedChange={(v) => setEditSite((s) => (s ? { ...s, supports_tv: v } : s))}
                   />
                 </div>
@@ -144,6 +152,7 @@ export function EditIndexerDialog({
                   <Switch
                     id="edit-indexer-movies"
                     checked={editSite.supports_movies}
+                    disabled={builtIn}
                     onCheckedChange={(v) =>
                       setEditSite((s) => (s ? { ...s, supports_movies: v } : s))
                     }
@@ -162,6 +171,7 @@ export function EditIndexerDialog({
                       <Switch
                         id="edit-indexer-cf"
                         checked={editSite.cloudflare_protected}
+                        disabled={builtIn}
                         onCheckedChange={(v) =>
                           setEditSite((s) => (s ? { ...s, cloudflare_protected: v } : s))
                         }

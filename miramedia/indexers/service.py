@@ -9,10 +9,13 @@ from miramedia.indexers.backends.generic import GenericIndexer
 from miramedia.indexers.backends.jackett import Jackett
 from miramedia.indexers.backends.native import get_native_indexer
 from miramedia.indexers.backends.prowlarr import Prowlarr
-from miramedia.indexers.query_text import alias_search_names
+from miramedia.indexers.query_text import (
+    alias_search_names,
+    sanitize_search_query,
+    search_name_variants,
+)
 from miramedia.indexers.repository import IndexerRepository
 from miramedia.indexers.schemas import IndexerQueryResult, IndexerQueryResultId
-from miramedia.indexers.utils import sanitize_search_query, search_name_variants
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 

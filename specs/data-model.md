@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 48 application tables in the `public` schema |
-| Migrations | 42 revisions. The head is `b81f4c6d09e7`. |
+| Migrations | 43 revisions. The head is `52d2c1e81c75`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -628,7 +628,7 @@ A stored search result. A download request refers to its ID, so the client does 
 | `season`, `episode` | integer[], null | Parsed numbers |
 | `size` | bigint, null | Size in bytes |
 | `usenet` | boolean | Usenet release |
-| `age` | integer | Age of the release |
+| `age` | integer, null | Age of the release in days. NULL means "unknown". |
 | `score` | integer | Final score |
 | `indexer` | varchar, null | Indexer name |
 | `created_at` | timestamptz | Creation time. `[misc] indexer_query_result_retention_days` controls deletion. The default is 7. |
@@ -672,7 +672,7 @@ One observed release and its decision. The feature only observes.
 | `provider_guid` | varchar(512), null | Item ID in the feed. An ID that is a URL or a magnet link is stored as a fingerprint. |
 | `info_hash` | varchar(64), null | Torrent hash |
 | `download_url_redacted` | text, null | Scheme, host, and fingerprint of the download URL |
-| `title`, `size`, `indexer`, `usenet`, `seeders`, `age` | text, bigint, varchar(128) null, boolean, integer null, integer | Release data |
+| `title`, `size`, `indexer`, `usenet`, `seeders`, `age` | text, bigint, varchar(128) null, boolean, integer null, integer null | Release data |
 | `imdb_id`, `tmdb_id`, `tvdb_id` | varchar(32), null | Provider IDs in the feed |
 | `bound_media_type`, `bound_media_id` | varchar(16) and uuid, null | Library title that the release matched |
 | `decision` | varchar(32) | `seen`, `unmatched`, `drop_score`, `not_wanted`, `already_have`, `active_download`, `deny_listed`, `would_grab`, `skipped_destination`, or `error`. No check constraint. |
@@ -1530,7 +1530,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 39 | `4b8e17d2c6f9` | Scan ownership | Schema | Adds `scan_run.run_token` and `scan_run.heartbeat_at`. |
 | 40 | `d07c5e92a1b4` | Import queue order | Schema | Creates `import_queue_write` and the sequence `import_queue_ticket_seq`. Adds `import_queue_bootstrap.ticket`. |
 | 41 | `e93a5c07b2d1` | Title folder name | Schema | Adds `show.folder_name` and `movie.folder_name`. |
-| 42 | `b81f4c6d09e7` | Library defaults | Schema and data | Gives the library name `Default` to titles without one. Sets the progress `skipped`. Adds an index on `last_metadata_check` to `show` and `movie`. Head. |
+| 42 | `b81f4c6d09e7` | Library defaults | Schema and data | Gives the library name `Default` to titles without one. Sets the progress `skipped`. Adds an index on `last_metadata_check` to `show` and `movie`. |
+| 43 | `52d2c1e81c75` | Release age | Schema and data | Lets `indexer_query_result.age` be null and changes stored ages to days. Clears the age of torrents in `feed_item`. Removes dead keys from the settings overrides. Head. |
 
 ### Downgrade
 

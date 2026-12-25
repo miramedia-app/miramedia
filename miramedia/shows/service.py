@@ -43,9 +43,9 @@ from miramedia.indexers.schemas import (
     IndexerQueryResult,
     IndexerQueryResultId,
 )
+from miramedia.indexers.scoring import evaluate_indexer_query_results
 from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
-from miramedia.indexers.utils import evaluate_indexer_query_results
 from miramedia.media_mutation_lock import (
     FOLDER_IMPORT_LOCK_WAIT_SECONDS,
     MediaTarget,
@@ -988,7 +988,7 @@ class ShowService(MediaService[Show, ShowId]):
         """
         from miramedia.database import release_session_before_external_io
         from miramedia.imports.matching import _normalize_title_for_matching
-        from miramedia.indexers.utils import sanitize_search_query
+        from miramedia.indexers.query_text import sanitize_search_query
 
         title = ""
         for season in show.seasons:

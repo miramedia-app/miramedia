@@ -7358,6 +7358,62 @@
         }
       }
     },
+    "/api/v1/indexers/sites/{site_id}/mirrors/health": {
+      "get": {
+        "tags": [
+          "indexers"
+        ],
+        "summary": "Get Mirror Health",
+        "description": "Search results of each mirror since this API process started.",
+        "operationId": "get_mirror_health_api_v1_indexers_sites__site_id__mirrors_health_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MirrorHealthRead"
+                  },
+                  "title": "Response Get Mirror Health Api V1 Indexers Sites  Site Id  Mirrors Health Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/indexers/scoring/preview": {
       "post": {
         "tags": [
@@ -16847,8 +16903,16 @@
             "title": "Usenet"
           },
           "age": {
-            "type": "integer",
-            "title": "Age"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age",
+            "description": "Days, or null when unknown"
           },
           "score": {
             "type": "integer",
@@ -17124,6 +17188,10 @@
           },
           "site_type": {
             "type": "string",
+            "enum": [
+              "native",
+              "torznab"
+            ],
             "title": "Site Type",
             "default": "torznab"
           },
@@ -18870,6 +18938,57 @@
         "title": "MirrorEntry",
         "description": "One failover mirror for a native indexer site.\n\n``source`` distinguishes code-shipped mirrors (``seeded`` \u2014 reorderable and\ntoggleable but never deletable) from ones the user added (``user`` \u2014\nfully deletable). ``enabled`` mirrors, in list order, drive the live search."
       },
+      "MirrorHealthRead": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "consecutive_failures": {
+            "type": "integer",
+            "title": "Consecutive Failures"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "last_failure_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failure At"
+          },
+          "demoted": {
+            "type": "boolean",
+            "title": "Demoted",
+            "description": "Tried last until the pause ends"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "consecutive_failures",
+          "last_success_at",
+          "last_failure_at",
+          "demoted"
+        ],
+        "title": "MirrorHealthRead",
+        "description": "Search results of one mirror since the API process started."
+      },
       "MiscSettingsSchema": {
         "properties": {
           "image_directory": {
@@ -19745,34 +19864,6 @@
               }
             ],
             "title": "Max Concurrent Searches"
-          },
-          "custom_torznab_sites": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/TorznabSiteSettingsSchema"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Custom Torznab Sites"
-          },
-          "disabled_sites": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Disabled Sites"
           }
         },
         "additionalProperties": false,
@@ -26104,101 +26195,6 @@
           5
         ],
         "title": "TorrentStatus"
-      },
-      "TorznabSiteSettingsSchema": {
-        "properties": {
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "supports_tv": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Supports Tv"
-          },
-          "supports_movies": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Supports Movies"
-          },
-          "categories_tv": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Categories Tv"
-          },
-          "categories_movies": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Categories Movies"
-          },
-          "cloudflare_protected": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cloudflare Protected"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "TorznabSiteSettingsSchema"
       },
       "TransmissionSettingsSchema": {
         "properties": {

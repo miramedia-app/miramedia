@@ -15,13 +15,15 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import type { MirrorEntry, Site } from "@/lib/indexers";
+import type { MirrorHealthRead } from "@/lib/api/gen/models";
+import { type MirrorEntry, type Site, mirrorFailureMark } from "@/lib/indexers";
 
 export interface ManageUrlsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   urlSite: Site | null;
   mirrors: MirrorEntry[];
+  health: MirrorHealthRead[];
   activeUrl: string;
   newUrl: string;
   setNewUrl: (value: string) => void;
@@ -45,6 +47,7 @@ export function ManageUrlsDialog({
   onOpenChange,
   urlSite,
   mirrors,
+  health,
   activeUrl,
   newUrl,
   setNewUrl,
@@ -70,6 +73,8 @@ export function ManageUrlsDialog({
           <div className="grid min-w-0 gap-2 py-2">
             {mirrors.map((mirror, index) => {
               const isActive = mirror.url === activeUrl;
+              const mirrorHealth = health.find((h) => h.url === mirror.url);
+              const mark = mirrorFailureMark(mirrorHealth);
               return (
                 <div
                   key={mirror.url}
@@ -108,6 +113,18 @@ export function ManageUrlsDialog({
                   >
                     {mirror.url}
                   </button>
+                  {mark && (
+                    <span
+                      className="shrink-0"
+                      title={
+                        mirrorHealth?.last_failure_at
+                          ? `Last failure ${new Date(mirrorHealth.last_failure_at).toLocaleString()}`
+                          : undefined
+                      }
+                    >
+                      <StatusPill status={mark.status} label={mark.label} />
+                    </span>
+                  )}
                   {mirror.source === "seeded" && (
                     <StatusPill status="idle" label="Built-in" className="shrink-0" />
                   )}
@@ -139,6 +156,12 @@ export function ManageUrlsDialog({
                 </div>
               );
             })}
+            {health.some((h) => h.consecutive_failures > 0) && (
+              <p className="text-xs text-muted-foreground">
+                After 3 failures in a row, a mirror is tried last for 5 minutes. It is never
+                skipped. The marks show the searches since the server started.
+              </p>
+            )}
             <div className="flex min-w-0 gap-2">
               <Input
                 value={newUrl}

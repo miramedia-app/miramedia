@@ -344,16 +344,8 @@ max_concurrent_searches = 5
 # Permit torrent files from private addresses, for example from a tracker on your
 # own network. This also permits a hostile result to reach your network.
 allow_private_network = false
-disabled_sites = []  # e.g. ["nyaa", "limetorrents"] to disable specific preloaded sites
 
-# Additional custom Torznab sites (for private trackers etc.)
-# [[indexers.native.custom_torznab_sites]]
-# name = "MyPrivateTracker"
-# url = "https://tracker.example.com/torznab"
-# api_key = "your-api-key"
-# supports_tv = true
-# supports_movies = true
-# cloudflare_protected = false
+# Manage the sites (URLs, mirrors, custom Torznab sites) at System > Indexers.
 
 # Quality options — list order controls dropdown display + tie-break when
 # a title matches multiple options. `score_modifier` controls result ranking
@@ -439,17 +431,11 @@ flags = ["freeleech", "freeleech75"]
 score_modifier = 100
 enabled = true
 
-[[indexers.indexer_flag_scoring_rules]]
-name = "reject_nuked"
-flags = ["nuked"]
-score_modifier = -10000
-enabled = true
-
 # Scoring rulesets
 [[indexers.scoring_rule_sets]]
 name = "default"
 libraries = ["ALL_TV", "ALL_MOVIES"]
-rule_names = ["avoid_cam", "avoid_exe", "reject_nuked", "prefer_freeleech"]
+rule_names = ["avoid_cam", "avoid_exe", "prefer_freeleech"]
 
 # Subtitles — automatic subtitle downloading.
 # Subtitles are enabled if any backend below is enabled (native OR bazarr).

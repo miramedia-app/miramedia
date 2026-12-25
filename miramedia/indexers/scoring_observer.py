@@ -350,7 +350,7 @@ class ScoringDecisionObserver:
         *,
         matched: bool,
         delta: int,
-        age: int,
+        age: int | None,
     ) -> None:
         row = self._open(occurrence)
         if row is None:

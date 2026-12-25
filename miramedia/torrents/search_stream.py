@@ -9,11 +9,9 @@ from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from miramedia.indexers.query_text import search_name_variants
 from miramedia.indexers.schemas import IndexerQueryResult
-from miramedia.indexers.utils import (
-    evaluate_indexer_query_results,
-    search_name_variants,
-)
+from miramedia.indexers.scoring import evaluate_indexer_query_results
 from miramedia.shows.service import filter_results_to_episode, filter_results_to_season
 from miramedia.torrents.schemas import MediaType
 
