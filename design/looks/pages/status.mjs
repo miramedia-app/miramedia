@@ -64,7 +64,7 @@ export default {
     lines('Settings revision 1; this server 1.'),
   ]),
   'encode-status': tab('Encodes', () => [card({ title: 'Encodes', body: [
-    facts([['Enabled', 'Yes'], ['Backend', 'native'], ['Paused', 'No'], ['In schedule window', 'Yes'], ['ffmpeg available', 'Yes'], ['Running / maximum', '1 / 1'], ['Pending', '3'], ['Bytes reclaimed', '1.0 GB']]).replace('<dl class="facts">', '<dl class="facts status-facts">'),
+    facts([['Enabled', 'Yes'], ['Backend', 'native'], ['Paused', 'No'], ['In schedule window', 'Yes'], ['Encoder available', 'Yes'], ['Running / maximum', '1 / 1'], ['Pending', '3'], ['Bytes reclaimed', '1.0 GB']]).replace('<dl class="facts">', '<dl class="facts status-facts">'),
     '<h3 class="set-h">Running jobs</h3>', `<div class="status-job"><p>movie · 00000000-0000-0000-0002-000000000001</p>${progress(42, 'Encode progress for 00000000-0000-0000-0002-000000000001')}<p class="tiny">42.0% · 1.4x</p></div>`,
     '<h3 class="set-h">Recent failures</h3>', '<p class="muted">No recent failures.</p>',
   ] })]),

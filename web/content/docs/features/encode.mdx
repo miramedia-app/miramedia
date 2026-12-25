@@ -1,13 +1,13 @@
 ---
 title: Encodes
-description: "How the native library encode queue checks, converts, and replaces imported files."
+description: "How the library encode queue checks, converts, and replaces imported files."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
 The Encodes queue checks imported movie and episode files against the shared
-profile in [configuration](/docs/configuration/encode). Native Encodes are
-off by default. A scan queues files that do not match the profile. The queue
+profile in [configuration](/docs/configuration/encode). Native Encodes and
+Hardware Encodes are off by default. A scan queues files that do not match the profile. The queue
 page lets a superuser scan, pause or resume work, cancel a running job, and
 retry a failed or cancelled job.
 
@@ -41,8 +41,8 @@ file. Check the file, then use **Retry** on the **Encodes** page.
 **System → Settings → Encodes** has **Encode Preview** and **Compare Stored
 Reports**. A preview reports which imported files a scan would queue. It does
 not replace library files. Compare stored reports when you change the profile
-and want to see the difference. Turn on **Native Encodes** only after the
-preview lists the files you want to convert.
+and want to see the difference. Turn on **Native Encodes** or
+**Hardware Encodes** only after the preview lists the files you want to convert.
 
 **Show decision details** gives the facts of one file. **Hard links** is the
 number of names that the file has on the disk. When the number is more than 1,

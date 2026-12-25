@@ -81,8 +81,15 @@ async def run_encode_worker_loop(stop: asyncio.Event) -> None:
             ):
                 await _sleep(stop, 15)
                 continue
+            if not await backend.is_available():
+                # A job would fail, and a scan does not repeat a failed job.
+                await _sleep(stop, 15)
+                continue
             tasks = {task for task in tasks if not task.done()}
             while len(tasks) < cfg.max_concurrent:
+                # The test above takes time. The backend must fit the settings that
+                # the claim stores in the job.
+                backend = manager.active() or backend
                 claimed = await _claim_one()
                 if claimed is None:
                     break

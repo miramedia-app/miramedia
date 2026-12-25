@@ -41,7 +41,7 @@ export function StatusEncodePanel({ enabled }: { enabled: boolean }) {
             ["Backend", s.backend ?? "None"],
             ["Paused", s.paused ? "Yes" : "No"],
             ["In schedule window", s.in_window ? "Yes" : "No"],
-            ["ffmpeg available", s.ffmpeg_available ? "Yes" : "No"],
+            ["Encoder available", s.ffmpeg_available ? "Yes" : "No"],
             ["Running / maximum", `${s.running} / ${s.max_concurrent}`],
             ["Pending", String(s.pending)],
             ["Bytes reclaimed", formatBytes(s.bytes_reclaimed)],

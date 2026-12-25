@@ -179,11 +179,16 @@ def _is_real_probe(info: MediaFileInfo) -> bool:
 
 
 def policy_snapshot(cfg: EncodeConfig) -> dict:
-    return {
-        **cfg.model_dump(exclude={"native"}),
-        "crf": cfg.native.crf,
-        "preset": cfg.native.preset,
-    }
+    rules = cfg.model_dump(exclude={"native", "hardware"})
+    if cfg.hardware.enabled:
+        # The preset of a hardware job is its encoder, so that a change makes a new
+        # attempt possible.
+        return {
+            **rules,
+            "crf": cfg.hardware.quality,
+            "preset": cfg.hardware.encoder,
+        }
+    return {**rules, "crf": cfg.native.crf, "preset": cfg.native.preset}
 
 
 # These settings control when a job runs, not what the encode makes.
@@ -532,7 +537,7 @@ class EncodeService:
 
         try:
             if backend is None or not await backend.is_available():
-                msg = "Native ffmpeg is not available on PATH"
+                msg = "The encoder is not available"
                 raise RuntimeError(msg)  # noqa: TRY301
             job = await repository_job_snapshot(job_id)
             if job is None:

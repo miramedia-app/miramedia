@@ -38,6 +38,42 @@ class NativeEncodeConfig(SettingsSection):
         return value
 
 
+class HardwareEncodeConfig(SettingsSection):
+    enabled: bool = Field(
+        False,
+        description="Encode with a graphics processor. This rewrites library files.",
+    )
+    encoder: str = Field(
+        "vaapi",
+        description="vaapi (Intel, AMD), nvenc (NVIDIA), or videotoolbox (macOS).",
+    )
+    device: str = Field(
+        "/dev/dri/renderD128", description="Render device of the vaapi encoder."
+    )
+    quality: int = Field(
+        24, ge=1, le=51, description="Quality from 1 (best) to 51 (smallest)."
+    )
+    low_power: bool = Field(
+        False, description="Low-power mode, which some Intel processors need."
+    )
+
+    @field_validator("encoder")
+    @classmethod
+    def validate_encoder(cls, value: str) -> str:
+        if value not in {"vaapi", "nvenc", "videotoolbox"}:
+            msg = "Hardware encoder must be vaapi, nvenc, or videotoolbox"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("device")
+    @classmethod
+    def validate_device(cls, value: str) -> str:
+        if not re.fullmatch(r"/dev/dri/renderD\d{1,3}", value):
+            msg = "The device must be a render device, for example /dev/dri/renderD128"
+            raise ValueError(msg)
+        return value
+
+
 class EncodeConfig(SettingsSection):
     target_video_codec: str = Field(
         "h264", description="Target video codec: h264 or h265."
@@ -64,10 +100,11 @@ class EncodeConfig(SettingsSection):
         False, description="Keep the source when output is not smaller."
     )
     native: NativeEncodeConfig = Field(default_factory=NativeEncodeConfig)
+    hardware: HardwareEncodeConfig = Field(default_factory=HardwareEncodeConfig)
 
     @property
     def enabled(self) -> bool:
-        return self.native.enabled
+        return self.native.enabled or self.hardware.enabled
 
     @field_validator("target_video_codec")
     @classmethod
@@ -113,5 +150,16 @@ class EncodeConfig(SettingsSection):
     def validate_window(self) -> EncodeConfig:
         if bool(self.window_start) != bool(self.window_end):
             msg = "Set both window_start and window_end, or leave both empty"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def validate_hardware_hdr(self) -> EncodeConfig:
+        if (
+            self.hardware.enabled
+            and self.reencode_hdr
+            and self.target_video_codec != "h265"
+        ):
+            msg = "A hardware encoder needs the video codec h265 for HDR files"
             raise ValueError(msg)
         return self

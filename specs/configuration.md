@@ -263,7 +263,7 @@ Folder placeholders: `{title}`, `{year}`, `{provider_tag}`, `{imdb_id}`, `{provi
 
 ### `[encode]`
 
-Encode is on when `[encode.native] enabled` is on.
+Encode is on when `[encode.native] enabled` or `[encode.hardware] enabled` is on.
 
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
@@ -285,6 +285,16 @@ Encode is on when `[encode.native] enabled` is on.
 | `enabled` | boolean | `false` | Turns on local ffmpeg encodes. This replaces library files. | [encode](domains/encode.md) |
 | `crf` | integer | `20` | ffmpeg CRF value, from 0 to 51. | [encode](domains/encode.md) |
 | `preset` | string | `"medium"` | ffmpeg preset, from `ultrafast` to `veryslow`. Other names are refused. | [encode](domains/encode.md) |
+
+### `[encode.hardware]`
+
+| Key | Type | Code default | Effect | Owner |
+|---|---|---|---|---|
+| `enabled` | boolean | `false` | Turns on encodes with a graphics processor. This replaces library files. | [encode](domains/encode.md) |
+| `encoder` | string | `"vaapi"` | `vaapi` (Intel, AMD), `nvenc` (NVIDIA), or `videotoolbox` (macOS without Docker). | [encode](domains/encode.md) |
+| `device` | string | `"/dev/dri/renderD128"` | Render device of `vaapi`. Other paths are refused. | [encode](domains/encode.md) |
+| `quality` | integer | `24` | Quality from 1 to 51. | [encode](domains/encode.md) |
+| `low_power` | boolean | `false` | Low-power mode of `vaapi`. | [encode](domains/encode.md) |
 
 ### `[viewing_sync]`
 

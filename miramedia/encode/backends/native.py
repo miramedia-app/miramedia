@@ -11,11 +11,14 @@ from miramedia.encode.backends.abstract_encode_backend import (
     EncodeProgress,
     EncodeWork,
 )
+from miramedia.encode.config import HardwareEncodeConfig
 from miramedia.encode.ffmpeg import build_ffmpeg_cmd, parse_progress_line
 
 
 class NativeEncodeBackend(AbstractEncodeBackend):
     name = "native"
+
+    hardware: HardwareEncodeConfig | None = None
 
     def __init__(self, executable: str | None = None) -> None:
         self.executable = executable or shutil.which("ffmpeg") or "ffmpeg"
@@ -32,6 +35,7 @@ class NativeEncodeBackend(AbstractEncodeBackend):
             working=work.working,
             snapshot=work.snapshot,
             source_height=work.source_height,
+            hardware=self.hardware,
         )
         process: asyncio.subprocess.Process | None = None
         reader_task: asyncio.Task[None] | None = None

@@ -441,6 +441,14 @@ class NativeEncodeSettingsSchema(SettingsSectionSchema):
     preset: str | None = None
 
 
+class HardwareEncodeSettingsSchema(SettingsSectionSchema):
+    enabled: bool | None = None
+    encoder: str | None = None
+    device: str | None = None
+    quality: int | None = None
+    low_power: bool | None = None
+
+
 class EncodeSettingsSchema(SettingsSectionSchema):
     target_video_codec: str | None = None
     target_audio_codec: str | None = None
@@ -453,6 +461,7 @@ class EncodeSettingsSchema(SettingsSectionSchema):
     scan_interval_hours: int | None = None
     replace_only_if_smaller: bool | None = None
     native: NativeEncodeSettingsSchema | None = None
+    hardware: HardwareEncodeSettingsSchema | None = None
 
 
 # --- Watchlists ---

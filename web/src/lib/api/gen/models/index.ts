@@ -141,6 +141,7 @@ export * from './getUpdatesParams';
 export * from './getWatchedParams';
 export * from './getWatchlistsUpcomingParams';
 export * from './gotifySettingsSchema';
+export * from './hardwareEncodeSettingsSchema';
 export * from './healthAlembic';
 export * from './healthCache';
 export * from './healthCheck';
