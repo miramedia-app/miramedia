@@ -47,8 +47,15 @@ class TvdbConfig(SettingsSection):
 
 
 class MetadataProviderConfig(SettingsSection):
-    desired_languages: list[str] = ["en"]  # ISO 639-1 language codes
-    check_interval_hours: int = 24
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_removed_keys(cls, data: object) -> object:
+        # ``desired_languages`` never had an effect. Old files can still have it.
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k != "desired_languages"}
+        return data
+
+    check_interval_hours: int = 168
     # Transient provider/DNS failures are stamped and skipped for this long so
     # the scheduler does not hammer the same unreachable endpoint in a tight loop.
     failure_backoff_hours: int = 6

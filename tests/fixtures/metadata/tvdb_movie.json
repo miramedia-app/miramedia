@@ -2,8 +2,37 @@
   "id": 123,
   "name": "Inception",
   "year": "2010",
-  "remoteIds": [{"id": "tt1375666", "type": 2}],
-  "genres": [{"name": "Science Fiction"}],
-  "characters": [{"name": "Leonardo DiCaprio"}],
-  "releases": [{"date": "2010-07-16"}]
+  "remoteIds": [
+    {
+      "id": "tt1375666",
+      "type": 2
+    }
+  ],
+  "genres": [
+    {
+      "name": "Science Fiction"
+    }
+  ],
+  "characters": [
+    {
+      "name": "Leonardo DiCaprio"
+    }
+  ],
+  "releases": [
+    {
+      "date": "2010-07-16"
+    }
+  ],
+  "translations": {
+    "overviewTranslations": [
+      {
+        "overview": "Ein Dieb.",
+        "language": "deu"
+      },
+      {
+        "overview": "A thief enters dreams.",
+        "language": "eng"
+      }
+    ]
+  }
 }

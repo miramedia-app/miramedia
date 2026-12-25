@@ -12,7 +12,6 @@ import pytest
 
 import miramedia.metadata.cache as cache_mod
 from miramedia.config import MiraMediaConfig
-from miramedia.metadata.backends.native import NativeMetadataProvider
 from miramedia.metadata.backends.tmdb import TmdbMetadataProvider
 from miramedia.metadata.backends.tvdb import TvdbMetadataProvider
 from miramedia.metadata.cache import cached, invalidate, invalidate_all
@@ -99,18 +98,6 @@ class _TmdbProbe(TmdbMetadataProvider):
         return self.default_language
 
 
-class _NativeProbe(NativeMetadataProvider):
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls = 0
-
-    @cached("probe.native.language")
-    def probe(self, _key: str) -> str:
-        self.calls += 1
-        languages = self._desired_languages
-        return languages[0] if languages else ""
-
-
 class _FakeTvdb:
     def __init__(self, api_key: str, pin: str = "") -> None:
         del pin
@@ -152,18 +139,9 @@ def test_old_tmdb_after_language_change() -> None:
     _assert_old_then_new(_TmdbProbe, retarget, "en", "fr")
 
 
-def test_old_native_after_language_change() -> None:
-    _apply({"metadata": {"desired_languages": ["en"]}})
-
-    def retarget() -> None:
-        _apply({"metadata": {"desired_languages": ["fr"]}})
-
-    _assert_old_then_new(_NativeProbe, retarget, "en", "fr")
-
-
 def test_old_tvdb_after_key_change(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "miramedia.metadata.backends.tvdb.TvdbClient",
+        "miramedia.metadata.backends.tvdb.shared_tvdb_client",
         _FakeTvdb,
     )
     _apply({"metadata": {"tvdb": {"api_key": "cache-probe-alpha"}}})

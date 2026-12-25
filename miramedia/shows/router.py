@@ -26,7 +26,10 @@ from miramedia.indexers.query_text import (
 from miramedia.media_mutation_lock import mutate_media_files
 from miramedia.metadata.dependencies import metadata_provider_dep
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
-from miramedia.recommended_discovery_cache import _RECOMMENDED_SHOWS_CACHE
+from miramedia.recommended_discovery_cache import (
+    _RECOMMENDED_SHOWS_CACHE,
+    recommended_cache_key,
+)
 from miramedia.shows.dependencies import (
     season_dep,
     show_dep,
@@ -126,6 +129,7 @@ async def search_metadata_providers_for_a_show(
 ) -> list[MetaDataProviderSearchResult]:
     """Search for a show across enabled providers in precedence order
     (TMDB → TVDB → Cinemeta → TVMaze), returning the first non-empty hit."""
+    await release_session_before_external_io(show_service.show_repository.db)
     return await show_service.discover_shows(query=query)
 
 
@@ -145,7 +149,7 @@ async def get_recommended_shows(
     response.headers["Cache-Control"] = "private, no-store"
     await release_session_before_external_io(show_service.show_repository.db)
     return await _RECOMMENDED_SHOWS_CACHE.get(
-        skip,
+        recommended_cache_key(skip),
         lambda: show_service.discover_shows(skip=skip),
         show_service.annotate_search_results,
     )

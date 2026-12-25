@@ -34,7 +34,10 @@ from miramedia.movies.schemas import (
     PublicMovie,
     PublicMovieFile,
 )
-from miramedia.recommended_discovery_cache import _RECOMMENDED_MOVIES_CACHE
+from miramedia.recommended_discovery_cache import (
+    _RECOMMENDED_MOVIES_CACHE,
+    recommended_cache_key,
+)
 from miramedia.subtitles.dependencies import subtitle_service_dep
 from miramedia.subtitles.schemas import SubtitleFile
 from miramedia.torrents.schemas import RichTorrent
@@ -98,6 +101,7 @@ async def search_for_movie(
 ) -> list[MetaDataProviderSearchResult]:
     """Search for a movie across enabled providers in precedence order
     (TMDB → TVDB → Cinemeta), returning the first non-empty hit."""
+    await release_session_before_external_io(movie_service.movie_repository.db)
     return await movie_service.discover_movies(query=query)
 
 
@@ -126,7 +130,7 @@ async def get_popular_movies(
     response.headers["Cache-Control"] = "private, no-store"
     await release_session_before_external_io(movie_service.movie_repository.db)
     return await _RECOMMENDED_MOVIES_CACHE.get(
-        skip,
+        recommended_cache_key(skip),
         lambda: movie_service.discover_movies(skip=skip),
         movie_service.annotate_search_results,
     )

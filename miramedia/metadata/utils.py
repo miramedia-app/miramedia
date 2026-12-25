@@ -64,7 +64,7 @@ def parse_iso_date(value: str | None) -> date | None:
                 dt = dt.astimezone(configured_timezone())
             return dt.date()
         return date.fromisoformat(value[:10])
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
 
 
@@ -79,10 +79,10 @@ def parse_iso_time(value: str | None) -> time | None:
         return None
     try:
         dt = datetime.fromisoformat(value)
-    except (ValueError, TypeError):
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(configured_timezone())
+    except (ValueError, TypeError, OverflowError):
         return None
-    if dt.tzinfo is not None:
-        dt = dt.astimezone(configured_timezone())
     return dt.time()
 
 
@@ -95,6 +95,8 @@ def is_provider_unreachable(exc: BaseException) -> bool:
     ``cinemeta-v3.strem.io`` or the host is briefly down — noise that is not
     actionable and buries genuine errors.
     """
+    if isinstance(exc, MetadataProviderUnavailableError):
+        return True
     # requests.exceptions.ConnectionError/Timeout subclass RequestException;
     # socket.gaierror subclasses OSError.
     if isinstance(exc, (requests.exceptions.RequestException, OSError, TimeoutError)):

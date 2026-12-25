@@ -9,7 +9,6 @@ import type { TmdbSettingsSchema } from './tmdbSettingsSchema';
 import type { TvdbSettingsSchema } from './tvdbSettingsSchema';
 
 export interface MetadataSettingsSchema {
-  desired_languages?: string[] | null;
   check_interval_hours?: number | null;
   failure_backoff_hours?: number | null;
   native?: NativeMetadataSettingsSchema | null;

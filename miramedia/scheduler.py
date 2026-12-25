@@ -200,8 +200,9 @@ _FIXED_CRONS: dict[TaskSpec, str] = {
     import_all_movie_torrents_task: "*/5 * * * *",
     import_all_show_torrents_task: "*/5 * * * *",
     detect_finished_downloads_task: "* * * * *",
-    update_all_movies_metadata_task: "0 0 * * 1",
-    update_all_shows_metadata_task: "0 0 * * 1",
+    # Daily. ``metadata.check_interval_hours`` decides which titles are due.
+    update_all_movies_metadata_task: "0 0 * * *",
+    update_all_shows_metadata_task: "0 0 * * *",
     reclaim_stale_queued_imports_task: "*/10 * * * *",
     cleanup_old_logs_task: "0 3 * * *",
     cleanup_poster_variants_task: "30 3 * * *",

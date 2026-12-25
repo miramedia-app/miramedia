@@ -125,9 +125,9 @@ const pages = {
     ]],
   ])),
   'set-metadata': tab('Metadata', () => cards([
-    ['Metadata Settings', 'Language filter and refresh interval for all providers.', [langs(), g(N('Check Interval (hours)', 24))]],
+    ['Metadata Settings', 'How often MiraMedia reads the metadata of each title again.', [g(N('Refresh Interval (hours)', 168))]],
     ['Native Metadata', 'Providers used to fetch show and movie metadata.', [
-      row('TVmaze', 'Free TV show metadata source. No API key required.', true).replace('set-row', 'set-row is-boxed'), row('Cinemeta', 'Free movie metadata + trending source. No API key required.', true).replace('set-row', 'set-row is-boxed'),
+      row('TVmaze', 'Free source for shows that Cinemeta does not have. No API key required.', true).replace('set-row', 'set-row is-boxed'), row('Cinemeta', 'Free source for movies, shows, and trending lists. No API key required.', true).replace('set-row', 'set-row is-boxed'),
       box('TMDB', 'The Movie Database. Requires a free API key from <a class="link" href="https://www.themoviedb.org/settings/api">themoviedb.org</a>.', [T('API Key', '', '', { ph: 'Enter your TMDB API key' }), g(T('Default Language', 'en', '', { ph: 'en' }), T('Primary Languages (comma-separated)', '', '', { ph: 'e.g. no, sv' }))], test('TMDB')),
       box('TVDB', 'TheTVDB. Requires an API key from <a class="link" href="https://thetvdb.com/api-information">thetvdb.com</a>.', [T('API Key', '', '', { ph: 'Enter your TVDB API key' })], test('TVDB')),
     ]],

@@ -4,6 +4,7 @@ import httpx2
 import pytest
 
 from miramedia.metadata.backends.tvdb_client import TvdbClient, TvdbError
+from miramedia.metadata.utils import is_provider_unreachable
 
 LOGIN_OK = {"status": "success", "data": {"token": "tok-123"}}
 
@@ -40,7 +41,8 @@ def test_login_and_bearer_header() -> None:
 
 
 def test_login_without_pin_omits_it() -> None:
-    _, seen = _client(_ok({}))
+    client, seen = _client(_ok({}))
+    client.get_season_extended(5)
     assert json.loads(seen[0].content) == {"apikey": "key-1"}
 
 
@@ -48,15 +50,46 @@ def test_login_failure_raises_without_leaking_key() -> None:
     def handler(_request):
         return httpx2.Response(401, json={"message": "Invalid API key"})
 
+    client, _ = _client(handler)
     with pytest.raises(TvdbError) as exc:
-        _client(handler)
+        client.get_season_extended(5)
+    assert not is_provider_unreachable(exc.value)
     assert "Invalid API key" in str(exc.value)
     assert "key-1" not in str(exc.value)
 
 
 def test_login_without_token_raises() -> None:
+    client, _ = _client(lambda _r: httpx2.Response(200, json={"data": {}}))
     with pytest.raises(TvdbError):
-        _client(lambda _r: httpx2.Response(200, json={"data": {}}))
+        client.get_season_extended(5)
+
+
+def test_an_expired_token_gives_one_new_login() -> None:
+    tokens = iter(["old", "new"])
+
+    def handler(request):
+        if request.url.path == "/v4/login":
+            return httpx2.Response(200, json={"data": {"token": next(tokens)}})
+        if request.headers["Authorization"] == "Bearer old":
+            return httpx2.Response(401, json={"message": "Unauthorized"})
+        return httpx2.Response(200, json={"status": "success", "data": {"id": 1}})
+
+    client, seen = _client(handler)
+    assert client.get_season_extended(5) == {"id": 1}
+    assert client.get_season_extended(6) == {"id": 1}
+    assert [r.url.path for r in seen].count("/v4/login") == 2
+
+
+def test_an_outage_counts_as_unreachable() -> None:
+    def down(_request):
+        message = "down"
+        raise httpx2.ConnectError(message)
+
+    for handler in (down, lambda _r: httpx2.Response(503)):
+        client, _ = _client(handler)
+        with pytest.raises(ValueError, match="TVDB login failed") as exc:
+            client.get_season_extended(5)
+        assert is_provider_unreachable(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -69,9 +102,11 @@ def test_login_without_token_raises() -> None:
             "short=true",
         ),
         (lambda c: c.get_season_extended(9), "/v4/seasons/9/extended", ""),
-        (lambda c: c.get_movie_extended(3), "/v4/movies/3/extended", ""),
-        (lambda c: c.get_all_series(), "/v4/series", ""),
-        (lambda c: c.get_all_movies(page=2), "/v4/movies", "page=2"),
+        (
+            lambda c: c.get_movie_extended(3),
+            "/v4/movies/3/extended",
+            "meta=translations",
+        ),
         (lambda c: c.search("the wire"), "/v4/search", "query=the+wire"),
         (
             lambda c: c.search("tt0306414", type="series"),
