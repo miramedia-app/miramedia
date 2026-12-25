@@ -20,7 +20,7 @@ Base (shared verbatim):
 Hooks (subclass overrides):
   - ``media_repository``, ``_configured_libraries``, ``_default_media_directory``
   - ``_media_library_name``, ``_warn_library_not_found``
-  - ``_primary_folder_name``, ``_fallback_folder_names``
+  - ``_folder_name``, ``_folder_names``
   - ``_update_media_attributes``, ``_media_id``
   - ``_existing_by_identifiers``, ``_native_imdb_index``, ``_provider_imdb_lookup``
   - ``_valid_library_names``, ``_unknown_library_message``, ``_set_media_library``
@@ -104,7 +104,11 @@ class MediaModelProtocol(Protocol):
 class MediaRepositoryProtocol(Protocol):
     db: AsyncSession
 
-    async def get_title_folder_rows(self) -> Sequence[Any]: ...
+    async def get_title_folder_rows(
+        self, *, without_folder_name: bool = False
+    ) -> Sequence[Any]: ...
+
+    async def set_folder_names(self, names: dict[UUID, str]) -> None: ...
 
 
 class MediaFileRowProtocol(Protocol):
@@ -116,6 +120,8 @@ class BgMediaSessionProtocol(Protocol):
     torrent_service: TorrentService
 
     async def reconcile_orphaned_failed_imports(self) -> int: ...
+
+    async def store_folder_names(self) -> None: ...
 
 
 TMedia = TypeVar("TMedia", Show, Movie)
@@ -161,10 +167,10 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
     def _warn_library_not_found(self, media: TMedia) -> None: ...
 
     @abstractmethod
-    def _primary_folder_name(self, media: TMedia) -> str: ...
+    def _folder_name(self, media: TMedia) -> str: ...
 
     @abstractmethod
-    def _fallback_folder_names(self, media: TMedia) -> tuple[str, str]: ...
+    def _folder_names(self, media: TMedia) -> list[str]: ...
 
     @abstractmethod
     def _media_id(self, media: TMedia) -> TMediaId: ...
@@ -302,20 +308,16 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         return self._default_media_directory()
 
     def get_root_media_directory(self, media: TMedia, *, write: bool = False) -> Path:
-        dir_name = self._primary_folder_name(media)
         parent = self._library_parent(media)
-        new_path = parent / dir_name
-        if write or new_path.exists():
-            return new_path
-
-        default_dir_name, old_dir_name = self._fallback_folder_names(media)
-        for fallback_name in (default_dir_name, old_dir_name):
-            if fallback_name == dir_name:
-                continue
-            old_path = parent / fallback_name
-            if old_path.exists():
-                return old_path
-        return new_path
+        if write:
+            # New files go to the stored folder while it is there.
+            stored = parent / media.folder_name if media.folder_name else None
+            if stored is not None and stored.exists():
+                return stored
+            return parent / self._folder_name(media)
+        names = self._folder_names(media)
+        existing = (parent / name for name in names if (parent / name).exists())
+        return next(existing, parent / names[0])
 
     @staticmethod
     def _refreshed_optional_fields(
@@ -350,11 +352,10 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                 if title.library not in parents:
                     parent = self._library_parent(title).resolve()
                     parents[title.library] = Path(str(parent).casefold())
-                names = {
-                    self._primary_folder_name(title),
-                    *self._fallback_folder_names(title),
+                return {
+                    parents[title.library] / name.casefold()
+                    for name in self._folder_names(title)
                 }
-                return {parents[title.library] / name.casefold() for name in names}
 
             own = _paths(media)
             return [
@@ -759,6 +760,23 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
             )
         return healed
 
+    async def store_folder_names(self) -> None:
+        """Store the folder on disk of each imported title that has none stored."""
+        from miramedia.database import release_session_before_external_io
+
+        rows = await self.media_repository.get_title_folder_rows(
+            without_folder_name=True
+        )
+        if not rows:
+            return
+        await release_session_before_external_io(self.media_repository.db)
+
+        def _existing() -> dict[UUID, str]:
+            roots = {row.id: self.get_root_media_directory(row) for row in rows}
+            return {title: root.name for title, root in roots.items() if root.is_dir()}
+
+        await self.media_repository.set_folder_names(await asyncio.to_thread(_existing))
+
     async def _mark_torrent_import_failed(
         self, torrent_id: TorrentId, error: str
     ) -> None:
@@ -777,6 +795,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         """Iterate ready torrents and import each in a fresh bg session."""
         async with self._bg_service() as svc:
             await svc.reconcile_orphaned_failed_imports()
+            await svc.store_folder_names()
 
         torrents = await self.torrent_service.get_finished_torrents()
         finished = [t for t in torrents if t.status == TorrentStatus.finished]

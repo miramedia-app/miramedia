@@ -473,7 +473,7 @@ class Library:
         )
 
     def movie_video(self, library: Path | None = None) -> Path:
-        folder = self.movie_service._primary_folder_name(self.movie)
+        folder = self.movie_service._folder_name(self.movie)
         return (library or self.default) / folder / "title.mkv"
 
     def show_video(self) -> Path:

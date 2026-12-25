@@ -6,7 +6,7 @@ from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
 
-from sqlalchemy import Row, delete, func, or_, select, tuple_, update
+from sqlalchemy import Row, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.exc import (
     IntegrityError,
     SQLAlchemyError,
@@ -295,18 +295,43 @@ class MovieRepository:
             log.exception("Database error while retrieving all movies")
             raise
 
-    async def get_title_folder_rows(self) -> Sequence[Row]:
-        """Return the columns that decide the library folder of every movie."""
+    async def get_title_folder_rows(
+        self, *, without_folder_name: bool = False
+    ) -> Sequence[Row]:
+        """Return the columns that decide the library folder of every movie.
+
+        With ``without_folder_name``, only the ones with an imported file whose
+        folder is not stored yet.
+        """
         stmt = select(
             Movie.id,
             Movie.name,
             Movie.year,
             Movie.library,
+            Movie.folder_name,
             Movie.metadata_provider,
             Movie.external_id,
             Movie.imdb_id,
         )
+        if without_folder_name:
+            stmt = stmt.where(
+                Movie.folder_name.is_(None),
+                exists().where(
+                    MovieFile.movie_id == Movie.id,
+                    MovieFile.import_status == ImportOutcome.imported,
+                ),
+            )
         return (await self.db.execute(stmt)).all()
+
+    async def set_folder_names(self, names: dict[UUID, str]) -> None:
+        """Store the folder of each title that has none."""
+        for movie_id, name in names.items():
+            await self.db.execute(
+                update(Movie)
+                .where(Movie.id == movie_id, Movie.folder_name.is_(None))
+                .values(folder_name=name)
+            )
+        await self.db.commit()
 
     async def get_movie_match_candidates(self) -> list[MovieMatchCandidate]:
         """Return (id, name, year) rows for fuzzy title matching without files."""

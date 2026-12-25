@@ -31,6 +31,7 @@ class Movie(ResponseModel):
     skipped: bool = False
     prune_exempt: bool = False
     library: str = "Default"
+    folder_name: str | None = Field(default=None, exclude=True)
     original_language: str | None = None
     imdb_id: str | None = None
     vote_average: float | None = None

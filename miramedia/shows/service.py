@@ -56,12 +56,11 @@ from miramedia.metadata.backends.generic import AbstractMetadataProvider
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.naming import (
     default_season_folder_name,
-    default_show_folder_name,
     episode_file_stem,
     episode_file_stem_candidates,
-    old_show_folder_name,
     season_folder_name,
     show_folder_name,
+    show_folder_names,
 )
 from miramedia.notifications.service import NotificationService
 from miramedia.shows import log
@@ -176,11 +175,11 @@ class ShowService(MediaService[Show, ShowId]):
             media.name,
         )
 
-    def _primary_folder_name(self, media: Show) -> str:
+    def _folder_name(self, media: Show) -> str:
         return show_folder_name(media)
 
-    def _fallback_folder_names(self, media: Show) -> tuple[str, str]:
-        return default_show_folder_name(media), old_show_folder_name(media)
+    def _folder_names(self, media: Show) -> list[str]:
+        return show_folder_names(media)
 
     async def _native_imdb_index(self) -> dict[str, ShowId]:
         return await self.show_repository.native_imdb_index()

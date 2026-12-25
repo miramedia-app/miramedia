@@ -355,11 +355,12 @@ The suffix does not contain the HDR or source value.
 
 | ID | Requirement |
 |---|---|
-| REQ-LIB-080 | The server must use the default template and log a warning when a template has an unknown token or gives an empty name. It must use the default template without a warning when the template is empty. Some other template errors raise an exception. See Known gaps. |
+| REQ-LIB-080 | The server must use the default template and log a warning when a template has an unknown token or gives an empty name. It must use the default template without a warning when the template is empty. The same rule applies to a format that the value does not support. |
 | REQ-LIB-081 | The server must remove the characters `<>:"/\|?*` from each folder and file name. |
 | REQ-LIB-082 | The season 0 folder must have the name `Specials` for each season template. |
 | REQ-LIB-083 | A new title folder or season folder must use the configured template, except the season 0 folder. |
-| REQ-LIB-084 | When the folder with the configured name does not exist, a read must also accept a title folder that uses the default template or the legacy provider tag, and a season folder that uses the default template. |
+| REQ-LIB-208 | The server must store the folder name of a title that has an imported file. The import sweep stores it. New metadata or a new template must not change it. A library move must keep it. When the stored folder is not on disk, the server must use the configured name. |
+| REQ-LIB-084 | When the stored folder and the folder with the configured name do not exist, a read must also accept a title folder that uses the default template or the legacy provider tag, and a season folder that uses the default template. |
 | REQ-LIB-085 | A read must accept a file name that uses the default template. |
 | REQ-LIB-086 | A template change must not rename files that are in the library. A later scan or manual import of the same content can rename them to the new template. |
 | REQ-LIB-087 | The server must keep the dots inside a name when it adds the file extension. It removes the dots and spaces at the start and at the end of each name. |
@@ -796,9 +797,7 @@ Gaps:
 - `miramedia/shows/repository.py` stores an empty library name for a new show, but a new movie has `Default`. The show filter does not list the default library.
 - `miramedia/media_service.py` compares the stored name with the target name. A move of a new show to `Default` thus returns status 400, because the stored name is empty and the two directories are the same.
 - `miramedia/shows/router.py` and `miramedia/movies/router.py` accept any library name on the library route.
-- A refresh that changes the name, year, or IMDb id changes the expected folder name. The server does not rename the old folder and can fail to find it.
-- A change from one custom template to another has the same effect. The read fallback covers only the default and legacy names.
-- `miramedia/naming.py` does not catch `TypeError` or `AttributeError` from a template. For example, `{year:04d}` raises an exception for a title without a year. An import then fails, and each page that reads the folder name fails.
+- A change from one custom season template to another hides the season folder. The read fallback covers only the default name.
 
 ### Delete
 

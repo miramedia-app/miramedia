@@ -57,11 +57,10 @@ from miramedia.movies.schemas import (
     PublicMovieFile,
 )
 from miramedia.naming import (
-    default_movie_folder_name,
     movie_file_stem,
     movie_file_stem_candidates,
     movie_folder_name,
-    old_movie_folder_name,
+    movie_folder_names,
 )
 from miramedia.notifications.service import NotificationService
 from miramedia.torrents.integrity import (
@@ -136,11 +135,11 @@ class MovieService(MediaService[Movie, MovieId]):
             media.library,
         )
 
-    def _primary_folder_name(self, media: Movie) -> str:
+    def _folder_name(self, media: Movie) -> str:
         return movie_folder_name(media)
 
-    def _fallback_folder_names(self, media: Movie) -> tuple[str, str]:
-        return default_movie_folder_name(media), old_movie_folder_name(media)
+    def _folder_names(self, media: Movie) -> list[str]:
+        return movie_folder_names(media)
 
     async def _native_imdb_index(self) -> dict[str, MovieId]:
         return await self.movie_repository.native_imdb_index()

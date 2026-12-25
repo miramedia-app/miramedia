@@ -20,6 +20,15 @@ from miramedia.imports.service import ImportsService
 
 
 @pytest.fixture(autouse=True)
+def prune() -> Iterator[AsyncMock]:
+    with patch(
+        "miramedia.imports.queue.refresh.remove_import_queue_reference",
+        new_callable=AsyncMock,
+    ) as mock:
+        yield mock
+
+
+@pytest.fixture(autouse=True)
 def _mock_release_session() -> Iterator[None]:
     # ignore() releases the DB session before the download-client RPC; the
     # real helper commits/closes, which a MagicMock session can't satisfy.
@@ -32,8 +41,9 @@ def _mock_release_session() -> Iterator[None]:
 
 def _service() -> ImportsService:
     repository = MagicMock()
-    repository.db.execute = AsyncMock()
+    repository.db.execute = AsyncMock(return_value=MagicMock())
     repository.db.commit = AsyncMock()
+    repository.db.scalar = AsyncMock(return_value=1)
     torrent_service = MagicMock()
     torrent_service.torrent_repository.get_torrent_by_id = AsyncMock()
     torrent_service.cancel_download = AsyncMock()
@@ -47,7 +57,7 @@ def _service() -> ImportsService:
 
 
 @pytest.mark.anyio
-async def test_ignore_torrent_stops_client_and_prunes_queue() -> None:
+async def test_ignore_torrent_stops_client_and_prunes_queue(prune: AsyncMock) -> None:
     service = _service()
     torrent_id = uuid.uuid4()
     torrent = MagicMock(id=torrent_id)
@@ -65,12 +75,13 @@ async def test_ignore_torrent_stops_client_and_prunes_queue() -> None:
         torrent_id=torrent_id
     )
     # Queue rows pruned in-request so the UI refetch doesn't see the stale row.
-    service.repository.db.execute.assert_awaited_once()
-    service.repository.db.commit.assert_awaited_once()
+    prune.assert_awaited_once()
+    assert prune.await_args is not None
+    assert prune.await_args.kwargs["ref_id"] == str(torrent_id)
 
 
 @pytest.mark.anyio
-async def test_ignore_torrent_missing_row_still_prunes_queue() -> None:
+async def test_ignore_torrent_missing_row_still_prunes_queue(prune: AsyncMock) -> None:
     service = _service()
     torrent_id = uuid.uuid4()
     service.torrent_service.torrent_repository.get_torrent_by_id.side_effect = (
@@ -84,5 +95,6 @@ async def test_ignore_torrent_missing_row_still_prunes_queue() -> None:
     assert result.ok
     service.torrent_service.cancel_download.assert_not_awaited()
     service.torrent_service.delete_torrent.assert_not_awaited()
-    service.repository.db.execute.assert_awaited_once()
-    service.repository.db.commit.assert_awaited_once()
+    prune.assert_awaited_once()
+    assert prune.await_args is not None
+    assert prune.await_args.kwargs["ref_id"] == str(torrent_id)

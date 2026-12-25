@@ -607,7 +607,6 @@ This class includes the loss of stored settings, state, and metadata.
 | **Imports.** The scan lock works in one process, so two processes can import from the same folder. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** An old queue result can replace a newer row and bring back a finished item. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** A manual map creates a new row, and the failed row of the download stays. | [imports](domains/imports.md#known-gaps) |  |
-| **Imports.** A scan import renames the source folder first. After a failed import, the hidden folder stays and no later scan finds it. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** A manual retry and a sweep can import the same torrent at the same time. | [imports](domains/imports.md#known-gaps) | Not verified |
 | **Imports.** The result of a cancelled scan import during a file copy is unknown. | [imports](domains/imports.md#known-gaps) | Not verified |
 | **Imports.** A failed rename is only logged, so the file row can name a file that does not exist. | [imports](domains/imports.md#known-gaps) |  |
@@ -621,7 +620,6 @@ This class includes the loss of stored settings, state, and metadata.
 | **Downloads.** The daily cleanup can remove the empty folder of a known torrent when the root path has a symbolic link. | [downloads](domains/downloads.md#known-gaps) |  |
 | **Downloads.** Each API worker starts a native torrent session on the same port and resume folder. | [architecture](architecture.md#known-gaps) |  |
 | **Library.** Episode 10 also matches a file for episode 100. | [library](domains/library.md#known-gaps) |  |
-| **Library.** A refresh or a new template can change the folder name. The server does not rename the old folder and can fail to find it. | [library](domains/library.md#known-gaps) |  |
 | **Library.** A failed move leaves linked files in the target folder. | [library](domains/library.md#known-gaps) |  |
 | **Library.** A movie row is deleted when the folder delete fails, so the files stay without a title. | [library](domains/library.md#known-gaps) |  |
 | **Library.** Imports, refreshes, and the change of the library name do not take the media lock. They can overlap with prune, an encode, a delete, or a move. | [library](domains/library.md#known-gaps), [background-jobs](background-jobs.md#known-gaps) |  |

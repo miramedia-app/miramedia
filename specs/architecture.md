@@ -186,6 +186,7 @@ Python is fixed to 3.13 because the libtorrent package has wheels for CPython 3.
 | `miramedia/naming.py` | File and directory names | [library](domains/library.md) |
 | `miramedia/naming_defaults.py` | Default name templates | [library](domains/library.md) |
 | `miramedia/owned_tasks.py` | Waits for work that must finish | This spec |
+| `miramedia/folder_lock.py` | Lets only one process use a folder | [Downloads](domains/downloads.md) |
 | `miramedia/pagination.py` | Cursor encoding | This spec |
 | `miramedia/rate_limit.py` | Request rate limits | [security](security.md) |
 | `miramedia/recommended_discovery_cache.py` | Cache for recommended titles | [metadata](domains/metadata.md) |

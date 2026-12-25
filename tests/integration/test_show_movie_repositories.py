@@ -424,3 +424,24 @@ def test_failed_constraint_rollback_leaves_session_recoverable(db, run_async) ->
         assert loaded.name == "Repo Movie"
 
     run_async(_run())
+
+
+def test_folder_name_is_stored_once_and_survives_a_save(db, run_async) -> None:
+    async def _run() -> None:
+        movies, shows = MovieRepository(db), ShowRepository(db)
+        movie_id = (await insert_movie_file(db))[0].id
+        show_id = (await insert_show_episode_file(db))[0].id
+        for repo, title_id in ((movies, movie_id), (shows, show_id)):
+            rows = await repo.get_title_folder_rows(without_folder_name=True)
+            assert title_id in {row.id for row in rows}
+            await repo.set_folder_names({title_id: "First"})
+            await repo.set_folder_names({title_id: "Second"})
+            rows = await repo.get_title_folder_rows(without_folder_name=True)
+            assert title_id not in {row.id for row in rows}
+        movie = await movies.get_movie_by_id(movie_id)
+        assert movie.folder_name == "First"
+        assert "folder_name" not in movie.model_dump()
+        await movies.save_movie(movie)
+        assert (await movies.get_movie_by_id(movie_id)).folder_name == "First"
+
+    run_async(_run())
