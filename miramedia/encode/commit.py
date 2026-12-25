@@ -847,18 +847,19 @@ async def _bounded_rollback(db: AsyncSession) -> None:
     await db.invalidate()
 
 
-async def _rollback_db(db: AsyncSession) -> None:
+async def _rollback_db(db: AsyncSession) -> asyncio.CancelledError | None:
     """Roll back in an owned task; caller cancellation cannot interrupt it.
 
     Rollback failure is ignored: the caller restores the file and re-raises
-    its own error or cancellation.
+    its own error. Return a cancellation that came during the rollback.
     """
     task = asyncio.create_task(_bounded_rollback(db))
-    await settle_owned(task)
+    cancelled = await settle_owned(task)
     if not task.cancelled() and task.exception() is not None:
         log.warning(
             "Encode publication rollback failed (%s)", type(task.exception()).__name__
         )
+    return cancelled
 
 
 async def _restore_owned(
@@ -867,7 +868,8 @@ async def _restore_owned(
     source: Path,
     dest: Path,
     job_id: UUID,
-) -> None:
+) -> asyncio.CancelledError | None:
+    """Put the source back. Raise the error of the restore, which comes first."""
     task: asyncio.Task[None] = asyncio.create_task(
         asyncio.to_thread(
             _restore_after_failed_publish,
@@ -877,12 +879,9 @@ async def _restore_owned(
         )
     )
     owned.append(task)
-    try:
-        await wait_owned(task)
-    except asyncio.CancelledError:
-        error = None if task.cancelled() else task.exception()
-        if error is not None:
-            raise error from None
+    cancelled = await settle_owned(task, label=f"The restore of {source}")
+    task.result()
+    return cancelled
 
 
 async def _persist_publication(
@@ -956,7 +955,9 @@ async def commit_encoded_file(
     )
     owned.append(publish_task)
     try:
-        dest, output_size = await wait_owned(publish_task)
+        dest, output_size = await wait_owned(
+            publish_task, label=f"The publication of {snapshot.dest}"
+        )
     except asyncio.CancelledError:
         published = _task_result(publish_task)
         if published is not None:
@@ -986,11 +987,17 @@ async def commit_encoded_file(
     except UncertainPublicationCommitError:
         raise
     except Exception as exc:
+        cancelled = await _rollback_db(db)
         if phase.value in {"commit", "committed"}:
-            await _rollback_db(db)
+            if cancelled is not None:
+                raise cancelled from exc
             msg = "Encode publication commit outcome is uncertain"
             raise UncertainPublicationCommitError(msg) from exc
-        await _rollback_db(db)
-        await _restore_owned(owned, source=source, dest=dest, job_id=job_id)
+        interrupted = await _restore_owned(
+            owned, source=source, dest=dest, job_id=job_id
+        )
+        cancelled = cancelled or interrupted
+        if cancelled is not None:
+            raise cancelled from exc
         raise
     return dest

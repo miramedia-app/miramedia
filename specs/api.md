@@ -481,7 +481,6 @@ Limits:
 |---|---|---|---|
 | FUT-API-05 | Add search, sort, and state filters to `/api/v1/torrents` with a matching total. The browser now loads the full list to search. | Candidate | Plan 282 (local plan) |
 | FUT-API-06 | Remove the full torrent list for requests without `limit`. All callers must page first. | Candidate | Code comment in `miramedia/torrents/router.py` |
-| FUT-API-07 | Move HTTP errors out of services and raise domain errors. | Candidate | Plans 415 and 552 (local plans) |
 | FUT-API-08 | Add a private calendar feed for upcoming titles. A separate secret opens only that route. The user can rotate and revoke it. The route has a rate limit, an `ETag`, and no secret in logs. Open decision: the place of the controls in the web app. | Candidate | Design 320 (local plan). See [watchlists](domains/watchlists.md). |
 
 Open questions:

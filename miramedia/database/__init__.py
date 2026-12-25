@@ -317,6 +317,13 @@ def export_pool_gauges() -> None:
             pass
 
 
+async def close_engines() -> None:
+    """Close the idle connections of each pool. A later use opens a new pool."""
+    for pool in (engine, background_engine, healthcheck_engine):
+        if pool is not None:
+            await pool.dispose()
+
+
 def get_engine() -> AsyncEngine:
     if engine is None:
         msg = "Engine not initialized. Call init_engine(...) first."

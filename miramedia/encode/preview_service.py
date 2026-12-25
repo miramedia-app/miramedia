@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import cast
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.encode import preview_repository as repo
@@ -28,6 +27,15 @@ from miramedia.encode.preview_schemas import (
     PreviewWrapperStatus,
 )
 from miramedia.encode.service import Kind
+from miramedia.exceptions import (
+    ConflictError,
+    NotFoundError,
+    ServiceUnavailableError,
+    UnprocessableEntityError,
+)
+
+_STORE_DOWN = "Encode preview store unavailable"
+_NOT_FOUND = "Encode preview not found"
 
 
 class EncodePreviewService:
@@ -39,9 +47,7 @@ class EncodePreviewService:
             await self.db.commit()
         except repo.STORE_ERRORS:
             await self.db.rollback()
-            raise HTTPException(
-                status_code=503, detail="Encode preview store unavailable"
-            ) from None
+            raise ServiceUnavailableError(_STORE_DOWN) from None
 
     async def create(
         self, owner_user_id: UUID, body: EncodePreviewCreate
@@ -53,7 +59,7 @@ class EncodePreviewService:
                 body.kind,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise UnprocessableEntityError(str(exc)) from exc
         kind: Kind | None = body.kind
         try:
             row = await repo.create_preview(
@@ -66,12 +72,10 @@ class EncodePreviewService:
             await self.commit()
         except repo.PreviewConflictError as exc:
             await self.db.rollback()
-            raise HTTPException(status_code=409, detail=exc.detail) from exc
+            raise ConflictError(exc.detail) from exc
         except repo.PreviewStoreUnavailableError:
             await self.db.rollback()
-            raise HTTPException(
-                status_code=503, detail="Encode preview store unavailable"
-            ) from None
+            raise ServiceUnavailableError(_STORE_DOWN) from None
         return _header_from_row(row)
 
     async def list_headers(
@@ -82,9 +86,7 @@ class EncodePreviewService:
                 self.db, owner_user_id, offset=offset, limit=limit
             )
         except repo.PreviewStoreUnavailableError:
-            raise HTTPException(
-                status_code=503, detail="Encode preview store unavailable"
-            ) from None
+            raise ServiceUnavailableError(_STORE_DOWN) from None
         return EncodePreviewList(
             items=[_header_from_row(row) for row in rows],
             total=total,
@@ -98,11 +100,9 @@ class EncodePreviewService:
         try:
             row = await repo.get_run_for_owner(self.db, preview_id, owner_user_id)
         except repo.PreviewStoreUnavailableError:
-            raise HTTPException(
-                status_code=503, detail="Encode preview store unavailable"
-            ) from None
+            raise ServiceUnavailableError(_STORE_DOWN) from None
         if row is None:
-            raise HTTPException(status_code=404, detail="Encode preview not found")
+            raise NotFoundError(_NOT_FOUND)
         return _header_from_row(row)
 
     async def list_items(
@@ -116,7 +116,7 @@ class EncodePreviewService:
         try:
             row = await repo.get_run_for_owner(self.db, preview_id, owner_user_id)
             if row is None:
-                raise HTTPException(status_code=404, detail="Encode preview not found")
+                raise NotFoundError(_NOT_FOUND)
             if row.wrapper_status == "expired":
                 return EncodePreviewItemsPage(
                     preview_id=preview_id,
@@ -129,9 +129,7 @@ class EncodePreviewService:
                 self.db, preview_id, offset=offset, limit=limit
             )
         except repo.PreviewStoreUnavailableError:
-            raise HTTPException(
-                status_code=503, detail="Encode preview store unavailable"
-            ) from None
+            raise ServiceUnavailableError(_STORE_DOWN) from None
         return EncodePreviewItemsPage(
             preview_id=preview_id,
             items=items,
@@ -147,14 +145,12 @@ class EncodePreviewService:
             row = await repo.request_cancel(self.db, preview_id, owner_user_id)
         except repo.PreviewConflictError as exc:
             await self.db.rollback()
-            raise HTTPException(status_code=409, detail=exc.detail) from exc
+            raise ConflictError(exc.detail) from exc
         except repo.PreviewStoreUnavailableError:
             await self.db.rollback()
-            raise HTTPException(
-                status_code=503, detail="Encode preview store unavailable"
-            ) from None
+            raise ServiceUnavailableError(_STORE_DOWN) from None
         if row is None:
-            raise HTTPException(status_code=404, detail="Encode preview not found")
+            raise NotFoundError(_NOT_FOUND)
         await self.commit()
         return _header_from_row(row)
 

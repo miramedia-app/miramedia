@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from fastapi import HTTPException, Request, status
+from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
@@ -23,6 +23,7 @@ from miramedia.auth.oauth_identity import (
 )
 from miramedia.auth.oidc_client import OIDCConfigurationError, OpenID
 from miramedia.config import BasicConfig, MiraMediaConfig
+from miramedia.exceptions import ServiceUnavailableError
 from miramedia.settings.service import build_isolated_config
 
 log = logging.getLogger(__name__)
@@ -142,7 +143,8 @@ def password_login_enabled() -> bool:
     lock everyone out. ``MIRAMEDIA_FORCE_PASSWORD_LOGIN=1`` restores it in any case.
     """
     return (
-        password_accounts_enabled() or not auth_runtime_store.get_active().oidc_enabled
+        password_accounts_enabled()
+        or not current_oauth_runtime_generation().oidc_enabled
     )
 
 
@@ -349,10 +351,8 @@ class DynamicOAuthClient:
     def _require_client(self) -> OpenID:
         generation = current_oauth_runtime_generation()
         if not generation.oidc_enabled or generation.client is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="OpenID Connect is not enabled",
-            )
+            msg = "OpenID Connect is not enabled"
+            raise ServiceUnavailableError(msg)
         return generation.client
 
     async def get_authorization_url(

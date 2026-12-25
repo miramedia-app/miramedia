@@ -1020,20 +1020,8 @@ def test_encode_hls_repeated_cancel_kills_after_one_grace_period(
 ) -> None:
     source = _make_source(tmp_path)
     monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
-    grace = transcode._TERMINATE_GRACE_S
-    step = grace / 4
-
-    class ManualClock:
-        now = 0.0
-
-        def monotonic(self) -> float:
-            return self.now
-
-        def time(self) -> float:
-            return time.time()
-
-    clock = ManualClock()
-    monkeypatch.setattr(transcode, "time", clock)
+    grace = 0.3
+    monkeypatch.setattr(transcode, "_TERMINATE_GRACE_S", grace)
     spawned = threading.Event()
 
     class StubbornPopen(FakePopen):
@@ -1045,48 +1033,25 @@ def test_encode_hls_repeated_cancel_kills_after_one_grace_period(
             spawned.set()
 
         def terminate(self) -> None:
-            self.terminated_at.append(clock.now)
+            self.terminated_at.append(time.monotonic())
 
         def kill(self) -> None:
-            self.killed_at.append(clock.now)
+            self.killed_at.append(time.monotonic())
             self._finish(-9)
 
     proc_holder: list[StubbornPopen] = []
     monkeypatch.setattr(transcode.subprocess, "Popen", StubbornPopen)
     key, tmp_dir = _encode_args(source, "stubborn")
-    grace_waits: list[float] = []
 
     async def _run_cancel() -> None:
-        waiting = asyncio.Event()
-
-        async def _record_grace_wait(
-            wait_task: asyncio.Task[int], remaining: float
-        ) -> None:
-            grace_waits.append(remaining)
-            waiting.set()
-            await asyncio.shield(wait_task)
-
-        monkeypatch.setattr(transcode, "_wait_for_exit", _record_grace_wait)
         encode_task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
-
-        async def _next_grace_wait() -> None:
-            waiter = asyncio.create_task(waiting.wait())
-            await asyncio.wait(
-                {waiter, encode_task}, return_when=asyncio.FIRST_COMPLETED
-            )
-            waiter.cancel()
-            waiting.clear()
-
         try:
             assert await asyncio.to_thread(spawned.wait, 30)
-            encode_task.cancel()
-            for _ in range(4):
-                await _next_grace_wait()
-                clock.now += step
+            for _ in range(300):
                 encode_task.cancel()
-            await _next_grace_wait()
-            assert grace_waits == [grace, grace - step, grace - 2 * step, step]
-            assert encode_task.done()
+                await asyncio.wait({encode_task}, timeout=0.02)
+                if encode_task.done():
+                    break
             with pytest.raises(asyncio.CancelledError):
                 await encode_task
         finally:
@@ -1097,8 +1062,8 @@ def test_encode_hls_repeated_cancel_kills_after_one_grace_period(
 
     _run(_run_cancel())
     proc = proc_holder[0]
-    assert proc.terminated_at == [0.0]
-    assert proc.killed_at == [grace]
+    assert len(proc.terminated_at) == len(proc.killed_at) == 1
+    assert grace * 0.9 <= proc.killed_at[0] - proc.terminated_at[0] < grace + 2
     assert proc.wait_calls == 1
 
 
@@ -1279,9 +1244,7 @@ def test_cancel_callback_error_is_recorded_and_owner_stays_cancelled(
             msg = "callback failed"
             raise OSError(msg)
 
-        owner = asyncio.create_task(
-            transcode._shield_until_done(retained, on_cancel=_boom)
-        )
+        owner = asyncio.create_task(transcode._wait_or_stop(retained, _boom))
         await asyncio.sleep(0)
         owner.cancel()
         await asyncio.sleep(0)

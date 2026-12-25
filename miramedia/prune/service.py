@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from miramedia import database
 from miramedia.config import MiraMediaConfig
 from miramedia.database import release_session_before_external_io
+from miramedia.disk_answer import require_disk_answer
 from miramedia.disk_scan_cache import invalidate_disk_scan_cache
 from miramedia.exceptions import ConflictError, NotFoundError
 from miramedia.media_mutation_lock import media_mutation_lock, mutate_media_files
@@ -82,7 +83,7 @@ async def _apply_title(
             apply_task = asyncio.create_task(backend.apply(candidate))
             tasks.append(apply_task)
             try:
-                await wait_owned(apply_task)
+                await wait_owned(apply_task, label=f"The deletion of {candidate.title}")
             except asyncio.CancelledError:
                 _log_owned_backend_failure(apply_task, candidate)
                 raise
@@ -152,7 +153,7 @@ async def _finish_run(
     except Exception as exc:
         if cancelled is not None:
             log.exception("Could not record cancelled prune run %s", run_id)
-            raise asyncio.CancelledError from exc
+            raise cancelled from exc
         log.exception("Could not record prune run %s", run_id)
         outcome.errors.append(f"history write failed: {type(exc).__name__}")
         try:
@@ -202,6 +203,8 @@ class PruneService:
             candidates = await PruneRepository(db).load_candidates(
                 include_movies=cfg.include_movies, include_episodes=cfg.include_episodes
             )
+        for path in sorted({candidate.volume_path for candidate in candidates}):
+            await require_disk_answer(Path(path))
         volumes = await asyncio.to_thread(self._probe_volumes, candidates)
         disks = await asyncio.to_thread(self._disk_by_volume, volumes)
         free = {
@@ -272,6 +275,8 @@ class PruneService:
             completed = False
             try:
                 if apply_mode and cfg.prune.space_enabled:
+                    for root in library_roots():
+                        await require_disk_answer(root)
                     await asyncio.to_thread(self._free_recycled_space)
                 outcome.plan, _candidates, _free = await self.preview()
                 if apply_mode:

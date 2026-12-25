@@ -254,7 +254,7 @@ Two cases use a second session. The check of an API token opens its own short se
 | REQ-ARCH-007 | The session must commit after success and roll back after an error. The rollback does not undo work that the code committed earlier, for example through `release_session_before_external_io`. |
 | REQ-ARCH-008 | Code must call `release_session_before_external_io` before slow external work, such as HTTP fan-out, an event stream, or a file response. The deletion of season files and some import tasks break this rule. |
 | REQ-ARCH-009 | A background session must come from the background pool. Two startup steps are exceptions and use the request pool: the resume check of the native torrent client and the administrator promotion. The held connections of the leadership lock and the title lock come from the request engine. |
-| REQ-ARCH-010 | One request must use one generation of the OpenID settings from start to end. The check that allows a password sign-in is an exception, because it reads the current settings and the current generation. |
+| REQ-ARCH-010 | One request must use one generation of the OpenID settings from start to end. The check that allows a password sign-in reads the current settings, but the provider state of the same generation. |
 
 `release_session_before_external_io` commits, closes the session, and returns its connection to the pool. The same session object opens a new transaction when the code uses it again. PostgreSQL closes a transaction that is idle for 300 seconds in the shipped compose file. See [data model](data-model.md) for pool sizes.
 
@@ -269,10 +269,12 @@ Some work must finish even when its caller is cancelled. Examples are file delet
 
 | ID | Requirement |
 |---|---|
-| REQ-ARCH-011 | Work that must finish must run in its own task and use `wait_owned` or `settle_owned`. HLS transcodes, import queue hooks, the event bus, and search explanations break this rule. |
-| REQ-ARCH-012 | The caller's original `CancelledError` must be raised again after the owned work settles. HLS transcodes, search explanations, and one prune path raise a new error, and some encode cleanup drops the cancellation. |
+| REQ-ARCH-011 | Work that must finish must run in its own task and use `wait_owned` or `settle_owned`. |
+| REQ-ARCH-012 | The caller's original `CancelledError` must be raised again after the owned work settles, also when the work or its cleanup failed. The error of the work is then its cause. |
 | REQ-ARCH-013 | Code must not call `Task.uncancel()`, because the cancel count belongs to asyncio and AnyIO scopes. |
-| REQ-ARCH-014 | Owned work that can hang must have its own deadline. The disk work of encodes and prune breaks this rule. |
+| REQ-ARCH-014 | Owned work that can hang must have its own deadline. Disk work that changes files is an exception, because nothing can stop its thread: REQ-ARCH-038 and REQ-ARCH-039 apply. |
+| REQ-ARCH-038 | An encode, an encode recovery, and a prune run must first read the state of the media folder with a deadline of 30 seconds (`miramedia/disk_answer.py`). A disk that does not answer stops the work before a change, and the title lock becomes free. |
+| REQ-ARCH-039 | A disk step that changes files must keep its title lock until it ends. While it runs, the server must write a warning every 5 minutes with the name of the step. |
 
 ## Exceptions
 
@@ -293,7 +295,7 @@ Some work must finish even when its caller is cancelled. Examples are file delet
 
 | ID | Requirement |
 |---|---|
-| REQ-ARCH-015 | A service must raise a domain exception, and the shared handlers must set the HTTP status. The sign-in runtime, the encode preview, the subtitle shim, and the metadata provider lookup break this rule. |
+| REQ-ARCH-015 | A service must raise a domain exception, and the shared handlers must set the HTTP status. |
 | REQ-ARCH-016 | A database constraint error that occurs before the response is sent must return 409 without the database message. |
 
 ## Startup and shutdown
@@ -375,7 +377,7 @@ The shutdown steps run in this order:
 | REQ-ARCH-019 | The application must not accept requests when persistence startup fails. |
 | REQ-ARCH-020 | Shutdown must run after a failed startup, so that partial resources close. |
 | REQ-ARCH-037 | The API and the scheduler must start when an OpenID provider does not answer or has a wrong configuration. They must apply the other stored settings and must load the provider later. [Auth](domains/auth.md) owns the rules. |
-| REQ-ARCH-021 | Each asynchronous shutdown step must have a limit of 10 seconds. A step that fails or exceeds its limit must not stop the next step. The stop of DBOS inside the scheduler step is an exception, because it blocks the event loop and the limit cannot act. |
+| REQ-ARCH-021 | Each shutdown step must have a limit of 10 seconds. A step that blocks must run in a thread, so that the limit can act. A step that fails or exceeds its limit must not stop the next step. The last step closes the database pools. |
 | REQ-ARCH-022 | A cancellation during shutdown must wait until all steps are done. |
 | REQ-ARCH-023 | A scheduler worker failure must not stop the API. |
 
@@ -492,16 +494,9 @@ With a dedicated scheduler, upgrade in this order:
 
 ## Known gaps
 
-Defects in code:
+Limits:
 
-- `miramedia/streams/transcode.py`, `miramedia/imports/queue_hooks.py`, `miramedia/events/bus.py`, and `miramedia/indexers/explanation.py` use their own shields and not `wait_owned`. This breaks REQ-ARCH-011.
-- `miramedia/streams/transcode.py`, `miramedia/indexers/explanation.py`, and `_finish_run` in `miramedia/prune/service.py` raise a new `CancelledError`. Cleanup in `miramedia/encode/commit.py` and `miramedia/encode/service.py` drops a cancellation that arrives while another error is handled. This breaks REQ-ARCH-012.
-- `password_login_enabled` in `miramedia/auth/runtime.py` does not use the generation that the request holds, which breaks REQ-ARCH-010. A settings change during a request can thus give a mixed result.
-- `miramedia/auth/runtime.py`, `miramedia/encode/preview_service.py`, `miramedia/metadata/dependencies.py`, and files in `miramedia/subtitles/arr_shim/` raise HTTP exceptions outside a router, which breaks REQ-ARCH-015. Background tasks also call the metadata provider lookup.
-- `miramedia/auth/router.py`, `miramedia/core/router.py`, and `miramedia/ops/router.py` run database statements without a repository.
-- `miramedia/startup.py` closes the download manager, the Cloudflare bypass, the indexer HTTP client, the metadata session, and the task client without a time limit. These calls are synchronous, so one that hangs stops the shutdown. `DBOS.destroy()` in `miramedia/task_runtime.py` is also synchronous and waits up to 10 seconds for each of its threads, which breaks REQ-ARCH-021.
-- Encode recovery, encode jobs, and prune wait for owned disk work without a deadline, which breaks REQ-ARCH-014. See [background jobs](background-jobs.md#known-gaps).
-- `scripts/smoke_stack.py` handles signals only after the server starts. A `SIGTERM` during the database creation, the migrations, or the administrator seed leaves the database and the credentials.
+- A step that changes files on a disk that does not answer cannot stop. The job waits until the disk answers or the process ends.
 
 ## Future direction
 
@@ -510,7 +505,6 @@ Defects in code:
 | FUT-ARCH-01 | Add a disaster recovery workflow: stop, dump, and restore to empty volumes, a recovery report without secrets, command templates, and a restore test on a disposable database. A revision mismatch stops the restore. Media files are not included. | Candidate | Design 321 (local plan) |
 | FUT-ARCH-02 | Support a Python version after 3.13 when libtorrent publishes wheels for it and CI tests it. | Candidate | `pyproject.toml` |
 | FUT-ARCH-03 | Pin the image tags for reproducible installations. | Candidate | Plan 384 (local plan) |
-| FUT-ARCH-05 | Move HTTP exceptions out of the services and into the router layer. | Candidate | Plans 415 and 552 (local plans) |
 
 Open questions:
 

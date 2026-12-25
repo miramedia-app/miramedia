@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from miramedia import database
 from miramedia.config import MiraMediaConfig
+from miramedia.disk_answer import require_disk_answer
 from miramedia.encode import repository
 from miramedia.encode.commit import (
     finalize_published_file,
@@ -23,6 +24,7 @@ from miramedia.encode.manager import EncodeManager
 from miramedia.encode.models import EncodeJob
 from miramedia.encode.policy import in_schedule_window
 from miramedia.encode.service import EncodeService, Kind, policy_snapshot
+from miramedia.exceptions import DiskNotAnsweringError
 from miramedia.media_inventory import MediaFileInventory
 from miramedia.media_mutation_lock import media_mutation_lock
 from miramedia.movies.models import MovieFile
@@ -155,7 +157,10 @@ async def _recover_publish(
 ) -> bool:
     """Undo an interrupted publish. False when the paths cannot be trusted."""
     media_id = await _logical_media_id(kind, file_id)
-    if media_id is None or not _is_safe_working_path(job_id, source, working):
+    if media_id is None:
+        return False
+    await require_disk_answer(source.parent)
+    if not await asyncio.to_thread(_is_safe_working_path, job_id, source, working):
         return False
     async with media_mutation_lock(kind, media_id, wait=True) as acquired:
         if not acquired or await _logical_media_id(kind, file_id) != media_id:
@@ -174,12 +179,12 @@ async def _recover_publish(
         recover_task = asyncio.create_task(
             asyncio.to_thread(recover_interrupted_publish, source=source, job_id=job_id)
         )
-        await wait_owned(recover_task)
+        await wait_owned(recover_task, label=f"The recovery of {source}")
         if working is not None:
             unlink_task = asyncio.create_task(
                 asyncio.to_thread(working.unlink, missing_ok=True)
             )
-            await wait_owned(unlink_task)
+            await wait_owned(unlink_task, label=f"The deletion of {working}")
     return True
 
 
@@ -293,11 +298,14 @@ async def _finish_committed_publish_manifests() -> None:
         *(item.path for item in cfg.movie_libraries),
         *(item.path for item in cfg.show_libraries),
     )
-    roots = set(
-        await asyncio.gather(
-            *(asyncio.to_thread(Path(path).resolve) for path in root_paths)
-        )
-    )
+    roots: set[Path] = set()
+    for path in map(Path, dict.fromkeys(root_paths)):
+        try:
+            await require_disk_answer(path)
+        except DiskNotAnsweringError:
+            log.exception("Skipping the encode recovery in %s", path)
+            continue
+        roots.add(await asyncio.to_thread(path.resolve))
     for root in roots:
         iterator: Iterator[Path] | None = None
         while True:
@@ -337,7 +345,9 @@ async def _finish_committed_publish_manifests() -> None:
                     )
                     if (
                         manifest_parent != source_parent
-                        or not _is_safe_working_path(job_id, source, None)
+                        or not await asyncio.to_thread(
+                            _is_safe_working_path, job_id, source, None
+                        )
                         or not any(
                             resolved_source.is_relative_to(item) for item in roots
                         )
@@ -375,7 +385,9 @@ async def _finish_committed_publish_manifests() -> None:
                                 expected_dest=dest,
                             )
                         )
-                        await wait_owned(finalize_task)
+                        await wait_owned(
+                            finalize_task, label=f"The replacement of {source}"
+                        )
                 except Exception:
                     # One bad or busy manifest must not stop the encode worker.
                     log.exception(
