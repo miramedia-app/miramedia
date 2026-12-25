@@ -39,6 +39,15 @@ class NoVideoFilesError(MiraMediaError):
         super().__init__(message)
 
 
+class ExecutableTitleError(NoVideoFilesError):
+    """Raised when a release name advertises an executable file (HTTP 422).
+
+    A superuser can confirm such a download, so the answer has its own code.
+    """
+
+    code = "executable_title_flagged"
+
+
 class UnsafeTorrentTitleError(MiraMediaError):
     """Raised when a torrent title cannot be used as a safe filesystem path
     component. Callers must fail closed — no writes or deletes outside the
@@ -206,6 +215,14 @@ async def no_video_files_error_handler(
     return JSONResponse(status_code=422, content={"detail": exc.message})
 
 
+async def executable_title_error_handler(
+    _request: Request, exc: ExecutableTitleError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=422, content={"detail": exc.message, "code": exc.code}
+    )
+
+
 async def unsafe_torrent_title_error_handler(
     _request: Request, _exc: UnsafeTorrentTitleError
 ) -> JSONResponse:
@@ -227,6 +244,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     )
     app.add_exception_handler(MediaSkippedError, media_skipped_error_handler)
     app.add_exception_handler(NoVideoFilesError, no_video_files_error_handler)
+    app.add_exception_handler(ExecutableTitleError, executable_title_error_handler)
     app.add_exception_handler(
         UnsafeTorrentTitleError, unsafe_torrent_title_error_handler
     )

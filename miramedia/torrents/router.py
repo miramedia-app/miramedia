@@ -84,6 +84,7 @@ from miramedia.torrents.integrity import (
     INTEGRITY_MISMATCH_DEFAULT_LIMIT,
     INTEGRITY_MISMATCH_MAX_LIMIT,
 )
+from miramedia.torrents.parsing import is_malware_release_title
 from miramedia.torrents.quality_naming import NameParts
 from miramedia.torrents.route_orchestration import (
     apply_library_override,
@@ -412,6 +413,7 @@ async def explain_acquisition(
 @token_scope(SCOPE_DOWNLOADS_WRITE)
 async def download_torrent_unified(
     body: UnifiedDownloadRequest,
+    user: SuperuserDep,
     torrent_service: torrent_service_dep,
     indexer_service: indexer_service_dep,
     show_repository: show_repository_dep,
@@ -445,6 +447,7 @@ async def download_torrent_unified(
         quality_override=quality_override,
         show_repository=show_repository,
         movie_repository=movie_repository,
+        title_override_by=user.id if body.allow_flagged_title else None,
     )
     # Return a RichTorrent with basic context
     return RichTorrent(
@@ -579,6 +582,7 @@ async def manual_parse(
         seasons=synthetic_result.season,
         episodes=synthetic_result.episode,
         candidates=candidates,
+        flagged_title=is_malware_release_title(name),
     )
 
 
@@ -590,6 +594,7 @@ async def manual_parse(
 @token_scope(SCOPE_DOWNLOADS_WRITE)
 async def manual_download(
     body: ManualDownloadRequest,
+    user: SuperuserDep,
     torrent_service: torrent_service_dep,
     indexer_service: indexer_service_dep,
     show_repository: show_repository_dep,
@@ -609,6 +614,7 @@ async def manual_download(
             movie_service=movie_service,
             show_repository=show_repository,
             movie_repository=movie_repository,
+            title_override_by=user.id if body.allow_flagged_title else None,
         )
     except NotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc

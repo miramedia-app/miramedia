@@ -20,6 +20,7 @@ test("manual add: parse a magnet then download the selected candidate", async ({
         quality: 2,
         seasons: [1],
         episodes: [],
+        flagged_title: true,
         candidates: [
           {
             media_type: "show",
@@ -54,6 +55,8 @@ test("manual add: parse a magnet then download the selected candidate", async ({
   // Select the returned candidate, then confirm the download.
   await page.getByRole("radio").first().check();
   await page.getByTestId("download-torrent-submit").click();
+  // The parse response flags the release name, so the user must confirm it.
+  await page.getByRole("button", { name: "Download anyway" }).click();
 
   // Success closes the dialog; assert the download request contract.
   await expect(page.getByRole("dialog")).toBeHidden();
@@ -65,6 +68,7 @@ test("manual add: parse a magnet then download the selected candidate", async ({
     download_token: DOWNLOAD_TOKEN,
     media_type: "show",
     media_id: CANDIDATE_ID,
+    allow_flagged_title: true,
   });
 
   expect(mock.unhandled).toEqual([]);

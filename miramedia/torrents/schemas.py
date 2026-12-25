@@ -217,6 +217,8 @@ class UnifiedDownloadRequest(BaseModel):
     # If set, the linked show/movie's library will be reassigned before linking
     # so the resulting files land under the chosen library path.
     library: str | None = None
+    # The superuser confirmed a release name that looks like an executable file.
+    allow_flagged_title: bool = False
 
 
 # --- Manual add types ---
@@ -231,6 +233,8 @@ class ManualDownloadRequest(BaseModel):
     variant: str = ""
     quality_override: Quality | None = None
     library: str | None = None
+    # The superuser confirmed a release name that looks like an executable file.
+    allow_flagged_title: bool = False
 
 
 # --- Torrent history ---

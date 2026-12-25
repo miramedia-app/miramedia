@@ -251,6 +251,24 @@ def test_detect_finished_downloads_skips_gate_rejected_torrent(monkeypatch) -> N
     show_kiq.assert_not_awaited()
 
 
+def test_a_download_with_an_error_gives_one_event_key(monkeypatch) -> None:
+    """The key makes the inbox drop the same message of the next minute."""
+    from miramedia.scheduler_tasks.media import notify_download_errors
+
+    sent = AsyncMock()
+    monkeypatch.setattr("miramedia.notifications.service.notify_administrators", sent)
+    broken = TorrentSchema(
+        id=uuid.uuid4(),
+        status=TorrentStatus.error,
+        title="Broken",
+        quality=Quality.hd,
+        hash="f" * 40,
+        usenet=False,
+    )
+    _run(notify_download_errors([broken]))
+    assert sent.await_args.kwargs["event_key"] == f"download-error:{broken.id}"
+
+
 def test_repository_get_active_torrents_delegates_to_status_predicate() -> None:
     db = MagicMock()
     repo = TorrentRepository(db)

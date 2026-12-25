@@ -17,4 +17,5 @@ export interface ManualParseResponse {
   seasons: number[];
   episodes: number[];
   candidates: ManualParseCandidate[];
+  flagged_title: boolean;
 }

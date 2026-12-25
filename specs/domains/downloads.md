@@ -191,6 +191,7 @@ The client stores resume data in `<[misc] torrent_directory>/.resume_data/<hash>
 | REQ-DL-016 | The native client must wait at least 60 seconds before it repeats a move that did not land, and it must log a warning. It must not repeat a move while libtorrent still moves the data. |
 | REQ-DL-017 | After a move, the native client must remove the source directory only when that directory contains no file at any depth. It must also remove empty subdirectories. |
 | REQ-DL-018 | The native client must report `error` when libtorrent gives an error code for a torrent that is not finished, and when the move to the completed directory failed 3 times. It must continue to try the move. |
+| REQ-DL-195 | The detector of finished downloads must tell the administrators one time about each download with the status `error`. |
 | REQ-DL-019 | The native client must report `downloading` while libtorrent checks files, allocates space, or gets metadata. |
 | REQ-DL-020 | A removal with data must leave the file delete to libtorrent, and then poll every 0.25 seconds for up to 10 seconds to remove the empty save directories. When the libtorrent session does not have the torrent, the client removes only empty directories, and the files stay. |
 | REQ-DL-021 | The native client must never delete a directory tree that still contains files. |
@@ -326,7 +327,7 @@ A superuser adds a magnet link, a `.torrent` file, or an `.nzb` file in two call
 | REQ-DL-077 | The parse route must return 413 for a file larger than 5 MiB. |
 | REQ-DL-078 | The parse route must return 400 with a fixed text when it cannot read the input. |
 | REQ-DL-079 | The parse route must compare the title with all shows and movies in the library. |
-| REQ-DL-080 | A token must work once and only for 30 minutes after the parse (`MANUAL_PARSE_TOKEN_TTL_MINUTES`). The service must delete it and read it in one statement. |
+| REQ-DL-080 | A token must start one download, and only within 30 minutes after the parse (`MANUAL_PARSE_TOKEN_TTL_MINUTES`). The service must delete it and read it in one statement. When the service refuses the download, it must save the token again. |
 | REQ-DL-081 | The download route must return 404 for a token that does not exist or that is older than 30 minutes. |
 | REQ-DL-082 | The parse response must not contain the magnet URI. |
 | REQ-DL-193 | The parse route must return 409 for an `.nzb` file when SABnzbd is off. It must refuse a file that declares XML entities, has another root than `nzb`, or has no segment. The file name without `.nzb` is the title, and the sum of the segments is the size. |
@@ -406,6 +407,7 @@ The metric is `torrent_screening_rejections` with the label `gate`.
 | REQ-DL-108 | The suspicious suffixes must be `.exe`, `.msi`, `.lnk`, `.pif`, `.scr`, `.bat`, `.cmd`, `.com`, `.vbs`, `.vbe`, `.js`, `.jse`, `.wsf`, `.wsh`, `.ps1`, `.jar`, and `.apk`. |
 | REQ-DL-109 | The log warning about suspicious files must give the title of the release and the number of the files. |
 | REQ-DL-110 | The title check of preflight must run before the service fetches a `.torrent` file. |
+| REQ-DL-194 | The API must return 422 with the code `executable_title_flagged` for a title that the title check rejects. The field `allow_flagged_title` of a download request must skip only this check, for one download. The log must record the user ID and the title. The automatic download must never skip the check. |
 | REQ-DL-111 | Preflight must block the info-hash of a release that has no meaningful video, and return 422. |
 | REQ-DL-112 | The post-add verifier must ask the client for the file list after the add, and must check the list that the client returns. |
 | REQ-DL-113 | The completion gate must run before the detector saves the status `finished`. |
@@ -548,9 +550,9 @@ All routes need a signed-in user. The column "Access" gives the stricter rule.
 | GET | `/api/v1/torrents/search` | superuser | Search and return all results. Query: `media_type`, `media_id`, `season_number`, `episode_number`, `query_override`, `quality`, `codec`. |
 | GET | `/api/v1/torrents/search/stream` | superuser | The same search as server-sent events. |
 | POST | `/api/v1/torrents/acquisition-explanations` | superuser, browser session only | Explain one search. Body: `context`, `media_id`, `season_number`, `episode_number`, `query`, `indexer_result_id`, `max_candidates` (1 to 50), `max_events` (1 to 200). |
-| POST | `/api/v1/torrents/download` | superuser, or API token with `downloads:write` | Download a search result. Body: `indexer_result_id`, `media_type`, `media_id`, `variant`, `quality_override`, `library`. |
+| POST | `/api/v1/torrents/download` | superuser, or API token with `downloads:write` | Download a search result. Body: `indexer_result_id`, `media_type`, `media_id`, `variant`, `quality_override`, `library`, `allow_flagged_title`. |
 | POST | `/api/v1/torrents/manual/parse` | superuser | Read a magnet link, a `.torrent` file, or an `.nzb` file. Form: `magnet_link`, `torrent_file`, `nzb_file`. |
-| POST | `/api/v1/torrents/manual/download` | superuser | Download a parsed release. Body: `download_token`, `media_type`, `media_id`, `variant`, `quality_override`, `library`. |
+| POST | `/api/v1/torrents/manual/download` | superuser | Download a parsed release. Body: `download_token`, `media_type`, `media_id`, `variant`, `quality_override`, `library`, `allow_flagged_title`. |
 | POST | `/api/v1/torrents/{torrent_id}/pause` | superuser | Pause the download. |
 | POST | `/api/v1/torrents/{torrent_id}/resume` | superuser | Resume the download. |
 | POST | `/api/v1/torrents/{torrent_id}/retry` | superuser | Pause and resume the job. Returns 204. |
@@ -755,8 +757,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-01 | Controls for quality upgrades. Add a global switch and a cutoff in Settings. Add an API and a control for the two fields on a movie. Today an operator edits `config.toml`, and the fields on a movie have no write path. | Planned | Design 309 and plan 469 (local plans) |
 | FUT-DL-02 | Quality upgrades for shows. An episode can get a better resolution. The old file stays. The feature is opt-in, with the same ladder and cutoff rules as movies. | Planned | Design 309 and plan 473 (local plans) |
 | FUT-DL-03 | A codec and HDR ladder for upgrades, in addition to resolution. | Candidate | Design 309 (local plan) |
-| FUT-DL-07 | An override for the executable title check. A superuser confirms it for one download. The request has a field `allow_flagged_title`. Without it, the API returns 422 with the code `executable_title_flagged`. The log records each override. The content checks still apply. Automatic download never uses it. | Candidate | Design 536 (local plan) |
-| FUT-DL-08 | Detection of a native move that always fails. The client reads the failure alert of libtorrent, or counts 5 failed attempts. The torrent gets the status `error`, and the user gets one notification and a way to try again. | Candidate | Design 541 (local plan) |
 | FUT-DL-12 | File selection in the client. The client downloads only the necessary files of a release. | Candidate | Plan 534 (local plan) |
 | FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |
 

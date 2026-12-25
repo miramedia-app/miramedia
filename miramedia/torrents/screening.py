@@ -3,9 +3,14 @@
 import asyncio
 import logging
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from miramedia.events.bus import Event, get_event_bus
-from miramedia.exceptions import NotFoundError, NoVideoFilesError
+from miramedia.exceptions import (
+    ExecutableTitleError,
+    NotFoundError,
+    NoVideoFilesError,
+)
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.manager import DownloadManager
 from miramedia.torrents.metrics import inc_screening_rejection
@@ -141,8 +146,16 @@ class TorrentScreeningMixin:
                 cls._format_file_preview(suspicious),
             )
 
-    async def _preflight_reject(self, indexer_result: IndexerQueryResult) -> str | None:
+    async def _preflight_reject(
+        self,
+        indexer_result: IndexerQueryResult,
+        *,
+        title_override_by: UUID | None = None,
+    ) -> str | None:
         """Run the deny-list + file inspection gates pre-add.
+
+        ``title_override_by`` is the superuser who confirmed an executable name. The
+        other gates still apply.
 
         Returns the info-hash if we managed to compute one — the caller uses
         it to decide whether post-add verification is still needed (only the
@@ -161,7 +174,14 @@ class TorrentScreeningMixin:
 
         # Cheapest gate first: a release name that advertises an executable
         # payload never earns an HTTP fetch or a swarm join.
-        if is_malware_release_title(indexer_result.title):
+        flagged = is_malware_release_title(indexer_result.title)
+        if flagged and title_override_by is not None:
+            log.warning(
+                "Title gate override: user_id=%s title=%r",
+                title_override_by,
+                indexer_result.title,
+            )
+        elif flagged:
             log.warning(
                 "Refusing torrent %r — release name advertises an executable payload",
                 indexer_result.title,
@@ -171,7 +191,7 @@ class TorrentScreeningMixin:
                 "an executable payload"
             )
             inc_screening_rejection("preflight_title")
-            raise NoVideoFilesError(msg)
+            raise ExecutableTitleError(msg)
 
         if indexer_result.usenet:
             # An NZB lists posts and not the files inside them.

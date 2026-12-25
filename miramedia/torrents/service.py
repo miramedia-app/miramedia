@@ -180,7 +180,12 @@ class TorrentService(TorrentScreeningMixin):
         """
         return await self.torrent_repository.get_movie_of_torrent(torrent_id=torrent.id)
 
-    async def download(self, indexer_result: IndexerQueryResult) -> TorrentAcquisition:
+    async def download(
+        self,
+        indexer_result: IndexerQueryResult,
+        *,
+        title_override_by: uuid.UUID | None = None,
+    ) -> TorrentAcquisition:
 
         log.info("Starting download for torrent: %s", indexer_result.title)
 
@@ -189,7 +194,9 @@ class TorrentService(TorrentScreeningMixin):
         # client. For pure magnets the file dict only arrives once we've
         # joined the swarm — the post-add verifier (kicked off after linking
         # + resume in download_and_link) handles that case.
-        await self._preflight_reject(indexer_result)
+        await self._preflight_reject(
+            indexer_result, title_override_by=title_override_by
+        )
 
         # Release session before the slow torrent-client RPC (libtorrent
         # magnet metadata fetch or qBit POST + handshake). Session
@@ -1252,6 +1259,7 @@ class TorrentService(TorrentScreeningMixin):
         show_repository: "ShowRepository | None" = None,
         movie_repository: "MovieRepository | None" = None,
         episode_target: "tuple[int, int] | None" = None,
+        title_override_by: uuid.UUID | None = None,
     ) -> Torrent:
         """
         Consolidated download + media linking.  Handles both TV and movie
@@ -1288,7 +1296,9 @@ class TorrentService(TorrentScreeningMixin):
             msg = f"Destination for {indexer_result.title} is skipped"
             raise MediaSkippedError(msg)
 
-        acquisition = await self.download(indexer_result=indexer_result)
+        acquisition = await self.download(
+            indexer_result=indexer_result, title_override_by=title_override_by
+        )
         torrent = acquisition.torrent
         links_inserted: list[uuid.UUID] = []
 

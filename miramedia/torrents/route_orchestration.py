@@ -6,7 +6,7 @@ import logging
 import uuid
 from typing import TYPE_CHECKING
 
-from miramedia.exceptions import ConflictError, NotFoundError
+from miramedia.exceptions import ConflictError, MiraMediaError, NotFoundError
 from miramedia.file_status import ImportOutcome
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.media_mutation_lock import import_media_files
@@ -95,6 +95,7 @@ async def execute_manual_download(
     movie_service: MovieService,
     show_repository: ShowRepository,
     movie_repository: MovieRepository,
+    title_override_by: uuid.UUID | None = None,
 ) -> tuple[Torrent, str, Quality | None]:
     """Consume a manual-parse token, persist the result, and download/link."""
     if body.library is not None:
@@ -120,15 +121,23 @@ async def execute_manual_download(
     await indexer_service.save_result(synthetic_result)
 
     variant, quality_override = resolve_variant_quality(body)
-    torrent = await torrent_service.download_and_link(
-        indexer_result=synthetic_result,
-        media_type=body.media_type,
-        media_id=body.media_id,
-        variant=variant,
-        quality_override=quality_override,
-        show_repository=show_repository,
-        movie_repository=movie_repository,
-    )
+    try:
+        torrent = await torrent_service.download_and_link(
+            indexer_result=synthetic_result,
+            media_type=body.media_type,
+            media_id=body.media_id,
+            variant=variant,
+            quality_override=quality_override,
+            show_repository=show_repository,
+            movie_repository=movie_repository,
+            title_override_by=title_override_by,
+        )
+    except MiraMediaError:
+        # Nothing started, so the user can correct the request and try again.
+        await torrent_service.torrent_repository.save_manual_parse_token(
+            body.download_token, payload
+        )
+        raise
     return torrent, variant, quality_override
 
 
