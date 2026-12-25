@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 47 application tables in the `public` schema |
-| Migrations | 36 revisions. The head is `c41f0b7e93d8`. |
+| Migrations | 37 revisions. The head is `5e2a90c7d416`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -805,6 +805,7 @@ The playback position of one user in one file.
 | `position_ms`, `duration_ms` | integer | Position and length in milliseconds |
 | `completed` | boolean | The user finished the file. |
 | `updated_at` | timestamptz | Last report |
+| `sampled_at` | timestamptz, null | Time of the position at the client |
 
 ### `media_watch_state`
 
@@ -1502,7 +1503,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 33 | `d1e2f3a4b5c6` | Replace taskiq with DBOS | Schema, data | Drops three taskiq tables. Replaces three old worker roles with `tasks`. Queued taskiq jobs are lost. |
 | 34 | `f5a6b7c8d9e0` | Nullable seeders | Schema | Makes `indexer_query_result.seeders` nullable and rebuilds the sort index with NULL last. |
 | 35 | `9e3d71c4ab52` | Account security | Schema | Stops when two accounts have the same email address in different case. Adds `uq_user_email_lower` and `revoked_session`. Drops the provider token columns of `oauth_account`. |
-| 36 | `c41f0b7e93d8` | Usenet release key | Schema and data | Adds `torrent.release_key`. Deletes each `torrent_block` row and clears each `source_info_hash` that is no info-hash. Head. |
+| 36 | `c41f0b7e93d8` | Usenet release key | Schema and data | Adds `torrent.release_key`. Deletes each `torrent_block` row and clears each `source_info_hash` that is no info-hash. |
+| 37 | `5e2a90c7d416` | Playback sample time | Schema | Adds `playback_progress.sampled_at`. Head. |
 
 ### Downgrade
 

@@ -1239,7 +1239,9 @@ class FakePlaybackRepository:
         position_ms: int,
         duration_ms: int,
         completed: bool,
+        sampled_at: datetime | None = None,
     ) -> ProgressWrite:
+        del sampled_at  # The order rule needs PostgreSQL: see tests/integration.
         async def operation() -> ProgressWrite:
             previous = self._fresh_progress(user_id, file_id, media_kind)
             became_completed = completed and (

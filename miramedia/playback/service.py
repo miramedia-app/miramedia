@@ -131,6 +131,7 @@ class PlaybackService:
             position_ms=data.position_ms,
             duration_ms=data.duration_ms,
             completed=completed,
+            sampled_at=data.sampled_at,
         )
         if written.became_completed:
             media_id = await self.repository.get_logical_media_id(

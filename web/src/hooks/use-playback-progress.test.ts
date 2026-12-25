@@ -109,6 +109,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 1_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
     await flushMicrotasks();
 
@@ -124,6 +125,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 3_500,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     reporter.dispose();
@@ -146,6 +148,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 4_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     reporter.report(5_000, 60_000);
@@ -156,6 +159,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 5_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     reporter.dispose();
@@ -200,6 +204,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 60_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     reporter.dispose();
@@ -218,6 +223,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 3319,
       duration_ms: 3600500,
+      sampled_at: expect.any(String),
     });
 
     reporter.dispose();
@@ -300,6 +306,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 3_500,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     gates[1]!.resolve();
@@ -387,6 +394,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 60_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     gates[1]!.resolve();
@@ -425,6 +433,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 4_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     gates[1]!.resolve();
@@ -463,6 +472,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 60_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     gates[1]!.resolve();
@@ -556,6 +566,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 2_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     // Resume reporting above the noise floor works as a fresh window.
@@ -567,6 +578,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 6_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     reporter.dispose();
@@ -595,6 +607,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 5_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     warn.mockRestore();
@@ -622,6 +635,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 60_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
     expect(onTerminalPut).toHaveBeenCalledTimes(1);
 
@@ -650,6 +664,7 @@ describe("createProgressReporter", () => {
       media_kind: mediaKind,
       position_ms: 9_000,
       duration_ms: 60_000,
+      sampled_at: expect.any(String),
     });
 
     warn.mockRestore();

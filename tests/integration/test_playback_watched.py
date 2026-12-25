@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -686,5 +687,69 @@ def test_set_watched_clearing_progress_cancel_during_lock_rolls_back(
 
         await blocker.rollback()
         await blocker.close()
+
+    run_async(_run())
+
+
+@pytest.mark.parametrize(
+    ("delay", "saved_position"),
+    [
+        (timedelta(seconds=20), 60_000),
+        (timedelta(0), 30_000),
+        (timedelta(hours=1), 30_000),
+        (None, 30_000),
+    ],
+)
+def test_overtaken_sample_does_not_replace_the_position(
+    db, run_async, delay: timedelta | None, saved_position: int
+) -> None:
+    """An hour is no network delay: that client has a wrong clock."""
+
+    async def _run() -> None:
+        user_id = await _seed_user(db)
+        _movie, movie_file = await insert_movie_file(db)
+        service = await _service(db)
+        now = datetime.now(UTC)
+
+        async def send(position_ms: int, sampled_at: datetime | None):
+            return await service.upsert_progress(
+                user_id=user_id,
+                data=PlaybackProgressUpsert(
+                    file_id=movie_file.id,
+                    media_kind=MediaKind.movie,
+                    position_ms=position_ms,
+                    duration_ms=100_000,
+                    sampled_at=sampled_at,
+                ),
+            )
+
+        await send(60_000, now)
+        answer = await send(30_000, None if delay is None else now - delay)
+        assert answer is not None
+        assert answer.position_ms == saved_position
+
+    run_async(_run())
+
+
+def test_clock_that_is_ahead_does_not_block_other_clients(db, run_async) -> None:
+    async def _run() -> None:
+        user_id = await _seed_user(db)
+        _movie, movie_file = await insert_movie_file(db)
+        repository = PlaybackRepository(db)
+
+        async def save(position_ms: int, sampled_at: datetime):
+            written = await repository.upsert_progress(
+                user_id=user_id,
+                file_id=movie_file.id,
+                media_kind=MediaKind.movie,
+                position_ms=position_ms,
+                duration_ms=100_000,
+                completed=False,
+                sampled_at=sampled_at,
+            )
+            return written.progress.position_ms
+
+        await save(20_000, datetime.now(UTC) + timedelta(seconds=90))
+        assert await save(40_000, datetime.now(UTC)) == 40_000
 
     run_async(_run())

@@ -16,13 +16,15 @@ import type { MediaKind, PlaybackProgress } from "@/lib/api/gen/models";
 // (completion.py). 10s cadence stays deliberately above both.
 export const REPORT_INTERVAL_MS = 10_000;
 
-type ProgressSample = { positionMs: number; durationMs: number };
+type ProgressSample = { positionMs: number; durationMs: number; sampledAt: string };
 
 type ProgressPutBody = {
   file_id: string;
   media_kind: MediaKind;
   position_ms: number;
   duration_ms: number;
+  /** Lets the server ignore a sample that a later one overtook on the network. */
+  sampled_at: string;
 };
 
 export type ProgressReporter = {
@@ -47,7 +49,11 @@ function normalizeSample(positionMs: number, durationMs: number): ProgressSample
   if (roundedDuration < 1_000) return null;
   if (!Number.isFinite(positionMs)) return null;
   const clampedPosition = Math.round(Math.min(Math.max(0, positionMs), roundedDuration));
-  return { positionMs: clampedPosition, durationMs: roundedDuration };
+  return {
+    positionMs: clampedPosition,
+    durationMs: roundedDuration,
+    sampledAt: new Date().toISOString(),
+  };
 }
 
 function isTerminalSample(sample: ProgressSample, reason?: string): boolean {
@@ -120,6 +126,7 @@ export function createProgressReporter({
               media_kind: mediaKind,
               position_ms: current.positionMs,
               duration_ms: current.durationMs,
+              sampled_at: current.sampledAt,
             }),
           );
           if (currentTerminal) onTerminalPut?.();
