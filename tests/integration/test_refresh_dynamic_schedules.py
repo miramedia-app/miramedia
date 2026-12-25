@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from collections.abc import Iterator
 
+import psycopg
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
@@ -80,3 +83,28 @@ def test_refresh_applies_config_change_and_drops_stale_schedules(
     stored = _schedules(task_db)
     assert stored[_TASK_NAME] == "0 */7 * * *"
     assert "miramedia.scheduler:removed_task" not in stored
+
+
+def test_two_processes_can_create_the_task_tables_together(
+    task_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An API and a scheduler container start at the same time on a new database.
+
+    DBOS builds indexes with ``CONCURRENTLY``. Such a build waits for a statement
+    that waits for the lock of the first process, and then both wait forever.
+    """
+    monkeypatch.setattr(task_runtime, "TASK_SCHEMA", "dbos_start_test")
+    drop = "DROP SCHEMA IF EXISTS dbos_start_test CASCADE"
+    with psycopg.connect(task_db, autocommit=True) as conn:
+        conn.execute(drop)
+        starts = [
+            threading.Thread(target=task_runtime.ensure_task_schema, daemon=True)
+            for _ in range(2)
+        ]
+        for start in starts:
+            start.start()
+        deadline = time.monotonic() + 60
+        for start in starts:
+            start.join(max(0, deadline - time.monotonic()))
+        assert not any(start.is_alive() for start in starts)
+        conn.execute(drop)

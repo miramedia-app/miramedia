@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -175,7 +176,13 @@ def ensure_task_schema() -> None:
 
     url = task_database_url()
     with psycopg.connect(url, autocommit=True) as conn:
-        conn.execute("SELECT pg_advisory_lock(%s)", (TASK_SCHEMA_LOCK_KEY,))
+        # Do not wait inside PostgreSQL. DBOS creates indexes with CONCURRENTLY, and
+        # that waits for each running statement, also for one that waits for the lock.
+        # The two processes would then wait for each other without an end.
+        while not conn.execute(
+            "SELECT pg_try_advisory_lock(%s)", (TASK_SCHEMA_LOCK_KEY,)
+        ).fetchone()[0]:  # ty: ignore[not-subscriptable]
+            time.sleep(0.5)
         try:
             DBOS.migrate(url, schema=TASK_SCHEMA)
         finally:
