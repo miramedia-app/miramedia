@@ -1,5 +1,5 @@
 // Settings: one page per tab. Each tab is a list of cards, [title, description, body, action], drawn by cards().
-import { badge, btn, card, check, code, field, fields, icon, input, list, note, select, sideTabs, switchRow, toggle, toolbar, facts } from '../parts.mjs';
+import { badge, btn, card, code, dialog, field, fields, icon, input, list, note, select, sideTabs, switchRow, toggle, toolbar, facts } from '../parts.mjs';
 
 const T = (label, value = '', hint = '', { ph = '', type = 'text' } = {}) => field(label, input({ value, label, placeholder: ph, type }), hint);
 const N = (label, value = '', hint = '') => T(label, value, hint, { type: 'number' });
@@ -95,10 +95,12 @@ const foot = `<p class="tiny set-foot">Saved values override ${code('config.toml
 const bar = toolbar('Search settings…', { count: 0, actions: [btn('Export', { v: 'outline', icon: 'download' }), btn('Import', { v: 'outline', icon: 'upload' }), btn('Reset All', { v: 'outline', icon: 'rotate-ccw' }), '<i class="bar" aria-hidden="true"></i>'], primary: btn('Save', { v: 'secondary', icon: 'check', off: true, cls: 'set-save' }) });
 const tab = (name, html) => () => ({ title: 'Settings', nav: 'set-general', crumbs: [['Dashboard', 'dashboard'], ['System', 'users'], ['Settings']], body: [bar, sideTabs(TABS, name, [html(), foot], 'Settings')] });
 
-export default {
+const resetAll = () => dialog({ title: 'Reset all settings?', desc: 'This will delete every setting saved here, including passwords and API keys, and discard unsaved changes. All settings return to the values from config.toml. This action cannot be undone.', foot: [btn('Cancel', { v: 'outline' }), btn('Reset All', { v: 'danger' })] });
+
+const pages = {
   'set-general': tab('General', () => cards([
     ['General Settings', 'App-wide configuration: public URL, allowed origins, retention, and developer mode.', [
-      g(T('Frontend URL', 'https://cinema.example.org', 'Public URL the frontend is served from. Used in notification links and OIDC redirects.'), T('CORS URLs (comma-separated)', 'https://cinema.example.org', 'Browser origins allowed to call the API. Add LAN/remote URLs you load the UI from.'), S('Timezone', 'Server Default', 'Timezone used for episode/movie air dates.', true), N('Log Retention (days)', 30, 'Activity log entries older than this are auto-deleted daily.')),
+      g(T('Frontend URL', 'https://cinema.example.org', 'Public URL the frontend is served from. Used in notification links and OIDC redirects.'), T('CORS URLs (comma-separated)', 'https://cinema.example.org', 'Browser origins allowed to call the API. Add LAN/remote URLs you load the UI from.'), S('Timezone', 'Server Default', 'Timezone used for episode/movie air dates.', true), N('Log Retention (days)', 30, 'Activity log entries older than this are auto-deleted daily. 0 keeps all logs.')),
       switchRow('Development mode', 'Verbose logging and dev-only conveniences. Leave off in production.'),
     ]],
     ['Storage Paths', 'Directories used for images and torrent storage. Edit movie and show roots on Libraries.', [g(T('Image Directory', '/app/images'), T('Torrents Directory', '/data/torrents'))]],
@@ -138,7 +140,7 @@ export default {
     ]],
     ['Native Torrents', '', [g(N('Max Download Rate (KB/s, 0 = unlimited)'), N('Max Upload Rate (KB/s, 0 = unlimited)'))], toggle('Native Torrents', true)],
     ['qBittorrent', '', [g(T('Host', 'http://qbittorrent'), N('Port', 8080), T('Username'), T('Password', '', '', { ph: 'unchanged' }), T('Category Name', 'MiraMedia'), T('Category Save Path', '/downloads/miramedia'))], test('qBittorrent')],
-    ['Transmission', '', [g(T('Host', 'localhost'), N('Port', 9091), T('Username'), T('Password', '', '', { ph: 'unchanged' }), T('RPC Path', '/transmission/rpc')), inline(toggle('HTTPS', true), 'HTTPS'), inline(check('Allow self-signed certificate'), 'Allow self-signed certificate')], test('Transmission')],
+    ['Transmission', '', [g(T('Host', 'localhost'), N('Port', 9091), T('Username'), T('Password', '', '', { ph: 'unchanged' }), T('RPC Path', '/transmission/rpc')), inline(toggle('HTTPS', true), 'HTTPS')], test('Transmission')],
     ['SABnzbd', '', [g(T('Host', 'http://localhost'), N('Port', 8080), T('API Key', '', '', { ph: 'unchanged' }), T('Base Path', '/api'))], test('SABnzbd')],
   ])),
   'set-indexers': tab('Indexers', () => cards([
@@ -218,8 +220,8 @@ export default {
   ])),
   'set-notifications': tab('Notifications', () => cards([
     ['Notification Settings', 'Shared settings applied to all notification providers.', [T('Subject Prefix', '', 'Optional. Prepended to every external notification title. Empty = no prefix.', { ph: '[MiraMedia]' })]],
-    ['Native Notifications', 'In-app notifications page and bell icon. Disabling hides the page and stops storing internal notification records.', [g(N('Retention (days)', 30, 'Read notifications older than this are auto-deleted daily. Unread notifications are never deleted.'))], toggle('Native Notifications', true)],
-    ['Email', '', [g(T('SMTP Host'), N('SMTP Port'), T('SMTP User'), T('SMTP Password', '', '', { ph: 'unchanged' }), T('From Email')), inline(toggle('Use TLS'), 'Use TLS'), '<hr>', T('Recipient Emails (comma-separated)')], test('Email')],
+    ['Native Notifications', 'In-app notifications page and bell icon. Disabling hides the page and stops storing internal notification records.', [g(N('Retention (days)', 30, 'Read notifications older than this are auto-deleted daily. Unread notifications are never deleted. 0 keeps all notifications.'))], toggle('Native Notifications', true)],
+    ['Email', '', [g(T('SMTP Host'), N('SMTP Port'), T('SMTP User'), T('SMTP Password', '', '', { ph: 'unchanged' }), T('From Email')), inline(toggle('Use TLS', true), 'Use TLS'), `<div>${inline(toggle('Allow self-signed certificate'), 'Allow self-signed certificate')}<p class="hint">Skips the check of the certificate and the host name. The connection stays encrypted. Use it only for a mail server that you trust.</p></div>`, '<hr>', T('Recipient Emails (comma-separated)')], test('Email')],
     ['Gotify', '', [g(T('URL', '', '', { ph: 'https://gotify.example.com' }), T('API Key', '', '', { ph: 'unchanged' }))], test('Gotify')],
     ['ntfy', '', [T('URL', '', '', { ph: 'https://ntfy.sh/your-topic' })], test('ntfy')],
     ['Pushover', '', [g(T('API Key', '', '', { ph: 'unchanged' }), T('User Key', '', '', { ph: 'unchanged' }))], test('Pushover')],
@@ -235,3 +237,5 @@ export default {
     ]],
   ])),
 };
+
+export default { ...pages, 'set-reset': () => ({ ...pages['set-general'](), over: resetAll() }) };

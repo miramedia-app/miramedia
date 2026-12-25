@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { showDetailBundleQueryOptions } from "@/lib/api/media-queries";
 import { qk } from "@/lib/query-keys";
 import { useBulkTorrentActions } from "@/hooks/use-bulk-torrent-actions";
+import { conflictReason } from "@/lib/api/error-detail";
 import { ApiError } from "@/lib/api/fetch";
 import { setEpisodeSkipped, deleteEpisodeFile } from "@/lib/api/gen/endpoints/episodes/episodes";
 import {
@@ -48,18 +49,24 @@ export type ShowDetail = NonNullable<
 >["show"];
 
 /**
- * Run a request and report whether it succeeded. An HTTP failure is `false`
- * (a 404 counts as success when `okOn404`: the row is already gone). A
- * transport failure still throws.
+ * Run a request and return its HTTP failure, if any (a 404 counts as success
+ * when `okOn404`: the row is already gone). A transport failure still throws.
  */
-async function succeeded(op: () => Promise<unknown>, okOn404 = false): Promise<boolean> {
+async function httpFailure(
+  op: () => Promise<unknown>,
+  okOn404 = false,
+): Promise<ApiError | undefined> {
   try {
     await op();
-    return true;
+    return undefined;
   } catch (err) {
-    if (err instanceof ApiError) return okOn404 && err.status === 404;
-    throw err;
+    if (!(err instanceof ApiError)) throw err;
+    return okOn404 && err.status === 404 ? undefined : err;
   }
+}
+
+async function succeeded(op: () => Promise<unknown>): Promise<boolean> {
+  return !(await httpFailure(op));
 }
 
 /**
@@ -493,14 +500,14 @@ export function useShowDetail(showId: string | null | undefined) {
     if (!selectedFiles.size) return;
     setOtherBulkWorking(true);
     try {
-      const { ok, failed, failedItems } = await bulkMutate([...selectedFiles], async (key) => {
+      const deleteOne = async (key: string) => {
         if (key.startsWith("file:")) {
           const fileId = key.slice(5);
-          await succeeded(() => deleteEpisodeFile(fileId, { delete_from_disk: true }), true).then(
-            (done) => {
-              if (!done) throw new Error("Failed to delete file");
-            },
+          const failure = await httpFailure(
+            () => deleteEpisodeFile(fileId, { delete_from_disk: true }),
+            true,
           );
+          if (failure) throw failure;
           return;
         }
         // subtitle key: `<episodeId>:sub:<fileName>`
@@ -508,13 +515,18 @@ export function useShowDetail(showId: string | null | undefined) {
         const episodeId = key.slice(0, colonIdx);
         const fileName = key.slice(colonIdx + 1).replace(/^sub:/, "");
         await deleteEpisodeSubtitleFile(episodeId, { file_name: fileName });
-      });
+      };
+      const { ok, failed, failedItems, firstError } = await bulkMutate(
+        [...selectedFiles],
+        deleteOne,
+      );
+      const description = conflictReason(firstError);
       if (failed === 0) {
         toast.success(`${ok} file${ok !== 1 ? "s" : ""} deleted`);
       } else if (ok === 0) {
-        toast.error("Failed to delete some files");
+        toast.error("Failed to delete some files", { description });
       } else {
-        toast.warning(`${ok} deleted, ${failed} failed`);
+        toast.warning(`${ok} deleted, ${failed} failed`, { description });
       }
       setSelectedFiles(new Set(failedItems));
       await Promise.all([invalidateSeasonFiles(), invalidateAll()]);
@@ -546,12 +558,12 @@ export function useShowDetail(showId: string | null | undefined) {
     try {
       const t = deleteTarget;
       if (t.type === "file") {
-        const deleted = await succeeded(
+        const failure = await httpFailure(
           () => deleteEpisodeFile(t.fileId, { delete_from_disk: true, block_source: blockSource }),
           true,
         );
-        if (!deleted) {
-          toast.error("Failed to delete file");
+        if (failure) {
+          toast.error(conflictReason(failure) ?? "Failed to delete file");
           return;
         }
         toast.success("File deleted");
@@ -587,23 +599,28 @@ export function useShowDetail(showId: string | null | undefined) {
           return;
         }
         const files = getEpisodeFiles(t.seasonId, t.episodeId);
-        const { failed } = await bulkMutate(files, async (f) => {
-          const deleted = await succeeded(
+        const deleteOne = async (f: EpisodeFile) => {
+          const failure = await httpFailure(
             () => deleteEpisodeFile(f.id!, { delete_from_disk: true }),
             true,
           );
-          if (!deleted) throw new Error("Failed to delete file");
-        });
+          if (failure) throw failure;
+        };
+        const { failed, firstError } = await bulkMutate(files, deleteOne, 1);
         if (failed > 0) {
-          toast.error(`${failed} episode file${failed === 1 ? "" : "s"} could not be deleted`);
+          toast.error(`${failed} episode file${failed === 1 ? "" : "s"} could not be deleted`, {
+            description: conflictReason(firstError),
+          });
         } else {
           toast.success("Episode files deleted and marked as skipped");
         }
         await Promise.all([invalidateSeasonFiles(t.seasonId), invalidateAll()]);
       } else if (t.type === "season") {
-        const deleted = await succeeded(() => deleteSeason(t.seasonId, { delete_from_disk: true }));
-        if (!deleted) {
-          toast.error("Failed to delete season");
+        const failure = await httpFailure(() =>
+          deleteSeason(t.seasonId, { delete_from_disk: true }),
+        );
+        if (failure) {
+          toast.error(conflictReason(failure) ?? "Failed to delete season");
           return;
         }
         toast.success("Season files deleted and all episodes marked as skipped");

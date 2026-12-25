@@ -17,6 +17,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "@/components/ui/combobox";
+import { SECRET_MASK, secretInputDisplayValue } from "@/lib/secret-mask";
 import { cn } from "@/lib/utils";
 import { OverrideMarker } from "../_marker";
 import { csvToArray, type AnyObj, type SetPath } from "../_shared";
@@ -125,6 +126,8 @@ export function GeneralTab({
   const flaresolverr = (cf.flaresolverr ?? {}) as AnyObj;
   const browserRun = (cf.browser_run ?? {}) as AnyObj;
   const firecrawl = (cf.firecrawl ?? {}) as AnyObj;
+  // Masked only when the address has credentials, so this is not a SecretInput.
+  const proxy = String(cf.proxy ?? "");
   const cfNum = (k: string, d: number) => Number(cf[k] ?? d) || d;
   const cfLaunch = cfNum("browser_launch_timeout_seconds", 240);
   const cfPageLoad = cfNum("page_load_timeout_seconds", 150);
@@ -191,13 +194,13 @@ export function GeneralTab({
               </Label>
               <Input
                 type="number"
-                min={1}
-                value={Number(m.log_retention_days ?? "") || ""}
+                min={0}
+                value={String(m.log_retention_days ?? "")}
                 onChange={(e) => setMiscPath(["log_retention_days"], Number(e.target.value) || 0)}
                 placeholder="30"
               />
               <p className="text-xs text-muted-foreground">
-                Activity log entries older than this are auto-deleted daily.
+                Activity log entries older than this are auto-deleted daily. 0 keeps all logs.
               </p>
             </div>
           </div>
@@ -299,9 +302,9 @@ export function GeneralTab({
                 <OverrideMarker path={["cloudflare", "proxy"]} />
               </Label>
               <Input
-                value={String(cf.proxy ?? "")}
+                value={secretInputDisplayValue(proxy)}
                 onChange={(e) => setCloudflarePath(["proxy"], e.target.value)}
-                placeholder="scheme://[user:pass@]host:port"
+                placeholder={proxy === SECRET_MASK ? "unchanged" : "scheme://[user:pass@]host:port"}
               />
               <p className="text-xs text-muted-foreground">
                 Optional residential/mobile proxy for curl_cffi replay + the byparr/flaresolverr

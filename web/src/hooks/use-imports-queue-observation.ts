@@ -220,6 +220,7 @@ export function useImportsQueueObservation(
 
   useEventStream({
     handlers: createImportsSseHandlers(qc, queueImportsListInvalidate),
+    onReconnect: queueImportsListInvalidate,
   });
 
   // Drop the optimistic "queued" flag once the server-side scan row on the

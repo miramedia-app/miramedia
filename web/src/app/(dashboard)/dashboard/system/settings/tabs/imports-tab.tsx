@@ -184,7 +184,7 @@ export function ImportsTab({
               onClick={async () => {
                 if (
                   !confirm(
-                    "Clear the library scan cache? This drops all cached scan results; the next Scan now will rebuild the list.",
+                    "Clear the library scan cache? This drops the cached scan results, except folders whose import waits or runs. The next Scan now will rebuild the list.",
                   )
                 )
                   return;

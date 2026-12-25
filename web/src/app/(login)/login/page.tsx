@@ -3,27 +3,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { getAuthMetadata } from "@/lib/api/gen/endpoints/openid/openid";
 import { LoginCard } from "@/components/auth/login-card";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { SignInOptionsAlert } from "@/components/auth/sign-in-options-alert";
+import { PageLoader } from "@/components/ui/page-loader";
+import { useSetupGate } from "@/hooks/use-setup-gate";
 
 export default function LoginPage() {
+  const ready = useSetupGate("sign-in");
   const metadataQuery = useQuery({
     queryKey: ["auth", "metadata"],
     queryFn: ({ signal }) => getAuthMetadata({ signal }),
   });
 
+  if (!ready) return <PageLoader />;
+
   return (
     <div className="mx-auto flex w-full max-w-sm flex-col gap-4">
       {metadataQuery.isError && (
-        <Alert variant="destructive">
-          <AlertTitle>Couldn&apos;t load sign-in options</AlertTitle>
-          <AlertDescription className="flex items-center gap-2">
-            Single sign-on and registration may be hidden.
-            <Button variant="outline" size="sm" onClick={() => metadataQuery.refetch()}>
-              Retry
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <SignInOptionsAlert onRetry={() => void metadataQuery.refetch()}>
+          Single sign-on and registration may be hidden.
+        </SignInOptionsAlert>
       )}
       <LoginCard
         oauthProviderNames={metadataQuery.data?.oauth_providers ?? []}

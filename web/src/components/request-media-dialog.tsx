@@ -23,6 +23,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { createRequest } from "@/lib/api/gen/endpoints/requests/requests";
+import { REQUEST_NOTE_MAX_LENGTH } from "@/lib/request-limits";
 import type { VariantProps } from "class-variance-authority";
 
 type Variant = NonNullable<VariantProps<typeof buttonVariants>["variant"]>;
@@ -123,6 +124,7 @@ export function RequestMediaDialog({
             <Label>Note (optional)</Label>
             <Textarea
               value={note}
+              maxLength={REQUEST_NOTE_MAX_LENGTH}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Any additional details..."
             />

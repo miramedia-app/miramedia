@@ -12,4 +12,5 @@ export interface SmtpSettingsSchema {
   smtp_password?: string | null;
   from_email?: string | null;
   use_tls?: boolean | null;
+  allow_self_signed?: boolean | null;
 }

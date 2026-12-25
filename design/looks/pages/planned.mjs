@@ -5,7 +5,6 @@ import { moviesBody, movieBody } from './library.mjs';
 import activity from './activity.mjs';
 import watching from './watching.mjs';
 import system from './system.mjs';
-import { signinFrame } from './signin.mjs';
 
 const crumbs = (...rest) => [['Dashboard', 'dashboard'], ...rest];
 const app = (title, nav, trail, body, rest = {}) => ({ title, nav, crumbs: crumbs(...trail), body, ...rest });
@@ -250,15 +249,7 @@ const recovery = () => status('Recovery', [
   card({ title: 'Restore', desc: 'Use a new, empty database volume.', body: [`<ol class="pl-steps" style="--from:4">${RESTORE.map(step).join('')}</ol>`, note('A restore stops when the dump has a newer revision than the image. MiraMedia does not downgrade. Test a restore on a disposable database before you need it.', { v: 'warn' })] }),
 ]);
 
-/* ---------- Sign-in, sessions, library access ---------- */
-const authCard = (title, desc, ...body) => card({ title, desc, body, cls: 'auth-card' });
-const secret = (label) => field(label, input({ type: 'password', label }));
-const firstVisit = () => signinFrame({
-  title: 'Create the administrator',
-  body: authCard('Create the administrator', 'No account exists yet. The first account becomes the administrator.',
-    `<form class="auth-form" onsubmit="return false">${field('Email', input({ placeholder: 'm@example.com', label: 'Email', type: 'email' }))}${secret('Password')}${secret('Confirm Password')}${btn('Create administrator', { cls: 'btn-wide', off: true })}<p class="hint">Sign-up stays closed after this step. An administrator can open it later in Settings.</p></form>`),
-});
-
+/* ---------- Sessions, library access ---------- */
 const SESSIONS = [['Firefox on macOS', 'This device', '10/1/2026, 5:58:00 PM', '10/1/2026, 5:58:00 PM'], ['Safari on iPhone', '', '9/29/2026, 8:10:00 PM', '10/1/2026, 3:12:00 PM'], ['Chrome on Windows', '', '9/21/2026, 7:45:00 PM', '9/28/2026, 9:02:00 PM']];
 const sessions = () => app('My account', '', [['Account'], ['Settings']], [
   card({ title: 'Two-factor authentication', desc: 'Ask for a code from an authenticator app when you sign in.', action: badge('Off'), body: [
@@ -299,7 +290,6 @@ export default {
   'sync-review': syncReview,
   'storage-repair': () => status('Storage', storageBody(), repair()),
   recovery,
-  'first-visit': firstVisit,
   sessions,
   'user-access': () => ({ ...system.users(), over: editAccess() }),
 };

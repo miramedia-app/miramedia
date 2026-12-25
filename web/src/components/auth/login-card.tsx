@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import { OauthButton } from "@/components/auth/oauth-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api/fetch";
 import { authCookieLogin } from "@/lib/api/gen/endpoints/auth/auth";
-import { beginAuthTransition, handleOauth, hardNavigate } from "@/lib/auth";
+import { beginAuthTransition, hardNavigate } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -150,13 +151,7 @@ export function LoginCard({
                   </span>
                 </div>
               )}
-              <Button
-                className="mt-2 w-full"
-                variant="outline"
-                onClick={() => void handleOauth(qc, (msg) => toast.error(msg))}
-              >
-                Login with {name}
-              </Button>
+              <OauthButton name={name} />
             </React.Fragment>
           ))}
           {allowRegistration && passwordLogin && (

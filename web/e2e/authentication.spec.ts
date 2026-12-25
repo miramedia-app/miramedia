@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { authEntryRoutes, installApiMock, unauthorizedMe } from "./fixtures";
 
-// Authentication entry: password login, registration gating, and one OIDC
+// Authentication entry: password login, registration gating, first-visit setup, and one OIDC
 // provider — all through the rendered login card with mocked `/api/**` only.
 // Non-secret fixture credentials; hard navigations stay on the local origin.
 
@@ -120,8 +120,8 @@ test("authentication: OIDC provider button requests authorize and navigates loca
 
   await expect.poll(() => mock.find("GET /api/v1/auth/oauth/authorize")).toBeTruthy();
   const authorize = mock.find("GET /api/v1/auth/oauth/authorize");
-  expect(authorize?.url).toMatch(/scopes=/);
-  expect(authorize?.url).toMatch(/openid/);
+  // The server adds the configured extra scopes only when the request names none.
+  expect(authorize?.url).not.toMatch(/scopes=/);
 
   expect(mock.unhandled).toEqual([]);
 });
@@ -145,4 +145,104 @@ test("authentication: OIDC-only login hides the password form", async ({ page })
   // Sign-up creates a password account, so it is hidden too.
   await expect(page.getByRole("link", { name: /sign up/i })).toHaveCount(0);
   await page.screenshot({ path: "test-results/oidc-only-login.png" });
+});
+
+test("authentication: first visit creates the administrator, then shows sign-in", async ({
+  page,
+}) => {
+  const mock = await installApiMock(page, {
+    ...authEntryRoutes({ setupRequired: true, me: unauthorizedMe }),
+    "POST /api/v1/auth/setup": () => ({
+      status: 201,
+      body: {
+        id: "00000000-0000-0000-0000-000000000001",
+        email: FIXTURE_EMAIL,
+        is_active: true,
+        is_superuser: true,
+        is_verified: true,
+        last_login_at: null,
+      },
+    }),
+  });
+
+  await page.goto("/login/");
+  await expect(page).toHaveURL(/\/login\/setup\/?$/);
+  const create = page.getByRole("button", { name: "Create administrator" });
+  await expect(create).toBeDisabled();
+
+  await page.getByLabel("Email").fill(FIXTURE_EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+  await page.getByLabel("Confirm Password").fill(FIXTURE_PASSWORD);
+  await create.click();
+
+  await expect(page).toHaveURL(/\/login\/?$/);
+  await expect(page.getByText("Administrator account created! You can now log in.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Login", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
+
+  const setup = mock.find("POST /api/v1/auth/setup");
+  expect(JSON.parse(setup?.postData ?? "")).toEqual({
+    email: FIXTURE_EMAIL,
+    password: FIXTURE_PASSWORD,
+  });
+  expect(mock.unhandled).toEqual([]);
+});
+
+test("authentication: setup goes to sign-in once an account exists", async ({ page }) => {
+  const mock = await installApiMock(page, {
+    ...authEntryRoutes({ me: unauthorizedMe }),
+  });
+
+  await page.goto("/login/setup/");
+  await expect(page).toHaveURL(/\/login\/?$/);
+  await expect(page.getByRole("button", { name: "Login", exact: true })).toBeVisible();
+
+  expect(mock.unhandled).toEqual([]);
+});
+
+test("authentication: setup offers the provider under the password form", async ({ page }) => {
+  const mock = await installApiMock(page, {
+    ...authEntryRoutes({
+      oauthProviders: [OIDC_PROVIDER],
+      setupRequired: true,
+      me: unauthorizedMe,
+    }),
+    "GET /api/v1/auth/oauth/authorize": () => ({
+      body: { authorization_url: OAUTH_AUTHORIZE_PATH },
+    }),
+  });
+
+  await page.goto("/login/");
+  await expect(page).toHaveURL(/\/login\/setup\/?$/);
+  await expect(page.getByRole("button", { name: "Create administrator" })).toBeVisible();
+  const oidcButton = page.getByRole("button", { name: `Login with ${OIDC_PROVIDER}` });
+  await expect(oidcButton).toBeVisible();
+  await page.screenshot({ path: "test-results/setup-with-provider.png" });
+
+  await Promise.all([
+    page.waitForURL(/\/oauth-provider-stub\/?/, { waitUntil: "commit" }),
+    oidcButton.click(),
+  ]);
+
+  expect(mock.unhandled).toEqual([]);
+});
+
+test("authentication: OIDC-only setup shows the provider and no password form", async ({
+  page,
+}) => {
+  await installApiMock(page, {
+    ...authEntryRoutes({
+      oauthProviders: [OIDC_PROVIDER],
+      passwordLogin: false,
+      setupRequired: true,
+      me: unauthorizedMe,
+    }),
+  });
+
+  await page.goto("/login/setup/");
+  await expect(page.getByRole("button", { name: `Login with ${OIDC_PROVIDER}` })).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveCount(0);
+  await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Read the authentication guide" })).toBeVisible();
+  await page.screenshot({ path: "test-results/oidc-only-setup.png" });
 });

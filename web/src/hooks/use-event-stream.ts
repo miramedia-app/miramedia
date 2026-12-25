@@ -13,6 +13,11 @@ interface Options {
    * added later are not delivered until reconnect. Functions may change freely.
    */
   handlers: Record<string, EventHandler>;
+  /**
+   * Runs once when the stream is live again after a drop. The server does not
+   * replay events, so refetch data that has no poll here.
+   */
+  onReconnect?: () => void;
   /** Pause subscription when false (e.g. tab off-screen). Defaults true. */
   enabled?: boolean;
 }
@@ -29,12 +34,15 @@ interface Options {
 export function useEventStream({
   url = "/api/v1/events/stream",
   handlers,
+  onReconnect,
   enabled = true,
 }: Options) {
   // Stash handlers in a ref so the EventSource isn't recreated on every
   // render when callers pass inline objects/closures.
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+  const onReconnectRef = useRef(onReconnect);
+  onReconnectRef.current = onReconnect;
   const keySig = Object.keys(handlers).sort().join("\n");
   const firstKeySig = useRef(keySig);
 
@@ -49,6 +57,7 @@ export function useEventStream({
     let es: EventSource | null = null;
     let retryDelay = 1000;
     let stopped = false;
+    let dropped = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = () => {
@@ -60,12 +69,21 @@ export function useEventStream({
 
       es.onerror = () => {
         if (stopped) return;
+        dropped = true;
         es?.close();
         es = null;
         // Backoff: 1s → 2s → 4s → 8s → 16s cap.
         retryTimer = setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, 16000);
       };
+
+      // `ready` and not `onopen`: the server subscribes just before `ready`, so
+      // a refetch from here cannot miss an event.
+      es.addEventListener("ready", () => {
+        if (!dropped) return;
+        dropped = false;
+        onReconnectRef.current?.();
+      });
 
       // Bind every handler that was registered at mount. We read from the
       // ref inside the listener so updated handlers are always picked up

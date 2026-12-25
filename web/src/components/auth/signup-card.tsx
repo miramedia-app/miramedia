@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
+import { OauthButton } from "@/components/auth/oauth-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,11 +13,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { LoadingBar } from "@/components/loading-bar";
 import { ApiError } from "@/lib/api/fetch";
 import { registerRegister } from "@/lib/api/gen/endpoints/auth/auth";
-import { useQueryClient } from "@tanstack/react-query";
-import { handleOauth } from "@/lib/auth";
 
 export function SignupCard({ oauthProviderNames }: { oauthProviderNames: string[] }) {
-  const qc = useQueryClient();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
@@ -132,13 +130,7 @@ export function SignupCard({ oauthProviderNames }: { oauthProviderNames: string[
                 Or continue with
               </span>
             </div>
-            <Button
-              className="mt-2 w-full"
-              variant="outline"
-              onClick={() => void handleOauth(qc, (m) => toast.error(m))}
-            >
-              Login with {name}
-            </Button>
+            <OauthButton name={name} />
           </React.Fragment>
         ))}
         <div className="mt-4 text-center text-sm">

@@ -8,9 +8,12 @@ import type { MiramediaRequestsSchemasMediaType } from './miramediaRequestsSchem
 
 export interface MediaRequestCreate {
   media_type: MiramediaRequestsSchemasMediaType;
+  /** @maxLength 1000 */
   title: string;
+  /** @maxLength 255 */
   external_id: string;
   imdb_id?: string | null;
+  /** @maxLength 255 */
   metadata_provider?: string;
   movie_id?: string | null;
   show_id?: string | null;

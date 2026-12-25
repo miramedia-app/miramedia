@@ -7,6 +7,7 @@ import { SignupCard } from "@/components/auth/signup-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
+import { useSetupGate } from "@/hooks/use-setup-gate";
 
 function RegistrationUnavailableCard({ description }: { description: string }) {
   return (
@@ -26,6 +27,7 @@ function RegistrationUnavailableCard({ description }: { description: string }) {
 }
 
 export default function SignupPage() {
+  const ready = useSetupGate("sign-in");
   const { data, isPending } = useQuery({
     queryKey: ["auth", "metadata"],
     queryFn: async ({ signal }) => {
@@ -38,11 +40,7 @@ export default function SignupPage() {
     },
   });
 
-  if (data?.allow_registration === true) {
-    return <SignupCard oauthProviderNames={data.oauth_providers} />;
-  }
-
-  if (isPending) {
+  if (!ready || isPending) {
     return (
       <Card className="mx-auto max-w-sm">
         <CardHeader>
@@ -54,6 +52,10 @@ export default function SignupPage() {
         </CardContent>
       </Card>
     );
+  }
+
+  if (data?.allow_registration === true) {
+    return <SignupCard oauthProviderNames={data.oauth_providers} />;
   }
 
   return <RegistrationUnavailableCard description="Ask an administrator for an invite." />;

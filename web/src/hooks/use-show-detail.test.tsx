@@ -76,6 +76,7 @@ vi.mock("@/lib/api/media-queries", () => ({
 }));
 
 import { useShowDetail } from "@/hooks/use-show-detail";
+import type { DeleteTarget } from "@/lib/show-detail";
 
 function createClient() {
   return new QueryClient({
@@ -195,5 +196,78 @@ describe("useShowDetail confirmDelete", () => {
     expect(mocks.toastSuccess).toHaveBeenCalledWith("File deleted");
     expect(mocks.toastError).not.toHaveBeenCalled();
     expect(result.current.deleteTarget).toBeNull();
+  });
+
+  const BUSY = "These files are in use. Try again later.";
+
+  async function confirmDeleteOf(target: DeleteTarget) {
+    const { result } = renderHook(() => useShowDetail("show-1"), {
+      wrapper: wrapperFor(createClient()),
+    });
+    await waitFor(() => expect(result.current.show).toBeDefined());
+    if (target.type === "episode") {
+      await act(async () => result.current.toggleSeason(target.seasonId));
+      await waitFor(() =>
+        expect(result.current.getEpisodeFiles(target.seasonId, target.episodeId)).toHaveLength(2),
+      );
+    }
+    act(() => {
+      result.current.openDeleteModal(target);
+      result.current.setDeleteConfirmText("delete");
+    });
+    await act(async () => {
+      await result.current.confirmDelete();
+    });
+  }
+
+  it.each<[string, DeleteTarget, string, string]>([
+    [
+      "file",
+      { type: "file", fileId: "file-a" },
+      "DELETE /api/v1/episodes/files/file-a",
+      "Failed to delete file",
+    ],
+    [
+      "season",
+      { type: "season", seasonId: "season-a" },
+      "DELETE /api/v1/seasons/season-a",
+      "Failed to delete season",
+    ],
+  ])("shows why a busy %s was not deleted", async (_name, target, route, general) => {
+    api.routes[route] = () => ({ status: 409, body: { detail: BUSY } });
+    await confirmDeleteOf(target);
+    expect(mocks.toastError).toHaveBeenLastCalledWith(BUSY);
+
+    api.routes[route] = () => ({ status: 500, body: { detail: "internal text" } });
+    await confirmDeleteOf(target);
+    expect(mocks.toastError).toHaveBeenLastCalledWith(general);
+  });
+
+  it("deletes the files of one episode one at a time and shows why one stayed", async () => {
+    const files = ["file-a", "file-a2"];
+    api.routes["POST /api/v1/seasons/files/batch"] = () => ({
+      body: {
+        results: { "season-a": files.map((id) => ({ id, episode_id: "episode-a1", quality: 2 })) },
+        errors: {},
+      },
+    });
+    api.routes["POST /api/v1/episodes/episode-a1/skip"] = () => ({ status: 204 });
+    let inFlight = 0;
+    let peak = 0;
+    for (const id of files) {
+      api.routes[`DELETE /api/v1/episodes/files/${id}`] = async () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return id === "file-a2" ? { status: 409, body: { detail: BUSY } } : { status: 204 };
+      };
+    }
+    await confirmDeleteOf({ type: "episode", seasonId: "season-a", episodeId: "episode-a1" });
+
+    expect(peak).toBe(1);
+    expect(mocks.toastError).toHaveBeenCalledWith("1 episode file could not be deleted", {
+      description: BUSY,
+    });
   });
 });

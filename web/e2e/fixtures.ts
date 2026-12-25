@@ -106,6 +106,8 @@ export interface AuthEntryOptions {
   allowRegistration?: boolean;
   /** False renders the OIDC-only login card. Defaults to true. */
   passwordLogin?: boolean;
+  /** True while no account exists: the login pages go to the setup page. */
+  setupRequired?: boolean;
   /**
    * Override the authenticated `/users/me` shell baseline before first
    * navigation. Pass `unauthorizedMe` for login-entry specs that must not look
@@ -134,6 +136,9 @@ export function authEntryRoutes(options: AuthEntryOptions = {}): Record<string, 
         allow_registration: options.allowRegistration ?? false,
         password_login: options.passwordLogin ?? true,
       },
+    }),
+    "GET /api/v1/auth/setup": () => ({
+      body: { setup_required: options.setupRequired ?? false },
     }),
   };
   if (options.me) {
@@ -173,6 +178,8 @@ function shellRoutes(): Record<string, ApiHandler> {
         last_login_at: null,
       },
     }),
+    // The login pages ask whether the first administrator is still missing.
+    "GET /api/v1/auth/setup": () => ({ body: { setup_required: false } }),
     "GET /api/v1/dashboard/summary": () => ({ body: {} }),
     "GET /api/v1/features": () => ({ body: SHELL_FEATURES }),
     // Dashboard home always mounts Continue Watching.

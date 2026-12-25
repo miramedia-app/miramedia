@@ -40,10 +40,12 @@ import { DownloadMediaDialog } from "@/components/download-dialogs/download-medi
 import { SubtitleSearchDialog } from "@/components/subtitle-search-dialog";
 import { useUser } from "@/components/providers/user-provider";
 import { useFeatures } from "@/components/providers/features-provider";
+import { conflictReason } from "@/lib/api/error-detail";
 import { deleteAMovie } from "@/lib/api/gen/endpoints/movies/movies";
 import { createRequest } from "@/lib/api/gen/endpoints/requests/requests";
 import { deleteAShow } from "@/lib/api/gen/endpoints/shows/shows";
 import type { PublicMovie, PublicShow } from "@/lib/api/gen/models";
+import { REQUEST_NOTE_MAX_LENGTH } from "@/lib/request-limits";
 import { getFullyQualifiedMediaName, cn } from "@/lib/utils";
 
 type Media = PublicMovie | PublicShow;
@@ -131,8 +133,8 @@ export function MediaActionsMenu({
       if (mediaType === "show") {
         try {
           await deleteAShow(media.id!, { delete_files_on_disk: deleteFilesOnDisk });
-        } catch {
-          toast.error("Failed to delete show");
+        } catch (err) {
+          toast.error(conflictReason(err) ?? "Failed to delete show");
           return;
         }
         toast.success("Show deleted successfully");
@@ -142,8 +144,8 @@ export function MediaActionsMenu({
       } else {
         try {
           await deleteAMovie(media.id!, { delete_files_on_disk: deleteFilesOnDisk });
-        } catch {
-          toast.error("Failed to delete movie");
+        } catch (err) {
+          toast.error(conflictReason(err) ?? "Failed to delete movie");
           return;
         }
         toast.success("Movie deleted successfully");
@@ -300,6 +302,7 @@ export function MediaActionsMenu({
                 <Label>Note (optional)</Label>
                 <Textarea
                   value={requestNote}
+                  maxLength={REQUEST_NOTE_MAX_LENGTH}
                   onChange={(e) => setRequestNote(e.target.value)}
                   placeholder="Any additional details..."
                 />
