@@ -168,6 +168,7 @@ Each rule gives the time at which the title first matched. The grace period star
 | REQ-PRUNE-040 | The preview must not delete files, change titles, or write a `prune_run` row. |
 | REQ-PRUNE-041 | The preview must work while `enabled` is off. |
 | REQ-PRUNE-042 | The preview must use the saved settings of the server. |
+| REQ-PRUNE-115 | The candidate query must work with a user who has linked provider accounts and with a show whose seasons are not loaded. `tests/integration/test_prune_candidates.py` runs it on PostgreSQL. |
 
 ### Run
 
@@ -366,7 +367,7 @@ See [security](../security.md).
 |---|---|
 | Rules, protections, selection | `tests/test_prune_eligibility.py` |
 | Config validation | `tests/test_prune_config.py` |
-| Candidate loading, sizes, hard links | `tests/test_prune_repository.py`, `tests/test_prune_repository_paths.py` |
+| Candidate loading, sizes, hard links | `tests/test_prune_repository.py`, `tests/test_prune_repository_paths.py`, `tests/integration/test_prune_candidates.py` |
 | Fresh check before deletion, volume probe | `tests/test_prune_backend_safety.py` |
 | Strict deletion | `tests/test_prune_disk_delete.py` |
 | Recycle bin, results of a run | `tests/integration/test_prune_recycle.py` |

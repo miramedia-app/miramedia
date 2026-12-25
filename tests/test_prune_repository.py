@@ -174,9 +174,7 @@ class PruneEpisodeLoadSession:
             return _ExecuteResult([])
         names = self._entity_names(stmt)
         if names == {"User"}:
-            from miramedia.auth.db import User
-
-            return _ExecuteResult([User(id=self.user_id, email="u@example.com")])
+            return _ExecuteResult([self.user_id])
         if names == {"MediaWatchState"}:
             return _ExecuteResult([])
         if names >= {"Episode", "Season", "Show", "EpisodeFile"}:

@@ -324,6 +324,7 @@ Session rules are in [auth](domains/auth.md). `web/src/lib/auth.ts` and `web/src
 | REQ-FE-341 | A page that only superusers can use must show "Admin access required" to other users and must not read its data. `web/src/components/admin-only.tsx` does this for the System, Torrents, and Imports pages. The API still checks each request. |
 | REQ-FE-342 | The filters, the search, the sort, and the page of the Shows, Movies, Requests, and Torrents lists must be in the URL, so that a reload or a shared link keeps them. |
 | REQ-FE-343 | A question before an action must use `confirmAction` from `web/src/components/confirm-dialog.tsx`. Code must not use the `confirm` function of the browser. Cancel, Escape, and a click outside the dialog must stop the action. |
+| REQ-FE-347 | Each dashboard page must have one level-1 heading. The last breadcrumb is that heading, unless the content has its own (`pageHasHeading` of `web/src/components/dashboard-header.tsx`). A page with one breadcrumb must show it on a phone too. |
 
 ```mermaid
 flowchart TD

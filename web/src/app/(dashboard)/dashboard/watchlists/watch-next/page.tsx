@@ -6,7 +6,7 @@ import { WATCH_NEXT_LABEL } from "@/components/watchlists/watchlists-routes";
 
 export default function WatchNextPage() {
   return (
-    <WatchlistsPageShell crumbs={[{ label: WATCH_NEXT_LABEL }]}>
+    <WatchlistsPageShell pageHasHeading crumbs={[{ label: WATCH_NEXT_LABEL }]}>
       <WatchNextDetail />
     </WatchlistsPageShell>
   );

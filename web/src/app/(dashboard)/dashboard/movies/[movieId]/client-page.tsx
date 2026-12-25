@@ -29,6 +29,7 @@ const MediaTorrentsSection = dynamic(() =>
 function Header({ label }: { label: string }) {
   return (
     <DashboardHeader
+      pageHasHeading
       crumbs={[
         { label: "Dashboard", href: "/dashboard" },
         { label: "Movies", href: "/dashboard/movies" },
