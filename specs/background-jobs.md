@@ -57,7 +57,7 @@ The minimum for each lane is 1. The older setting `MIRAMEDIA_RECEIVER_MAX_TASKS`
 4. Move waiting and interrupted jobs of an older runtime version to the current version. A job from `enqueue` keeps its lane, and a job that a schedule started goes to the internal queue.
 5. Write the schedules.
 6. Wait for the stop signal.
-7. Stop DBOS. This does not cancel jobs that still run. They end when the process ends, or continue in the API process if only the scheduler stops. The next leader runs them again.
+7. Cancel the jobs that still run, and wait a maximum of 5 seconds for them. Then stop DBOS in its own thread. The next leader runs these jobs again. A job that is in a disk step that cannot stop writes a warning with its name.
 
 ### Rules
 
@@ -225,8 +225,9 @@ One process runs the workers. `miramedia/scheduler_leadership.py` uses a Postgre
 
 1. A process tries to take the lock one time at startup.
 2. The leader checks every 15 seconds that its connection still holds the lock. Each check has a limit of 5 seconds. A leader that loses its connection can thus overlap with a new leader until its next check fails.
-3. If the check fails, the leader stops all its workers. Jobs that already run can continue (see [known gaps](#known-gaps)).
-4. At shutdown, the leader releases the lock after all workers have stopped.
+3. If the check fails, the leader stops all its workers and cancels the jobs that run.
+4. An API worker that is not the leader tries again every 15 seconds. It does this at startup and after a loss of the lock. It thus takes over after an update of the container or a restart of the database. A dedicated scheduler exits, and its container starts it again.
+5. At shutdown, the leader releases the lock after all workers have stopped.
 
 | Mode | Lock not acquired | Leadership lost or worker failed |
 |---|---|---|
@@ -236,9 +237,12 @@ One process runs the workers. `miramedia/scheduler_leadership.py` uses a Postgre
 | ID | Requirement |
 |---|---|
 | REQ-JOB-016 | Only the holder of the leadership lock must start the workers for jobs, schedules, encodes, and previews. |
-| REQ-JOB-017 | A process that loses leadership must stop its workers. Jobs that already run are an exception in the embedded scheduler, because they continue in the API process. |
-| REQ-JOB-018 | The leadership lock must be the last scheduler resource to be released. Jobs that already run are an exception, because the release does not wait for them. |
-| REQ-JOB-019 | If one scheduler worker stops without a request, the process must stop the other scheduler workers. The exception in REQ-JOB-017 applies here also. |
+| REQ-JOB-017 | A process that loses leadership must stop its workers and cancel the jobs that run. |
+| REQ-JOB-018 | The leadership lock must be the last scheduler resource to be released. |
+| REQ-JOB-019 | If one scheduler worker stops without a request, the process must stop the other scheduler workers. It must not take the leadership again before a restart. |
+| REQ-JOB-036 | An API worker that is not the leader must take the leadership when the lock is free, without a restart. |
+| REQ-JOB-037 | A scheduled run must end without work when a newer run of the same schedule waits in the queue. |
+| REQ-JOB-038 | A lane limit that is not a number must give a warning and the default value. |
 
 ## Dedicated scheduler process
 
@@ -257,7 +261,7 @@ One process runs the workers. `miramedia/scheduler_leadership.py` uses a Postgre
 |---|---|
 | REQ-JOB-020 | A stop by an operator must exit with code 0 after step 3, unless a worker failed at the same time. A `SIGTERM` before step 3 ends the process with the default signal result. |
 | REQ-JOB-021 | A worker failure or a loss of leadership must exit with code 1. |
-| REQ-JOB-022 | Each asynchronous shutdown step must have a limit of 10 seconds. The stop of DBOS is an exception, because it blocks the event loop and the limit cannot act. |
+| REQ-JOB-022 | Each asynchronous shutdown step must have a limit of 10 seconds. |
 
 The dedicated process does not run migrations, does not add the built-in indexer sites, and does not queue the startup tasks. The API must do the migrations first. See [architecture](architecture.md#docker) for the upgrade order.
 
@@ -315,7 +319,7 @@ The background pool has 10 connections plus 10 overflow connections by default. 
 
 | ID | Requirement |
 |---|---|
-| REQ-JOB-033 | Job records with the state successful, error, or cancelled must be deleted by the first daily purge that runs 7 days or more after their end. |
+| REQ-JOB-033 | Job records with the state successful, error, or cancelled must be deleted by the first daily purge that runs 7 days or more after their end. Records of jobs that reached the recovery limit must be deleted 7 days after their start. |
 | REQ-JOB-034 | The purge must not delete waiting or running jobs. |
 
 ## Sources
@@ -327,27 +331,8 @@ The background pool has 10 connections plus 10 overflow connections by default. 
 
 ## Known gaps
 
-Defects in code:
-
-- A process tries to become the leader only at startup (`miramedia/startup.py`). After the embedded leader stops, no other API worker takes over until a restart.
-- The purge does not select jobs that reached the recovery limit, so their records stay (`miramedia/task_runtime.py`).
-- The move of older jobs in `miramedia/task_runtime.py` ignores delayed jobs and cron wrapper jobs of an older version.
-- The dedicated scheduler does not connect the database log handler (`miramedia/scheduler_entrypoint.py`). Its messages are thus not in the activity log. This comes from code reading.
-- The dedicated scheduler does not apply `MIRAMEDIA_THREADPOOL_SIZE` (`miramedia/scheduler_entrypoint.py`).
-- The metadata refresh tasks have no overlap lock (`miramedia/media_service.py`). The weekly run and the startup run can overlap. Their automatic download step also does not take the sweep lock, so it can overlap with the automatic download tasks. The lock for one title still applies.
-- `DBOS.destroy()` does not cancel task bodies, because they run on the main event loop (`miramedia/task_runtime.py`). After a loss of leadership or a worker failure in the embedded scheduler, they continue in the API process. A new leader can run the same job at the same time. This breaks REQ-JOB-017 and comes from code reading, not from a live run.
-- `DBOS.destroy()` blocks the event loop, so the limit of 10 seconds cannot act on it (`miramedia/task_runtime.py`). This breaks REQ-JOB-022.
 - After a crash, a job that a schedule started runs from an internal DBOS queue and not from its lane (`miramedia/task_runtime.py`). The lane limit does not apply to it. This comes from code reading.
-- Ticks continue while the background lane is full, so jobs of short schedules can collect in the queue (`miramedia/scheduler.py`).
-- A lane limit that is not a number stops the task runtime (`miramedia/task_runtime.py`).
-- A crashed prune run leaves a `prune_run` row without an end time (`miramedia/prune/service.py`).
 - Encode recovery, encode jobs, and prune can wait without a limit on a disk mount that does not answer (`miramedia/encode/worker.py`, `miramedia/encode/service.py`, `miramedia/encode/commit.py`, `miramedia/prune/service.py`).
-- `resolve_import_task` keeps one background session object for the full resolve, which includes disk work (`miramedia/imports/tasks.py`). The scan path releases the database connection before its disk work (`miramedia/imports/service.py`). The later import steps were not traced. (Not verified.) The automatic import of a library scan reads the title and then renames and reads the source directory with the same session open. This breaks REQ-JOB-032.
-
-Stale text:
-
-- `miramedia/scheduler_tasks/encode.py`, `miramedia/scheduler_tasks/maintenance.py`, and `miramedia/imports/tasks.py` still name the former task library.
-- The user guides give the cleanup times without a time zone. The times are UTC.
 
 Not verified:
 
@@ -359,12 +344,8 @@ Not verified:
 |---|---|---|---|
 | FUT-JOB-02 | Add a deadline for owned disk work on a mount that does not answer. This needs its own design. | Candidate | Plans 646, 680, and 701 (local plans) |
 | FUT-JOB-03 | Check the dedicated scheduler container against a live stack and record the result. | Candidate | Plan 642 (local plan) |
-| FUT-JOB-05 | Let a standby API worker try again to become the leader. | Proposal | Known gap in this spec |
-| FUT-JOB-06 | Delete the records of jobs that reached the recovery limit. | Proposal | Known gap in this spec |
-| FUT-JOB-07 | Connect the database log handler in the dedicated scheduler. | Proposal | Known gap in this spec |
 
 Open questions:
 
 - How much of Design 636 is still necessary now that DBOS runs interrupted jobs again?
-- Must cron times follow `[misc] timezone` and not UTC?
 - Must a second click on the same action join the waiting job?

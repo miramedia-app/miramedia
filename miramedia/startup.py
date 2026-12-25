@@ -85,6 +85,24 @@ class SchedulerContext:
     health_failed_error_class: str | None = None
     health_stop_reason: str | None = None
     health_started_roles: set[str] = field(default_factory=set)
+    # Tries again to become the leader. It belongs to the process, not to one run.
+    standby_task: asyncio.Task | None = None
+
+    _PROCESS_FIELDS = (
+        "standby_task",
+        "_shutdown_lock",
+        "_shutdown_complete",
+        "_shutdown_in_progress",
+        "_shutdown_finished",
+    )
+
+    def start_new_run(self) -> None:
+        """Forget the workers of the last leadership."""
+        fresh = SchedulerContext()
+        for name, value in vars(fresh).items():
+            if name not in self._PROCESS_FIELDS:
+                setattr(self, name, value)
+        self.scheduler_leader_conn = None
 
 
 def configure_threadpool() -> None:
@@ -95,7 +113,12 @@ def configure_threadpool() -> None:
     # MIRAMEDIA_THREADPOOL_SIZE for diagnosis.
     import anyio
 
-    threadpool_size = int(os.getenv("MIRAMEDIA_THREADPOOL_SIZE", "200"))
+    raw = os.getenv("MIRAMEDIA_THREADPOOL_SIZE", "200")
+    try:
+        threadpool_size = max(1, int(raw))
+    except ValueError:
+        log.warning("MIRAMEDIA_THREADPOOL_SIZE=%r is not a number; using 200", raw)
+        threadpool_size = 200
     anyio.to_thread.current_default_thread_limiter().total_tokens = threadpool_size
     log.info("anyio threadpool size set to %d", threadpool_size)
 
@@ -411,11 +434,53 @@ def warm_cloudflare_bypass() -> None:
         log.exception("Failed to schedule Cloudflare bypass warmup")
 
 
-async def acquire_scheduler_leadership() -> tuple[object | None, bool]:
+LEADERSHIP_RETRY_SECONDS = 15.0
+
+
+async def lead_embedded_scheduler(ctx: SchedulerContext) -> asyncio.Event | None:
+    """Try to become the leader and start the workers.
+
+    Return the event that a loss of the leadership sets, or ``None`` when another
+    process is the leader.
+    """
     from miramedia.scheduler_leadership import acquire_scheduler_leadership as _acquire
+    from miramedia.scheduler_worker_health import publish_starting_on_leadership
 
     leadership = await _acquire()
-    return leadership.connection, leadership.is_leader
+    if not leadership.is_leader:
+        return None
+    ctx.start_new_run()
+    ctx.scheduler_leadership = leadership
+    ctx.scheduler_leader_conn = leadership.connection
+    await publish_starting_on_leadership(leadership, ctx)
+    await start_scheduler_workers(ctx)
+    lost = asyncio.Event()
+
+    async def _on_lost() -> None:
+        await handle_scheduler_leadership_lost(ctx, embedded=True)
+        lost.set()
+
+    start_scheduler_leadership_monitor(ctx, on_lost=_on_lost)
+    return lost
+
+
+def keep_leading(ctx: SchedulerContext, lost: asyncio.Event | None) -> None:
+    """Take the leadership when it is free, for example after an update."""
+
+    async def _keep() -> None:
+        current = lost
+        while True:
+            if current is not None:
+                await current.wait()
+            await asyncio.sleep(LEADERSHIP_RETRY_SECONDS)
+            try:
+                current = await lead_embedded_scheduler(ctx)
+            except Exception:
+                log.exception("Could not start the scheduler in this worker")
+                await shutdown_scheduler_workers(ctx)
+                current = None
+
+    ctx.standby_task = asyncio.create_task(_keep(), name="scheduler-standby")
 
 
 def start_scheduler_leadership_monitor(
@@ -460,7 +525,7 @@ async def handle_scheduler_leadership_lost(
     if embedded:
         log.error(
             "Scheduler advisory lock lost or invalidated; "
-            "scheduler work stopped in this worker (API remains available)"
+            "scheduler work stopped in this worker until it gets the lock again"
         )
     await shutdown_scheduler_workers(ctx)
 
@@ -935,6 +1000,11 @@ async def _shutdown_startup_impl(
         "delivery health close", close_delivery_health_mailbox(), failures
     )
 
+    if ctx.standby_task is not None:
+        ctx.standby_task.cancel()
+        await bounded_shutdown_step(
+            "scheduler standby shutdown", _await_cancelled(ctx.standby_task), failures
+        )
     if not ctx._scheduler_stopped:
         ctx._scheduler_stopped = True
     await bounded_shutdown_step(

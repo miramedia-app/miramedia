@@ -1,4 +1,4 @@
-"""Self-contained scheduler maintenance tasks (logs, cache, Taskiq cleanup)."""
+"""Self-contained scheduler maintenance tasks (logs, cache, job records)."""
 
 from __future__ import annotations
 

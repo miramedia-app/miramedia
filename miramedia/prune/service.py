@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from miramedia import database
@@ -43,6 +44,7 @@ def _log_owned_backend_failure(
 
 
 _CANCELLED_MARKER = "cancelled"
+_CRASHED_MARKER = "MiraMedia stopped before the run was complete"
 
 
 @dataclass
@@ -201,6 +203,12 @@ class PruneService:
         async def run() -> None:
             apply_mode = cfg.prune.apply
             async with _sessionmaker()() as db:
+                # One run at a time, so a run without an end stopped in a crash.
+                await db.execute(
+                    update(PruneRun)
+                    .where(PruneRun.finished_at.is_(None))
+                    .values(finished_at=datetime.now(UTC), error=_CRASHED_MARKER)
+                )
                 row = PruneRun(
                     started_at=datetime.now(UTC),
                     dry_run=not apply_mode,

@@ -62,7 +62,7 @@ leftover and fail its import with "source files missing". MiraMedia therefore:
   so a re-download is never re-added from the stale copy;
 - resolves a torrent's directory exact → sanitized → fuzzy and requires a real
   file at some depth, so empty leftovers cannot shadow the real payload;
-- runs a daily **prune empty torrent dirs** task (03:45) that removes fileless
+- runs a daily **prune empty torrent dirs** task (03:45 UTC) that removes fileless
   directories older than 24 hours under the configured torrent roots. Younger
   directories are left alone — they may belong to an in-flight download that
   has not written its first piece yet.

@@ -223,6 +223,9 @@ def test_dry_run_never_calls_delete_backend(monkeypatch) -> None:
         async def refresh(self, _value):
             pass
 
+        async def execute(self, _statement):
+            pass
+
         async def get(self, _model, _id):
             return row
 
@@ -270,6 +273,9 @@ def test_apply_continues_after_one_title_failure(monkeypatch) -> None:
             pass
 
         async def refresh(self, _value):
+            pass
+
+        async def execute(self, _statement):
             pass
 
         async def get(self, _model, _id):
@@ -344,6 +350,9 @@ def test_apply_skips_busy_title_without_counting_it_deleted(monkeypatch) -> None
         async def refresh(self, _value):
             pass
 
+        async def execute(self, _statement):
+            pass
+
         async def get(self, _model, _id):
             return row
 
@@ -389,6 +398,9 @@ def _prune_db_session():
             pass
 
         async def refresh(self, _value):
+            pass
+
+        async def execute(self, _statement):
             pass
 
         async def get(self, _model, _id):
@@ -856,6 +868,9 @@ class _TrackedSessions:
                     tracked.final_committed = True
 
             async def refresh(self, _value):
+                pass
+
+            async def execute(self, _statement):
                 pass
 
             async def get(self, _model, _id):

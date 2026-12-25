@@ -91,11 +91,13 @@ async def _run() -> int:
     from miramedia.database import init_engine
     from miramedia.encode.preview_worker import run_encode_preview_loop
     from miramedia.encode.worker import run_encode_worker_loop
+    from miramedia.logging import attach_db_handler
     from miramedia.notifications.delivery_health import close_delivery_health_mailbox
     from miramedia.scheduler_leadership import acquire_scheduler_leadership
     from miramedia.startup import (
         SchedulerContext,
         bounded_shutdown_step,
+        configure_threadpool,
         handle_scheduler_leadership_lost,
         shutdown_scheduler_settings_runtime,
         shutdown_scheduler_workers,
@@ -107,7 +109,9 @@ async def _run() -> int:
     )
 
     config = MiraMediaConfig()
+    configure_threadpool()
     init_engine(config.database)
+    attach_db_handler()
 
     ctx = SchedulerContext()
     exit_code = 0

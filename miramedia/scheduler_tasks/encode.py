@@ -1,4 +1,4 @@
-"""Taskiq scan hook for the encode queue."""
+"""Scan task for the encode queue."""
 
 from miramedia.encode.service import EncodeService
 from miramedia.scheduler_tasks.locks import run_unless_locked

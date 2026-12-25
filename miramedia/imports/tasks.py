@@ -470,9 +470,8 @@ async def run_library_scan_task(run_token: str | None = None) -> None:
 async def resolve_import_task(body_json: dict) -> None:
     """Resolve a single imports-page item in the background.
 
-    Builds services from a single short-lived background session; previously
-    inherited request-pool sessions via ``TaskiqDepends`` that stayed open
-    for the duration of the resolve (which may include disk-walk and import).
+    All services share one background session. Each long disk step releases its
+    connection first.
     """
     from miramedia.database import background_session
     from miramedia.imports.repository import (
@@ -494,10 +493,6 @@ async def resolve_import_task(body_json: dict) -> None:
 
     payload = ResolveImportTaskPayload.model_validate(body_json)
     body = payload.body
-    # Collapse the previous 4-session fan-out into one shared bg session.
-    # Holding it for a single resolve (bounded I/O) is cheap; the prior
-    # nesting could pin 4 connections per concurrent resolve and exhaust
-    # the background pool under a bulk-retry burst.
     async with background_session() as db:
         repo = ImportsRepository(db=db)
         torrent_service = TorrentService(torrent_repository=TorrentRepository(db))
