@@ -32,7 +32,7 @@ signal to check **System → Logs**.
 ## Import pipeline
 
 - Filenames are parsed with `guessit` (plus anime-aware fallbacks): season /
-  episode (`S01E01`, `1x01`, absolute numbering), movie video selection,
+  episode (`S01E01`, `1x01`), movie video selection,
   subtitle language + forced/SDH flags.
 - Optional ffprobe analysis reads the true height, codec, and HDR. When
   ffprobe is missing or fails, the filename is used.
@@ -87,12 +87,12 @@ If a release only ships as `.rar`, grab a different release.
 
 ## Integrity audit (optional)
 
-Off by default. When `misc.integrity_check_enabled` is on, every newly
-imported file gets a SHA1 stored on its record, and a periodic task re-hashes
-imported files and logs a WARNING (plus stamps the file's import error) on any
-mismatch. The audit runs every `misc.integrity_check_interval_hours` (default
-168, i.e. weekly). Hashing reads files in 1 MiB chunks; it roughly doubles the
-disk read cost of each import, which is why it's opt-in.
+Off by default. When `misc.integrity_check_enabled` is on, every imported
+file gets a SHA1 on its record at the first audit after the import. Each later
+audit reads the file again and logs a WARNING (plus stamps the file's import
+error) on any mismatch. The audit runs every `misc.integrity_check_interval_hours` (default
+168, i.e. weekly). An audit reads each file
+completely, which is why it is off by default.
 
 <Callout type="warn">
 

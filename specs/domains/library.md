@@ -541,6 +541,7 @@ The routes for a delete or a move use `mutate_media_files`. The routes are movie
 | REQ-LIB-204 | A delete or a move that waits more than 5 seconds must return 409 and must change nothing. The message must say that the files are in use, or that too many file operations are running. |
 | REQ-LIB-205 | At most 4 delete or move operations must run at the same time in one process. |
 | REQ-LIB-206 | The server must take the locks of several episodes in one fixed order, so that two operations do not wait for each other. |
+| REQ-LIB-209 | A change of the library name must hold the media lock. The server must reject a name that is not configured with status 400. |
 | REQ-LIB-207 | A delete or a move that started must finish when the request is cancelled. |
 
 Prune skips a title when the lock is in use. Encodes wait for the lock. A show without episodes has no lock.
@@ -796,13 +797,11 @@ Gaps:
 
 - `miramedia/shows/repository.py` stores an empty library name for a new show, but a new movie has `Default`. The show filter does not list the default library.
 - `miramedia/media_service.py` compares the stored name with the target name. A move of a new show to `Default` thus returns status 400, because the stored name is empty and the two directories are the same.
-- `miramedia/shows/router.py` and `miramedia/movies/router.py` accept any library name on the library route.
 - A change from one custom season template to another hides the season folder. The read fallback covers only the default name.
 
 ### Delete
 
-- File and title deletes do not clear the scan cache or remove `media_file_inventory` rows.
-- Imports, metadata refreshes, and the change of the library name (`POST /{id}/library`) do not take the media mutation lock. They can overlap with prune, an encode, a delete, or a move.
+- File and title deletes do not remove `media_file_inventory` rows.
 
 ### Add, refresh, and sweep
 
@@ -817,7 +816,6 @@ Gaps:
 - `miramedia/upcoming/service.py` can cut the last date of a result. This occurs when each query returns fewer than 100 rows but the two together have more than 100 items.
 - The sweep uses the timezone of the operating system for "today", not `[misc] timezone`.
 - The API and the user interface cannot change `quality_upgrades` or `upgrade_until_quality` for one movie.
-- `miramedia/movies/service.py` lists the torrent files on the event loop during an import. The show service uses a thread.
 
 ### List performance and search
 

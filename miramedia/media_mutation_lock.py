@@ -14,15 +14,21 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from miramedia import database
+from miramedia.disk_scan_cache import invalidate_disk_scan_cache
 from miramedia.exceptions import ConflictError
 from miramedia.owned_tasks import wait_owned
 
 log = logging.getLogger(__name__)
 
 MEDIA_LOCK_WAIT_SECONDS = 5.0
+FOLDER_IMPORT_LOCK_WAIT_SECONDS = 600.0
 
 # Each mutation holds a lock connection and needs one more from the same pool.
+# An import can copy for minutes, so it must not use the slots of the requests.
 _mutation_slots = asyncio.Semaphore(4)
+_import_slots = asyncio.Semaphore(4)
+
+type MediaTarget = tuple[str, UUID]
 
 # FOREACH visits an array in storage order. A plain SELECT promises no order.
 _LOCK_ALL_SQL = """DO $$
@@ -108,12 +114,10 @@ async def media_mutation_lock(
 
 
 @asynccontextmanager
-async def media_mutation_locks(
-    kind: str, media_ids: Iterable[UUID]
-) -> AsyncGenerator[None]:
+async def media_mutation_locks(targets: Iterable[MediaTarget]) -> AsyncGenerator[None]:
     """Wait for and hold the locks of many titles on one connection."""
     # One order for every caller, so that two callers cannot deadlock.
-    keys = sorted({media_lock_key(kind, media_id) for media_id in media_ids})
+    keys = sorted({media_lock_key(kind, media_id) for kind, media_id in targets})
 
     async def acquire(connection: AsyncConnection) -> bool:
         if keys:
@@ -144,19 +148,54 @@ async def mutate_media_files[T](
     async def mutate_and_commit() -> T:
         result = await mutate()
         await db.commit()
+        invalidate_disk_scan_cache()
         return result
 
+    return await _run_locked(
+        db,
+        [(kind, media_id) for media_id in media_ids],
+        mutate_and_commit,
+        slots=_mutation_slots,
+        wait_seconds=MEDIA_LOCK_WAIT_SECONDS,
+    )
+
+
+async def import_media_files[T](
+    db: AsyncSession,
+    targets: Iterable[MediaTarget],
+    run: Callable[[], Coroutine[Any, Any, T]],
+    *,
+    wait_seconds: float = MEDIA_LOCK_WAIT_SECONDS,
+) -> T:
+    """Run the import ``run`` while it holds the locks of its titles.
+
+    ``run`` commits its own steps and must read its rows again. Raise
+    ``ConflictError`` when the locks stay busy.
+    """
+    return await _run_locked(
+        db, targets, run, slots=_import_slots, wait_seconds=wait_seconds
+    )
+
+
+async def _run_locked[T](
+    db: AsyncSession,
+    targets: Iterable[MediaTarget],
+    run: Callable[[], Coroutine[Any, Any, T]],
+    *,
+    slots: asyncio.Semaphore,
+    wait_seconds: float,
+) -> T:
     await database.release_session_before_external_io(db)
     try:
         # PostgreSQL applies lock_timeout to each lock. This limits the total wait.
         async with (
-            asyncio.timeout(MEDIA_LOCK_WAIT_SECONDS) as deadline,
-            _mutation_slots,
-            media_mutation_locks(kind, media_ids),
+            asyncio.timeout(wait_seconds) as deadline,
+            slots,
+            media_mutation_locks(targets),
         ):
             deadline.reschedule(None)
             # File threads outlive a cancelled request, so the locks must too.
-            return await wait_owned(asyncio.create_task(mutate_and_commit()))
+            return await wait_owned(asyncio.create_task(run()))
     except TimeoutError:
         if not deadline.expired():
             raise

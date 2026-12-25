@@ -88,7 +88,7 @@ imports fall back to copying and may fail on disk space.
 
 ## Integrity check (optional)
 
-- `integrity_check_enabled` — store a SHA1 for each imported file and re-hash
+- `integrity_check_enabled` — the audit stores a SHA1 for each imported file and re-hash
   periodically to detect bit-rot/corruption. Default `false`.
 - `integrity_check_interval_hours` — audit interval. Default `168`, which runs
   each Sunday at 00:00 UTC. From 24 hours on, the interval is rounded down to
@@ -98,9 +98,9 @@ imports fall back to copying and may fail on disk space.
 
 ## Imports
 
-- `auto_pick_confidence_threshold` — on **Imports**, when the top
-  candidate's match confidence is above this, it's highlighted as the primary
-  pick. Default `0.8`.
+- `auto_pick_confidence_threshold` — when the best match from your own library
+  has this confidence or more, a scan does not search the metadata providers.
+  Default `0.8`.
 - `import_sweep_interval_minutes` — how often the background sweep imports
   finished downloads. Default `5`. Manual imports are unaffected.
 

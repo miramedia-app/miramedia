@@ -210,14 +210,14 @@ When a schedule has run before, the start of the runtime looks back 30 seconds f
 | `import_sweep_lock` and `run_unless_locked` in `miramedia/scheduler_tasks/locks.py` | One process | One run of a sweep, or one title in an automatic download |
 | Leadership lock | All processes on one database | One scheduler leader |
 | Schema lock | All processes on one database | One migration of the `dbos` schema |
-| `miramedia/media_mutation_lock.py` | All processes on one database | Encodes, prune deletes, and the delete and move actions of a user, for one movie or one episode. Imports do not take it. |
+| `miramedia/media_mutation_lock.py` | All processes on one database | Encodes, prune deletes, and the delete and move actions of a user, for one movie or one episode. Imports hold it for all episodes of a show. |
 
 The locks in `miramedia/scheduler_tasks/locks.py` are asyncio locks. They do not work across processes. They are sufficient only because one leader runs all jobs.
 
 | ID | Requirement |
 |---|---|
 | REQ-JOB-014 | A sweep that uses `run_unless_locked` must skip its run when the same sweep is active in the process. |
-| REQ-JOB-015 | Encode, prune, and the delete and move routes of the library must hold the PostgreSQL title lock while they change the files of a title. |
+| REQ-JOB-015 | Encode, prune, imports, and the delete, move, and library name routes must hold the PostgreSQL title lock while they change the files of a title. |
 
 ## Leadership
 
@@ -342,9 +342,7 @@ Defects in code:
 - A lane limit that is not a number stops the task runtime (`miramedia/task_runtime.py`).
 - A crashed prune run leaves a `prune_run` row without an end time (`miramedia/prune/service.py`).
 - Encode recovery, encode jobs, and prune can wait without a limit on a disk mount that does not answer (`miramedia/encode/worker.py`, `miramedia/encode/service.py`, `miramedia/encode/commit.py`, `miramedia/prune/service.py`).
-- Imports, metadata refreshes, and the library route `POST /api/v1/movies/{movie_id}/library` or `POST /api/v1/shows/{show_id}/library` do not take the title lock in `miramedia/media_mutation_lock.py`. They can change the files or the library name of a title while an encode or a prune works on it.
 - `resolve_import_task` keeps one background session object for the full resolve, which includes disk work (`miramedia/imports/tasks.py`). The scan path releases the database connection before its disk work (`miramedia/imports/service.py`). The later import steps were not traced. (Not verified.) The automatic import of a library scan reads the title and then renames and reads the source directory with the same session open. This breaks REQ-JOB-032.
-- The schema lock in `miramedia/task_runtime.py`, the import queue rebuild in `miramedia/imports/queue/sync.py`, and the administrator promotion in `miramedia/auth/startup_migrations.py` use the same advisory lock key. They can block each other without need.
 
 Stale text:
 

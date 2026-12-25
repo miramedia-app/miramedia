@@ -59,10 +59,9 @@ name/year and surface the results as pickable candidates.
 
 These live in `[misc]`, not `[imports]`, but govern the same import surface:
 
-- `misc.auto_pick_confidence_threshold` — when the top candidate's confidence
-  is at or above this value, the **Import** button on a scan row is rendered
-  as the primary action; below it, Import is still available but rendered as
-  secondary so you think twice. Default `0.8`. See
+- `misc.auto_pick_confidence_threshold` — when the best match from your own
+  library has this confidence or more, the scan does not search the metadata
+  providers for that folder. Default `0.8`. See
   [Paths & Naming](/docs/configuration/paths-and-naming).
 - `misc.import_sweep_interval_minutes` — how often finished downloads are
   swept and imported (and due failures retried). Default `5`.

@@ -295,8 +295,12 @@ async def set_movie_library(
     """
     Set the library path for a Movie.
     """
-    await movie_service.set_movie_library(movie=movie, library=library)
-    return
+    await mutate_media_files(
+        movie_service.movie_repository.db,
+        "movie",
+        [movie.id],
+        lambda: movie_service.set_movie_library(movie=movie, library=library),
+    )
 
 
 @router.post(

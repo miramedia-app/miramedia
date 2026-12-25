@@ -16,11 +16,11 @@ this guide covers how to combine them.
 Starting points for a single-host Docker install. Lower the concurrency on a
 small NAS, raise it on bigger hardware.
 
-| Library size | API memory | `MIRAMEDIA_DB_POOL_SIZE` | `MIRAMEDIA_DISK_SCAN_CONCURRENCY` | `MIRAMEDIA_TORRENT_RPC_CONCURRENCY` |
-| ------------ | ---------- | ------------------------ | --------------------------------- | ----------------------------------- |
-| < 500 titles | 2 GB       | 20                       | 8                                 | 10                                  |
-| 500–5k       | 4 GB       | 30                       | 6                                 | 8                                   |
-| 5k+          | 8 GB+      | 40                       | 4                                 | 6                                   |
+| Library size | API memory | `MIRAMEDIA_DB_POOL_SIZE` | `MIRAMEDIA_TORRENT_RPC_CONCURRENCY` |
+| ------------ | ---------- | ------------------------ | ----------------------------------- |
+| < 500 titles | 2 GB       | 20                       | 10                                  |
+| 500–5k       | 4 GB       | 30                       | 8                                   |
+| 5k+          | 8 GB+      | 40                       | 6                                   |
 
 ## Number of API workers
 

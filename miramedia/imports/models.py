@@ -46,7 +46,7 @@ class ImportQueueItem(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    kind: Mapped[str]  # torrent | scan
+    kind: Mapped[str]  # torrent | scan | media | integrity
     ref_id: Mapped[str]
     tab: Mapped[str]  # review | retry | done | all
     # Status bucket order within a tab (Review=0, Retry=1, Done=2). Keeps all

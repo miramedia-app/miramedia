@@ -32,6 +32,11 @@ from tests.fakes.repositories import (
 
 
 @pytest.fixture(autouse=True)
+def _media_locks_without_postgres() -> None:
+    """These tests use the real locks on a fake engine."""
+
+
+@pytest.fixture(autouse=True)
 def _slots_of_this_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "miramedia.media_mutation_lock._mutation_slots", asyncio.Semaphore(4)
@@ -240,9 +245,15 @@ def test_holders_of_all_and_of_one_episode_do_not_deadlock():
                     task
                     for turn in range(10)
                     for task in (
-                        hold("all", media_mutation_locks("episode", episodes)),
                         hold(
-                            "all", media_mutation_locks("episode", reversed(episodes))
+                            "all",
+                            media_mutation_locks([("episode", e) for e in episodes]),
+                        ),
+                        hold(
+                            "all",
+                            media_mutation_locks(
+                                [("episode", e) for e in reversed(episodes)]
+                            ),
                         ),
                         hold(
                             "one",
@@ -265,7 +276,7 @@ def test_repeated_media_id_is_locked_and_released_once():
     async def run():
         async with (
             asyncio.timeout(1),
-            media_mutation_locks("episode", [episode, episode]),
+            media_mutation_locks([("episode", episode)] * 2),
         ):
             assert engine.held == {media_lock_key("episode", episode)}
 
@@ -285,7 +296,7 @@ def test_cancelled_wait_gives_back_the_locks_that_it_already_has():
             with pytest.raises(TimeoutError):
                 async with (
                     asyncio.timeout(0.05),
-                    media_mutation_locks("episode", [first, second]),
+                    media_mutation_locks([("episode", first), ("episode", second)]),
                 ):
                     pytest.fail("the second lock is busy")
             assert engine.held == {media_lock_key("episode", second)}
@@ -301,7 +312,7 @@ def test_locks_of_a_long_show_need_one_round_trip():
     episodes = [uuid4() for _ in range(600)]
 
     async def run():
-        async with media_mutation_locks("episode", episodes):
+        async with media_mutation_locks([("episode", e) for e in episodes]):
             assert len(engine.held) == 600
 
     with patch("miramedia.database.engine", engine):

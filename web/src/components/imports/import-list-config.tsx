@@ -32,13 +32,9 @@ const TRAILING_SLASHES = /\/+$/;
 
 /** Human name of the row's source (release title, corrupt file, or folder). */
 function sourceName(it: ImportItem): string {
-  if (isMedia(it) && it.torrent_title) return it.torrent_title;
+  if (isMedia(it)) return it.torrent_title || "—";
   if (isIntegrity(it)) return it.mismatch.path?.split("/").filter(Boolean).pop() ?? "—";
-  const folder = isTorrent(it)
-    ? it.entry.source_dir
-    : isMedia(it)
-      ? it.source_dir
-      : it.result.directory;
+  const folder = isTorrent(it) ? it.entry.source_dir : it.result.directory;
   return folder?.replace(TRAILING_SLASHES, "").split("/").filter(Boolean).pop() || "—";
 }
 
@@ -153,7 +149,7 @@ export function buildImportColumns({
         const folder = isTorrent(it)
           ? it.entry.source_dir
           : isMedia(it)
-            ? it.source_dir
+            ? it.torrent_title
             : it.result.directory;
         const name = folder?.replace(TRAILING_SLASHES, "").split("/").filter(Boolean).pop() ?? "";
         return (

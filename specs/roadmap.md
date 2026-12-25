@@ -602,14 +602,6 @@ This class includes the loss of stored settings, state, and metadata.
 
 | Defect | Known gaps | Label |
 |---|---|---|
-| **Imports.** A release with a loose video and a subtitle archive loses its video. | [imports](domains/imports.md#known-gaps) |  |
-| **Imports.** A torrent import does not check the title. A wrong link gives a wrong import when the episode numbers match. | [imports](domains/imports.md#known-gaps) |  |
-| **Imports.** The scan lock works in one process, so two processes can import from the same folder. | [imports](domains/imports.md#known-gaps) |  |
-| **Imports.** An old queue result can replace a newer row and bring back a finished item. | [imports](domains/imports.md#known-gaps) |  |
-| **Imports.** A manual map creates a new row, and the failed row of the download stays. | [imports](domains/imports.md#known-gaps) |  |
-| **Imports.** A manual retry and a sweep can import the same torrent at the same time. | [imports](domains/imports.md#known-gaps) | Not verified |
-| **Imports.** The result of a cancelled scan import during a file copy is unknown. | [imports](domains/imports.md#known-gaps) | Not verified |
-| **Imports.** A failed rename is only logged, so the file row can name a file that does not exist. | [imports](domains/imports.md#known-gaps) |  |
 | **Imports.** An import replaces a library file that has the same name and a different size, and gives no preview. | [product](product.md#known-gaps) |  |
 | **Downloads.** A Usenet job stores its job ID as the source hash. A block can then use the wrong value. | [downloads](domains/downloads.md#known-gaps), [data-model](data-model.md#known-gaps) |  |
 | **Downloads.** A delete can remove the row while the SABnzbd job still runs, or keep the row after a client error. | [downloads](domains/downloads.md#known-gaps) |  |
@@ -618,14 +610,11 @@ This class includes the loss of stored settings, state, and metadata.
 | **Downloads.** The startup cleanup deletes rows but leaves the jobs in the client. | [downloads](domains/downloads.md#known-gaps) |  |
 | **Downloads.** When the pause after an add fails, the job stays in the client and the row has no link. | [downloads](domains/downloads.md#known-gaps) |  |
 | **Downloads.** The daily cleanup can remove the empty folder of a known torrent when the root path has a symbolic link. | [downloads](domains/downloads.md#known-gaps) |  |
-| **Downloads.** Each API worker starts a native torrent session on the same port and resume folder. | [architecture](architecture.md#known-gaps) |  |
 | **Library.** Episode 10 also matches a file for episode 100. | [library](domains/library.md#known-gaps) |  |
 | **Library.** A failed move leaves linked files in the target folder. | [library](domains/library.md#known-gaps) |  |
 | **Library.** A movie row is deleted when the folder delete fails, so the files stay without a title. | [library](domains/library.md#known-gaps) |  |
-| **Library.** Imports, refreshes, and the change of the library name do not take the media lock. They can overlap with prune, an encode, a delete, or a move. | [library](domains/library.md#known-gaps), [background-jobs](background-jobs.md#known-gaps) |  |
 | **Library.** With some custom file name templates, a quality upgrade gets the name of the old file and replaces it. | [library](domains/library.md#known-gaps), [product](product.md#known-gaps) |  |
 | **Library.** A file delete with the wrong movie ID deletes the row of another movie and leaves its file. | [library](domains/library.md#known-gaps) |  |
-| **Encode.** The check does not compare the new file with the target policy. | [encode](domains/encode.md#known-gaps) |  |
 | **Encode.** After a failed restore, the original can exist only as a hidden backup that no code uses again. | [encode](domains/encode.md#known-gaps) |  |
 | **Prune.** Two folders with different device numbers on one disk can count as two volumes. A run with expiry on can then delete more than the target needs. | [prune](domains/prune.md#known-gaps) |  |
 | **Prune.** Expiry has no order. The preview and the run can select different titles. | [prune](domains/prune.md#known-gaps) |  |
@@ -646,7 +635,6 @@ The rows below block a sign-in, a start, a file, or a complete source. An operat
 | A password reset or invitation link loses its token and ends at the login page, so the user cannot set a password. | [auth](domains/auth.md#known-gaps) |  |
 | A stored setting that a new version no longer accepts stops the start of the API. | [configuration](configuration.md#known-gaps) |  |
 | A TVDB outage stops the metadata fallback and gives a general error. | [metadata](domains/metadata.md#known-gaps) |  |
-| A library scan that stops in a crash can stay at "running", and the Scan button then refuses to start. | [imports](domains/imports.md#known-gaps), [background-jobs](background-jobs.md#known-gaps) |  |
 | One failed Prowlarr indexer removes all Prowlarr results of a search. | [indexers](domains/indexers.md#known-gaps) |  |
 
 ### Class (d): documentation that conflicts with the code

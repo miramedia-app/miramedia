@@ -12,6 +12,7 @@ from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import invalidate_disk_scan_cache, scan_rows_for_files
 from miramedia.exceptions import (
+    BadRequestError,
     NotFoundError,
 )
 from miramedia.file_status import ImportOutcome
@@ -36,6 +37,11 @@ from miramedia.indexers.schemas import (
 from miramedia.indexers.scoring_observer import ScoringDecisionObserver
 from miramedia.indexers.service import IndexerService
 from miramedia.indexers.utils import evaluate_indexer_query_results
+from miramedia.media_mutation_lock import (
+    FOLDER_IMPORT_LOCK_WAIT_SECONDS,
+    MediaTarget,
+    import_media_files,
+)
 from miramedia.media_service import (
     BgMediaSessionProtocol,
     MediaFileRowProtocol,
@@ -915,9 +921,10 @@ class MovieService(MediaService[Movie, MovieId]):
         )
 
     async def set_movie_library(self, movie: Movie, library: str) -> None:
-        await self.movie_repository.set_movie_library(
-            movie_id=movie.id, library=library
-        )
+        """Change only the library name. The files stay where they are."""
+        if library not in self._valid_library_names():
+            raise BadRequestError(self._unknown_library_message(library))
+        await self._set_media_library(movie.id, library)
 
     async def get_torrents_for_movie(self, movie: Movie) -> list[RichTorrent]:
         """
@@ -1179,7 +1186,10 @@ class MovieService(MediaService[Movie, MovieId]):
             old_stem = dup_stem
 
             await release_session_before_external_io(self.movie_repository.db)
-            await asyncio.to_thread(rename_media_slot, root, old_stem, stem)
+            try:
+                await asyncio.to_thread(rename_media_slot, root, old_stem, stem)
+            except ImportConflictError as exc:
+                return ImportOutcome.failed_io, str(exc)
             await self.movie_repository.finalize_movie_file_import(
                 file_id=dup_row.id,
                 quality=chosen_quality,
@@ -1335,6 +1345,10 @@ class MovieService(MediaService[Movie, MovieId]):
                 movie_file_id,
             )
 
+    @staticmethod
+    def _import_targets(movie: Movie) -> list[MediaTarget]:
+        return [("movie", movie.id)]
+
     async def import_movie_from_torrent(self, movie: Movie, torrent: Torrent) -> None:
         """Public import entry point. Runs the import then notifies the imports
         queue so the dashboard reflects the new file statuses (incl. the Done
@@ -1342,7 +1356,13 @@ class MovieService(MediaService[Movie, MovieId]):
         ``finally``.
         """
         try:
-            await self._run_import_movie_from_torrent(movie=movie, torrent=torrent)
+            await import_media_files(
+                self.movie_repository.db,
+                self._import_targets(movie),
+                lambda: self._run_import_movie_from_torrent(
+                    movie=movie, torrent=torrent
+                ),
+            )
         finally:
             # Targeted torrent + history sync: cleanup_after_import may delete the
             # live torrent while the durable Done row is upserted separately.
@@ -1361,8 +1381,8 @@ class MovieService(MediaService[Movie, MovieId]):
         :param movie: The Movie object
         """
 
-        video_files, subtitle_files, _all_files = get_files_for_import(
-            get_torrent_filepath(torrent=torrent)
+        video_files, subtitle_files, _all_files = await asyncio.to_thread(
+            get_files_for_import, get_torrent_filepath(torrent=torrent)
         )
 
         movie_files: list[
@@ -1373,6 +1393,8 @@ class MovieService(MediaService[Movie, MovieId]):
             len(movie_files),
             torrent.title,
         )
+        if not movie_files:
+            return
 
         if not video_files:
             log.error(
@@ -1392,6 +1414,7 @@ class MovieService(MediaService[Movie, MovieId]):
                 status=ImportOutcome.failed_io,
                 error="Source files missing on disk.",
             )
+            await self.torrent_service.record_import_history(torrent)
             return
 
         primary_videos = await asyncio.to_thread(
@@ -1415,6 +1438,7 @@ class MovieService(MediaService[Movie, MovieId]):
                 status=ImportOutcome.ambiguous,
                 error="No video files; resolve manually.",
             )
+            await self.torrent_service.record_import_history(torrent)
             return
 
         log.debug(
@@ -1453,11 +1477,16 @@ class MovieService(MediaService[Movie, MovieId]):
                     status=ImportOutcome.ambiguous,
                     error="Multiple comparable video files; resolve manually.",
                 )
+                await self.torrent_service.record_import_history(torrent)
                 return
 
         primary = primary_videos[0]
         outcomes: list[ImportOutcome] = []
         for movie_file in movie_files:
+            # An earlier attempt imported this file already.
+            if movie_file.import_status == ImportOutcome.imported:
+                outcomes.append(ImportOutcome.imported)
+                continue
             outcome, error = await self.import_movie_from_file(
                 movie=movie,
                 source_file=primary,
@@ -1536,7 +1565,13 @@ class MovieService(MediaService[Movie, MovieId]):
         already-tracked movie folder.
         """
         canonical_dir = self.get_movie_root_path(movie=movie, write=False)
-        imported = await self._import_movie_folder(movie, source_directory)
+        # A download import of the same title can copy for minutes.
+        imported = await import_media_files(
+            self.movie_repository.db,
+            self._import_targets(movie),
+            lambda: self._import_movie_folder(movie, source_directory),
+            wait_seconds=FOLDER_IMPORT_LOCK_WAIT_SECONDS,
+        )
         if imported:
             await asyncio.to_thread(
                 hide_imported_folder, source_directory, canonical_dir

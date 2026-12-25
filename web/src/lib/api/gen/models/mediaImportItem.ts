@@ -24,7 +24,6 @@ export interface MediaImportItem {
   media_name: string;
   media_year: number | null;
   torrent_title: string;
-  source_dir: string;
   imported_at: string | null;
   progress: ImportProgress;
   files: ImportFileDetail[];

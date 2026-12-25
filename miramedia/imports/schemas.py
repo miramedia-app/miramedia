@@ -176,7 +176,6 @@ class MediaImportItem(ResponseModel):
     # Original torrent release name, preserved from ``torrent_history`` so it
     # survives ``cleanup_after_import`` deleting the live torrent row.
     torrent_title: str = ""
-    source_dir: str = ""
     imported_at: datetime | None = None
     progress: ImportProgress
     files: list[ImportFileDetail]

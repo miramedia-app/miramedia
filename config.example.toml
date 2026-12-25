@@ -62,14 +62,14 @@ indexer_query_result_retention_days = 7
 # Database-backed activity log retention (nightly purge, days).
 log_retention_days = 30
 
-# Opt-in file integrity audit. When on, every imported file gets a stored SHA1
-# and a periodic re-hash logs WARNINGs on mismatch. Off by default — hashing
-# every import roughly doubles the import-time disk read cost.
+# Opt-in file integrity audit. When on, the first audit stores a SHA1 for each
+# imported file, and later audits log WARNINGs on a mismatch. Off by default,
+# because an audit reads each file completely.
 integrity_check_enabled = false
 integrity_check_interval_hours = 168   # weekly
 
-# Imports page: top-candidate confidence at/above which "Pick" is the primary
-# action. Below it, Pick is still available but rendered as a secondary action.
+# Library scan: when the best match from the library has this confidence or more,
+# the scan does not search the metadata providers for that folder.
 auto_pick_confidence_threshold = 0.8
 
 # Prometheus metrics scrape endpoint (/api/v1/metrics).

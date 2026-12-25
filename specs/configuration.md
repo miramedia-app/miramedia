@@ -976,7 +976,6 @@ Column "Example" shows whether the variable is in `.env.example`.
 | `MIRAMEDIA_SHA1_CONCURRENCY` | `4` | Parallel SHA1 calculations. | Yes |
 | `MIRAMEDIA_MEDIAINFO_CONCURRENCY` | `2` | Parallel media probes. | Yes |
 | `MIRAMEDIA_CHROMIUM_CONCURRENCY` | `1` | Parallel Chromium sessions of the bypass. | Yes |
-| `MIRAMEDIA_DISK_SCAN_CONCURRENCY` | `8` | Parallel folder scans. | Yes |
 | `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY` | `4` | Parallel subtitle scans in a bulk request. | No |
 | `MIRAMEDIA_LOG_POOL_SIZE` | `5` | Connections for the activity log writer. | Yes |
 | `MIRAMEDIA_LOG_QUEUE_MAX` | `20000` | Log records that can wait for the writer. | Yes |

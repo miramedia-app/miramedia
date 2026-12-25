@@ -103,7 +103,7 @@ async def insert_movie_file(
     file_id = uuid.uuid4()
     movie = Movie(
         id=movie_id,
-        external_id="ext-movie",
+        external_id=f"ext-{movie_id.hex[:8]}",
         metadata_provider="native",
         name="Integration Movie",
         overview="",

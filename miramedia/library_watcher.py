@@ -19,15 +19,15 @@ async def run_library_watcher() -> None:
     from miramedia.config import MiraMediaConfig
 
     cfg = MiraMediaConfig()
-    roots: list[Path] = [
-        Path(lib.path)
-        for lib in cfg.misc.movie_libraries + cfg.misc.show_libraries
-        if lib.path
-    ]
-
-    if not roots:
-        log.info("Library watcher: no library roots configured")
-        return
+    roots: set[Path] = {
+        cfg.misc.movie_directory,
+        cfg.misc.show_directory,
+        *(
+            Path(lib.path)
+            for lib in cfg.misc.movie_libraries + cfg.misc.show_libraries
+            if lib.path
+        ),
+    }
 
     log.info("Library watcher polling %d roots every %ds", len(roots), interval)
     while True:

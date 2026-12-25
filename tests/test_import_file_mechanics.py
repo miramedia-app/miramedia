@@ -576,6 +576,20 @@ def test_rename_media_slot_renames_all_matching_files(tmp_path: Path) -> None:
     assert not (tmp_path / "old.nfo").exists()
 
 
+def test_rename_media_slot_stops_when_the_video_cannot_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("old.en.srt", "old.mkv"):
+        (tmp_path / name).write_bytes(b"x")
+
+    def _refuse(_self: Path, _target: Path) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "replace", _refuse)
+    with pytest.raises(ImportConflictError, match=r"old\.mkv"):
+        rename_media_slot(tmp_path, "old", "new")
+
+
 def test_rename_media_slot_same_stem_is_noop(tmp_path: Path) -> None:
     """old_stem == new_stem: no files are touched."""
     f = tmp_path / "show.mkv"
