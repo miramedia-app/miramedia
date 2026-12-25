@@ -299,3 +299,44 @@ async def requeue_reclaimed(db: AsyncSession, job_ids: list[UUID]) -> None:
         row.claim_token = None
         row.working_path = None
         row.progress_pct = 0
+
+
+UNRECOVERED_ERROR = (
+    "MiraMedia stopped during this encode and could not confirm the file paths. "
+    "Check the file, then queue it again."
+)
+
+
+async def fail_unrecovered(db: AsyncSession, job_ids: list[UUID]) -> None:
+    """End jobs that recovery cannot trust, so the user can queue the title again."""
+    if not job_ids:
+        return
+    await db.execute(
+        update(EncodeJob)
+        .where(EncodeJob.id.in_(job_ids), EncodeJob.status == "running")
+        .values(
+            status="failed",
+            error=UNRECOVERED_ERROR,
+            finished_at=datetime.now(UTC),
+            claim_token=None,
+        )
+    )
+
+
+async def recoverable_failed_job(
+    db: AsyncSession, job_id: UUID
+) -> tuple[str, UUID, str] | None:
+    """Return kind, file, and source of a failed job that no later job replaced."""
+    job = await db.get(EncodeJob, job_id)
+    if job is None or job.status != "failed" or not job.source_path:
+        return None
+    later = await db.scalar(
+        select(EncodeJob.id)
+        .where(
+            EncodeJob.file_id == job.file_id,
+            EncodeJob.created_at > job.created_at,
+            EncodeJob.started_at.is_not(None),
+        )
+        .limit(1)
+    )
+    return None if later else (job.kind, job.file_id, job.source_path)

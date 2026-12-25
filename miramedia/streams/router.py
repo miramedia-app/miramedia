@@ -45,6 +45,7 @@ from miramedia.streams.transcode import (
     ensure_hls_playlist,
     hls_playlist_ready,
     hls_transcode_available,
+    hls_transcode_busy,
     schedule_hls_warm,
     segment_dir,
 )
@@ -97,6 +98,8 @@ class StreamProbeResponse(ResponseModel):
     direct_play: bool
     container: str
     hls_playlist_url: str | None = None
+    # The transcode limit stops a server copy for now. The player can say so.
+    transcode_busy: bool = False
 
 
 router = APIRouter(
@@ -234,21 +237,23 @@ def _render_hls_playlist(playlist: Path, file_id: UUID) -> str:
     return "\n".join(rendered) + "\n"
 
 
-def _probe_hls_playlist_url(
-    *,
-    direct_play: bool,
-    media_kind: str,
-    media_id: str,
-    file_id: UUID,
-    source_file: Path,
-) -> str | None:
+def _probe_response(
+    *, media_kind: str, media_id: str, file_id: UUID, source_file: Path
+) -> StreamProbeResponse:
     """Advertise only completed HLS, avoiding live-style partial playlists."""
-    if direct_play or not hls_transcode_available():
-        return None
-    if not hls_playlist_ready(source_file):
+    response = StreamProbeResponse(
+        direct_play=can_direct_play(source_file),
+        container=source_file.suffix.lower().lstrip("."),
+    )
+    if response.direct_play or not hls_transcode_available():
+        return response
+    if hls_playlist_ready(source_file):
+        response.hls_playlist_url = _hls_playlist_url(media_kind, media_id, file_id)
+    elif hls_transcode_busy(source_file):
+        response.transcode_busy = True
+    else:
         schedule_hls_warm(source_file)
-        return None
-    return _hls_playlist_url(media_kind, media_id, file_id)
+    return response
 
 
 @router.get(
@@ -270,17 +275,11 @@ async def probe_movie_stream(
         movie_file=movie_file,
         db=db,
     )
-    direct = can_direct_play(video_file)
-    return StreamProbeResponse(
-        direct_play=direct,
-        container=video_file.suffix.lower().lstrip("."),
-        hls_playlist_url=_probe_hls_playlist_url(
-            direct_play=direct,
-            media_kind="movies",
-            media_id=str(movie.id),
-            file_id=file_id,
-            source_file=video_file,
-        ),
+    return _probe_response(
+        media_kind="movies",
+        media_id=str(movie.id),
+        file_id=file_id,
+        source_file=video_file,
     )
 
 
@@ -301,17 +300,11 @@ async def probe_episode_stream(
         episode_file=episode_file,
         db=db,
     )
-    direct = can_direct_play(video_file)
-    return StreamProbeResponse(
-        direct_play=direct,
-        container=video_file.suffix.lower().lstrip("."),
-        hls_playlist_url=_probe_hls_playlist_url(
-            direct_play=direct,
-            media_kind="episodes",
-            media_id=str(episode_id),
-            file_id=file_id,
-            source_file=video_file,
-        ),
+    return _probe_response(
+        media_kind="episodes",
+        media_id=str(episode_id),
+        file_id=file_id,
+        source_file=video_file,
     )
 
 

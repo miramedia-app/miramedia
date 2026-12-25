@@ -326,3 +326,22 @@ def test_space_selection_combines_folders_of_one_disk_only() -> None:
 
     assert set(plan.selected) == {first, same_disk}
     assert plan.bytes_by_volume == {"/disk/movies": 10 * gib}
+
+
+def test_expiry_deletes_the_oldest_import_first() -> None:
+    old = candidate(imported_at=NOW - timedelta(days=300))
+    new = candidate(imported_at=NOW - timedelta(days=100))
+    policy = PruneConfig(added_days=30, expiry_enabled=True, max_deletes_per_run=1)
+    assert plan_prune([new, old], policy, NOW, {}).selected == (old,)
+
+
+@pytest.mark.parametrize(("import_age", "expected"), [(1, False), (45, True)])
+def test_a_new_copy_of_a_watched_title_gets_the_full_time(
+    import_age: int, expected: bool
+) -> None:
+    item = candidate(
+        imported_at=NOW - timedelta(days=import_age),
+        watches=(UserWatch(True, NOW - timedelta(days=300), 1),),
+    )
+    policy = PruneConfig(watched_days=30, grace_days=7, expiry_enabled=True)
+    assert bool(plan_prune([item], policy, NOW, {}).selected) is expected

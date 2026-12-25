@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 import miramedia.streams.transcode as transcode
+from miramedia.streams.config import StreamsConfig
 from miramedia.streams.transcode import (
     _publish_tmp_dir,
     cache_key_for,
@@ -196,3 +198,40 @@ def test_inflight_entry_removed_on_encode_failure(
         assert key not in transcode._inflight
 
     _run(_run_scenario())
+
+
+@pytest.mark.usefixtures("hls_cache")
+@pytest.mark.parametrize(("limit", "refused"), [(1, True), (2, False), (0, False)])
+def test_limit_refuses_only_a_new_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int, refused: bool
+) -> None:
+    release = asyncio.Event()
+
+    async def _fake_encode(_source: Path, _key: str, tmp_dir: Path) -> None:
+        _write_started_in_tmp(tmp_dir)
+        await release.wait()
+
+    monkeypatch.setattr(transcode, "_encode_hls", _fake_encode)
+    monkeypatch.setattr(
+        transcode,
+        "MiraMediaConfig",
+        lambda: SimpleNamespace(streams=StreamsConfig(max_transcodes=limit)),
+    )
+    first = _make_source(tmp_path)
+    second = _make_source(tmp_path, "second.mkv")
+
+    async def _scenario() -> None:
+        await ensure_hls_playlist(first)
+        # The same file shares the running encode, so the limit does not apply.
+        await ensure_hls_playlist(first)
+        assert transcode.hls_transcode_busy(second) is refused
+        if refused:
+            with pytest.raises(transcode.TranscodeLimitError, match="Try again"):
+                await ensure_hls_playlist(second)
+        else:
+            await ensure_hls_playlist(second)
+        tasks = [entry.task for entry in transcode._inflight.values()]
+        release.set()
+        await asyncio.gather(*tasks)
+
+    _run(_scenario())

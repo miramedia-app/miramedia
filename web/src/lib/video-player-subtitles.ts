@@ -87,6 +87,7 @@ export async function loadSubtitlesIfCurrent(opts: {
 type ProbeResponse = {
   direct_play: boolean;
   hls_playlist_url?: string | null;
+  transcode_busy?: boolean;
 };
 
 export interface PlaybackLoadEnv {
@@ -103,6 +104,8 @@ export interface PlaybackLoadEnv {
   onNativeHls: (hlsUrl: string) => void;
   /** Fall back to the raw direct stream URL on the native <video>. */
   onDirect: (streamUrl: string) => void;
+  /** The server cannot make a playable copy now, because it converts other videos. */
+  onTranscodeBusy?: () => void;
 }
 
 /**
@@ -124,6 +127,7 @@ export async function runPlaybackLoad(env: PlaybackLoadEnv): Promise<void> {
     });
     if (probeRes.ok) {
       const probe = (await probeRes.json()) as ProbeResponse;
+      if (probe.transcode_busy) env.onTranscodeBusy?.();
       if (probe.hls_playlist_url && (env.canPlayHlsNatively() || !probe.direct_play)) {
         const hlsUrl = `${env.apiUrl}${probe.hls_playlist_url}`;
         if (env.canPlayHlsNatively()) {

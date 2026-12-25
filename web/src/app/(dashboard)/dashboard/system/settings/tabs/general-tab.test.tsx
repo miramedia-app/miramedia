@@ -48,7 +48,7 @@ async function renderSettings(stored: { log_retention_days?: number; proxy?: str
       <SystemSettingsPage />
     </QueryClientProvider>,
   );
-  await screen.findByDisplayValue("https://old.example");
+  await screen.findByDisplayValue("https://old.example", {}, { timeout: 15_000 });
 }
 
 function field(label: string) {

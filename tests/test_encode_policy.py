@@ -126,3 +126,8 @@ def test_copy_audio_and_keep_container_do_not_require_matches() -> None:
         cfg,
     ) == (True, "")
     assert normalize_container(" MPEG-4 ") == "mp4"
+
+
+def test_a_file_without_audio_matches_the_audio_target() -> None:
+    info = MediaFileInfo(video_codec="h264", container="mp4", height=1080)
+    assert file_matches_policy(info, EncodeConfig()) == (True, "")

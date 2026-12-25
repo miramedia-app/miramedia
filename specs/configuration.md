@@ -248,6 +248,7 @@ Folder placeholders: `{title}`, `{year}`, `{provider_tag}`, `{imdb_id}`, `{provi
 | `downloads` | boolean | `true` | Permits file downloads with `?download=true`. Independent of `enabled`. | [streaming and playback](domains/streaming-and-playback.md) |
 | `hls_cache_max_gb` | float | `20.0` | Size limit for the nightly HLS cache sweep. `0` or less stops the sweep. | [streaming and playback](domains/streaming-and-playback.md) |
 | `hls_cache_max_age_days` | integer | `30` | Age limit for the nightly HLS cache sweep. `0` or less stops the sweep. | [streaming and playback](domains/streaming-and-playback.md) |
+| `max_transcodes` | integer | `2` | Videos that the server converts for the browser at the same time. `0` means no limit. | [streaming and playback](domains/streaming-and-playback.md) |
 
 ### `[playback]`
 

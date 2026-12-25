@@ -83,6 +83,20 @@ export function PlaybackTab({
                 placeholder="0"
               />
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="max-transcodes">Videos converted at the same time</Label>
+              <Input
+                id="max-transcodes"
+                type="number"
+                min={0}
+                step={1}
+                value={Number(streams.max_transcodes ?? 2)}
+                onChange={(e) => setStreamsPath(["max_transcodes"], Number(e.target.value) || 0)}
+              />
+              <p className="text-xs text-muted-foreground">
+                For files that the browser cannot play. 0 means no limit.
+              </p>
+            </div>
           </div>
           <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
             <div className="space-y-0.5">

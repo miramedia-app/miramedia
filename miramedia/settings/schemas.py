@@ -461,6 +461,7 @@ class StreamsSettingsSchema(SettingsSectionSchema):
     downloads: bool | None = None
     hls_cache_max_gb: float | None = None
     hls_cache_max_age_days: int | None = None
+    max_transcodes: int | None = Field(default=None, ge=0)
 
 
 # --- Playback ---

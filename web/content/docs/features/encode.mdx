@@ -29,6 +29,13 @@ controls. Use **Encodes** in the sidebar to change the queue.
 
 ![Read-only encoder status with one running job and three pending jobs](../../screenshots/encode-status.png)
 
+## After a restart
+
+If MiraMedia stops during an encode, the next start puts the original file
+back and queues the job again. When MiraMedia cannot confirm the file paths,
+the job becomes **failed** with a reason, and MiraMedia does not change the
+file. Check the file, then use **Retry** on the **Encodes** page.
+
 ## Preview before you enable
 
 **System → Settings → Encodes** has **Encode Preview** and **Compare Stored

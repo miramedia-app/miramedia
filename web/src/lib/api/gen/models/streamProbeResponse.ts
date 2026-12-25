@@ -9,4 +9,5 @@ export interface StreamProbeResponse {
   direct_play: boolean;
   container: string;
   hls_playlist_url: string | null;
+  transcode_busy: boolean;
 }

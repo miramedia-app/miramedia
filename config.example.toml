@@ -119,6 +119,8 @@ downloads = true
 # complete entries past max_age_days and oldest dirs when total size exceeds max_gb.
 hls_cache_max_gb = 20.0
 hls_cache_max_age_days = 30
+# Videos that the server converts for the browser at the same time. 0 = no limit.
+max_transcodes = 2
 
 # Playback state features.
 [playback]
