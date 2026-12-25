@@ -858,7 +858,7 @@ The topic of each file comes from its name and test names. This spec does not cl
 
 - RAR, 7z, FreeArc, TAR.XZ, and ZIP64 archives are not extracted.
 - Hard links work only in one file system. Other imports are copies.
-- An import starts by polling. A download client cannot notify the app.
+- The app reads the state of the downloads each minute. Only an external client that sends the webhook makes this faster.
 - The scheduler locks work only in one process.
 - Some network file systems do not support folder locks. There, only the database claim protects a source folder. A second worker can then start after a crash while an old file thread still runs.
 - The library watcher does not react to file events.
@@ -869,7 +869,6 @@ The topic of each file comes from its name and test names. This spec does not cl
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-IMP-07 | Start an import when a download client reports a finished download. An earlier review dropped this idea and chose faster polling. | Candidate | Import system notes (local plan) |
 | FUT-IMP-08 | Compare a Sonarr or Radarr library with MiraMedia offline and show a report. The tool must only compare. It must not write to a library. It needs a fixed JSON export format and real sample exports. The current decision is not to build it. | Candidate | Design 579 (local plan) |
 
 The server-side import search of design 662 is complete. REQ-IMP-122 to REQ-IMP-126 describe it.

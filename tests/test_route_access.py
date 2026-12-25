@@ -50,6 +50,8 @@ PUBLIC_ROUTES = {
     ("GET", "/api/v1/calendar/feed/{token}.ics"),
     # The webhook secret opens it, and it only starts a read.
     ("POST", "/api/v1/viewing-sync/webhook"),
+    # The same rule: it only starts the check for finished downloads.
+    ("POST", "/api/v1/torrents/client-finished"),
     # The single-page app.
     ("*", ""),
 }

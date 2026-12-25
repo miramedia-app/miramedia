@@ -54,7 +54,7 @@ The counts come from `web/public/openapi.json`. "Paths" counts each path once. "
 | `/api/v1/streams` | 10 | 10 | user | [Streaming and playback](domains/streaming-and-playback.md) |
 | `/api/v1/subtitles` | 9 | 11 | user | [Subtitles](domains/subtitles.md) |
 | `/api/v1/system` | 11 | 14 | superuser, except the version route | Settings paths (6): [configuration](configuration.md). Log and update paths (5): [system](domains/system.md). |
-| `/api/v1/torrents` | 22 | 23 | user | [Downloads](domains/downloads.md) |
+| `/api/v1/torrents` | 23 | 24 | user, except the webhook | [Downloads](domains/downloads.md) |
 | `/api/v1/users` | 9 | 13 | Set per route | [Auth](domains/auth.md) |
 | `/api/v1/viewing-sync` | 6 | 6 | superuser, except the webhook | [Viewing sync](domains/viewing-sync.md) |
 | `/api/v1/watchlists` | 6 | 9 | user | [Watchlists](domains/watchlists.md) |

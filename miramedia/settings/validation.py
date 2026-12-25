@@ -44,6 +44,7 @@ EXTRA_SECRET_OVERRIDE_PATHS: frozenset[tuple[str, ...]] = frozenset(
         ("notifications", "ntfy", "url"),
         ("notifications", "webhook", "url"),
         ("viewing_sync", "jellyfin", "webhook_secret"),
+        ("torrents", "webhook_secret"),
         CLOUDFLARE_PROXY_PATH,
     }
 )

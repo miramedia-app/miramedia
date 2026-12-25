@@ -192,6 +192,7 @@ The client stores resume data in `<[misc] torrent_directory>/.resume_data/<hash>
 | REQ-DL-017 | After a move, the native client must remove the source directory only when that directory contains no file at any depth. It must also remove empty subdirectories. |
 | REQ-DL-018 | The native client must report `error` when libtorrent gives an error code for a torrent that is not finished, and when the move to the completed directory failed 3 times. It must continue to try the move. |
 | REQ-DL-195 | The detector of finished downloads must tell the administrators one time about each download with the status `error`. |
+| REQ-DL-203 | `POST /api/v1/torrents/client-finished` must start the detector of finished downloads when the header `X-MiraMedia-Secret` has the value of `[torrents] webhook_secret`. It must return 401 for a wrong secret and 404 when the key is empty. It must not use the content of the message, and it must permit 120 requests in a minute for each address. | |
 | REQ-DL-019 | The native client must report `downloading` while libtorrent checks files, allocates space, or gets metadata. |
 | REQ-DL-020 | A removal with data must leave the file delete to libtorrent, and then poll every 0.25 seconds for up to 10 seconds to remove the empty save directories. When the libtorrent session does not have the torrent, the client removes only empty directories, and the files stay. |
 | REQ-DL-021 | The native client must never delete a directory tree that still contains files. |
@@ -560,6 +561,7 @@ All routes need a signed-in user. The column "Access" gives the stricter rule.
 | POST | `/api/v1/torrents/download` | superuser, or API token with `downloads:write` | Download a search result. Body: `indexer_result_id`, `media_type`, `media_id`, `variant`, `quality_override`, `library`, `allow_flagged_title`. |
 | POST | `/api/v1/torrents/manual/parse` | superuser | Read a magnet link, a `.torrent` file, or an `.nzb` file. Form: `magnet_link`, `torrent_file`, `nzb_file`. |
 | POST | `/api/v1/torrents/manual/download` | superuser | Download a parsed release. Body: `download_token`, `media_type`, `media_id`, `variant`, `quality_override`, `library`, `allow_flagged_title`. |
+| POST | `/api/v1/torrents/client-finished` | Public, with the webhook secret | Look for finished downloads after 5 seconds. 202. |
 | POST | `/api/v1/torrents/{torrent_id}/pause` | superuser | Pause the download. |
 | POST | `/api/v1/torrents/{torrent_id}/resume` | superuser | Resume the download. |
 | POST | `/api/v1/torrents/{torrent_id}/retry` | superuser | Pause and resume the job. Returns 204. |
@@ -606,11 +608,12 @@ The import tasks `import_all_movie_torrents_task` and `import_all_show_torrents_
 
 ## Configuration
 
-See [Configuration](../configuration.md) for the file format, environment variables, and runtime overrides. `[torrents]` holds the four client sections and one key.
+See [Configuration](../configuration.md) for the file format, environment variables, and runtime overrides. `[torrents]` holds the four client sections and two keys.
 
 | Key | Default | Effect |
 |---|---|---|
 | `[torrents] skip_unneeded_files` | `false` | Downloads only the videos, subtitles, and archives of a torrent (REQ-DL-201) |
+| `[torrents] webhook_secret` | empty | Secret of the message about a finished download. Empty turns the route off. |
 | `[torrents.native] enabled` | `false` in code, `true` in `config.example.toml` | Turns on the native client |
 | `[torrents.native] listen_port_start` | `6881` | Listen port |
 | `[torrents.native] max_download_rate` | `0` | Limit in KB per second. 0 is no limit. |

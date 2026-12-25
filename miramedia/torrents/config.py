@@ -44,6 +44,8 @@ class NativeTorrentConfig(SettingsSection):
 class TorrentConfig(SettingsSection):
     # Download only the videos, subtitles and archives of a torrent.
     skip_unneeded_files: bool = False
+    # A download client sends it when a download is finished. Empty turns that off.
+    webhook_secret: str = ""
     qbittorrent: QbittorrentConfig = QbittorrentConfig()
     transmission: TransmissionConfig = TransmissionConfig()
     sabnzbd: SabnzbdConfig = SabnzbdConfig()

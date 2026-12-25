@@ -11,6 +11,7 @@ import type { TransmissionSettingsSchema } from './transmissionSettingsSchema';
 
 export interface TorrentSettingsSchema {
   skip_unneeded_files?: boolean | null;
+  webhook_secret?: string | null;
   qbittorrent?: QbittorrentSettingsSchema | null;
   transmission?: TransmissionSettingsSchema | null;
   sabnzbd?: SabnzbdSettingsSchema | null;

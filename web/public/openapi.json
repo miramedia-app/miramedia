@@ -5663,6 +5663,50 @@
         }
       }
     },
+    "/api/v1/torrents/client-finished": {
+      "post": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "Receive Client Finished",
+        "description": "Look for finished downloads soon. The content of the message is not used.",
+        "operationId": "receive_client_finished_api_v1_torrents_client_finished_post",
+        "parameters": [
+          {
+            "name": "X-MiraMedia-Secret",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Miramedia-Secret"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/movies/search": {
       "get": {
         "tags": [
@@ -30344,6 +30388,18 @@
               }
             ],
             "title": "Skip Unneeded Files"
+          },
+          "webhook_secret": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(.{16,200})?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Secret"
           },
           "qbittorrent": {
             "anyOf": [

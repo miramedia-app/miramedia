@@ -13,6 +13,7 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Path,
     Query,
@@ -27,6 +28,7 @@ from miramedia.auth.token_scopes import (
     SCOPE_DOWNLOADS_WRITE,
     SCOPE_LIBRARY_READ,
     SCOPE_LIBRARY_WRITE,
+    TOKEN_SCOPE_PUBLIC,
     TOKEN_SCOPE_SESSION,
     token_scope,
 )
@@ -36,6 +38,7 @@ from miramedia.auth.users import (
     current_superuser,
 )
 from miramedia.config import MiraMediaConfig
+from miramedia.core.schemas import QueuedResponse
 from miramedia.exceptions import (
     ConflictError,
     DownloadClientNotConfiguredError,
@@ -68,6 +71,7 @@ from miramedia.movies.dependencies import movie_repository_dep, movie_service_de
 from miramedia.movies.schemas import Movie, MovieId
 from miramedia.movies.service import MovieService
 from miramedia.naming import episode_file_stem, movie_file_stem
+from miramedia.rate_limit import SlidingWindowLimiter, effective_budget
 from miramedia.shows.dependencies import show_repository_dep, show_service_dep
 from miramedia.shows.schemas import Show, ShowId
 from miramedia.shows.service import ShowService
@@ -121,6 +125,7 @@ from miramedia.torrents.search_stream import (
     TorrentSearchStreamOrchestrator,
     filter_results_by_options,
 )
+from miramedia.webhook_secret import require_webhook_secret
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +134,33 @@ router = APIRouter(
     tags=["torrents"],
     dependencies=[Depends(current_active_user)],
 )
+
+# A download client has no account.
+webhook_router = APIRouter(prefix="/torrents", tags=["torrents"])
+
+_webhook_limiter = SlidingWindowLimiter(effective_budget(120), 60.0)
+# A client can report the end some moments before its state shows it.
+_WEBHOOK_DELAY_SECONDS = 5
+
+
+@webhook_router.post("/client-finished", status_code=status.HTTP_202_ACCEPTED)
+@token_scope(TOKEN_SCOPE_PUBLIC)
+async def receive_client_finished(
+    request: Request,
+    secret: Annotated[str, Header(alias="X-MiraMedia-Secret")] = "",
+) -> QueuedResponse:
+    """Look for finished downloads soon. The content of the message is not used."""
+    require_webhook_secret(
+        request,
+        _webhook_limiter,
+        sent=secret,
+        expected=MiraMediaConfig().torrents.webhook_secret,
+    )
+    from miramedia.scheduler import detect_finished_downloads_task
+
+    await detect_finished_downloads_task.enqueue_once(_WEBHOOK_DELAY_SECONDS)
+    return QueuedResponse(queued=True)
+
 
 # A real .torrent metainfo file is a few KB to low-hundreds of KB even for
 # large multi-file torrents. Cap uploads well above that to reject oversized

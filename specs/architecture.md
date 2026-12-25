@@ -200,6 +200,7 @@ Python is fixed to 3.13 because the libtorrent package has wheels for CPython 3.
 | `miramedia/settings_base.py` | Base class of the config sections. It reads no environment variable without the prefix. | [configuration](configuration.md) |
 | `miramedia/startup.py` | Startup and shutdown steps | This spec |
 | `miramedia/task_runtime.py` | DBOS runtime and the task decorator | [background jobs](background-jobs.md) |
+| `miramedia/webhook_secret.py` | Check of a message from a program without an account | [downloads](domains/downloads.md), [viewing sync](domains/viewing-sync.md) |
 | `miramedia/version.py` | Reads the application version from `pyproject.toml` | This spec |
 | `miramedia/xml_safety.py` | Safe XML parsing | [security](security.md) |
 

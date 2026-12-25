@@ -130,6 +130,36 @@ applies to the automatic removal by `misc.cleanup_after_import`.
 If SABnzbd refuses the delete or still processes the job, the delete fails and
 the download stays in **Torrents**. Try again when SABnzbd is done.
 
+## Start the import at once
+
+MiraMedia looks for finished downloads each minute. An external client can also
+report a finished download. MiraMedia then looks after 5 seconds. The native
+client does not need this.
+
+1. Enter a **Webhook secret** of 16 or more characters in **System → Settings →
+   Torrents**, and save.
+2. Let the client run this command after each download. Replace the address and
+   the secret.
+
+```bash
+curl -fsS -X POST -H "X-MiraMedia-Secret: your_secret" \
+  http://miramedia:8000/api/v1/torrents/client-finished
+```
+
+- **qBittorrent:** put the command on one line in **Options → Downloads → Run
+  external program on torrent finished**.
+- **Transmission:** save the command as a script, make it executable, and set
+  `script-torrent-done-enabled` and `script-torrent-done-filename` in
+  `settings.json`.
+- **SABnzbd:** save the command as a script in the scripts folder, and select it
+  as the script of the category that the downloads use.
+
+The container of the client must have `curl`. MiraMedia does not use the content
+of a message. Thus a person who knows the secret can only start the check.
+
+The secret is `webhook_secret` in `[torrents]`. An empty value turns the address
+off.
+
 ## Example
 
 ```toml title="config.toml"

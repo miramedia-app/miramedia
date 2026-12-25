@@ -474,6 +474,7 @@ Watchlists are on when `[watchlists.native] enabled` is on.
 
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
+| `webhook_secret` | string | `""` | Secret of the message about a finished download. Empty turns the route off. The settings page accepts 16 to 200 characters. A secret. | [downloads](domains/downloads.md) |
 | `skip_unneeded_files` | boolean | `false` | Downloads only the videos, subtitles, and archives of a torrent. | [downloads](domains/downloads.md) |
 
 The section also contains the four client tables. At most one torrent client and one Usenet client are active.
