@@ -804,6 +804,8 @@ def test_anonymous_non_superuser_and_api_token_do_not_search(
 
     plain = _user()
     plain.is_superuser = False
+    plain.movie_libraries = None
+    plain.show_libraries = None
 
     async def _read_session(_self: object, token: str, _manager: object) -> Any:
         if token == "session-user":

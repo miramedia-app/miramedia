@@ -72,6 +72,7 @@ import {
   usersPatchUser,
 } from "@/lib/api/gen/endpoints/users/users";
 import type { UserRead } from "@/lib/api/gen/models";
+import { LibraryLimit } from "./library-limit";
 import { apiErrorDetail, conflictReason } from "@/lib/api/error-detail";
 
 function formatDate(value: string | null | undefined): string {
@@ -191,6 +192,8 @@ export default function UsersPage() {
           is_verified: target.is_verified,
           is_active: target.is_active,
           is_superuser: target.is_superuser,
+          movie_libraries: target.movie_libraries,
+          show_libraries: target.show_libraries,
           ...(editPassword !== "" && { password: editPassword }),
           ...(editEmail !== "" && { email: editEmail }),
         });
@@ -839,6 +842,35 @@ export default function UsersPage() {
                 </div>
               </div>
             </div>
+            {selectedUser && !selectedUser.is_superuser && (
+              <div className="space-y-4 rounded-lg border bg-muted/30 p-4">
+                <p className="text-xs text-muted-foreground">
+                  With a limit, the user sees and plays only titles in the selected libraries, and
+                  cannot add titles directly.
+                </p>
+                <LibraryLimit
+                  kind="movie"
+                  value={selectedUser.movie_libraries}
+                  disabled={editPending}
+                  onChange={(v) =>
+                    updateEditDraft(() =>
+                      setSelectedUser((s) => (s ? { ...s, movie_libraries: v } : s)),
+                    )
+                  }
+                />
+                <Separator />
+                <LibraryLimit
+                  kind="show"
+                  value={selectedUser.show_libraries}
+                  disabled={editPending}
+                  onChange={(v) =>
+                    updateEditDraft(() =>
+                      setSelectedUser((s) => (s ? { ...s, show_libraries: v } : s)),
+                    )
+                  }
+                />
+              </div>
+            )}
           </div>
           <DialogFooter>
             {editPending && (

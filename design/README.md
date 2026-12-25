@@ -10,7 +10,7 @@ The lab needs Node only. `check`, `shot` and `thumbs` also need `make frontend-b
 
 | Folder | What is in it |
 |---|---|
-| `looks/` | Four looks for the whole product. Each look draws the same 120 pages: app, dialogs, settings, sign-in, states, planned features, emails, social images, website, docs and brand |
+| `looks/` | Four looks for the whole product. Each look draws the same 119 pages: app, dialogs, settings, sign-in, states, planned features, emails, social images, website, docs and brand |
 | `features/` | Written designs for features. Most of them are private notes that Git ignores. See `features/README.md` |
 | `shared/` | Icons and fonts that the looks use, with the font licences |
 | `archive/` | Saved versions of looks, made by `lab/version.mjs` |

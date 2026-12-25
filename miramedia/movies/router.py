@@ -26,6 +26,7 @@ from miramedia.core.schemas import (
 )
 from miramedia.database import release_session_before_external_io
 from miramedia.exceptions import NotFoundError
+from miramedia.library_access import is_limited, library_access
 from miramedia.media_mutation_lock import mutate_media_files
 from miramedia.metadata.dependencies import metadata_provider_dep
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
@@ -239,23 +240,28 @@ async def add_a_movie(
 
 @router.get("/libraries")
 @token_scope(SCOPE_LIBRARY_READ)
-def get_movie_libraries() -> list[MediaLibrary]:
+def get_movie_libraries(user: CurrentUserDep) -> list[MediaLibrary]:
     """
     Get the names of the configured movie libraries. The settings API has the paths.
     """
+    access = library_access(user)
     return [
         MediaLibrary(name=library.name)
         for library in MiraMediaConfig().misc.movie_libraries
+        if access is None or access.movies is None or library.name in access.movies
     ]
 
 
 @router.get("/facets")
 @token_scope(SCOPE_LIBRARY_READ)
 async def get_movie_facets(movie_repository: movie_repository_dep) -> MediaFacetOptions:
-    cached = _FACETS_CACHE.get("all")
+    # The cache has the options of all libraries.
+    limited = is_limited(movie_repository.db)
+    cached = None if limited else _FACETS_CACHE.get("all")
     if cached is None:
         cached = await movie_repository.get_movie_facets()
-        _FACETS_CACHE["all"] = cached
+        if not limited:
+            _FACETS_CACHE["all"] = cached
     return MediaFacetOptions(**cached)
 
 

@@ -162,6 +162,8 @@ Group-by: Role / Status / Verified.
 - Select **Edit** to change the email or the **Active**, **Verified**, and
   **Admin** switches. Leave **Password** empty to keep the current password.
   Select **Save** to apply the changes.
+- In **Edit**, turn off **All movie libraries** or **All show libraries** to limit
+  a user to some libraries. See [below](#limit-a-user-to-some-libraries).
 - Use **Send password reset** to email a reset link, or `⋮` → **Delete**
   to remove the account.
 - Bulk: **Activate** / **Deactivate**.
@@ -171,7 +173,26 @@ Group-by: Role / Status / Verified.
   the last administrator when the groups of your OpenID Connect provider do not
   contain that person any more.
 
-![Edit User with the Active and Verified switches on and Admin off](../../screenshots/edit-user.png)
+![Edit User with the account switches and a limit to one movie library](../../screenshots/edit-user.png)
+
+### Limit a user to some libraries
+
+Normally, each user sees and plays each title. You can limit an account, for
+example the account of a child:
+
+1. Create the libraries in **Settings → Libraries** and move the titles to them.
+2. In **System → Users**, select **Edit** for the user.
+3. Turn off **All movie libraries** or **All show libraries**. Select the
+   libraries that the user can use. Without a selection, the user sees none.
+4. Select **Save**.
+
+The user does not see the other titles in lists, search results of the library,
+watchlists, Upcoming, or the calendar feed, and cannot play or download them. The
+user also cannot add titles directly. With [requests](/docs/configuration/requests)
+on, the user can send a request.
+
+An administrator always sees each library. A client for the Sonarr or Radarr API
+uses the API key of the server, so the limit does not apply to it.
 
 ## System → Indexers
 

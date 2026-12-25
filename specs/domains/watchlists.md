@@ -271,7 +271,7 @@ The route `/api/v1/watchlists/upcoming` is in the watchlists router. `UpcomingSe
 | Default window values | `miramedia/watchlists/config.py` |
 | Range picker, search, filters, sort, and date groups | `web/src/lib/upcoming.ts` and `web/src/components/watchlists/upcoming-controls.tsx` |
 
-The result covers the whole library of the instance. It is the same for every user.
+The result covers the whole library of the instance, without the titles outside the [library limit](auth.md#library-limit-of-a-user) of the user.
 
 | ID | Requirement |
 |---|---|
@@ -469,7 +469,7 @@ The page (`web/src/app/(dashboard)/dashboard/watchlists/upcoming/page.tsx`) grou
 - UUID path parameters and Pydantic bounds reject malformed input before the service runs.
 - The bounds of 255, 2000, and 10,000 limit the payload size.
 - All SQL uses bound parameters.
-- Upcoming shows titles of the whole instance library to every active, verified user. This matches the shared library model.
+- Upcoming shows titles of the whole instance library to every active, verified user without a [library limit](auth.md#library-limit-of-a-user). This matches the shared library model.
 - Prune reads the lists of all users. Its exclusion reason `watchlisted` shows that some user listed a title. The reason does not name the user or the list.
 - The domain stores no secrets.
 

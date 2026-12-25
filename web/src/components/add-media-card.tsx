@@ -60,8 +60,9 @@ export function AddMediaCard({
 
   const { user } = useUser();
   const { requests: requestsEnabled, ready } = useFeatures();
-  // The server permits a direct add to each user when requests are off.
-  const canAdd = !!user?.is_superuser || (ready && !requestsEnabled);
+  // The server permits a direct add when requests are off, but not to a user with a library limit.
+  const limited = !!(user?.movie_libraries || user?.show_libraries);
+  const canAdd = !!user?.is_superuser || (ready && !requestsEnabled && !limited);
 
   function addMedia() {
     // Backend returns the existing record when the item is already tracked

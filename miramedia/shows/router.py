@@ -29,6 +29,7 @@ from miramedia.indexers.query_text import (
     clean_alternative_titles,
     is_truncated_title,
 )
+from miramedia.library_access import is_limited, library_access
 from miramedia.media_mutation_lock import mutate_media_files
 from miramedia.metadata.dependencies import metadata_provider_dep
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
@@ -264,23 +265,28 @@ async def add_a_show(
 
 @router.get("/libraries")
 @token_scope(SCOPE_LIBRARY_READ)
-def get_show_libraries() -> list[MediaLibrary]:
+def get_show_libraries(user: CurrentUserDep) -> list[MediaLibrary]:
     """
     Get the names of the configured show libraries. The settings API has the paths.
     """
+    access = library_access(user)
     return [
         MediaLibrary(name=library.name)
         for library in MiraMediaConfig().misc.show_libraries
+        if access is None or access.shows is None or library.name in access.shows
     ]
 
 
 @router.get("/facets")
 @token_scope(SCOPE_LIBRARY_READ)
 async def get_show_facets(show_repository: show_repository_dep) -> MediaFacetOptions:
-    cached = _FACETS_CACHE.get("all")
+    # The cache has the options of all libraries.
+    limited = is_limited(show_repository.db)
+    cached = None if limited else _FACETS_CACHE.get("all")
     if cached is None:
         cached = await show_repository.get_show_facets()
-        _FACETS_CACHE["all"] = cached
+        if not limited:
+            _FACETS_CACHE["all"] = cached
     return MediaFacetOptions(**cached)
 
 

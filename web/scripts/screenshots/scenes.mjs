@@ -214,7 +214,7 @@ export const scenes = [
   }),
   shot("encodes.png", "/dashboard/encodes", 1352, 720, "The Circus (1928)"),
   shot("users.png", "/dashboard/system/users", 1340, 565, "alex@film.test"),
-  shot("edit-user.png", "/dashboard/system/users", 1340, 920, "Edit User", {
+  shot("edit-user.png", "/dashboard/system/users", 1340, 1100, "Edit User", {
     open: click("Edit"),
     ...dialogFrame,
     scale: 1.25,

@@ -1,5 +1,5 @@
 // Account, users, indexers, logs.
-import { badge, btn, bulk, card, code, dialog, field, fields, input, list, more, pager, toggle, toolbar } from '../parts.mjs';
+import { badge, btn, bulk, card, check, code, dialog, field, fields, input, list, more, pager, toggle, toolbar } from '../parts.mjs';
 import { VIEWS, bar, sep, touch, wide } from './activity.mjs';
 
 const status = (label) => badge(label, 'solid');
@@ -66,6 +66,10 @@ const editUser = () => dialog({
     field('Email', input({ placeholder: 'alex@film.test', label: 'Email' })),
     field('Password', input({ type: 'password', placeholder: 'Keep empty to not change the password', label: 'Password' })),
     rowbox([['Active', 'Account can sign in.', true], ['Verified', 'Email address confirmed.', true], ['Admin', 'Full administrative access.', false]]),
+    '<p class="hint">With a limit, the user sees and plays only titles in the selected libraries, and cannot add titles directly.</p>',
+    rowbox([['All movie libraries', '', false]]),
+    `<div class="line"><label class="pick">${check('Default')}Default</label><label class="pick">${check('Silent cinema', true)}Silent cinema</label></div>`,
+    rowbox([['All show libraries', '', true]]),
   ],
   foot: [btn('Cancel', { v: 'outline' }), btn('Save')],
 });

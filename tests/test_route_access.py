@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -45,6 +46,10 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/analytics/vitals"),
     ("GET", "/api/v1/analytics/budgets"),
     ("POST", "/api/v1/analytics/csp"),
+    # The secret in the path opens only this feed.
+    ("GET", "/api/v1/calendar/feed/{token}.ics"),
+    # The webhook secret opens it, and it only starts a read.
+    ("POST", "/api/v1/viewing-sync/webhook"),
     # The single-page app.
     ("*", ""),
 }
@@ -86,7 +91,9 @@ def test_library_list_has_no_server_paths(
     misc = MiraMediaConfig().misc
     monkeypatch.setattr(misc, "show_libraries", [library])
     monkeypatch.setattr(misc, "movie_libraries", [library])
-    override_dependency(users.current_active_user, object)
+    override_dependency(
+        users.current_active_user, lambda: SimpleNamespace(is_superuser=True)
+    )
 
     response = TestClient(app).get(f"/api/v1/{media}/libraries")
 

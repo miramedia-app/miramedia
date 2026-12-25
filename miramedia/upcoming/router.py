@@ -26,6 +26,7 @@ from miramedia.auth.users import CurrentInteractiveUserDep, CurrentUserDep
 from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency
 from miramedia.exceptions import BadRequestError, UnauthorizedError
+from miramedia.library_access import limit_session
 from miramedia.rate_limit import SlidingWindowLimiter, effective_budget
 from miramedia.upcoming.dependencies import upcoming_service_dep
 from miramedia.upcoming.ics import calendar_etag, render_calendar
@@ -133,12 +134,14 @@ async def get_calendar_feed(
     token: str, request: Request, db: DbSessionDependency, service: upcoming_service_dep
 ) -> Response:
     """The upcoming list as an iCalendar file. The secret in the path opens it."""
-    link_id = await find_calendar_link(db, token)
-    if link_id is None:
+    found = await find_calendar_link(db, token)
+    if found is None:
         # One answer for each reason, so nobody learns which secrets existed.
         msg = "This calendar link does not work"
         raise UnauthorizedError(msg)
+    link_id, user = found
     _link_limiter.check(str(link_id))
+    limit_session(db, user)
     items = (await service.get_upcoming()).items
     etag = calendar_etag(items)
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}

@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from miramedia.core.schemas import ResponseModel
 
@@ -14,7 +14,14 @@ _PRIVILEGED_FIELDS = {
     "is_verified",
     "oauth_accounts",
     "current_password",
+    "movie_libraries",
+    "show_libraries",
 }
+
+
+LibraryNames = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=255)]], Field(max_length=100)
+]
 
 
 class _CreateUpdateDictModel(BaseModel):
@@ -34,6 +41,9 @@ class UserRead(_CreateUpdateDictModel, ResponseModel):
     is_superuser: bool = False
     is_verified: bool = False
     last_login_at: datetime | None = None
+    # ``None`` means each library.
+    movie_libraries: list[str] | None = None
+    show_libraries: list[str] | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -52,6 +62,9 @@ class UserUpdate(_CreateUpdateDictModel):
     is_active: bool | None = None
     is_superuser: bool | None = None
     is_verified: bool | None = None
+    # ``None`` means each library. A superuser always sees each library.
+    movie_libraries: LibraryNames | None = None
+    show_libraries: LibraryNames | None = None
 
 
 class OwnUserUpdate(UserUpdate):

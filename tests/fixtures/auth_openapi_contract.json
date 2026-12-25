@@ -2555,6 +2555,23 @@
           ],
           "title": "Is Verified"
         },
+        "movie_libraries": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Movie Libraries"
+        },
         "password": {
           "anyOf": [
             {
@@ -2565,6 +2582,23 @@
             }
           ],
           "title": "Password"
+        },
+        "show_libraries": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Show Libraries"
         }
       },
       "title": "OwnUserUpdate",
@@ -2774,6 +2808,34 @@
             }
           ],
           "title": "Last Login At"
+        },
+        "movie_libraries": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Movie Libraries"
+        },
+        "show_libraries": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Show Libraries"
         }
       },
       "required": [
@@ -2782,7 +2844,9 @@
         "is_active",
         "is_superuser",
         "is_verified",
-        "last_login_at"
+        "last_login_at",
+        "movie_libraries",
+        "show_libraries"
       ],
       "title": "UserRead",
       "type": "object"
@@ -2834,6 +2898,23 @@
           ],
           "title": "Is Verified"
         },
+        "movie_libraries": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Movie Libraries"
+        },
         "password": {
           "anyOf": [
             {
@@ -2844,6 +2925,23 @@
             }
           ],
           "title": "Password"
+        },
+        "show_libraries": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Show Libraries"
         }
       },
       "title": "UserUpdate",

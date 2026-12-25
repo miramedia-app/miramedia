@@ -12,4 +12,6 @@ export interface UserRead {
   is_superuser: boolean;
   is_verified: boolean;
   last_login_at: string | null;
+  movie_libraries: string[] | null;
+  show_libraries: string[] | null;
 }

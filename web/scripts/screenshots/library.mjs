@@ -131,6 +131,8 @@ const users = ["demo", "alex", "sam", "casey"].map((who, i) => ({
   is_superuser: !i,
   is_verified: true,
   last_login_at: ago([2, 25, 180, 1380][i]),
+  movie_libraries: i === 1 ? ["Silent cinema"] : null,
+  show_libraries: null,
 }));
 const requests = [cross, pauline, phantom, world, general, circus].map((m, i) => ({
   id: id(300 + i),

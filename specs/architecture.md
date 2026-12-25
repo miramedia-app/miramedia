@@ -173,6 +173,7 @@ Python is fixed to 3.13 because the libtorrent package has wheels for CPython 3.
 | `miramedia/exceptions.py` | Shared exceptions and their HTTP responses | This spec |
 | `miramedia/file_status.py` | File status rules | [library](domains/library.md) |
 | `miramedia/filesystem_checks.py` | Directory checks at process start | [security](security.md) |
+| `miramedia/library_access.py` | The optional library limit of a user | [auth](domains/auth.md#library-limit-of-a-user) |
 | `miramedia/library_watcher.py` | Optional loop that finds library changes and refreshes the stored media state | [imports](domains/imports.md) |
 | `miramedia/logging.py` | Log setup and the database log handler | [system](domains/system.md) |
 | `miramedia/main.py` | Application, middleware, routers, SPA files, and lifespan | This spec |
