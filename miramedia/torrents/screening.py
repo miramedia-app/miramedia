@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -441,8 +442,6 @@ class TorrentScreeningMixin:
         SABnzbd gives no file list. The disk lookup accepts only the exact folder
         of the title, because a rejection deletes the download.
         """
-        from miramedia.imports.files import list_files_recursively
-        from miramedia.torrents.inspection import TorrentFile
         from miramedia.torrents.paths import completed_dir_for_title
 
         try:
@@ -453,12 +452,46 @@ class TorrentScreeningMixin:
         if files is not None:
             return files
         folder = completed_dir_for_title(torrent.title)
-        if folder is None:
-            return None
+        return self._files_in(folder) if folder is not None else None
+
+    @staticmethod
+    def _files_in(folder: Path) -> "list[TorrentFile] | None":
+        from miramedia.imports.files import list_files_recursively
+        from miramedia.torrents.inspection import TorrentFile
+
         return [
             TorrentFile(path=path.relative_to(folder), size=path.stat().st_size)
             for path in list_files_recursively(folder)
         ] or None
+
+    def _is_disguised(self, torrent: Torrent) -> bool:
+        """Return True when each real-looking video is a renamed program or archive.
+
+        Reads only the exact folder of the title, because a rejection deletes the
+        download.
+        """
+        from miramedia.torrents.inspection import is_disguised_file
+        from miramedia.torrents.parsing import is_video_file
+        from miramedia.torrents.paths import completed_dir_for_title
+
+        folder = completed_dir_for_title(torrent.title)
+        files = self._files_in(folder) if folder is not None else None
+        if folder is None or not files:
+            return False
+        disguised = [
+            f
+            for f in files
+            if is_video_file(f.path) and is_disguised_file(folder / f.path)
+        ]
+        if not disguised:
+            return False
+        log.warning(
+            "Completion gate: %s has files that only look like a video: %s",
+            torrent.title,
+            self._format_file_preview(disguised),
+        )
+        rest = [f for f in files if f not in disguised]
+        return not self._has_acceptable_content(torrent, rest)
 
     async def reject_decoy_downloads(self, torrents: list[Torrent]) -> list[Torrent]:
         """Return the torrents that still look like real video releases.
@@ -474,8 +507,11 @@ class TorrentScreeningMixin:
         """
         kept: list[Torrent] = []
         for torrent in torrents:
+            disguised = False
             try:
                 files = await asyncio.to_thread(self._finished_files, torrent)
+                if files is not None:
+                    disguised = await asyncio.to_thread(self._is_disguised, torrent)
             except OSError:
                 log.exception("Completion gate: cannot read %s", torrent.title)
                 files = None
@@ -490,7 +526,7 @@ class TorrentScreeningMixin:
                 kept.append(torrent)
                 continue
 
-            if self._has_acceptable_content(torrent, files):
+            if not disguised and self._has_acceptable_content(torrent, files):
                 self._warn_suspicious_side_files(
                     "Completion gate", torrent.title, files
                 )

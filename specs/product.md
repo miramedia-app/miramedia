@@ -213,7 +213,7 @@ Owner spec: [encode](domains/encode.md).
 1. On **System > Settings > Encodes**, set the shared profile.
 2. In the encode preview card, select **Preview encodes**. The preview changes no file.
 3. Compare stored preview reports when you change the profile.
-4. Turn on **Native Encodes** and save.
+4. Turn on **Native Encodes** or **Hardware Encodes** and save.
 5. On **Encodes** (`/dashboard/encodes`), select **Scan** to queue the files that do not match the profile.
 6. Use **Pause**, **Resume**, cancel, and retry on the same page.
 7. MiraMedia replaces a library file only after it verifies the new output.
@@ -434,7 +434,7 @@ All specs use these names. The names follow the UI and the docs.
 | Mirror | An alternative first-party address of an indexer site. It is seeded or user-added. |
 | Movie | A title with files and no seasons. |
 | OIDC | OpenID Connect. Login through an external identity provider. |
-| Pilot | A shipped feature that is off by default and has no settings page. |
+| Pilot | A shipped feature that is off by default and has no settings page. No feature is a pilot now. |
 | Playback progress | The saved position of a user in a file. |
 | Preview | A report of what an action would do. |
 | Prune | The optional deletion of old or watched library files. |
@@ -483,8 +483,6 @@ All specs use these names. The names follow the UI and the docs.
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-PROD-07 | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | Stated in the repository: `pyproject.toml` |
-| FUT-PROD-10 | Move a pilot to the Settings page when the owner accepts it as a full feature. | Proposal | Inferred from the trend: `web/src/app/(dashboard)/dashboard/system/settings/page.tsx` |
-| FUT-PROD-11 | Extend the checks for fake releases and stuck imports. | Proposal | Inferred from the trend: `miramedia/torrents/inspection.py`, `miramedia/file_status.py` |
 
 ### Owner decisions
 

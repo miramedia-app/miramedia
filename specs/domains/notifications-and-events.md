@@ -129,6 +129,7 @@ The stored outcome is not the same as the state on the Status page. The [system]
 | `Library prune` | A prune run selected at least one title and `[prune] notify` is true | `library` | `miramedia/prune/service.py` |
 | `Download removed by screening` | Payload screening removed a download and blocked its hash | `library` | `miramedia/torrents/screening.py` |
 | `Download error` | The download client reports the status `error`. One message for each download. | `library` | `miramedia/scheduler_tasks/media.py` (`notify_download_errors`) |
+| `Import needs your help` | No file of a download matches after 5 import attempts, and `[misc] replace_lost_files` does not replace it. One message for each download. | `library` | `miramedia/media_service.py` (`_handle_stuck_import`) |
 | `Download paused` | The client gave no file list, so screening could not check the download | `library` | `miramedia/torrents/screening.py` |
 | `Could not add show`, `Could not add movie` | A background add failed. A title that already exists is not a failure. | `library` | `miramedia/scheduler_tasks/media.py` (`notify_add_failure`) |
 | `TMDB API Error` | A TMDB request failed | `system` | `miramedia/metadata/backends/tmdb.py` |

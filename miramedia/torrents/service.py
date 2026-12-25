@@ -842,8 +842,12 @@ class TorrentService(TorrentScreeningMixin):
     async def import_gave_up(self, torrent: Torrent) -> bool:
         """Return True when no file of the download gets another automatic import."""
         files = [
-            *await self.torrent_repository.get_episode_files_of_torrent(torrent.id),
-            *await self.torrent_repository.get_movie_files_of_torrent(torrent.id),
+            *await self.torrent_repository.get_episode_files_of_torrent(
+                torrent_id=torrent.id
+            ),
+            *await self.torrent_repository.get_movie_files_of_torrent(
+                torrent_id=torrent.id
+            ),
         ]
         open_files = [f for f in files if f.import_status != ImportOutcome.imported]
         return bool(open_files) and not any(
