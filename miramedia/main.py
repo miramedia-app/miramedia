@@ -64,12 +64,14 @@ from miramedia.auth.token_scopes import BindRequestMiddleware
 from miramedia.auth.users import (
     bearer_auth_backend,
     cookie_auth_backend,
+    current_active_user,
     current_superuser,
 )
 from miramedia.config import MiraMediaConfig
 from miramedia.core.security_headers import (
     SecurityHeadersMiddleware,
     apply_security_headers,
+    page_headers,
 )
 from miramedia.exceptions import register_exception_handlers
 from miramedia.filesystem_checks import run_filesystem_checks
@@ -168,10 +170,25 @@ app = FastAPI(
     version=APP_VERSION,
     docs_url=None,
     redoc_url=None,
+    # The route below needs a login.
+    openapi_url=None,
     # No OTLP exporters from ambient OTEL_* env vars; export stays opt-in.
     telemetry={"auto_configure": False},
 )
 app.add_middleware(OAuthRuntimeMiddleware)
+
+
+@app.get(
+    "/openapi.json",
+    include_in_schema=False,
+    dependencies=[Depends(current_active_user)],
+)
+def openapi_schema(request: Request) -> JSONResponse:
+    schema = app.openapi()
+    root_path = request.scope.get("root_path", "").rstrip("/")
+    if root_path:
+        schema = {**schema, "servers": [{"url": root_path}]}
+    return JSONResponse(schema)
 
 
 @app.middleware("http")
@@ -670,6 +687,10 @@ def _dynamic_shell_payload(path: str) -> Path | None:
     return resolved
 
 
+def _spa_page(page: str) -> FileResponse:
+    return FileResponse(page, headers=_SPA_DOCUMENT_HEADERS | page_headers(Path(page)))
+
+
 def _is_static_asset_request(path: str) -> bool:
     """True when *path* asks for a file, not an SPA route."""
     if path.startswith("/_next/"):
@@ -703,7 +724,7 @@ async def not_found_handler(request: Request, _exc: Exception) -> Response:
         else:
             shell = f"{FRONTEND_FILES_DIR}/dashboard/{media_type}/_shell/index.html"
         if Path(shell).is_file():  # noqa: ASYNC240 — cheap stat, intentional
-            return FileResponse(shell, headers=_SPA_DOCUMENT_HEADERS)
+            return _spa_page(shell)
     # Generic SPA fallback for anything that isn't an API route. The arr shims
     # count as API surface: an arr client parses every response as JSON, so
     # handing Bazarr the SPA shell for an unimplemented endpoint reads as a
@@ -713,7 +734,7 @@ async def not_found_handler(request: Request, _exc: Exception) -> Response:
     ):
         fallback = f"{FRONTEND_FILES_DIR}/index.html"
         if Path(fallback).is_file():  # noqa: ASYNC240 — cheap stat, intentional
-            return FileResponse(fallback, headers=_SPA_DOCUMENT_HEADERS)
+            return _spa_page(fallback)
     return Response(content="Not Found", status_code=404)
 
 
@@ -754,6 +775,16 @@ class CachedStaticFiles(StaticFiles):
         return cached
 
     async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await self._get_response(path, scope)
+        if isinstance(response, FileResponse):
+            page = Path(str(response.path))
+            if page.suffix in (".br", ".gz"):
+                page = page.with_suffix("")
+            if page.suffix == ".html":
+                response.headers.update(page_headers(page))
+        return response
+
+    async def _get_response(self, path: str, scope: Scope) -> Response:
         headers = Headers(scope=scope)
         if not path.endswith((".br", ".gz")):
             variants = self._variants_for(path)

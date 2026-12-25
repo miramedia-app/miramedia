@@ -72,7 +72,7 @@ These routes work, but `include_in_schema` is false for them. The generated clie
 | Several | `/sonarr/api/v3`, `/sonarr/api` | Shim key | Sonarr compatible surface for Bazarr | [Subtitles](domains/subtitles.md) |
 | Several | `/radarr/api/v3`, `/radarr/api` | Shim key | Radarr compatible surface for Bazarr | [Subtitles](domains/subtitles.md) |
 
-The FastAPI schema route `/openapi.json` is public. The Swagger and ReDoc pages are off.
+The schema route `/openapi.json` needs a login. The Swagger and ReDoc pages are off.
 
 | ID | Requirement |
 |---|---|
@@ -443,7 +443,7 @@ The jobs are `types-drift` and `openapi-sync` in `.github/workflows/ci.yml`. `ma
 
 ### API reference page
 
-`/docs/api-reference` shows the schema with Scalar. The page is `web/src/app/(docs)/docs/api-reference/page.tsx`. A self-hosted install reads `/openapi.json` from its own backend. The public docs site sets `NEXT_PUBLIC_OPENAPI_URL` and reads the committed file. The bundle is part of the static export and uses no CDN.
+`/docs/api-reference` shows the schema with Scalar. The page is `web/src/app/(docs)/docs/api-reference/page.tsx`. A self-hosted install reads `/openapi.json` from its own backend, after a login. The public docs site sets `NEXT_PUBLIC_OPENAPI_URL` and reads the committed file. The bundle is part of the static export and uses no CDN.
 
 ## Versioning and compatibility
 
@@ -510,7 +510,6 @@ Not verified:
 |---|---|---|---|
 | FUT-API-01 | Declare token scopes on the routes that the scope names promise: shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates. Token management, streams, and user administration stay limited to sessions. Until then, correct the docs. Open decisions: a scope for stream reads after a security review, and a separate scope for indexer search. | Planned | Design 388 (local plan). The scope check and 20 marks exist. |
 | FUT-API-02 | Add a small command-line client for health, search, download, and scan. It reads the token from a file descriptor, an environment variable, or the system keychain. | Candidate | Design 388 (local plan) |
-| FUT-API-03 | Require a login for `/openapi.json` on an install. Keep the committed copy public on the docs site. | Candidate | Plan 481 (local plan) |
 | FUT-API-04 | Accept a personal API token in the `X-Api-Key` header of the shim, only with `library:read`. The shim stays read-only. Add another client only after a compatibility test with a real client. | Candidate | Design 568 (local plan) |
 | FUT-API-05 | Add search, sort, and state filters to `/api/v1/torrents` with a matching total. The browser now loads the full list to search. | Candidate | Plan 282 (local plan) |
 | FUT-API-06 | Remove the full torrent list for requests without `limit`. All callers must page first. | Candidate | Code comment in `miramedia/torrents/router.py` |

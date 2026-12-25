@@ -517,7 +517,6 @@ All specs use these names. The names follow the UI and the docs.
 | FUT-PROD-03 | Add a page to browse feed items and their recorded decisions. | Planned | Stated in the repository: `web/content/docs/configuration/release-feeds.mdx` |
 | FUT-PROD-04 | Support other media servers in viewing sync. The config is already neutral to the connector. | Candidate | Stated in the repository: `miramedia/viewing_sync/config.py` |
 | FUT-PROD-05 | Add a webhook notification provider. The signed envelope, the destination policy, and the delivery client exist, and no provider calls them. | Planned | Stated in the repository: `miramedia/notifications/webhook_client.py`, `miramedia/notifications/envelope_signing.py`, `miramedia/notifications/destination_policy.py` |
-| FUT-PROD-06 | Enforce the content security policy by default. | Planned | Stated in the repository: `miramedia/config.py` (`csp_enforce`) |
 | FUT-PROD-07 | Support a Python version above 3.13 when libtorrent wheels exist for it. | Candidate | Stated in the repository: `pyproject.toml` |
 | FUT-PROD-08 | Reduce the validation cost of long show and movie lists. | Candidate | Stated in the repository: `PERF TODO` in `miramedia/shows/service.py` and `miramedia/movies/service.py` |
 | FUT-PROD-09 | Declare API token scopes on more routes, so that each scope has a use. | Planned | Inferred from the trend: `miramedia/auth/token_scopes.py` |

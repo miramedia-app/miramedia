@@ -25,7 +25,6 @@ GUARDS = {
 
 # Review the reason before you add a route: each one answers without an account.
 PUBLIC_ROUTES = {
-    ("GET", "/openapi.json"),
     ("GET", "/api/v1/health"),
     ("GET", "/api/v1/features"),
     ("GET", "/api/v1/static/image/{filename}"),
@@ -43,6 +42,7 @@ PUBLIC_ROUTES = {
     ("GET", "/api/v1/auth/oauth/callback"),
     ("POST", "/api/v1/analytics/vitals"),
     ("GET", "/api/v1/analytics/budgets"),
+    ("POST", "/api/v1/analytics/csp"),
     # The single-page app.
     ("*", ""),
 }

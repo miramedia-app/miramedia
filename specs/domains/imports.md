@@ -894,8 +894,6 @@ The topic of each file comes from its name and test names. This spec does not cl
 |---|---|---|---|
 | FUT-IMP-01 | Recover a library scan after its worker stops. An operating system file lock must cover scan imports and manual imports until the file work ends. File work must finish safely after a cancel. `scan_run` must record which run owns it. Only then can a new worker take over a stale scan. The first safety check failed, so the build is blocked. | Candidate | Design 636 (local plan) |
 | FUT-IMP-02 | Order queue writes so that an old read cannot replace newer data. The reads include slow file and client calls, so the lock cannot cover them without a new protocol. The investigation is blocked. | Candidate | Plan 593 (local plan), audit of 2026-10-02 |
-| FUT-IMP-03 | Finish the retry change. A file without a match stops automatic retries after 5 attempts. I/O failures continue. The code, tests, and docs are in the working tree. | Planned | Working tree |
-| FUT-IMP-04 | Finish the file name change for titles with a dot, such as "Dr. Test Show". The code and tests are in the working tree. | Planned | Working tree |
 | FUT-IMP-05 | Use one pipeline for the import of a single file. The episode and movie versions are separate today, so each fix needs two changes. Tests must pin the behavior first. | Candidate | Plan 511 (local plan) |
 | FUT-IMP-06 | Move the rules of the resolve route into the service and use domain errors. | Candidate | Plan 552 (local plan) |
 | FUT-IMP-07 | Start an import when a download client reports a finished download. An earlier review dropped this idea and chose faster polling. | Candidate | Import system notes (local plan) |

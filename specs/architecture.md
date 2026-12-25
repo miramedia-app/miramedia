@@ -526,7 +526,6 @@ Missing tests:
 | FUT-ARCH-01 | Add a disaster recovery workflow: stop, dump, and restore to empty volumes, a recovery report without secrets, command templates, and a restore test on a disposable database. A revision mismatch stops the restore. Media files are not included. | Candidate | Design 321 (local plan) |
 | FUT-ARCH-02 | Support a Python version after 3.13 when libtorrent publishes wheels for it and CI tests it. | Candidate | `pyproject.toml` |
 | FUT-ARCH-03 | Pin the image tags for reproducible installations. | Candidate | Plan 384 (local plan) |
-| FUT-ARCH-04 | Require sign-in for `/openapi.json`. | Candidate | Plan 481 (local plan) |
 | FUT-ARCH-05 | Move HTTP exceptions out of the services and into the router layer. | Candidate | Plans 415 and 552 (local plans) |
 | FUT-ARCH-06 | Remove the URL prefix before the 404 handler and the trailing slash redirect compare paths, and add a test with a prefix. | Proposal | Known gap in this spec |
 | FUT-ARCH-07 | Keep the detail of a 404 that a route raises on purpose. | Proposal | Known gap in this spec |

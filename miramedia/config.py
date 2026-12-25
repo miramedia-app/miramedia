@@ -46,9 +46,6 @@ log = logging.getLogger(__name__)
 DEFAULT_TRUSTED_PROXY_HOSTS: list[str] = [
     "127.0.0.1",
     "::1",
-    "10.0.0.0/8",
-    "172.16.0.0/12",
-    "192.168.0.0/16",
 ]
 
 config_path = os.getenv("MIRAMEDIA_CONFIG_FILE")
@@ -86,8 +83,8 @@ class BasicConfig(SettingsSection):
 
     frontend_url: AnyHttpUrl = AnyHttpUrl("http://localhost:8000")
     cors_urls: list[str] = []
-    # Hosts allowed to set X-Forwarded-* (private/loopback by default). Use "*"
-    # to trust all proxies (restores pre-129 behavior).
+    # Hosts allowed to set X-Forwarded-*. config.example.toml adds the private
+    # networks, because a container sees its proxy at a private address.
     trusted_proxy_hosts: list[str] | str = DEFAULT_TRUSTED_PROXY_HOSTS
     development: bool = False
 
@@ -140,12 +137,10 @@ class BasicConfig(SettingsSection):
     # credentials and the endpoint is firewalled from end-users).
     metrics_public: bool = False
 
-    # Content-Security-Policy rollout. Default: send the policy as
-    # Content-Security-Policy-Report-Only so violations surface in the browser
-    # console without breaking the SPA. Set csp_enforce = true to promote the
-    # same policy to an enforcing Content-Security-Policy header.
+    # Set csp_enforce = false to only report violations in the browser console
+    # and the log.
     csp_enabled: bool = True
-    csp_enforce: bool = False
+    csp_enforce: bool = True
 
     @model_validator(mode="before")
     @classmethod
