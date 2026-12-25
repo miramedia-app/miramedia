@@ -176,6 +176,17 @@ export const scenes = [
   shot("upcoming.jpg", "/dashboard/watchlists/upcoming", 1360, 865, "S01E05", {
     time: "1914-12-27T18:00:00Z",
   }),
+  shot("calendar-link.png", "/dashboard/watchlists/upcoming", 1360, 865, "S01E05", {
+    time: "1914-12-27T18:00:00Z",
+    async open(page) {
+      await click("Calendar link")(page);
+      await page.getByLabel("Name", { exact: true }).fill("Laptop");
+      await click("New link")(page);
+      await page.getByLabel("Link address").waitFor();
+    },
+    ...dialogFrame,
+    scale: 1.5,
+  }),
   shot("requests.png", "/dashboard/requests", 1456, 800, "The Perils of Pauline"),
   shot("downloads.png", "/dashboard/torrents", 1430, 664, "The Circus (1928)"),
   shot("add-torrent.png", "/dashboard/torrents", 1340, 735, "Parse Torrent", {

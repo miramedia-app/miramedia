@@ -19,7 +19,7 @@ This domain owns:
 - The resolution of a list item to a title, a poster, a file to play, a watched state, and, for a show, the next episode.
 - The automatic removal of watched items from custom lists (`miramedia/watchlists/auto_remove.py`).
 - The `[watchlists]` and `[watchlists.native]` settings and the feature gates in `miramedia/watchlists/dependencies.py`.
-- The route `/api/v1/watchlists/upcoming` and the Watchlists screens.
+- The route `/api/v1/watchlists/upcoming`, the calendar links with their feed, and the Watchlists screens.
 
 This domain does not own:
 
@@ -286,6 +286,30 @@ The result covers the whole library of the instance. It is the same for every us
 | REQ-WL-108 | When a source has more than 100 rows, the service must drop all items from the date of its row 101 onward, also items of the other source. When both sources have more than 100 rows, the earlier of the two dates applies. When no item is before that date, the service must keep the items of that date and drop only later items. |
 | REQ-WL-109 | `upcoming_default_past_days` and `upcoming_default_future_days` must each be from 0 to 183. Thus the default window stays inside 366 days. |
 
+### Private calendar links
+
+A user can add the Upcoming list to a calendar app. Calendar apps poll a URL and cannot log in, so each link has a narrow secret of its own. The Upcoming page has the button "Calendar link". `miramedia/auth/calendar_tokens.py` stores the links, `miramedia/upcoming/router.py` has the routes, and `miramedia/upcoming/ics.py` writes the file.
+
+1. The user creates a link with a name and an optional expiry date.
+2. The answer has the path of the feed with the secret, one time. The web app adds the origin of the browser and shows the full URL.
+3. The calendar app polls `/api/v1/calendar/feed/{token}.ics`.
+4. The user sees the name, the last 4 characters, the last use, and the expiry of each link.
+5. The user can replace the secret of a link, or delete the link.
+
+The feed has the first page of the default Upcoming window: complete days, about 100 items. Each item is one all-day event. The feed has titles and dates, but no file path and no air time.
+
+| ID | Requirement |
+|---|---|
+| REQ-WL-126 | The secret of a calendar link must have the prefix `mmcal_` and must open only the feed. It must never give a session, and the feed must not accept a personal API token. |
+| REQ-WL-127 | The server must store only the SHA-256 hash of the secret. Only the answers that create or replace a secret must contain it. |
+| REQ-WL-128 | A missing, replaced, deleted, or expired secret and an owner who is inactive or not verified must all give the same 401 answer. |
+| REQ-WL-129 | A new secret for a link must stop the old secret at once. A password change must delete all links of the user. |
+| REQ-WL-130 | A user can have at most 20 links, also when requests run in parallel. The next one must give 409. A user must not see, change, or delete the link of another user. |
+| REQ-WL-131 | The feed must accept at most 60 requests in one minute from one address and 30 with one link. More requests must give 429. |
+| REQ-WL-132 | An event must keep its `UID` between polls. Text must be escaped, and lines must be folded at 75 bytes, as RFC 5545 requires. |
+| REQ-WL-133 | The feed must answer 304 when the `ETag` of the client still matches. `Cache-Control` must be `private, no-cache`. |
+| REQ-WL-134 | With `upcoming` off, the feed and the creation of a link must return 503. The user can still see and delete links. |
+
 ### Automatic removal of watched items
 
 `miramedia/watchlists/auto_remove.py` removes items when `auto_remove_watched` and custom lists are both on. The playback service calls it. No task and no scan calls it, so items that were watched earlier stay on the lists.
@@ -318,7 +342,7 @@ The router is always mounted, so the OpenAPI document always has the routes. Dep
 |---|---|
 | REQ-WL-120 | With `[watchlists.native] enabled` off, all routes under `/api/v1/watchlists` must return 503. |
 | REQ-WL-121 | With `custom_lists` off, all custom list routes must return 503, and Upcoming must still work. |
-| REQ-WL-122 | With `upcoming` off, only the Upcoming route must return 503. |
+| REQ-WL-122 | With `upcoming` off, only the Upcoming route, the calendar feed, and the creation of a calendar link must return 503. |
 | REQ-WL-123 | The master switch must also disable Watch Next. |
 | REQ-WL-124 | A disabled feature must not delete stored lists. |
 | REQ-WL-125 | With `custom_lists` off, the page of a list must say that custom lists are off. |
@@ -332,6 +356,11 @@ All routes need the session of an active, verified user. The router uses `curren
 | GET | `/api/v1/watchlists` | user, `require_custom_lists_enabled` | List the custom lists of the user. |
 | POST | `/api/v1/watchlists` | user, `require_custom_lists_enabled` | Create a list. Returns 201. |
 | GET | `/api/v1/watchlists/upcoming` | user, `require_upcoming_enabled` | Get upcoming dates. Query: `start`, `end`. |
+| GET | `/api/v1/users/me/calendar-feed-tokens` | user | List the own calendar links. |
+| POST | `/api/v1/users/me/calendar-feed-tokens` | `current_interactive_user`, `require_upcoming_enabled` | Create a link. Body: `name`, `expires_at`. Returns 201, 400, or 409. |
+| POST | `/api/v1/users/me/calendar-feed-tokens/{link_id}/rotate` | `current_interactive_user` | Replace the secret of an own link. |
+| DELETE | `/api/v1/users/me/calendar-feed-tokens/{link_id}` | `current_interactive_user` | Delete an own link. Returns 204. |
+| GET | `/api/v1/calendar/feed/{token}.ics` | Secret in the path, `require_upcoming_enabled` | The Upcoming list as an iCalendar file. |
 | GET | `/api/v1/watchlists/{watchlist_id}` | user, owner only, `require_custom_lists_enabled` | Get one list with resolved items. |
 | PATCH | `/api/v1/watchlists/{watchlist_id}` | user, owner only, `require_custom_lists_enabled` | Change the name or the description. |
 | DELETE | `/api/v1/watchlists/{watchlist_id}` | user, owner only, `require_custom_lists_enabled` | Delete a list. Returns 204. |
@@ -488,7 +517,6 @@ Technical debt:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-WL-01 | Smart collections: saved library filters per user | Candidate | Design 313 (local plan) |
-| FUT-WL-02 | Private calendar subscriptions for Upcoming | Candidate | Design 320 (local plan) |
 
 ### Smart collections (FUT-WL-01)
 
@@ -543,47 +571,6 @@ Constraints:
 Not in the first version: OR groups, rules for quality, cast, or rating, collections with both kinds, sharing, and sync to a media server.
 
 Remaining work: the table and migration, the rule schema and validator, the evaluator, the routes, the save action, the collection pages, tests, and documentation.
-
-### Private calendar subscriptions (FUT-WL-02)
-
-Intent: a user adds the Upcoming list to a calendar app on a phone or a computer. Calendar apps poll a URL and cannot log in. The feed therefore needs its own narrow secret. No code exists.
-
-Proposed behavior:
-
-1. The user creates a subscription with a name, for example "Phone", and an optional expiry date.
-2. The server returns the full feed URL once. The UI warns that a calendar provider stores this URL and sees the titles.
-3. The calendar app polls `/api/v1/calendar/feed/{token}.ics`.
-4. The user can see all subscriptions with name, last 4 characters, creation time, last use, and expiry.
-5. The user can rotate a subscription, which stops the old URL at once, or delete it.
-
-Storage: a new table `calendar_feed_tokens` with `id`, `user_id` (cascade on user delete), `name` (at most 120 characters), `token_hash` (SHA-256, unique), `preview`, `created_at`, `last_used_at`, `expires_at`, and optionally `revoked_at`.
-
-Proposed management API: `GET` and `POST` on `/users/me/calendar-feed-tokens`, `DELETE` on `/users/me/calendar-feed-tokens/{id}`, and `POST` on `/users/me/calendar-feed-tokens/{id}/rotate`.
-
-Feed content:
-
-| Property | Rule |
-|---|---|
-| Source | `UpcomingService` with the default window and the cap of 100 items. The feed URL takes no window parameters. |
-| Audience | The same titles for every user. The library has no owner per title. |
-| Event | One all-day event per item, on the item date. Air times are not used, so no time zone shift can occur. |
-| `UID` | `{media_type}-{uuid}@miramedia`. It stays the same between polls. |
-| Text | Escaped and folded as RFC 5545 requires. No file paths. |
-| Cache | An ETag allows a 304 answer. `Cache-Control` is never public. |
-
-Constraints:
-
-- The secret has the prefix `mmcal_` and works only on the feed route. It never becomes a user session.
-- The feed route does not accept personal API tokens.
-- The server stores only the hash. It shows the secret once.
-- A missing, expired, or deleted secret and an inactive owner all give the same answer, 401 without calendar data.
-- Logs must not contain the secret, although it is part of the path.
-- The route has a rate limit per token and per address.
-- The URL must work behind a reverse proxy with `BASE_PATH`.
-
-The design has four slices: the token table with management routes and an empty feed, the calendar content, the UI, and then rate limits, log redaction, and documentation.
-
-Not planned: public feeds, writes from the calendar app, OAuth to calendar providers, and feeds with a part of the library.
 
 ### Smaller items
 

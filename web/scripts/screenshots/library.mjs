@@ -751,6 +751,16 @@ const data = {
     created_at: ago(3000),
     updated_at: ago(120),
   })),
+  "users/me/calendar-feed-tokens": [
+    {
+      id: id(2600),
+      name: "Phone",
+      preview: "K9d2",
+      created_at: ago(9000),
+      last_used_at: ago(40),
+      expires_at: null,
+    },
+  ],
   "watchlists/upcoming": {
     window_start: "1914-12-27",
     window_end: "1915-01-26",
@@ -933,6 +943,18 @@ export function apiRoutes(image) {
     "GET /api/v1/torrents/search": () => ({ body: hits }),
     "POST /api/v1/torrents/acquisition-explanations": () => ({ body: explanation }),
     "PUT /api/v1/playback/progress": (r) => ({ body: r.postData() }),
+    "POST /api/v1/users/me/calendar-feed-tokens": () => ({
+      status: 201,
+      body: {
+        id: id(2601),
+        name: "Laptop",
+        preview: "dGm5",
+        created_at: ago(0),
+        last_used_at: null,
+        expires_at: null,
+        feed_path: "/api/v1/calendar/feed/mmcal_demo-only-0000000000000000dGm5.ics",
+      },
+    }),
     "POST /api/v1/seasons/files/batch": () => ({
       body: { results: { [id(70)]: seasonFiles }, errors: {} },
     }),

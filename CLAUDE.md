@@ -33,7 +33,8 @@ FastAPI backend in `miramedia/` — per-domain modules: `shows`, `movies`, `torr
 `notifications`, `requests`, `ops`, `logs`, `settings`, `updates`, `diagnostics`, `prune`, plus non-routed
 `core`, `upcoming`, `observability`, `feeds`, `storage`, `viewing_sync`, `scheduler_tasks/`, and
 `background_services.py`. Each routed module follows a router / service / repository split. API
-prefix: `/api/v1/{domain}/` (exceptions: `core` routes at `/api/v1/health`, `/api/v1/features`,
+prefix: `/api/v1/{domain}/` (exceptions: `upcoming` has the calendar links at
+`/api/v1/users/me/calendar-feed-tokens` and `/api/v1/calendar/feed`; `core` routes at `/api/v1/health`, `/api/v1/features`,
 etc.; `observability` at `/api/v1/analytics`). `diagnostics` consumes `storage` health summaries
 and does not own storage rules. Diagnostics consumes encode queue snapshots and does not own
 encode rules. Scheduled tasks in `scheduler_tasks/` compose `feeds` and

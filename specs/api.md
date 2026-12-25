@@ -85,7 +85,7 @@ The schema route `/openapi.json` needs a login. The Swagger and ReDoc pages are 
 
 ## Authentication on routes
 
-The API accepts three credentials. [Auth](domains/auth.md) describes how a user gets and revokes them.
+The API accepts three credentials. The calendar feed has a secret in its path instead, see [watchlists](domains/watchlists.md#private-calendar-links). [Auth](domains/auth.md) describes how a user gets and revokes them.
 
 | Credential | How the client sends it | Notes |
 |---|---|---|
@@ -482,7 +482,6 @@ Limits:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-API-08 | Add a private calendar feed for upcoming titles. A separate secret opens only that route. The user can rotate and revoke it. The route has a rate limit, an `ETag`, and no secret in logs. Open decision: the place of the controls in the web app. | Candidate | Design 320 (local plan). See [watchlists](domains/watchlists.md). |
 
 Open questions:
 

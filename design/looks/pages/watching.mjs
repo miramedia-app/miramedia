@@ -1,6 +1,6 @@
 // Watchlists, Watch Next, Upcoming and the menu of a phone.
 import { circus, elaine, houdini, raider, train } from '../library.mjs';
-import { btn, esc, hero, more, progress, shell, toolbar, two } from '../parts.mjs';
+import { btn, dialog, esc, field, fields, hero, input, more, note, progress, shell, toolbar, two } from '../parts.mjs';
 import { dashBody } from './library.mjs';
 
 const thumb = (m) => `<img class="thumb" src="${m.img}" alt="Poster of ${esc(m.name)}" width="28" height="42">`;
@@ -28,10 +28,26 @@ const soon = (d, i) => `<h2 class="row-h">${d}</h2><ul class="rows"><li class="r
 
 const menuSheet = () => `<div class="layer"><div class="scrim"></div>${shell({ nav: 'dashboard', crumbs: [['Dashboard']], body: '' }).match(/<aside class="side">[\s\S]*?<\/aside>/)[0].replace('class="side"', 'class="side side-sheet"')}</div>`;
 
+const FEED_URL = 'https://cinema.example.org/media/api/v1/calendar/feed/mmcal_Zk3vQ8tLw1xN7cYb4RjH2sUo9EaPdGm5.ics';
+const LINKS = [['Laptop', 'mmcal_…dGm5 · Never used · No expiry'], ['Phone', 'mmcal_…K9d2 · Last used 10/1/2026, 5:20:00 PM · No expiry']];
+const calendarLink = () => dialog({
+  title: 'Calendar link', desc: 'Show your upcoming episodes and movies in a calendar app. Anyone who has a link can read this list, and the calendar provider stores the link. Keep it private.', w: 560,
+  body: [
+    note('Copy it now. MiraMedia shows the full link one time.', { v: 'ok', title: 'Link for Laptop' }),
+    `<div class="pl-copy">${input({ value: FEED_URL, label: 'Link address' }).replace('<input', '<input readonly')}${btn('Copy', { v: 'outline', icon: 'copy' })}</div>`,
+    fields([field('Name', input({ placeholder: 'e.g. Phone', label: 'Name' })), field('Expires (optional)', input({ label: 'Expires (optional)' }))]),
+    btn('New link', { icon: 'plus', off: true }),
+    `<div class="stack"><h3 class="switch-t">Your links</h3><ul class="rows">${LINKS.map(([name, text]) => `<li class="row-item">${two(name, text)}<div class="td-a">${rowBtn(`Make a new link for ${name}`, 'refresh-cw')}${rowBtn(`Delete the link ${name}`, 'trash-2')}</div></li>`).join('')}</ul></div>`,
+  ],
+});
+
+const upcoming = () => ({ title: 'Upcoming', nav: 'watchlists', crumbs: crumbs(['Upcoming']), body: [toolbar('Search or filter upcoming…', { filters: [btn('Sun, Dec 27, 1914 – Tue, Jan 26, 1915', { v: 'outline', icon: 'calendar-range' }), btn('Soonest first', { v: 'outline', icon: 'arrow-up-down' }), btn('Calendar link', { v: 'outline', icon: 'calendar-plus' })] }), DATES.map(soon).join('')] });
+
 export default {
   watchlists: () => ({ title: 'Watchlists', nav: 'watchlists', crumbs: [['Dashboard', 'dashboard'], ['Watchlists']], body: [toolbar('Search or filter watchlists…', { filters: [btn('Name A–Z', { v: 'outline', icon: 'arrow-up-down' })], primary: btn('Add Watchlist', { icon: 'plus' }) }), `<ul class="wl-grid">${LISTS.map(listCard).join('')}</ul>`] }),
   watchlist: () => ({ title: 'Silent film night', nav: 'watchlists', crumbs: crumbs(['Silent film night']), body: [head(circus, 'Silent film night', 'Comedies and adventures from the silent era.', '5 items', [btn('Settings', { v: 'outline', icon: 'settings', size: 'sm' }), btn('Delete', { v: 'danger', icon: 'trash-2', size: 'sm' })]), `<ul class="rows">${NIGHT.map(item).join('')}</ul>`] }),
   'watch-next': () => ({ title: 'Watch Next', nav: 'watchlists', crumbs: crumbs(['Watch Next']), body: [head(elaine, 'Watch Next', 'Next downloaded episode for each tracked show.', '3 items'), `<ul class="rows">${NEXT.map(next).join('')}</ul>`] }),
-  upcoming: () => ({ title: 'Upcoming', nav: 'watchlists', crumbs: crumbs(['Upcoming']), body: [toolbar('Search or filter upcoming…', { filters: [btn('Sun, Dec 27, 1914 – Tue, Jan 26, 1915', { v: 'outline', icon: 'calendar-range' }), btn('Soonest first', { v: 'outline', icon: 'arrow-up-down' })] }), DATES.map(soon).join('')] }),
+  upcoming,
+  'calendar-link': () => ({ ...upcoming(), over: calendarLink() }),
   more: () => ({ title: 'More', nav: 'more', crumbs: [['Dashboard']], body: dashBody(), over: menuSheet() }),
 };

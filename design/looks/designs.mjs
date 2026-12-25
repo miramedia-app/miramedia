@@ -11,7 +11,7 @@ export const GROUPS = [
   { key: 'app', label: 'Library and watching', pages: [
     ['dashboard', 'Dashboard'], ['dashboard-member', 'Dashboard, normal user'], ['shows', 'Shows'], ['show', 'A show'], ['add-show', 'Add a show'],
     ['movies', 'Movies'], ['library-filters', 'Library filters open'], ['movie', 'A movie'], ['add-movie', 'Add a movie'],
-    ['watchlists', 'Watchlists'], ['watchlist', 'A watchlist'], ['watch-next', 'Watch Next'], ['upcoming', 'Upcoming'], ['more', 'More menu', 'phone'],
+    ['watchlists', 'Watchlists'], ['watchlist', 'A watchlist'], ['watch-next', 'Watch Next'], ['upcoming', 'Upcoming'], ['calendar-link', 'Link for a calendar app'], ['more', 'More menu', 'phone'],
   ] },
   { key: 'panels', label: 'Dialogs and panels', pages: [
     ['request-movie', 'Request a movie'], ['movie-settings', 'Movie settings'], ['show-settings', 'Show settings'], ['player', 'Player'], ['search', 'Search releases'], ['diagnose', 'Diagnose a search'], ['subtitle-search', 'Search subtitles'],
@@ -37,7 +37,7 @@ export const GROUPS = [
     ['loading', 'Loading'], ['empty-library', 'Empty library'], ['no-results', 'No results'], ['page-error', 'A page failed'], ['no-access', 'Admin access required'], ['not-found', 'Page not found'],
   ] },
   { key: 'planned', label: 'Planned pages', pages: [
-    ['discover', 'Discover (FUT-FE-01)'], ['collections', 'Smart collections (FUT-FE-02)'], ['collection-rules', 'Collection rules (FUT-FE-02)'], ['saved-views', 'Saved list views (FUT-FE-04)'], ['calendar-link', 'Calendar subscription (FUT-FE-12)'],
+    ['discover', 'Discover (FUT-FE-01)'], ['collections', 'Smart collections (FUT-FE-02)'], ['collection-rules', 'Collection rules (FUT-FE-02)'], ['saved-views', 'Saved list views (FUT-FE-04)'],
     ['recovery', 'Backup and recovery (FUT-ARCH-01)'],
     ['sessions', 'Second factor and sessions (FUT-SEC-13)'], ['user-access', 'Library access per user (FUT-SEC-12)'],
   ] },

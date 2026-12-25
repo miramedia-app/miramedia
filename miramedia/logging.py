@@ -20,6 +20,8 @@ _CREDENTIAL = re.compile(
     r"(?i)((?<![a-z])(?:pass|api[_-]?|auth|rss)?key|token|secret|password|passwd)"
     r"(=)[^&\s\"'\\,;)]+"
 )
+# The secret of a calendar link is a part of the path, also in the access log.
+_CALENDAR = re.compile(r"\bmmcal_[\w-]+")
 _BEARER = re.compile(r"(?i)\b(bearer )[\w.~+/=-]{8,}")
 _EMAIL = re.compile(r"[\w.+-]+@(?:[\w-]+\.)+[a-zA-Z]{2,}")
 
@@ -44,6 +46,8 @@ def redact_log_text(text: str) -> str:
         text = _CREDENTIAL.sub(rf"\1\2{_REDACTED}", text)
     if "@" in text:
         text = _EMAIL.sub("[email]", text)
+    if "mmcal_" in text:
+        text = _CALENDAR.sub(f"mmcal_{_REDACTED}", text)
     return _BEARER.sub(rf"\1{_REDACTED}", text)
 
 

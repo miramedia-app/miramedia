@@ -3,7 +3,6 @@ import { circus, elaine, general, houdini, raider, train, SHOWS } from '../libra
 import { badge, btn, card, check, code, dialog, facts, field, fields, icon, input, list, menu, more, note, pager, poster, posterCard, mediaGrid, section, select, sideTabs, stat, stats, switchRow, toggle, toolbar, two } from '../parts.mjs';
 import { moviesBody, movieBody } from './library.mjs';
 import activity from './activity.mjs';
-import watching from './watching.mjs';
 import system from './system.mjs';
 
 const crumbs = (...rest) => [['Dashboard', 'dashboard'], ...rest];
@@ -51,25 +50,11 @@ const saveCollection = () => dialog({
   foot: [cancel, btn('Save collection')],
 });
 
-/* ---------- Saved views and calendar ---------- */
+/* ---------- Saved views ---------- */
 const savedViews = () => menu([
   ['bookmark', 'Default', { note: 'Title A–Z' }], ['bookmark', 'Active downloads', { on: true, note: 'Downloading' }], ['bookmark', 'Finished', { note: 'Finished' }],
   '-', ['plus', 'Save current view…'], ['pencil', 'Rename “Active downloads”'], ['trash-2', 'Delete “Active downloads”', { danger: true }],
 ], { head: 'Saved views' }).replace('class="menu"', 'class="menu pl-views"');
-
-const upcoming = () => watching.upcoming().body.slice(1);
-const upcomingBar = toolbar('Search or filter upcoming…', { filters: [btn('Sun, Dec 27, 1914 – Tue, Jan 26, 1915', { v: 'outline', icon: 'calendar-range' }), btn('Soonest first', { v: 'outline', icon: 'arrow-up-down' })], actions: [btn('Calendar link', { v: 'outline', icon: 'calendar-plus' })] });
-const FEED_URL = 'https://cinema.example.org/media/api/v1/calendar/feed/mmcal_Zk3vQ8tLw1xN7cYb4RjH2sUo9EaPdGm5.ics';
-const LINKS = [['Laptop', 'mmcal_…dGm5', 'Created 10/1/2026 · Never used'], ['Phone calendar', 'mmcal_…K9d2', 'Last used 10/1/2026, 5:20:00 PM · No expiry']];
-const calendarLink = () => dialog({
-  title: 'Calendar link', desc: 'Show your upcoming episodes and movies in a calendar app. Anyone who has a link can read your upcoming list, so keep it private.', w: 560,
-  body: [
-    note('Copy it now. MiraMedia shows the full link one time.', { v: 'ok', title: 'Link created for Laptop' }),
-    `<div class="pl-copy">${input({ value: FEED_URL, label: 'Calendar link' }).replace('<input', '<input readonly')}${btn('Copy', { v: 'outline', icon: 'copy' })}</div>`,
-    `<div class="stack"><h3 class="switch-t">Your links</h3>${LINKS.map(([name, preview, text]) => row(two(name, `${mono(preview)} · ${text}`), small('Rotate link', 'refresh-cw'), small('Revoke link', 'trash-2'))).join('')}</div>`,
-  ],
-  foot: [btn('Close', { v: 'outline' }), btn('New link', { icon: 'plus' })],
-});
 
 /* ---------- Mirror health ---------- */
 const MIRRORS = [['archive.example.org', true, true, true, 0], ['mirror-1.archive.example.org', false, true, true, 4], ['mirror-2.archive.example.org', false, true, false, 1]];
@@ -171,7 +156,6 @@ export default {
   collections: () => app('Collections', 'collections', [['Collections']], [toolbar('Search or filter collections…', { count: 0 }), `<ul class="pl-cards">${COLLECTIONS.map(collection).join('')}</ul>`, tiny('3 of 50 collections')], { extra: [['collections', 'Collections', 'bookmark']] }),
   'collection-rules': () => app('Movies', 'movies', [['Movies']], moviesBody(), { over: saveCollection() }),
   'saved-views': () => app('Torrents', 'torrents', [['Torrents']], [toolbar('Search or filter torrents…', { filters: [btn('Title A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Status', { v: 'outline', icon: 'layers' })], actions: [btn('Views', { v: 'outline', icon: 'bookmark' })], primary: btn('Add Torrent', { icon: 'plus', href: 'add-torrent.html' }) }), ...activity.torrents().body.slice(1)], { over: savedViews() }),
-  'calendar-link': () => app('Upcoming', 'watchlists', [['Watchlists', 'watchlists'], ['Upcoming']], [upcomingBar, ...upcoming()], { over: calendarLink() }),
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),
