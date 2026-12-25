@@ -22,7 +22,8 @@ def _mock_release_session() -> None:
 
 def _service() -> ImportsService:
     repository = MagicMock()
-    repository.db.execute = AsyncMock()
+    repository.db.execute = AsyncMock(return_value=MagicMock())
+    repository.db.scalar = AsyncMock(return_value=1)
     repository.db.commit = AsyncMock()
     torrent_service = MagicMock()
     torrent_service.torrent_repository.get_torrent_by_id = AsyncMock()
@@ -33,6 +34,13 @@ def _service() -> ImportsService:
         torrent_service=torrent_service,
         show_service=MagicMock(),
         movie_service=MagicMock(),
+    )
+
+
+def _queue_rows_deleted(service: ImportsService) -> bool:
+    return any(
+        str(call.args[0]).startswith("DELETE FROM import_queue_item")
+        for call in service.repository.db.execute.await_args_list
     )
 
 
@@ -49,7 +57,7 @@ async def test_ignore_torrent_delete_failure_still_prunes_queue() -> None:
     )
 
     assert result.ok
-    service.repository.db.execute.assert_awaited_once()
+    assert _queue_rows_deleted(service)
     service.repository.db.commit.assert_awaited_once()
 
 
@@ -94,5 +102,5 @@ async def test_ignore_torrent_cancel_failure_still_deletes_and_prunes() -> None:
     service.torrent_service.delete_torrent.assert_awaited_once_with(
         torrent_id=torrent_id
     )
-    service.repository.db.execute.assert_awaited_once()
+    assert _queue_rows_deleted(service)
     service.repository.db.commit.assert_awaited_once()

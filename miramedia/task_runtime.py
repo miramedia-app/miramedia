@@ -38,7 +38,7 @@ TASK_SCHEMA = "dbos"
 _APP_NAME = "miramedia"
 _CRON_WORKFLOW = "miramedia.task_runtime:cron"
 # Serialize schema creation between the API and scheduler processes.
-_SCHEMA_LOCK_KEY = 4871260043
+_SCHEMA_LOCK_KEY = 4871260047
 _SERIALIZER = DBOSPortableJSONSerializer()
 # Finished job rows are deleted after this many days.
 TASK_RUN_RETENTION_DAYS = 7

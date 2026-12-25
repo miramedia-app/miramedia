@@ -4,8 +4,8 @@
 |---|---|
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
-| Tables | 47 application tables in the `public` schema |
-| Migrations | 39 revisions. The head is `4b8e17d2c6f9`. |
+| Tables | 48 application tables in the `public` schema |
+| Migrations | 40 revisions. The head is `d07c5e92a1b4`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -160,9 +160,9 @@ PostgreSQL advisory locks coordinate work between processes.
 | Key | Type | Purpose | Source |
 |---|---|---|---|
 | 4871260042 | Session | Scheduler leadership | `miramedia/scheduler_leadership.py` |
-| 4871260043 | Transaction | Changes to `import_queue_item` | `miramedia/imports/queue/sync.py` |
+| 4871260046 | Transaction | Changes to the import queue tables | `miramedia/imports/queue/tickets.py` |
 | 4871260043 | Transaction | Promotion of `admin_emails` | `miramedia/auth/startup_migrations.py` |
-| 4871260043 | Session | Creation of the `dbos` schema | `miramedia/task_runtime.py` |
+| 4871260047 | Session | Creation of the `dbos` schema | `miramedia/task_runtime.py` |
 | 4871260044 | Transaction | Encode preview retention | `miramedia/encode/preview_repository.py` |
 | 4871260045 | Transaction | Creation of the first administrator | `miramedia/auth/db.py` |
 | 4871260100 plus the Seerr or local request number modulo 1000000000 | Transaction | Order of outbound Seerr actions | `miramedia/requests/repository.py` |
@@ -170,7 +170,7 @@ PostgreSQL advisory locks coordinate work between processes.
 
 ### The `dbos` schema
 
-The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos` of the same database. Alembic does not manage it. `ensure_task_schema` creates or upgrades it under an advisory lock. It runs in the API startup before the first request, and again when the scheduler leader starts the runtime. The 47 application tables have no foreign key into this schema. [Background jobs](background-jobs.md) owns the runtime and the retention of finished jobs.
+The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos` of the same database. Alembic does not manage it. `ensure_task_schema` creates or upgrades it under an advisory lock. It runs in the API startup before the first request, and again when the scheduler leader starts the runtime. The 48 application tables have no foreign key into this schema. [Background jobs](background-jobs.md) owns the runtime and the retention of finished jobs.
 
 ### Requirements for sessions
 
@@ -200,7 +200,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | [Downloads](domains/downloads.md) | `torrent`, `torrent_history`, `torrent_block`, `manual_parse_token` |
 | [Indexers](domains/indexers.md) | `indexer_site`, `indexer_query_result` |
 | [Feeds](domains/feeds.md) | `feed_source`, `feed_item` |
-| [Imports](domains/imports.md) | `scan_result_cache`, `scan_run`, `import_batch`, `import_queue_item`, `import_queue_bootstrap`, `ignored_import_path` |
+| [Imports](domains/imports.md) | `scan_result_cache`, `scan_run`, `import_batch`, `import_queue_item`, `import_queue_bootstrap`, `import_queue_write`, `ignored_import_path` |
 | [Streaming and playback](domains/streaming-and-playback.md) | `playback_progress`, `media_watch_state` |
 | [Watchlists](domains/watchlists.md) | `watchlist`, `watchlist_item` |
 | [Viewing sync](domains/viewing-sync.md) | `viewing_sync_cursor`, `viewing_sync_run`, `viewing_sync_proposal`, `viewing_sync_quarantine` |
@@ -479,6 +479,10 @@ erDiagram
     import_queue_bootstrap {
         varchar id PK
     }
+    import_queue_write {
+        varchar kind PK
+        varchar ref_id PK
+    }
     ignored_import_path {
         uuid id PK
         text path UK
@@ -753,7 +757,16 @@ A marker that a full rebuild of `import_queue_item` committed. Singleton.
 - Model: `ImportQueueBootstrap` in `miramedia/imports/models.py`.
 - Primary key: `id`, always `current` (`import_queue_bootstrap_singleton`).
 - Foreign keys: None.
-- Column: `built_at` (timestamptz), the time of the last full rebuild.
+- Columns: `built_at` (timestamptz), the time of the last full rebuild, and `ticket` (bigint), its write number.
+
+### `import_queue_write`
+
+The newest write of one queue reference since the last full rebuild.
+
+- Model: `ImportQueueWrite` in `miramedia/imports/models.py`.
+- Primary key: (`kind`, `ref_id`).
+- Foreign keys: None.
+- Column: `ticket` (bigint), a value of the sequence `import_queue_ticket_seq`.
 
 ### `ignored_import_path`
 
@@ -1509,7 +1522,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 36 | `c41f0b7e93d8` | Usenet release key | Schema and data | Adds `torrent.release_key`. Deletes each `torrent_block` row and clears each `source_info_hash` that is no info-hash. |
 | 37 | `5e2a90c7d416` | Playback sample time | Schema | Adds `playback_progress.sampled_at`. |
 | 38 | `9d3b61f8e24a` | Encode source time | Schema | Adds `encode_job.source_mtime_ns`. |
-| 39 | `4b8e17d2c6f9` | Scan ownership | Schema | Adds `scan_run.run_token` and `scan_run.heartbeat_at`. Head. |
+| 39 | `4b8e17d2c6f9` | Scan ownership | Schema | Adds `scan_run.run_token` and `scan_run.heartbeat_at`. |
+| 40 | `d07c5e92a1b4` | Import queue order | Schema | Creates `import_queue_write` and the sequence `import_queue_ticket_seq`. Adds `import_queue_bootstrap.ticket`. Head. |
 
 ### Downgrade
 
@@ -1586,12 +1600,6 @@ Gaps in the tests:
 - No test checks query plans on a large library, except the cost test for storage search.
 
 ## Known gaps
-
-### Defects
-
-| Problem | Source |
-|---|---|
-| Three unrelated tasks share the advisory lock key 4871260043: the import queue, the `admin_emails` promotion, and the `dbos` schema creation. They can wait for each other. The key list in the encode preview module names only the first two. | `miramedia/task_runtime.py`, `miramedia/imports/queue/sync.py`, `miramedia/auth/startup_migrations.py`, `miramedia/encode/preview_repository.py` |
 
 ### Differences between the ORM and the migrated database
 

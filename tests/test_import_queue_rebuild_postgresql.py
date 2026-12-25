@@ -22,10 +22,10 @@ from sqlalchemy.pool import NullPool
 
 from miramedia.imports.models import ImportQueueItem
 from miramedia.imports.queue.sync import (
-    _acquire_import_queue_rebuild_advisory_lock,
     import_queue_is_bootstrapped,
     rebuild_import_queue,
 )
+from miramedia.imports.queue.tickets import acquire_import_queue_advisory_lock
 from miramedia.imports.repository import ImportsRepository
 from miramedia.imports.schemas import TorrentImportItem
 from miramedia.imports.service import ImportsService
@@ -165,7 +165,7 @@ async def _advisory_lock_blocks_second_session_until_commit(
 
     async def worker_a() -> None:
         async with factory() as db:
-            await _acquire_import_queue_rebuild_advisory_lock(db)
+            await acquire_import_queue_advisory_lock(db)
             worker_a_holds_lock.set()
             await asyncio.sleep(0.2)
             order.append("a_commit")
@@ -176,7 +176,7 @@ async def _advisory_lock_blocks_second_session_until_commit(
         await worker_a_holds_lock.wait()
         started = time.monotonic()
         async with factory() as db:
-            await _acquire_import_queue_rebuild_advisory_lock(db)
+            await acquire_import_queue_advisory_lock(db)
             worker_b_acquired.set()
             order.append("b_acquired")
             await db.rollback()

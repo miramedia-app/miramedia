@@ -7,10 +7,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from miramedia.imports.queue.sync import (
-    IMPORT_QUEUE_REBUILD_ADVISORY_LOCK_KEY,
-    rebuild_import_queue,
-)
+from miramedia.imports.queue.sync import rebuild_import_queue
+from miramedia.imports.queue.tickets import IMPORT_QUEUE_ADVISORY_LOCK_KEY
 from miramedia.imports.service import ImportsService
 
 pytestmark = pytest.mark.usefixtures("reset_queue_globals")
@@ -38,7 +36,7 @@ def _make_service() -> ImportsService:
 def test_rebuild_acquires_transaction_advisory_lock() -> None:
     async def run() -> None:
         db = AsyncMock()
-        db.scalar = AsyncMock(return_value=0)
+        db.scalar = AsyncMock(return_value=1)
         service = _make_service()
         with patch.object(service, "_collect_items", AsyncMock(return_value=[])):
             await rebuild_import_queue(db, service)
@@ -49,7 +47,7 @@ def test_rebuild_acquires_transaction_advisory_lock() -> None:
             if c.args and "pg_advisory_xact_lock" in str(c.args[0])
         ]
         assert len(lock_calls) == 1
-        assert lock_calls[0].args[1]["key"] == IMPORT_QUEUE_REBUILD_ADVISORY_LOCK_KEY
+        assert lock_calls[0].args[1]["key"] == IMPORT_QUEUE_ADVISORY_LOCK_KEY
         # Pre-lock session release, then the rebuild transaction.
         assert db.commit.await_count == 2
         db.rollback.assert_not_awaited()
@@ -84,8 +82,7 @@ def test_only_if_unbootstrapped_skips_after_post_lock_recheck() -> None:
         ]
         assert len(lock_calls) == 2
         assert all(
-            c.args[1]["key"] == IMPORT_QUEUE_REBUILD_ADVISORY_LOCK_KEY
-            for c in lock_calls
+            c.args[1]["key"] == IMPORT_QUEUE_ADVISORY_LOCK_KEY for c in lock_calls
         )
         db.rollback.assert_awaited()
         assert db.commit.await_count == 1  # pre-lock session release only
@@ -144,7 +141,7 @@ def test_process_local_lock_serializes_same_loop_rebuilds() -> None:
     async def run() -> None:
         nonlocal active, peak
         db = AsyncMock()
-        db.scalar = AsyncMock(return_value=0)
+        db.scalar = AsyncMock(return_value=1)
         service = _make_service()
 
         async def slow_collect() -> list:

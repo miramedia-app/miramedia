@@ -93,12 +93,13 @@ def test_project_queue_rows_emits_only_matching_tabs() -> None:
 def test_sync_import_queue_item_bounded_sql() -> None:
     async def run() -> None:
         db = AsyncMock()
+        db.execute.return_value = MagicMock()
         service = _make_service()
         item = _torrent_item()
         with patch.object(
             ImportsService, "_collect_items", AsyncMock()
         ) as collect_mock:
-            rows = await sync_import_queue_item(db, service, item)
+            rows = await sync_import_queue_item(db, service, item, ticket=1)
         collect_mock.assert_not_awaited()
         assert rows == 2
         lock_calls = [
@@ -107,7 +108,7 @@ def test_sync_import_queue_item_bounded_sql() -> None:
             if c.args and "pg_advisory_xact_lock" in str(c.args[0])
         ]
         assert len(lock_calls) == 1
-        assert db.execute.await_count == 3
+        assert db.execute.await_count == 4
         db.commit.assert_awaited_once()
 
     asyncio.run(run())
@@ -116,6 +117,7 @@ def test_sync_import_queue_item_bounded_sql() -> None:
 def test_sync_scan_removes_stale_tabs_when_status_changes() -> None:
     async def run() -> None:
         db = AsyncMock()
+        db.execute.return_value = MagicMock()
         service = _make_service()
         pending = ScanImportItem(
             id="/movies/Foo",
@@ -148,10 +150,13 @@ def test_sync_scan_removes_stale_tabs_when_status_changes() -> None:
 def test_remove_reference_does_not_collect_library() -> None:
     async def run() -> None:
         db = AsyncMock()
+        db.execute.return_value = MagicMock()
         with patch.object(
             ImportsService, "_collect_items", AsyncMock()
         ) as collect_mock:
-            await remove_import_queue_reference(db, kind="scan", ref_id="/movies/Gone")
+            await remove_import_queue_reference(
+                db, kind="scan", ref_id="/movies/Gone", ticket=1
+            )
         collect_mock.assert_not_awaited()
         db.commit.assert_awaited_once()
 
@@ -186,7 +191,8 @@ def test_full_rebuild_repairs_missing_row() -> None:
         from miramedia.imports.queue.sync import rebuild_import_queue
 
         db = AsyncMock()
-        db.scalar = AsyncMock(return_value=0)
+        db.execute.return_value = MagicMock()
+        db.scalar = AsyncMock(return_value=1)
         service = _make_service()
         item = _torrent_item()
         with patch.object(
@@ -264,8 +270,9 @@ def test_scan_status_change_reprojects_search_fields_per_tab() -> None:
 def test_incremental_upsert_updates_search_fields_with_payload() -> None:
     async def run() -> None:
         db = AsyncMock()
+        db.execute.return_value = MagicMock()
         item = _torrent_with_media("Renamed.Release", "Show")
-        await sync_import_queue_item(db, _make_service(), item)
+        await sync_import_queue_item(db, _make_service(), item, ticket=1)
         ((sql, rows),) = _upsert_calls(db)
         assert "ON CONFLICT (kind, ref_id, tab) DO UPDATE SET" in sql
         assert "payload = excluded.payload" in sql
@@ -281,7 +288,8 @@ def test_full_rebuild_upsert_updates_search_fields_with_payload() -> None:
         from miramedia.imports.queue.sync import rebuild_import_queue
 
         db = AsyncMock()
-        db.scalar = AsyncMock(return_value=0)
+        db.execute.return_value = MagicMock()
+        db.scalar = AsyncMock(return_value=1)
         service = _make_service()
         item = _torrent_with_media("Rebuilt.Release", None)
         with patch.object(service, "_collect_items", AsyncMock(return_value=[item])):

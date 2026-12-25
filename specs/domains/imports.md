@@ -121,8 +121,19 @@ The unique constraint `uq_import_queue_item_ref` covers `kind`, `ref_id`, and `t
 |---|---|---|---|
 | `id` | string, 16 | Always `current` | Primary key. The check `import_queue_bootstrap_singleton` allows one value. |
 | `built_at` | timestamp with time zone | Time of the last full rebuild | Not null |
+| `ticket` | bigint | Write number of the last full rebuild | Not null, server default 0 |
 
 The row states that a full rebuild committed. An empty queue is valid, so a row count cannot tell that. A migration that empties `import_queue_item` must also delete this row.
+
+### `import_queue_write`
+
+| Column | Type | Meaning | Constraints |
+|---|---|---|---|
+| `kind` | string | Kind of the reference | Primary key with `ref_id` |
+| `ref_id` | string | Key of the source row | Primary key with `kind` |
+| `ticket` | bigint | Number of the newest write of the reference | Not null |
+
+The row stays when the reference leaves the queue. A full rebuild deletes the rows with a lower or equal number.
 
 ### `scan_run`
 
@@ -581,21 +592,22 @@ Search fields:
 A full rebuild runs in this order:
 
 1. Release the database session of the caller.
-2. Take the lock of the process.
+2. Take the lock of the process, then take a write number from the sequence `import_queue_ticket_seq`.
 3. Collect the items from the four sources. This step can read files and call the download client.
-4. Take the Postgres advisory lock `4871260043` for the transaction.
-5. Delete all queue rows and insert the new rows.
-6. Write the bootstrap row.
+4. Take the Postgres advisory lock `4871260046` for the transaction. Stop when a later rebuild was faster.
+5. Replace all queue rows, except the rows of a reference that has a higher write number.
+6. Write the bootstrap row with the write number.
 7. Commit.
 8. Publish the event `torrent.refresh`.
 
-A change of one item updates only the rows of that item. It takes the same advisory lock. REQ-IMP-129 gives one exception.
+A change of one item updates only the rows of that item. It takes a write number before it reads its data, and then takes the same advisory lock.
 
 | ID | Requirement |
 |---|---|
-| REQ-IMP-127 | A rebuild must replace all rows and write the bootstrap row in one transaction. |
+| REQ-IMP-127 | A rebuild must replace all rows, except rows from a newer write (REQ-IMP-157), and write the bootstrap row in one transaction. |
 | REQ-IMP-128 | A rebuild must publish `torrent.refresh` only after the commit. |
-| REQ-IMP-129 | Full rebuilds and single-item updates must take the same advisory lock, so that two processes do not write the queue at the same time. Exception: the ignore action on a torrent deletes its queue rows without the lock. |
+| REQ-IMP-129 | Full rebuilds and single-item updates must take the same advisory lock, so that two processes do not write the queue at the same time. |
+| REQ-IMP-157 | Each queue write must take its number before it reads its data. A write must change nothing when the reference or the last full rebuild has a higher number. A removal counts as a write. |
 | REQ-IMP-130 | Scheduled rebuilds and scheduled updates must wait 2 seconds and must merge the requests of that time. A new request during the wait starts the 2 seconds again. |
 | REQ-IMP-131 | A rebuild request during an active rebuild must cause one more rebuild. |
 | REQ-IMP-132 | The app must rebuild the queue about 10 seconds after startup. A failure there must not stop the app. |
@@ -606,7 +618,7 @@ A change of one item updates only the rows of that item. It takes the same advis
 |---|---|---|
 | `scheduler_task_lock` in `miramedia/scheduler_tasks/locks.py` | One process | Overlap of the same scheduled job. A job that finds the lock held skips its run. |
 | `_rebuild_lock` in `miramedia/imports/queue/sync.py` | One process | Overlap of two queue rebuilds |
-| Advisory lock `4871260043` | All processes on one database | Writes to the queue table, except the delete in the ignore action |
+| Advisory lock `4871260046` | All processes on one database | Writes to the queue tables |
 | Claim token in `scan_result_cache` | All processes on one database | One import job for each scan claim |
 
 The scheduler locks are `asyncio` locks. They do not work across processes. Scheduler leadership gives that protection, because only the leader runs jobs. See [background jobs](../background-jobs.md).
@@ -836,7 +848,7 @@ The shared rules are in [security](../security.md).
 | Claims and recovery | `tests/test_scan_claim.py`, `tests/test_scan_reclaim_lease.py`, `tests/integration/test_scan_claim.py`, `tests/integration/test_scan_reclaim.py` |
 | Scan paths | `tests/test_scan_resolve_security.py`, `tests/test_scan_symlink_canonical_import.py` |
 | Queue | `tests/test_import_queue_advisory_lock.py`, `tests/test_import_queue_bucket_rank.py`, `tests/test_import_queue_incremental.py`, `tests/test_import_queue_rebuild_guard.py`, `tests/test_import_queue_refresh_session.py`, `tests/test_import_queue_search.py` |
-| Queue on Postgres | `tests/integration/test_import_queue_bootstrap.py`, `tests/integration/test_import_queue_search_parity.py` |
+| Queue on Postgres | `tests/integration/test_import_queue_bootstrap.py`, `tests/integration/test_import_queue_order.py`, `tests/integration/test_import_queue_search_parity.py` |
 | Ignore actions | `tests/test_imports_ignore.py`, `tests/test_imports_ignore_torrent.py`, `tests/test_imports_ignored_api.py` |
 | Integrity | `tests/test_integrity_audit_task.py`, `tests/test_integrity_compare_and_set.py`, `tests/test_integrity_mismatch_api.py`, `tests/integration/test_integrity_cas.py` |
 | Disk cache and watcher | `tests/test_disk_scan_helpers.py`, `tests/test_library_watcher.py` |
@@ -867,16 +879,13 @@ The topic of each file comes from its name and test names. This spec does not cl
 
 ### Defects
 
-- `miramedia/imports/queue/sync.py`: a rebuild collects its items before it takes the advisory lock. An old result can replace a newer row and bring back a finished item. `miramedia/imports/queue/refresh.py` has the same order.
 - `miramedia/movies/service.py`: the movie import runs file discovery on the event loop. The show import uses a thread. The early exits of both imports, for example when no video exists, skip the history row.
 - `miramedia/torrents/service.py`: `reset_import_status` also resets imported file rows. It keeps `attempt_count`, so the next automatic delay stays long.
 - `miramedia/torrents/integrity.py`: the audit has a shorter list of video extensions than the import. It never checks `.flv`, `.mpg`, `.mpeg`, `.m2ts`, `.vob`, and `.iso` files.
 - `miramedia/library_watcher.py`: the watcher ignores `show_directory` and `movie_directory`. It stops when only the default roots are set.
 - `miramedia/imports/repository.py`: `delete_scan_cache_entry` accepts a queued row and does not reset `import_batch`. An ignore action on such a row can leave an old total.
-- `miramedia/imports/service.py`: the ignore action on a torrent deletes its queue rows without the advisory lock that all other queue writes take.
 - `miramedia/shows/service.py` and `miramedia/movies/service.py`: the delete methods do not clear the disk scan cache. The show service can report a deleted episode file as present for up to `MIRAMEDIA_DISK_SCAN_CACHE_TTL` seconds.
 - `miramedia/imports/repository.py`: `add_ignored_path` reads and then inserts. Two equal requests at the same time can fail on the unique constraint.
-- `miramedia/imports/queue/sync.py`: the advisory lock key `4871260043` is also the schema lock in `miramedia/task_runtime.py` and the promotion lock in `miramedia/auth/startup_migrations.py`. Unrelated work can wait for each other.
 - `miramedia/disk_scan.py`: no code uses `DISK_SCAN_CONCURRENCY`. The variable `MIRAMEDIA_DISK_SCAN_CONCURRENCY` has no effect, although `web/content/docs/advanced-features/environment-variables.mdx` and the performance guide describe it.
 - `miramedia/imports/schemas.py`: the field `source_dir` of an imported item is never filled.
 - `miramedia/imports/router.py`: the resolve route holds business rules and creates HTTP errors itself. Other domains do this in the service.
@@ -891,7 +900,6 @@ The topic of each file comes from its name and test names. This spec does not cl
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-IMP-02 | Order queue writes so that an old read cannot replace newer data. The reads include slow file and client calls, so the lock cannot cover them without a new protocol. The investigation is blocked. | Candidate | Plan 593 (local plan), audit of 2026-10-02 |
 | FUT-IMP-05 | Use one pipeline for the import of a single file. The episode and movie versions are separate today, so each fix needs two changes. Tests must pin the behavior first. | Candidate | Plan 511 (local plan) |
 | FUT-IMP-06 | Move the rules of the resolve route into the service and use domain errors. | Candidate | Plan 552 (local plan) |
 | FUT-IMP-07 | Start an import when a download client reports a finished download. An earlier review dropped this idea and chose faster polling. | Candidate | Import system notes (local plan) |
