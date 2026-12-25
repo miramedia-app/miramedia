@@ -4,6 +4,7 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
+import type { HardwareEncodeSettingsSchema } from './hardwareEncodeSettingsSchema';
 import type { NativeEncodeSettingsSchema } from './nativeEncodeSettingsSchema';
 
 export interface EncodeSettingsSchema {
@@ -18,4 +19,5 @@ export interface EncodeSettingsSchema {
   scan_interval_hours?: number | null;
   replace_only_if_smaller?: boolean | null;
   native?: NativeEncodeSettingsSchema | null;
+  hardware?: HardwareEncodeSettingsSchema | null;
 }

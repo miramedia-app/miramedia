@@ -151,6 +151,15 @@ enabled = false
 crf = 20
 preset = "medium"
 
+# Encodes with a graphics processor. It is used when both engines are on.
+# The container needs the device. Docs: /docs/configuration/encode
+[encode.hardware]
+enabled = false
+encoder = "vaapi" # vaapi (Intel, AMD), nvenc (NVIDIA), or videotoolbox (macOS without Docker)
+device = "/dev/dri/renderD128" # only for vaapi
+quality = 24 # 1 (best) to 51 (smallest)
+low_power = false # some Intel processors, for example the N100, need true
+
 # Jellyfin viewing-state dry-run. Default off — persists proposals/quarantines;
 # does not apply playback. Map users by hand (no auto-creation).
 # allow_private_network / allow_insecure_transport relax URL checks (LAN/HTTP).

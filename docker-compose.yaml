@@ -60,6 +60,10 @@ services:
       # Poster / metadata image cache — lives alongside config, not in the
       # media tree.
       - ./images/:/app/images/
+    # Hardware encodes with an Intel or AMD graphics processor
+    # ([encode.hardware]). For NVIDIA, see /docs/configuration/encode.
+    # devices:
+    #   - /dev/dri:/dev/dri
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:$${PORT:-8000}/api/v1/health || exit 1"]
       interval: 10s

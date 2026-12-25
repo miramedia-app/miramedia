@@ -305,6 +305,9 @@ export const scenes = [
   }),
   setting("playback.png", "Playback", "Playback Settings", 615),
   setting("encode-profile.png", "Encodes", "Encode Settings", 950),
+  setting("encode-hardware.png", "Encodes", "Hardware Encodes", 1500, {
+    focus: (p) => card(p, "Hardware Encodes"),
+  }),
   setting("encode-preview.png", "Encodes", "Export CSV", 2150, {
     open: (p) =>
       p

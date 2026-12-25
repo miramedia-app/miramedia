@@ -73,25 +73,38 @@ if [ "$(id -u)" = '0' ]; then
         fi
     fi
 
-    # Legacy: if /var/run/docker.sock is still mounted, align the app user's
-    # supplementary groups with the socket GID so a manual docker CLI inside
+    # Put the app user into the group that owns a mounted device or socket.
+    # gosu takes the groups from /etc/group, so `group_add` of Compose has no effect.
+    _join_group_of() {
+        local path="$1" new_group="$2" gid group
+        gid="$(stat -c '%g' "$path")"
+        [ "$gid" != "0" ] || return 0
+        # getent fails for an unknown group, and that must not stop the start.
+        group="$(getent group "$gid" | cut -d: -f1 || true)"
+        if [ -z "$group" ]; then
+            group="$new_group"
+            groupadd -g "$gid" "$group"
+        fi
+        if ! id -nG miramedia | tr ' ' '\n' | grep -qx "$group"; then
+            echo "Adding miramedia to group '$group' (gid $gid) for access to $path..."
+            usermod -aG "$group" miramedia
+        fi
+    }
+
+    # Legacy: if /var/run/docker.sock is still mounted, a manual docker CLI inside
     # the container can connect. In-app apply is disabled; updates belong on
     # the host (`docker compose pull && docker compose up -d`).
     DOCKER_SOCK=${MIRAMEDIA_UPDATES__DOCKER_SOCKET_PATH:-/var/run/docker.sock}
     if [ -S "$DOCKER_SOCK" ]; then
-        SOCK_GID="$(stat -c '%g' "$DOCKER_SOCK")"
-        if [ "$SOCK_GID" != "0" ]; then
-            SOCK_GROUP="$(getent group "$SOCK_GID" | cut -d: -f1)"
-            if [ -z "$SOCK_GROUP" ]; then
-                SOCK_GROUP="dockersock"
-                groupadd -g "$SOCK_GID" "$SOCK_GROUP"
-            fi
-            if ! id -nG miramedia | tr ' ' '\n' | grep -qx "$SOCK_GROUP"; then
-                echo "Adding miramedia to group '$SOCK_GROUP' (gid $SOCK_GID) for Docker socket access..."
-                usermod -aG "$SOCK_GROUP" miramedia
-            fi
-        fi
+        _join_group_of "$DOCKER_SOCK" dockersock
     fi
+
+    # Graphics processors for hardware encodes ([encode.hardware]).
+    for render_device in /dev/dri/renderD*; do
+        if [ -c "$render_device" ]; then
+            _join_group_of "$render_device" "render$(stat -c '%g' "$render_device")"
+        fi
+    done
 else
     echo "Running as non-root user ($(id -u)). Skipping permission fixes."
     echo "Note: Ensure your host volumes are manually set to the correct permissions."

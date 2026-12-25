@@ -19,8 +19,14 @@ const PRESETS = [
   "slower",
   "veryslow",
 ] as const;
+const HARDWARE_ENCODERS = {
+  vaapi: "Intel or AMD (VAAPI)",
+  nvenc: "NVIDIA (NVENC)",
+  videotoolbox: "Apple (macOS without Docker)",
+};
 export function EncodesTab({ encode, setEncodePath }: { encode: AnyObj; setEncodePath: SetPath }) {
   const e = encode as Encode;
+  const encoder = e.hardware?.encoder ?? "vaapi";
   const field = (
     key: keyof Encode,
     label: string,
@@ -47,7 +53,7 @@ export function EncodesTab({ encode, setEncodePath }: { encode: AnyObj; setEncod
           <CardTitle>Encode Settings</CardTitle>
           <CardDescription>
             Target profile, schedule, and load for library encodes. Encodes are active when Native
-            Encodes is enabled. Matching files are left unchanged.
+            Encodes or Hardware Encodes is enabled. Matching files are left unchanged.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -122,6 +128,64 @@ export function EncodesTab({ encode, setEncodePath }: { encode: AnyObj; setEncod
             setPath={setEncodePath}
             options={PRESETS}
           />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-4">
+            <CardTitle>
+              Hardware Encodes
+              <OverrideMarker path={["encode", "hardware", "enabled"]} />
+            </CardTitle>
+            <Switch
+              aria-label="Enable Hardware Encodes"
+              checked={e.hardware?.enabled ?? false}
+              onCheckedChange={(v) => setEncodePath(["hardware", "enabled"], v)}
+            />
+          </div>
+          <CardDescription>
+            Encodes with a graphics processor. This is faster and needs less power, but the files
+            are larger at the same quality. It replaces files in the same way as Native Encodes, and
+            it is used when both are on. No job starts until a test encode works.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <PolicyField
+              path={["encode", "hardware", "encoder"]}
+              label="Encoder"
+              value={encoder}
+              setPath={setEncodePath}
+              options={Object.keys(HARDWARE_ENCODERS)}
+              optionLabels={HARDWARE_ENCODERS}
+            />
+            <PolicyField
+              path={["encode", "hardware", "quality"]}
+              label="Quality (lower is better and larger)"
+              value={e.hardware?.quality ?? 24}
+              setPath={setEncodePath}
+              min={1}
+              max={51}
+            />
+          </div>
+          {encoder === "vaapi" && (
+            <>
+              <PolicyField
+                path={["encode", "hardware", "device"]}
+                label="Render device"
+                value={e.hardware?.device ?? "/dev/dri/renderD128"}
+                setPath={setEncodePath}
+                description="The container needs access to this device. See the guide for library encodes."
+              />
+              <PolicySwitchRow
+                path={["encode", "hardware", "low_power"]}
+                label="Low-power mode"
+                description="Some Intel processors encode only in this mode, for example the N100."
+                checked={e.hardware?.low_power ?? false}
+                setPath={setEncodePath}
+              />
+            </>
+          )}
         </CardContent>
       </Card>
       <EncodePreviewPanel />

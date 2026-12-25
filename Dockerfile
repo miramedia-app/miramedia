@@ -44,6 +44,7 @@ FROM ghcr.io/astral-sh/uv:python3.13-trixie-slim@sha256:a6ced85b17bc59dd6655cccf
 # /var/cache/apt/archives after every install — that hook fights the cache mount.
 # ``gcc`` is intentionally NOT installed here: every Python dep we use ships
 # binary wheels for cp313 linux (libtorrent, psycopg[binary], argon2-cffi).
+# The VA drivers let ffmpeg encode with an AMD or Intel graphics processor.
 RUN rm -f /etc/apt/apt.conf.d/docker-clean
 
 # The Chromium stack (chromium + fonts + Xvfb + dbus) is NOT installed in this
@@ -55,7 +56,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && \
     apt-get install -y --no-install-recommends \
         ca-certificates bash libtorrent21 bc locales postgresql media-types \
-        mailcap curl gzip unzip tar 7zip bzip2 unar gosu ffmpeg
+        mailcap curl gzip unzip tar 7zip bzip2 unar gosu ffmpeg \
+        mesa-va-drivers \
+        $([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver)
 
 RUN sed -i -e 's/# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
 RUN locale-gen

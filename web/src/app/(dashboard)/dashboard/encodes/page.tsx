@@ -316,7 +316,7 @@ function EncodeQueue() {
               title={
                 s?.enabled
                   ? "Queue library files that do not match the encode profile"
-                  : "Turn on Native Encodes in Settings to scan"
+                  : "Turn on Native or Hardware Encodes in Settings to scan"
               }
               onClick={() => action.mutate({ action: "scan" })}
             >

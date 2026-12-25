@@ -195,13 +195,14 @@ const pages = {
     ]],
   ])),
   'set-encodes': tab('Encodes', () => cards([
-    ['Encode Settings', 'Target profile, schedule, and load for library encodes. Encodes are active when Native Encodes is enabled. Matching files are left unchanged.', [
+    ['Encode Settings', 'Target profile, schedule, and load for library encodes. Encodes are active when Native Encodes or Hardware Encodes is enabled. Matching files are left unchanged.', [
       g(S('Video codec', 'h264'), S('Audio codec', 'aac'), S('Container', 'mp4'), S('Maximum height', 'Keep source resolution')), '<p class="hint">Embedded subtitle tracks are not kept; sidecar subtitles are kept.</p>',
       switchRow('Re-encode HDR files', 'Include HDR sources in the queue. When off, HDR files are left unchanged.'), switchRow('Replace only if smaller', 'Keep the original file when the encoded output is not smaller.'),
       g(N('Maximum concurrent jobs', 1), N('Scan interval (hours)', 24), T('Window start'), T('Window end')),
       '<p class="hint">Use HH:MM for both window fields, or leave both empty to run at any time. The times use the Timezone setting on the General tab. Overnight windows are supported. A window ending does not stop running jobs.</p>',
     ]],
     ['Native Encodes', 'Off by default. When enabled, files that do not match the profile are queued and replaced after verification. The original library file is removed; torrent hardlinks keep their original bytes. ffmpeg must be on PATH (included in Docker).', [g(N('CRF (lower is higher quality and larger)', 20), S('Preset', 'medium'))], toggle('Enable Native Encodes', true)],
+    ['Hardware Encodes', 'Encodes with a graphics processor. This is faster and needs less power, but the files are larger at the same quality. It replaces files in the same way as Native Encodes, and it is used when both are on. No job starts until a test encode works.', [g(S('Encoder', 'Intel or AMD (VAAPI)'), N('Quality (lower is better and larger)', 24)), T('Render device', '/dev/dri/renderD128', 'The container needs access to this device. See the guide for library encodes.'), switchRow('Low-power mode', 'Some Intel processors encode only in this mode, for example the N100.')], toggle('Enable Hardware Encodes')],
     ['Encode Preview', '', ['<p class="muted">Native encoding can stay off. This action does not encode, scan the queue, or change settings.</p>', '<p>Evaluated files (2)</p>', `<div class="line">${btn('Export CSV', { v: 'outline', icon: 'download' })}</div>`, '<p class="muted">Hard links: 2. A replacement does not free this space while another name keeps the file.</p>', '<p class="muted">Embedded subtitles: 3. An encode would not keep them.</p>'], btn('Preview encodes', { v: 'secondary', icon: 'eye' })],
     ['Compare Stored Reports', '', [
       note('This view does not show that the library matches, that file content is unchanged, that bytes will be saved, or that a policy change caused a difference.'), note('The comparison is unavailable. Difference counts are unknown.', { v: 'danger', icon: 'octagon-alert' }).replace('role="note"', 'role="alert"'),

@@ -9,13 +9,13 @@
 
 ## Purpose
 
-Encode converts imported movie and episode files to one shared profile. A profile is a target video codec, audio codec, container, and maximum height. A scan finds files that do not match the profile and queues them. A worker runs `ffmpeg`, verifies the output, and replaces the library file. A read-only preview shows what a scan would select, also while native encoding is off.
+Encode converts imported movie and episode files to one shared profile. A profile is a target video codec, audio codec, container, and maximum height. A scan finds files that do not match the profile and queues them. A worker runs `ffmpeg`, verifies the output, and replaces the library file. A read-only preview shows what a scan would select, also while both engines are off.
 
 ## Scope and ownership
 
 This domain owns:
 
-- The encode policy and the native `ffmpeg` backend.
+- The encode policy and the two engines: native `ffmpeg`, and `ffmpeg` with a graphics processor.
 - The encode queue, its worker loop, publication of the output, and crash recovery.
 - The encode preview, its worker loop, and the comparison of two stored reports.
 - The tables `encode_job`, `encode_queue_state`, `encode_preview_run`, and `encode_preview_item`.
@@ -39,7 +39,7 @@ This domain does not own:
 | Backup | A hidden second name for the source during publication: `.<source name>.encode-<job id hex>.backup`. |
 | Manifest | A hidden JSON file, `.miramedia-encode-<job id hex>.json`. It records the publication paths for recovery. |
 | Publication | The steps that put the verified output at its library path and update the database. |
-| Backend | A transcode engine. `NativeEncodeBackend` is the only one. |
+| Backend | A transcode engine. `NativeEncodeBackend` uses the main processor, and `HardwareEncodeBackend` uses a graphics processor. |
 | Preview run | One stored, bounded, read-only evaluation of imported files. The UI also calls it a report. |
 | Disposition | The preview result for one file. |
 | Tombstone | An expired preview run. Its header remains for a short time. Its items are gone. |
@@ -166,7 +166,11 @@ Unique partial indexes allow one `queued` or `running` run in the whole system (
 
 | ID | Requirement |
 |---|---|
-| REQ-ENC-001 | Native encoding must be off by default (`[encode.native] enabled` is `false`). |
+| REQ-ENC-001 | Both engines must be off by default (`[encode.native] enabled` and `[encode.hardware] enabled` are `false`). |
+| REQ-ENC-130 | When both engines are on, a job must use the hardware engine. MiraMedia must keep the queue, the policy, the verification, and the publication. An engine must only make the output file. |
+| REQ-ENC-131 | The hardware engine must count as available only after a test encode with the same encoder, device, and codec works. A good result is valid for 10 minutes and a bad one for 60 seconds. |
+| REQ-ENC-132 | The worker must not take a job while its engine is not available. The jobs must stay in the queue. |
+| REQ-ENC-133 | A configuration with the hardware engine, `reencode_hdr = true`, and a target codec other than `h265` must be refused. H.264 output of the hardware engine must have 8 bits, and H.265 output must keep 10 bits. |
 | REQ-ENC-002 | The policy must apply the rules in the order HDR, codec, audio, container, height, and return the first mismatch reason. |
 | REQ-ENC-003 | The policy must protect an HDR file when `reencode_hdr` is false, also when other rules do not match. |
 | REQ-ENC-004 | The policy must report a height mismatch when `max_height` is above 0, the height is unknown, and no earlier rule fails. |
@@ -177,7 +181,7 @@ Unique partial indexes allow one `queued` or `running` run in the whole system (
 
 The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route `/api/v1/encode/scan` enqueues the same task.
 
-1. Return 0 when native encoding is off.
+1. Return 0 when both engines are off.
 2. Read ids of files with import status `imported`. Read movies first, then episodes, in id order and in pages of 100.
 3. Resolve the source from the inventory path. Fall back to the known naming stems in the title folder, or in the season folder for an episode.
 4. Probe the source. When the probe raises an exception or `ffprobe` gives no facts, log it and continue with the next file.
@@ -188,7 +192,7 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 
 | ID | Requirement |
 |---|---|
-| REQ-ENC-010 | A scan that starts while native encoding is off must not read the library or queue jobs. The scan checks the switch only at its start, so turning native encoding off does not stop a running scan. |
+| REQ-ENC-010 | A scan that starts while both engines are off must not read the library or queue jobs. The scan checks the switch only at its start, so turning the engines off does not stop a running scan. |
 | REQ-ENC-011 | The scan must select only file rows with import status `imported`. |
 | REQ-ENC-012 | The scan must close its selection session before it yields ids and before file I/O. |
 | REQ-ENC-013 | The scan must queue at most one active job for each file. The database index must enforce this rule. |
@@ -202,7 +206,7 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 
 `run_encode_worker_loop` runs in the process that holds scheduler leadership. It is a supervised loop, not a DBOS task, so long encodes do not use a task lane. After recovery it repeats these steps:
 
-1. When native encoding is off, sleep 5 seconds.
+1. When both engines are off, sleep 5 seconds.
 2. When the queue is paused, sleep 1 second.
 3. When the time is outside the window, sleep 15 seconds.
 4. Claim the oldest `pending` job by `created_at` until `max_concurrent` jobs run. The claim uses `FOR UPDATE SKIP LOCKED`.
@@ -210,12 +214,12 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 
 | ID | Requirement |
 |---|---|
-| REQ-ENC-020 | The worker must claim jobs only while native encoding is on, the queue is not paused, and the time is inside the window. |
+| REQ-ENC-020 | The worker must claim jobs only while an engine is on, the queue is not paused, and the time is inside the window. |
 | REQ-ENC-021 | The worker must not claim a job while `max_concurrent` or more of its jobs run (1 to 8, default 1). A lower value must not stop jobs that already run. |
 | REQ-ENC-022 | A claim must replace the stored policy snapshot with the current policy, set a claim token and start time, clear the error, and add 1 to `attempt_count`. |
 | REQ-ENC-023 | The window start must be inclusive and the end exclusive. A start after the end must mean an overnight window. Equal values must mean the whole day. |
 | REQ-ENC-024 | Two empty window values must mean any time. |
-| REQ-ENC-025 | A pause, a window end, or turning native encoding off must not stop a running job. |
+| REQ-ENC-025 | A pause, a window end, or turning the engines off must not stop a running job. |
 | REQ-ENC-026 | The pause state must be stored in `encode_queue_state` and survive a restart. |
 
 ### Encode run
@@ -232,7 +236,7 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 8. Start `ffmpeg` and record progress.
 9. Verify the output. Publish it. Finalize the files.
 
-The `ffmpeg` command is an argument list without a shell:
+This is the native `ffmpeg` command. It is an argument list without a shell. The hardware engine changes only the video part (`hardware_video_args` in `miramedia/encode/ffmpeg.py`).
 
 - It maps the first video stream and all audio streams (`-map 0:v:0`, `-map 0:a?`). It maps no subtitle, attachment, or data stream.
 - It uses `libx264` or `libx265` with the claimed preset and CRF.
@@ -354,7 +358,7 @@ Each report has the caveats `may_be_stale`, `audio_channels_unknown`, and `embed
 
 | ID | Requirement |
 |---|---|
-| REQ-ENC-080 | A preview must work while native encoding is off and while `ffmpeg` is not available. |
+| REQ-ENC-080 | A preview must work while both engines are off and while `ffmpeg` is not available. |
 | REQ-ENC-081 | A preview must not queue jobs, start `ffmpeg`, write media files, or change settings. |
 | REQ-ENC-082 | A preview must evaluate at most `limit_files` files. The limit is 1 to 2,000. |
 | REQ-ENC-083 | A preview must check the time budget and its in-memory cancel flag before each file. The worker must read the stored cancel request at the start and at each heartbeat, so a cancel can take 15 seconds to reach the engine. A probe that already runs must finish. |
@@ -456,8 +460,8 @@ All routes need an active superuser (`current_superuser`). An API token also nee
 | ID | Requirement |
 |---|---|
 | REQ-ENC-120 | The job list must reject an unknown `status` and the use of `status` together with `group` with 422. An empty `status` must count as no `status`. |
-| REQ-ENC-121 | The scan route must return 202 also when native encoding is off. The task then does nothing. |
-| REQ-ENC-122 | The feature flag `encodes` in `/api/v1/features` must equal `[encode.native] enabled`. |
+| REQ-ENC-121 | The scan route must return 202 also when both engines are off. The task then does nothing. |
+| REQ-ENC-122 | The feature flag `encodes` in `/api/v1/features` must be true when `[encode.native] enabled` or `[encode.hardware] enabled` is true. |
 
 ## Background tasks
 
@@ -489,14 +493,19 @@ Two supervised loops also run in the scheduler leader. They are not DBOS tasks.
 | `[encode.native] enabled` | `false` | Turn on native encoding. |
 | `[encode.native] crf` | `20` | 0 to 51. |
 | `[encode.native] preset` | `"medium"` | `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower`, or `veryslow`. |
+| `[encode.hardware] enabled` | `false` | Turn on encoding with a graphics processor. It comes before the native engine. |
+| `[encode.hardware] encoder` | `"vaapi"` | `vaapi`, `nvenc`, or `videotoolbox`. |
+| `[encode.hardware] device` | `"/dev/dri/renderD128"` | Render device of `vaapi`. Only `/dev/dri/renderD<number>` is valid. |
+| `[encode.hardware] quality` | `24` | 1 to 51. |
+| `[encode.hardware] low_power` | `false` | Low-power mode of `vaapi`. |
 
 Both window values must be set, or both must be empty. The window uses `[misc] timezone`, or the zone of the server when that key is empty. See [configuration](../configuration.md).
 
 ## User interface
 
 - `/dashboard/encodes` lists jobs on server pages. The status facet selects active or history jobs. A superuser can scan, pause, resume, cancel, retry, and use bulk cancel and bulk retry. The page refreshes every 5 seconds while a job runs, every 60 seconds at other times, and on `encode.updated`. Other users see "Admin access required."
-- The sidebar shows Encodes only to superusers while native encoding is on (`web/src/components/nav/app-sidebar.tsx`).
-- System, Settings, Encodes holds the profile, the Native Encodes switch, Encode Preview, and Compare Stored Reports (`web/src/app/(dashboard)/dashboard/system/settings/tabs/encodes-tab.tsx`).
+- The sidebar shows Encodes only to superusers while an engine is on (`web/src/components/nav/app-sidebar.tsx`).
+- System, Settings, Encodes holds the profile, the switches Native Encodes and Hardware Encodes, Encode Preview, and Compare Stored Reports (`web/src/app/(dashboard)/dashboard/system/settings/tabs/encodes-tab.tsx`).
 - `web/src/components/encode/encode-preview-panel.tsx` starts a preview with the maximum bounds and no kind filter. It polls an active report every 5 seconds and shows 50 items on each page.
 - `web/src/components/encode/encode-preview-decision-details.tsx` opens details below one item. It shows the frozen policy, observed source, and expected effects. It sends no request. Unknown facts are shown as unknown.
 - `web/src/components/encode/encode-preview-compare.tsx` compares two reports.
@@ -554,7 +563,6 @@ Limits:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-ENC-03 | Support a second encode backend. MiraMedia keeps the queue, policy, verification, and publication. The backend only makes the output. The UI must not show a backend until it works. Open decision: which engine, if any. | Candidate | Plan 519 (local plan) and the backend interface in the code |
 
 ## Open questions
 

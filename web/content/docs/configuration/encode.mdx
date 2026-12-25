@@ -1,13 +1,14 @@
 ---
 title: Library encodes
-description: "Configure the off-by-default native ffmpeg library encode profile."
+description: "Configure the off-by-default library encodes with ffmpeg or a graphics processor."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Encodes convert imported library files to a shared profile. The native
-ffmpeg backend is **off by default**. Enable it only when you want MiraMedia
-to replace library files. Encodes do not process unfinished torrent
+Encodes convert imported library files to a shared profile. Two engines are
+available: **Native Encodes** use the main processor, and **Hardware Encodes**
+use a graphics processor. Both are **off by default**. Enable one only when you
+want MiraMedia to replace library files. Encodes do not process unfinished torrent
 downloads.
 
 ![Encode profile with video and audio codecs, schedule, and native encoder controls](../../screenshots/encode-profile.png)
@@ -39,6 +40,11 @@ files. The supported presets range from `ultrafast` to `veryslow`.
 | `native.enabled` | `false` | Enable the built-in local ffmpeg encoder. |
 | `native.crf` | `20` | Native ffmpeg quality value (0–51). |
 | `native.preset` | `"medium"` | Native ffmpeg speed/size preset. |
+| `hardware.enabled` | `false` | Enable encodes with a graphics processor. When both engines are on, this one is used. |
+| `hardware.encoder` | `"vaapi"` | `vaapi` for Intel and AMD, `nvenc` for NVIDIA, or `videotoolbox` for macOS without Docker. |
+| `hardware.device` | `"/dev/dri/renderD128"` | Render device, only for `vaapi`. |
+| `hardware.quality` | `24` | From 1 (best, largest) to 51 (smallest). |
+| `hardware.low_power` | `false` | Low-power mode, only for `vaapi`. Some Intel processors, for example the N100, need it. |
 
 ```toml title="config.toml"
 [encode]
@@ -65,6 +71,47 @@ setting that changes the output (codec, container, height, HDR, CRF, preset,
 or the size rule). The schedule settings do not count. To try the same file
 again, use **Retry** on the Encodes page.
 
+## Hardware encodes
+
+A graphics processor encodes faster and needs less power. At the same quality,
+its files are larger than the files of a native encode. The queue, the schedule,
+the checks, and the replacement are the same for both engines.
+
+1. Give the container access to the graphics processor:
+   - **Intel or AMD:** add the device to the `api` service in
+     `docker-compose.yaml`, and to the `miramedia-scheduler` service if you use
+     it.
+
+     ```yaml
+     devices:
+       - /dev/dri:/dev/dri
+     ```
+
+   - **NVIDIA:** install the NVIDIA Container Toolkit on the host. Then add
+     these lines to the service.
+
+     ```yaml
+     environment:
+       - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+     gpus: all
+     ```
+
+2. Run `docker compose up -d`.
+3. Open **System → Settings → Encodes**. Turn on **Hardware Encodes**, select the
+   **Encoder**, and save.
+4. Open **System → Status → Encodes**. **Encoder available** must show **Yes**.
+
+![Hardware encodes with the encoder, the quality, the render device, and the low-power mode](../../screenshots/encode-hardware.png)
+
+MiraMedia encodes one second of a black picture before it starts a job. When this
+test fails, the queue waits, and the log shows the message of ffmpeg. MiraMedia
+tests again each minute. For an Intel processor, try **Low-power mode** first.
+
+- H.264 output has 8 bits for each color. H.265 keeps 10 bits.
+- `reencode_hdr = true` needs `target_video_codec = "h265"`. MiraMedia refuses
+  the other combination.
+- The main processor decodes the source, so it still has some load.
+
 ## File safety and track limits
 
 MiraMedia verifies the encoded file before it replaces the library file. If
@@ -78,7 +125,7 @@ continue seeding; MiraMedia does not write encoded bytes through the shared
 hardlink.
 
 HDR files are skipped when `reencode_hdr = false` (the default). This setting
-does not add HDR tone mapping. When enabled, native encoding can re-encode
+does not add HDR tone mapping. When enabled, an encode can re-encode
 HDR, but it does not tone-map HDR to SDR.
 
 Embedded subtitle streams are not copied into the encoded output. Existing
