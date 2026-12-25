@@ -51,7 +51,7 @@ The minimum for each lane is 1. The older setting `MIRAMEDIA_RECEIVER_MAX_TASKS`
 
 `run_task_runtime` does these steps in the leader:
 
-1. Create or upgrade the `dbos` schema. An advisory lock prevents two migrations at the same time.
+1. Create or upgrade the `dbos` schema. An advisory lock prevents two migrations at the same time. A process that waits for the lock asks again each 0.5 seconds.
 2. Launch DBOS. It puts interrupted jobs of the same runtime version back in their lanes. A job that a schedule started has no lane of its own, so it goes to an internal DBOS queue.
 3. Register the two lanes with their limits.
 4. Move waiting and interrupted jobs of an older runtime version to the current version. A job from `enqueue` keeps its lane, and a job that a schedule started goes to the internal queue.
@@ -244,6 +244,7 @@ One process runs the workers. `miramedia/scheduler_leadership.py` uses a Postgre
 | REQ-JOB-036 | An API worker that is not the leader must take the leadership when the lock is free, without a restart. |
 | REQ-JOB-037 | A scheduled run must end without work when a newer run of the same schedule waits in the queue. |
 | REQ-JOB-038 | A lane limit that is not a number must give a warning and the default value. |
+| REQ-JOB-039 | A process must not wait for the lock of the `dbos` schema inside PostgreSQL. DBOS builds indexes with `CONCURRENTLY`, and such a build waits for each statement that runs. Two containers that start together on a new database would wait for each other without an end. |
 
 ## Dedicated scheduler process
 
