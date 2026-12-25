@@ -20645,6 +20645,18 @@
             "maximum": 86400000.0,
             "minimum": 1000.0,
             "title": "Duration Ms"
+          },
+          "sampled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sampled At"
           }
         },
         "type": "object",

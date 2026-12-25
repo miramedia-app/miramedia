@@ -369,6 +369,7 @@ The completion threshold is the larger of 90 percent of the duration and the dur
 | REQ-PLAY-119 | A file that goes back to incomplete and completes again must add 1 to `play_count` again. |
 | REQ-PLAY-120 | A progress write must update the watched state in the same transaction. |
 | REQ-PLAY-121 | The web client must send at most one timed progress request every 10 seconds, and must send whole milliseconds. A flush must end the current 10 second window, so the next sample is sent at once. |
+| REQ-PLAY-189 | A client can send the time of the sample as `sampled_at`. The service must ignore a sample that is up to 2 minutes older than the saved sample, and must return the saved progress. It must limit a time in the future to the time of the server. Without `sampled_at`, or with a bigger difference, the last request wins. |
 | REQ-PLAY-122 | After a failed request, the web client must keep the sample when no newer sample is pending, and must send it with the next timed request or flush. Exception: a newer sample that already waits in the send queue does not stop this, so the old sample can be sent after the newer one. |
 
 ### Resume

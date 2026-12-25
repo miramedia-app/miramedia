@@ -73,6 +73,10 @@ class PlaybackProgress(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    # When the player read the position, by the clock of the client.
+    sampled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class MediaWatchState(Base):

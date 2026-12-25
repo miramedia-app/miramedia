@@ -16,4 +16,5 @@ export interface PlaybackProgressUpsert {
      * @maximum 86400000
      */
   duration_ms: number;
+  sampled_at?: string | null;
 }

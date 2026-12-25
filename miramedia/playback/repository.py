@@ -37,6 +37,7 @@ from miramedia.playback.bulk import (
 from miramedia.playback.bulk import (
     chunked as _chunked,
 )
+from miramedia.playback.completion import is_overtaken
 from miramedia.playback.models import MediaWatchState as MediaWatchStateRow
 from miramedia.playback.models import PlaybackProgress as PlaybackProgressRow
 from miramedia.playback.models import WatchStateSource
@@ -344,9 +345,24 @@ class PlaybackRepository:
         position_ms: int,
         duration_ms: int,
         completed: bool,
+        sampled_at: datetime | None = None,
     ) -> ProgressWrite:
         now = datetime.now(UTC)
         await self._lock_user_row(user_id)
+        if sampled_at is not None:
+            # A clock that is ahead must not block the later samples of others.
+            sampled_at = min(sampled_at, now)
+            current = await self._load_progress_row(
+                user_id=user_id, file_id=file_id, media_kind=media_kind
+            )
+            if (
+                current is not None
+                and current.sampled_at is not None
+                and is_overtaken(sampled_at, current.sampled_at)
+            ):
+                progress = self._to_schema(current)
+                await self.db.commit()
+                return ProgressWrite(progress=progress, became_completed=False)
         previous_completed = await self._read_progress_completed(
             user_id=user_id,
             file_id=file_id,
@@ -362,12 +378,14 @@ class PlaybackRepository:
             "duration_ms": duration_ms,
             "completed": completed,
             "updated_at": now,
+            "sampled_at": sampled_at,
         }
         update_set = {
             "position_ms": position_ms,
             "duration_ms": duration_ms,
             "completed": completed,
             "updated_at": now,
+            "sampled_at": sampled_at,
         }
         if media_kind == MediaKind.movie:
             stmt = (

@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from miramedia.core.schemas import ResponseModel
 from miramedia.movies.schemas import MovieId
@@ -36,6 +36,9 @@ class PlaybackProgressUpsert(BaseModel):
     media_kind: MediaKind
     position_ms: int = Field(ge=0)
     duration_ms: int = Field(ge=1_000, le=86_400_000)
+    # Time of the position at the client. The server ignores a sample that a
+    # later one overtook on the network. Without it, the last request wins.
+    sampled_at: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def validate_position_within_duration(self) -> PlaybackProgressUpsert:
