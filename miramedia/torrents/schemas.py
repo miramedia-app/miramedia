@@ -3,9 +3,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, IntEnum, StrEnum
-from typing import Literal, Self, TypeVar
+from typing import Annotated, Literal, Self, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from miramedia.core.schemas import ResponseModel
 from miramedia.file_status import ImportOutcome
@@ -155,12 +155,45 @@ class RichTorrent(ResponseModel):
     import_progress: ImportProgress = Field(default_factory=ImportProgress)
 
 
-# --- Unified download types ---
-
-
 class MediaType(StrEnum):
     show = "show"
     movie = "movie"
+
+
+class TorrentSort(StrEnum):
+    newest = "newest"
+    title = "title"
+    title_desc = "-title"
+    media = "media"
+    media_desc = "-media"
+
+
+class TorrentListQuery(BaseModel):
+    """Which rows of the list to return, and their order. An empty filter matches all."""
+
+    q: str | None = Field(default=None, max_length=200, pattern=r"^[^\x00]*$")
+    # A query string has text, and this enum has numbers.
+    status: list[
+        Annotated[
+            TorrentStatus,
+            BeforeValidator(lambda v: int(v) if isinstance(v, str) else v),
+        ]
+    ] = Field(default_factory=list)
+    quality: list[Quality] = Field(default_factory=list)
+    media_type: MediaType | None = None
+    sort: TorrentSort = TorrentSort.newest
+
+
+class TorrentListParams(TorrentListQuery):
+    """The query string of the list route."""
+
+    limit: int = Field(default=50, gt=0, le=500)
+    offset: int = Field(default=0, ge=0)
+    cursor: str | None = None
+    live: bool = True
+
+
+# --- Unified download types ---
 
 
 class UnifiedSearchRequest(BaseModel):

@@ -5,7 +5,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import { useImportsQueue } from "@/hooks/use-imports-queue";
-import { useTorrentsList, useTorrentsSearchAll } from "@/hooks/use-torrents-list";
+import { useTorrentsList } from "@/hooks/use-torrents-list";
 import { stubApiFetch } from "@/test-utils/api-fetch";
 
 const IMPORTS = "GET /api/v1/imports";
@@ -130,22 +130,15 @@ describe("data after the event stream reconnects", () => {
     expect(api.callsTo(IMPORTS)).toHaveLength(2);
   });
 
-  it("fetches the full torrents search list, which has no poll", async () => {
-    renderHook(
-      () => {
-        useTorrentsList(1, 50);
-        useTorrentsSearchAll(true);
-      },
-      { wrapper },
-    );
-    const searchCalls = () => api.callsTo(TORRENTS).filter((c) => c.query.get("live") === "false");
+  it("fetches the torrents list one time per reconnect", async () => {
+    renderHook(() => useTorrentsList(1, 50, {}), { wrapper });
     await wait(0);
     serverAccepts();
     await wait(1000);
-    expect(searchCalls()).toHaveLength(1);
+    const first = api.callsTo(TORRENTS).length;
 
     await reconnect();
     await wait(1000);
-    expect(searchCalls()).toHaveLength(2);
+    expect(api.callsTo(TORRENTS)).toHaveLength(first + 1);
   });
 });

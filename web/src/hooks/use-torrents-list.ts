@@ -6,8 +6,8 @@ import { toast } from "sonner";
 
 import { useEventStream } from "@/hooks/use-event-stream";
 import { apiFetchResponse } from "@/lib/api/fetch";
-import { getAllTorrents, getGetAllTorrentsUrl } from "@/lib/api/gen/endpoints/torrents/torrents";
-import type { RichTorrent as RichTorrentModel } from "@/lib/api/gen/models";
+import { getGetAllTorrentsUrl } from "@/lib/api/gen/endpoints/torrents/torrents";
+import type { GetAllTorrentsParams, RichTorrent as RichTorrentModel } from "@/lib/api/gen/models";
 import { qk } from "@/lib/query-keys";
 import { getTorrentStatusString } from "@/lib/utils";
 
@@ -29,18 +29,24 @@ export function torrentsListRefetchInterval(page: TorrentsListPage | undefined):
   return hasActive ? ACTIVE_POLL_MS : IDLE_POLL_MS;
 }
 
-/** Single-page torrents list fetch — no client page-walking. */
+/** Search, filters and sort of the list. The server applies them to all rows. */
+export type TorrentsListQuery = Pick<
+  GetAllTorrentsParams,
+  "q" | "status" | "quality" | "media_type" | "sort"
+>;
+
 export async function fetchTorrentsPage(
   page: number,
   pageSize: number,
+  query: TorrentsListQuery = {},
   signal?: AbortSignal,
 ): Promise<TorrentsListPage> {
   const { data: items, headers } = await apiFetchResponse<RichTorrent[]>(
     getGetAllTorrentsUrl({
+      ...query,
       limit: pageSize,
       offset: (page - 1) * pageSize,
-      // Progress/peers/speed are not DB columns. Paginated live RPC is the
-      // source of truth (same as the movie/show torrent tables).
+      // Progress/peers/speed are not DB columns, so ask the download client.
       live: true,
     }),
     { method: "GET", signal },
@@ -51,45 +57,17 @@ export async function fetchTorrentsPage(
   return { items, total };
 }
 
-/**
- * Full torrents list (all pages) — DB-only (no live RPC) so it stays cheap.
- * Used only while a search is active so the DataList can match across every
- * page instead of the loaded server page. Live progress is not needed while
- * searching; results still link to the live detail views.
- */
-export async function fetchAllTorrents(signal?: AbortSignal): Promise<RichTorrent[]> {
-  return getAllTorrents({ live: false }, { signal });
-}
-
-/**
- * Full-list fetch gated on `enabled` (search active). Kept separate from the
- * paginated query so the two never contend on one cache key.
- */
-export function useTorrentsSearchAll(enabled: boolean) {
-  return useQuery({
-    queryKey: qk.torrents.searchAll(),
-    queryFn: ({ signal }) => fetchAllTorrents(signal),
-    enabled,
-    staleTime: 10_000,
-  });
-}
-
 function invalidateTorrentListQueries(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: qk.torrents.list() });
-  void qc.invalidateQueries({ queryKey: qk.torrents.searchAll() });
 }
 
-/**
- * Server-paginated torrents dashboard query + SSE invalidation for the
- * current page. Search/sort/facets stay page-local in the DataList.
- */
-export function useTorrentsList(page: number, pageSize: number) {
+/** One page of the downloads, with a refresh for each event of a download. */
+export function useTorrentsList(page: number, pageSize: number, query: TorrentsListQuery) {
   const qc = useQueryClient();
-  const listKey = React.useMemo(() => qk.torrents.list(page, pageSize), [page, pageSize]);
 
   const torrentsQuery = useQuery({
-    queryKey: listKey,
-    queryFn: ({ signal }) => fetchTorrentsPage(page, pageSize, signal),
+    queryKey: qk.torrents.list(page, pageSize, query),
+    queryFn: ({ signal }) => fetchTorrentsPage(page, pageSize, query, signal),
     placeholderData: (prev) => prev,
     // Live RPC on each fetch; poll at 5s while something is downloading so
     // the progress bar moves. 60s otherwise, with SSE as the primary
@@ -98,8 +76,7 @@ export function useTorrentsList(page: number, pageSize: number) {
     refetchIntervalInBackground: false,
   });
 
-  // Status ticks coalesce one paged-list and DB search refetch. Create, delete,
-  // and refresh still bust both immediately. Search stays DB-only (`live: false`).
+  // Status ticks coalesce one refetch. Create, delete, and refresh are immediate.
   const pendingListInvalidate = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const queueListInvalidate = React.useCallback(() => {
     if (pendingListInvalidate.current) return;

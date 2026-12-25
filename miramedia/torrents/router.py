@@ -103,6 +103,7 @@ from miramedia.torrents.schemas import (
     Torrent,
     TorrentBlockRead,
     TorrentFilesResponse,
+    TorrentListParams,
     TorrentStatus,
     UnifiedDownloadRequest,
 )
@@ -626,29 +627,22 @@ async def manual_download(
 async def get_all_torrents(
     service: torrent_service_dep,
     response: Response,
-    limit: Annotated[int | None, Query(gt=0, le=500)] = None,
-    offset: Annotated[int, Query(ge=0)] = 0,
-    cursor: Annotated[str | None, Query()] = None,
-    live: Annotated[bool | None, Query()] = None,
+    query: Annotated[TorrentListParams, Query()],
 ) -> list[RichTorrent]:
-    """List torrents with media context and download status.
+    """One page of downloads with their titles.
 
-    Omit ``limit`` for the legacy full-list response; that path is DB-only by
-    default (live status comes from the scheduler's periodic refresh) because
-    live RPC over every torrent thrashes the download client and threadpool.
-    When ``limit`` is set, pagination runs in SQL and live status RPC runs only
-    for that bounded page (default on). Pass ``live=true``/``live=false`` to
-    force or suppress live RPC on either path. Supplying ``cursor`` switches
-    from offset pagination to the keyset cursor returned in ``X-Next-Cursor``.
+    ``X-Total-Count`` is the number of rows that match the filters. ``q`` matches a
+    part of the release name or of the linked title. With ``live``, the page has the
+    present values of the download client. ``cursor`` is the value of
+    ``X-Next-Cursor`` from the page before, only for the sort ``newest``.
     """
-    if limit is None:
-        # Full-list path defaults to DB-only; only an explicit live=true opts in.
-        torrents = await service.get_all_torrents_with_context(live_status=bool(live))
-        return torrents[offset:] if offset else torrents
     try:
-        # Bounded page defaults to live RPC; an explicit live=false suppresses it.
         page, total, next_cursor = await service.get_paginated_torrents_with_context(
-            offset=offset, limit=limit, cursor=cursor, live_status=live is not False
+            offset=query.offset,
+            limit=query.limit,
+            cursor=query.cursor,
+            live_status=query.live,
+            query=query,
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

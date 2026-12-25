@@ -69,3 +69,22 @@ test("manual add: parse a magnet then download the selected candidate", async ({
 
   expect(mock.unhandled).toEqual([]);
 });
+
+test("the server searches the downloads list", async ({ page }) => {
+  const queries: URLSearchParams[] = [];
+  await installApiMock(page, {
+    "GET /api/v1/torrents": () => ({ body: [], headers: { "x-total-count": "0" } }),
+  });
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/torrents") queries.push(url.searchParams);
+  });
+
+  await page.goto("/dashboard/torrents/");
+  await page.getByPlaceholder("Search or filter torrents…").fill("example");
+
+  await expect.poll(() => queries.at(-1)?.get("q")).toBe("example");
+  await expect(page).toHaveURL(/q=example/);
+  await page.reload();
+  await expect.poll(() => queries.at(-1)?.get("q")).toBe("example");
+});

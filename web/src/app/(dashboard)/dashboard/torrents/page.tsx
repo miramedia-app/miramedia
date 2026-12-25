@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -42,19 +42,26 @@ import {
   DataList,
   DataListEmpty,
   DataListRefreshError,
-  readListPagination,
+  useListFilters,
 } from "@/components/data-list";
 import type { MobileAction } from "@/components/data-list";
 import type {
   BulkAction,
   ColumnDef,
   FacetDef,
+  FilterOperator,
   GroupByDef,
+  ListFiltersState,
   SortOption,
 } from "@/components/data-list";
 import { useUser } from "@/components/providers/user-provider";
 import { useBulkTorrentActions } from "@/hooks/use-bulk-torrent-actions";
-import { useTorrentsList, useTorrentsSearchAll, type RichTorrent } from "@/hooks/use-torrents-list";
+import {
+  useTorrentsList,
+  type RichTorrent,
+  type TorrentsListQuery,
+} from "@/hooks/use-torrents-list";
+import type { Quality, TorrentSort, TorrentStatus } from "@/lib/api/gen/models";
 import { qk } from "@/lib/query-keys";
 import {
   getTorrentQualityString,
@@ -78,9 +85,6 @@ function getMediaLink(t: RichTorrent): string | null {
   return `/dashboard/movies/${t.media.media_id}`;
 }
 
-const torrentSearchMatch = (t: RichTorrent, q: string) =>
-  t.title.toLowerCase().includes(q) || (t.media?.media_name ?? "").toLowerCase().includes(q);
-
 const STATUS_ORDER: Record<string, number> = {
   Downloading: 0,
   Paused: 1,
@@ -89,6 +93,70 @@ const STATUS_ORDER: Record<string, number> = {
   Finished: 4,
 };
 
+// The server filters and sorts.
+const onServer = { operators: ["includes"] as FilterOperator[], predicate: () => true };
+const FACETS: FacetDef<RichTorrent>[] = [
+  {
+    id: "type",
+    label: "Type",
+    ...onServer,
+    operators: ["is"],
+    defaultOperator: "is",
+    options: [
+      { value: "show", label: "Show", icon: <TvIcon className="h-3.5 w-3.5" /> },
+      { value: "movie", label: "Movie", icon: <FilmIcon className="h-3.5 w-3.5" /> },
+    ],
+  },
+  {
+    id: "status",
+    label: "Status",
+    ...onServer,
+    options: [2, 3, 1, 4, 5].map((value) => ({
+      value: getTorrentStatusString(value),
+      label: getTorrentStatusString(value),
+    })),
+  },
+  {
+    id: "quality",
+    label: "Quality",
+    ...onServer,
+    options: [1, 2, 3, 4, 5].map((value) => ({
+      value: getTorrentQualityString(value),
+      label: getTorrentQualityString(value),
+    })),
+  },
+];
+const SORT_OPTIONS: SortOption<RichTorrent>[] = [
+  { id: "newest", label: "Newest first" },
+  { id: "title", label: "Release A–Z" },
+  { id: "-title", label: "Release Z–A" },
+  { id: "media", label: "Title A–Z" },
+  { id: "-media", label: "Title Z–A" },
+].map((option) => ({ ...option, compare: () => 0 }));
+
+/** The state of the list as query parameters of the server. */
+function torrentsListQuery(
+  list: Pick<ListFiltersState, "filters" | "search" | "sort">,
+): TorrentsListQuery {
+  const values = (facetId: string) =>
+    list.filters.filter((f) => f.facetId === facetId).flatMap((f) => f.values);
+  const numbers = <T extends number>(facetId: string, name: (value: number) => string): T[] =>
+    ([1, 2, 3, 4, 5] as T[]).filter((value) => values(facetId).includes(name(value)));
+  const q = list.search.trim();
+  const status = numbers<TorrentStatus>("status", getTorrentStatusString);
+  const quality = numbers<Quality>("quality", getTorrentQualityString);
+  const type = values("type")[0];
+  return {
+    ...(q ? { q } : {}),
+    ...(status.length ? { status } : {}),
+    ...(quality.length ? { quality } : {}),
+    ...(type === "show" || type === "movie" ? { media_type: type } : {}),
+    ...(SORT_OPTIONS.some(({ id }) => id === list.sort) && list.sort !== "newest"
+      ? { sort: list.sort as TorrentSort }
+      : {}),
+  };
+}
+
 // DataList pages on the server when `onPaginationChange` is set; the URL owns the page.
 const URL_OWNS_PAGE = () => {};
 
@@ -96,28 +164,17 @@ export default function TorrentsPage() {
   const { user } = useUser();
   const router = useRouter();
   const qc = useQueryClient();
-  const searchParams = useSearchParams();
-  const listPage = readListPagination(searchParams);
-  const torrentsQuery = useTorrentsList(listPage.page, listPage.pageSize);
-
-  // While a search is active, fetch the full list (all pages) so the DataList
-  // matches across every page, not just the loaded server page. NOTE: this
-  // 1B approach loads the whole list client-side; if the torrent count grows
-  // large, switch to server-side `q` filtering (2B) — the backend would add a
-  // `q` query param to /api/v1/torrents and return matching rows + total.
-  const [searchQuery, setSearchQuery] = React.useState("");
-  const searching = searchQuery.length > 0;
-  const searchAllQuery = useTorrentsSearchAll(searching);
-
-  const pageTorrents = React.useMemo(() => torrentsQuery.data?.items ?? [], [torrentsQuery.data]);
-  const torrents = searching ? (searchAllQuery.data ?? []) : pageTorrents;
+  const list = useListFilters({
+    defaultPageSize: 50,
+    defaultSort: "newest",
+    defaultGroup: "status",
+  });
+  const torrentsQuery = useTorrentsList(list.page, list.pageSize, torrentsListQuery(list));
+  const torrents = torrentsQuery.data?.items ?? [];
   const totalCount = torrentsQuery.data?.total ?? undefined;
   const loadError = torrentsQuery.isError && !torrentsQuery.data ? "Failed to load torrents" : null;
-  // Facets/sort/grouping are client predicates over the loaded set. They are
-  // safe when the whole dataset is loaded: either it fits one server page, or a
-  // search is active (full list fetched). Otherwise they see one page only and
-  // mislead (facet counts, cross-page sort), so gate them.
-  const singlePage = searching || (totalCount !== undefined && totalCount <= listPage.pageSize);
+  // Groups of one page of many would be incomplete.
+  const singlePage = totalCount !== undefined && totalCount <= list.pageSize;
 
   const [deleteDialogTorrent, setDeleteDialogTorrent] = React.useState<RichTorrent | null>(null);
   const [blockHash, setBlockHash] = React.useState(false);
@@ -292,80 +349,6 @@ export default function TorrentsPage() {
       },
       { ...torrentProgressColumn(), mobile: { role: "progress" } },
       { ...torrentStatusColumn(), mobile: { role: "status" } },
-    ],
-    [],
-  );
-
-  const facets = React.useMemo<FacetDef<RichTorrent>[]>(
-    () => [
-      {
-        id: "type",
-        label: "Type",
-        options: [
-          { value: "show", label: "Show", icon: <TvIcon className="h-3.5 w-3.5" /> },
-          { value: "movie", label: "Movie", icon: <FilmIcon className="h-3.5 w-3.5" /> },
-        ],
-        predicate: (t, values, op) => {
-          const v = t.media?.media_type ?? "unknown";
-          const hit = values.includes(v);
-          return op === "excludes" ? !hit : hit;
-        },
-      },
-      {
-        id: "status",
-        label: "Status",
-        options: [
-          { value: "Downloading", label: "Downloading" },
-          { value: "Paused", label: "Paused" },
-          { value: "Finished", label: "Finished" },
-          { value: "Failed", label: "Failed" },
-          { value: "Unknown", label: "Unknown" },
-        ],
-        predicate: (t, values, op) => {
-          const v = getTorrentStatusString(t.status);
-          const hit = values.includes(v);
-          return op === "excludes" ? !hit : hit;
-        },
-      },
-      {
-        id: "quality",
-        label: "Quality",
-        options: [
-          { value: "4K", label: "4K" },
-          { value: "1080p", label: "1080p" },
-          { value: "720p", label: "720p" },
-          { value: "SD", label: "SD" },
-          { value: "Unknown", label: "Unknown" },
-        ],
-        predicate: (t, values, op) => {
-          const v = getTorrentQualityString(t.quality);
-          const hit = values.includes(v);
-          return op === "excludes" ? !hit : hit;
-        },
-      },
-    ],
-    [],
-  );
-
-  const sortOptions = React.useMemo<SortOption<RichTorrent>[]>(
-    () => [
-      { id: "title-asc", label: "Title A–Z", compare: (a, b) => a.title.localeCompare(b.title) },
-      { id: "title-desc", label: "Title Z–A", compare: (a, b) => b.title.localeCompare(a.title) },
-      {
-        id: "media-asc",
-        label: "Media A–Z",
-        compare: (a, b) => (a.media?.media_name ?? "").localeCompare(b.media?.media_name ?? ""),
-      },
-      {
-        id: "media-desc",
-        label: "Media Z–A",
-        compare: (a, b) => (b.media?.media_name ?? "").localeCompare(a.media?.media_name ?? ""),
-      },
-      {
-        id: "progress-desc",
-        label: "Progress (high)",
-        compare: (a, b) => (b.progress ?? 0) - (a.progress ?? 0),
-      },
     ],
     [],
   );
@@ -592,20 +575,18 @@ export default function TorrentsPage() {
             data={torrents}
             getId={getTorrentId}
             columns={columns}
+            listState={list}
             pageSize={50}
-            totalCount={searching ? undefined : totalCount}
-            onPaginationChange={searching ? undefined : URL_OWNS_PAGE}
+            totalCount={totalCount}
+            onPaginationChange={URL_OWNS_PAGE}
             searchPlaceholder="Search or filter torrents…"
-            searchMatch={torrentSearchMatch}
-            onSearchChange={setSearchQuery}
-            facets={singlePage ? facets : undefined}
-            sortOptions={singlePage ? sortOptions : undefined}
-            defaultSort={singlePage ? "title-asc" : undefined}
+            searchMaxLength={200}
+            facets={FACETS}
+            sortOptions={SORT_OPTIONS}
             groupings={singlePage ? groupings : undefined}
-            defaultGroupId={singlePage ? "status" : undefined}
             collapseStorageKey="torrents"
             bulkActions={bulkActions}
-            loading={searching ? searchAllQuery.isLoading : torrentsQuery.isLoading}
+            loading={torrentsQuery.isLoading}
             density="rich"
             emptyIcon={<DownloadIcon />}
             emptyTitle="No torrents yet"

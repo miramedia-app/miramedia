@@ -4,11 +4,24 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
+import type { MiramediaTorrentsSchemasMediaType } from './miramediaTorrentsSchemasMediaType';
+import type { Quality } from './quality';
+import type { TorrentSort } from './torrentSort';
+import type { TorrentStatus } from './torrentStatus';
 
 export type GetAllTorrentsParams = {
-  limit?: number | null;
+  q?: string | null;
+  status?: TorrentStatus[];
+  quality?: Quality[];
+  media_type?: MiramediaTorrentsSchemasMediaType | null;
+  sort?: TorrentSort;
+  /**
+   * @maximum 500
+   * @exclusiveMinimum 0
+   */
+  limit?: number;
   /** @minimum 0 */
   offset?: number;
   cursor?: string | null;
-  live?: boolean | null;
+  live?: boolean;
 };

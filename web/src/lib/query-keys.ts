@@ -19,11 +19,10 @@ export const qk = {
   },
   torrents: {
     all: ["torrents"] as const,
-    list: (page?: number, pageSize?: number) =>
+    list: (page?: number, pageSize?: number, query: object = {}) =>
       page !== undefined
-        ? (["torrents", "list", page, pageSize] as const)
+        ? (["torrents", "list", page, pageSize, query] as const)
         : (["torrents", "list"] as const),
-    searchAll: () => ["torrents", "search-all"] as const,
     detail: (id: string) => ["torrents", id] as const,
   },
   shows: {

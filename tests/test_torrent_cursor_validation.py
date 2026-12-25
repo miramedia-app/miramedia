@@ -279,3 +279,14 @@ def test_list_torrents_service_runtime_error_is_not_400(
     cursor = encode_cursor({"id": str(uuid4()), "created_at": "2026-01-15T12:00:00"})
     response = client.get(TORRENTS_LIST, params={"limit": 10, "cursor": cursor})
     assert response.status_code == 500
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["status=abc", "status=9", "quality=9", "sort=size", f"q={'a' * 201}", "limit=501"],
+)
+def test_list_refuses_an_unknown_filter(
+    torrent_list_client: tuple[TestClient, MagicMock], query: str
+) -> None:
+    client, _ = torrent_list_client
+    assert client.get(f"{TORRENTS_LIST}?{query}").status_code == 422

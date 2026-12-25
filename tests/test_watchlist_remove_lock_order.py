@@ -188,6 +188,9 @@ class CoordinatedWatchlistSession:
         msg = f"unexpected statement: {statement!r}"
         raise AssertionError(msg)
 
+    async def flush(self) -> None:
+        """The service commits, so the parent lock stays."""
+
     async def commit(self) -> None:
         self.commits += 1
         for lock in self._parent_locks.values():
@@ -239,11 +242,11 @@ async def test_remove_waits_for_parent_lock_before_deleting_item() -> None:
     release_reorder.set()
     removed = await remove_task
     await holder
+    assert session.commits == 1
 
     assert removed is True
     assert session.item_delete_count == 1
     assert item_id not in session.items
-    assert session.commits == 2
     assert session.watchlists[watchlist_id].updated_at > SEEDED_PARENT_UPDATED_AT
 
 
