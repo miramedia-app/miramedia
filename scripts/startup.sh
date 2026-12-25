@@ -206,16 +206,11 @@ DEVELOPMENT_MODE=${MIRAMEDIA_MISC__DEVELOPMENT:-FALSE}
 PORT=${PORT:-8000}
 WORKERS="${MIRAMEDIA_WEB_WORKERS:-1}"
 
-# Workers > 1: run the scheduler (task runtime) in a separate container
-# with MIRAMEDIA_SCHEDULER_DISABLED=false, and launch these API workers
-# with MIRAMEDIA_SCHEDULER_DISABLED=true, so the API workers only queue
-# tasks. See .env.example + the commented miramedia-scheduler block in
-# docker-compose.yaml.
+# One worker is the supported mode: each worker starts its own native torrent
+# session and its own login cache.
 echo "Starting with $WORKERS uvicorn worker(s)."
-if [ "$WORKERS" -gt 1 ] && [ "${MIRAMEDIA_SCHEDULER_DISABLED:-false}" != "true" ]; then
-    echo "WARNING: MIRAMEDIA_WEB_WORKERS=$WORKERS but MIRAMEDIA_SCHEDULER_DISABLED is not 'true'."
-    echo "         Scheduled tasks will fire $WORKERS times. Set MIRAMEDIA_SCHEDULER_DISABLED=true"
-    echo "         on the API workers and run a dedicated scheduler container."
+if [ "$WORKERS" -gt 1 ]; then
+    echo "WARNING: MIRAMEDIA_WEB_WORKERS=$WORKERS is not supported. Set it to 1."
 fi
 
 if [ "$DEVELOPMENT_MODE" == "TRUE" ]; then

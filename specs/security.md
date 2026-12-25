@@ -119,10 +119,11 @@ The reverse proxy is optional. The compose file publishes the app directly on po
 | REQ-SEC-009 | While requests are enabled, a regular user gets 403 from the direct add routes. | `require_can_add_media` in `miramedia/auth/users.py` |
 | REQ-SEC-010 | The Bazarr shim must compare its key in constant time and must answer 401 when no shim key is configured. | `miramedia/subtitles/arr_shim/auth.py` |
 | REQ-SEC-011 | The metrics endpoint `/api/v1/metrics` must need a superuser unless `[misc] metrics_public` is true. | `miramedia/main.py` |
+| REQ-SEC-126 | The library routes for ordinary users must return only the names of the libraries. The import list must need a superuser, because its rows contain folder paths of the server. | `miramedia/shows/router.py`, `miramedia/movies/router.py`, `miramedia/imports/router.py` |
 
 FastAPI does not add an access dependency by itself.
 A new router without a dependency is public.
-REQ-SEC-001 is therefore a rule for reviewers and for tests.
+`tests/test_route_access.py` reads all routes and compares the routes without an access dependency with a reviewed list.
 API tokens do have default deny in code. A route without a scope declaration refuses every token.
 
 ### Public routes
@@ -486,7 +487,7 @@ REQ-SYS-116 in [system](domains/system.md) gives the rule for URLs in the log li
 | REQ-SEC-104 | The production compose files must not publish the PostgreSQL port. | `docker-compose.yaml`, `docker-compose.synology.yaml` |
 | REQ-SEC-105 | The compose files must not mount the Docker socket. | `docker-compose.yaml`, `docker-compose.synology.yaml`, `docker-compose.dev.yaml` |
 | REQ-SEC-106 | The startup script must replace the placeholder token secret in a new configuration file with a random value. | `scripts/startup.sh` |
-| REQ-SEC-107 | The startup check of the API process must stop the start when it cannot create the show, movie, torrent, completed, or image directory. It must also stop the start when it cannot write to the show, movie, completed, or image directory. It does not test other directories. See gap 13 in "Known gaps". | `run_filesystem_checks` in `miramedia/filesystem_checks.py`, `miramedia/main.py` |
+| REQ-SEC-107 | The startup check of the API process must stop the start when it cannot create the show, movie, torrent, completed, or image directory. It must also stop the start when it cannot write to the show, movie, completed, or image directory. It does not test other directories. See gap 11 in "Known gaps". | `run_filesystem_checks` in `miramedia/filesystem_checks.py`, `miramedia/main.py` |
 
 The app does not end TLS connections.
 An operator who opens the app to the internet needs a reverse proxy with HTTPS and an HTTPS value in `[misc] frontend_url`.
@@ -501,6 +502,7 @@ The development compose file sets `MIRAMEDIA_ALLOW_INSECURE_TOKEN_SECRET` and is
 | REQ-SEC-110 | CI must install Python and web dependencies from the lock files with the frozen flags. The backend jobs must set `UV_FROZEN`, so that a later `uv` step does not change the lock file. | `.github/workflows/gates.yml`, `.github/workflows/ci.yml` |
 | REQ-SEC-111 | CI must audit Python packages with a pinned version of `pip-audit` and must audit web packages at the high severity level. A finding in a web package does not fail the job. | `.github/workflows/ci.yml` |
 | REQ-SEC-112 | Dependabot must check GitHub Actions, uv, Docker, and npm dependencies each week. | `.github/dependabot.yml` |
+| REQ-SEC-127 | The repository must have a security policy with a private channel for vulnerability reports. | `SECURITY.md` |
 | REQ-SEC-113 | A weekly job must compare the vendored subtitle plugins with their source and must open or update one issue when they differ. | `.github/workflows/vendored-plugins.yml`, `scripts/check_vendored_plugins.py` |
 | REQ-SEC-114 | Each workflow must declare its permissions. The CI, gates, docs, and release workflows must start with read-only access to the repository content, and a job must add only the permission that it needs. | `.github/workflows/` |
 
@@ -568,9 +570,7 @@ No entry.
 8. The standard compose file uses the default database password that the public guide `web/content/docs/configuration/database.mdx` gives. The guide tells the operator to change it. The database port is not published (`docker-compose.yaml`).
 9. The Synology compose file disables seccomp (`docker-compose.synology.yaml`).
 10. The release workflow does not sign images and has no explicit step for a software bill of materials (`.github/workflows/release.yml`).
-11. The repository has no security policy file that tells a person how to report a vulnerability.
-12. No test checks that every route has an access dependency. A new public route can pass the test suite. A text search of `tests/` found no test that reads all app routes (`miramedia/main.py`).
-13. The startup check does not test named libraries, a separate path for incomplete downloads, or writes to the torrent directory when a separate completed path is set. The scheduler process does not run the check (`miramedia/filesystem_checks.py`, `miramedia/main.py`).
+11. The startup check does not test named libraries, a separate path for incomplete downloads, or writes to the torrent directory when a separate completed path is set. The scheduler process does not run the check (`miramedia/filesystem_checks.py`, `miramedia/main.py`).
 
 ## Future direction
 
@@ -595,7 +595,6 @@ No entry.
 | FUT-SEC-18 | Define a tag policy for the images in the compose files. | Candidate | Plan 384 (local plan) |
 | FUT-SEC-19 | Use one rule for connection targets and stored credentials in all integrations. | Proposal | This spec |
 | FUT-SEC-21 | Use one redaction rule for all log sources. | Proposal | This spec |
-| FUT-SEC-22 | Add a test that compares all routes without an access dependency with a reviewed public list. | Proposal | Gap 12 |
 
 [Roadmap](roadmap.md) gives the order of work across domains.
 
@@ -604,4 +603,3 @@ No entry.
 - Which session controls does a self-hosted app need?
 - Which services need private address access in the address rules for connection tests?
 - Can the Synology compose file use the default seccomp profile?
-- Does the project need a private channel for vulnerability reports?

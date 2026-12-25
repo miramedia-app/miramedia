@@ -40,10 +40,11 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 @router.get(
     "",
     status_code=status.HTTP_200_OK,
+    # The rows contain server folder paths.
+    dependencies=[Depends(current_superuser)],
 )
 async def list_imports(
     service: imports_service_dep,
-    user: CurrentUserDep,
     tab: Annotated[ImportTab, Query()] = ImportTab.review,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(gt=0, le=200)] = 50,
@@ -51,12 +52,11 @@ async def list_imports(
 ) -> PaginatedImports:
     """One page of the tab. ``q`` keeps rows whose name, release title or path
     contains it as a lowercased substring; blank ``q`` lists the whole tab."""
-    # Integrity (corrupt-file) rows are superuser-only.
     return await service.list_imports(
         tab=tab,
         offset=offset,
         limit=limit,
-        include_integrity=user.is_superuser,
+        include_integrity=True,
         q=q,
     )
 

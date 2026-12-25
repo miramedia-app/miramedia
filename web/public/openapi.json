@@ -2099,7 +2099,7 @@
           "shows"
         ],
         "summary": "Get Show Libraries",
-        "description": "Get available show libraries from configuration.",
+        "description": "Get the names of the configured show libraries. The settings API has the paths.",
         "operationId": "get_show_libraries_api_v1_shows_libraries_get",
         "responses": {
           "200": {
@@ -2108,7 +2108,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/LibraryItem"
+                    "$ref": "#/components/schemas/MediaLibrary"
                   },
                   "type": "array",
                   "title": "Response Get Show Libraries Api V1 Shows Libraries Get"
@@ -5401,7 +5401,7 @@
           "movies"
         ],
         "summary": "Get Movie Libraries",
-        "description": "Get available Movie libraries from configuration.",
+        "description": "Get the names of the configured movie libraries. The settings API has the paths.",
         "operationId": "get_movie_libraries_api_v1_movies_libraries_get",
         "responses": {
           "200": {
@@ -5410,7 +5410,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/LibraryItem"
+                    "$ref": "#/components/schemas/MediaLibrary"
                   },
                   "type": "array",
                   "title": "Response Get Movie Libraries Api V1 Movies Libraries Get"
@@ -17554,25 +17554,6 @@
         "type": "object",
         "title": "JackettSettingsSchema"
       },
-      "LibraryItem": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "path": {
-            "type": "string",
-            "title": "Path"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "path"
-        ],
-        "title": "LibraryItem"
-      },
       "LibraryItemSchema": {
         "properties": {
           "name": {
@@ -18106,6 +18087,20 @@
           "episode"
         ],
         "title": "MediaKind"
+      },
+      "MediaLibrary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "MediaLibrary",
+        "description": "A configured library, without its path on the server."
       },
       "MediaRequest": {
         "properties": {

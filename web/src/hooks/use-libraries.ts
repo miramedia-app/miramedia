@@ -3,9 +3,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { getShowLibraries } from "@/lib/api/gen/endpoints/shows/shows";
 import { getMovieLibraries } from "@/lib/api/gen/endpoints/movies/movies";
-import type { LibraryItem as LibraryItemModel } from "@/lib/api/gen/models";
+import type { MediaLibrary } from "@/lib/api/gen/models";
 
-export type LibraryItem = LibraryItemModel;
+export type LibraryItem = MediaLibrary;
 export type MediaKind = "show" | "movie";
 
 export function useLibraries(mediaType: MediaKind) {

@@ -10,10 +10,10 @@ import type {
   DeleteAShowParams,
   GetAllShowsParams,
   GetRecommendedShowsParams,
-  LibraryItem,
   LibraryMoveResult,
   MediaAddQueued,
   MediaFacetOptions,
+  MediaLibrary,
   MetaDataProviderSearchResult,
   MoveShowLibraryParams,
   PreferredCodecBody,
@@ -215,12 +215,12 @@ export const getGetShowLibrariesUrl = () => {
 }
 
 /**
- * Get available show libraries from configuration.
+ * Get the names of the configured show libraries. The settings API has the paths.
  * @summary Get Show Libraries
  */
-export const getShowLibraries = async ( options?: Parameters<typeof apiFetch>[1]): Promise<LibraryItem[]> => {
+export const getShowLibraries = async ( options?: Parameters<typeof apiFetch>[1]): Promise<MediaLibrary[]> => {
 
-  return apiFetch<LibraryItem[]>(getGetShowLibrariesUrl(),
+  return apiFetch<MediaLibrary[]>(getGetShowLibrariesUrl(),
   {
     ...options,
     method: 'GET'

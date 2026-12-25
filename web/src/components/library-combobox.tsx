@@ -149,8 +149,7 @@ export function LibraryCombobox({ media, mediaType }: { media: Media; mediaType:
     const list = librariesQuery.data ?? [];
     const others = list.filter((l) => l.name !== "Default");
     const defaultItem =
-      list.find((l) => l.name === "Default") ??
-      ({ name: "Default", path: "Default" } as LibraryItem);
+      list.find((l) => l.name === "Default") ?? ({ name: "Default" } satisfies LibraryItem);
     return [defaultItem, ...others];
   }, [librariesQuery.data]);
 

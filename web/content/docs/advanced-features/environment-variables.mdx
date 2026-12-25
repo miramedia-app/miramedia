@@ -70,9 +70,9 @@ small NAS, raise them on bigger hardware.
 | `MIRAMEDIA_DB_POOL_RECYCLE`                                            | `240`            | Recycle pooled connections after N seconds (stay below the server's `idle_in_transaction_session_timeout`). |
 | `MIRAMEDIA_THREADPOOL_SIZE`                                            | `200`            | AnyIO threadpool ceiling for blocking routes.          |
 | `MIRAMEDIA_INTERACTIVE_TASK_LIMIT` / `MIRAMEDIA_BACKGROUND_TASK_LIMIT` | `8` / `2`        | Concurrent background tasks per lane (interactive / background). Legacy `MIRAMEDIA_RECEIVER_MAX_TASKS` sets the combined cap (auto-split 80/20). |
-| `MIRAMEDIA_WEB_WORKERS`                                                | `1`              | Uvicorn worker processes (keep `1` on a NAS).          |
-| `MIRAMEDIA_SCHEDULER_DISABLED`                                         | `false`          | Set `true` on API workers running a sidecar scheduler. |
-| `MIRAMEDIA_EVENT_BRIDGE_DISABLED`                                      | `false`          | Disable the Postgres LISTEN/NOTIFY SSE bridge (leave unset for multi-worker). |
+| `MIRAMEDIA_WEB_WORKERS`                                                | `1`              | Uvicorn worker processes. Only `1` is supported.       |
+| `MIRAMEDIA_SCHEDULER_DISABLED`                                         | `false`          | Set `true` on the API when a second container runs the scheduler. |
+| `MIRAMEDIA_EVENT_BRIDGE_DISABLED`                                      | `false`          | Disable the Postgres LISTEN/NOTIFY SSE bridge (leave unset with a dedicated scheduler). |
 | `MIRAMEDIA_TORRENT_RPC_CONCURRENCY`                                    | `10`             | Concurrent torrent-client status calls.                |
 | `MIRAMEDIA_DISK_SCAN_CONCURRENCY` / `_CACHE_TTL`                       | `8` / `30`       | Concurrent library disk-scan stats and their cache TTL (s). |
 | `MIRAMEDIA_SHA1_CONCURRENCY`                                           | `4`              | Integrity-audit hashing concurrency.                   |

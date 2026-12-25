@@ -42,11 +42,10 @@ a private network address, add it to
 [`misc.trusted_proxy_hosts`](../configuration/paths-and-naming#url-and-cors). Port `6881`
 (TCP and UDP) is published for the built-in native torrent client.
 Database migrations and the background scheduler run inside the `api`
-container automatically — there is no separate worker by default. For
-multi-worker deployments you can move the scheduler into a dedicated sidecar
-(see the commented `miramedia-scheduler` block in `docker-compose.yaml` and
-the `MIRAMEDIA_WEB_WORKERS` / `MIRAMEDIA_SCHEDULER_DISABLED` notes); single-host
-NAS installs should stay on the in-process default.
+container automatically — there is no separate worker by default. You can move
+the scheduler to a second container (see
+[Dedicated scheduler](../advanced-features/performance#dedicated-scheduler)).
+Most installs should stay on the in-process default.
 
 ## Setup
 

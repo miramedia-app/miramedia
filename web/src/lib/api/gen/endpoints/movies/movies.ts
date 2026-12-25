@@ -10,11 +10,11 @@ import type {
   DeleteMovieFileParams,
   GetAllMoviesParams,
   GetPopularMoviesParams,
-  LibraryItem,
   LibraryMoveResult,
   LookupMovieByImdbParams,
   MediaAddQueued,
   MediaFacetOptions,
+  MediaLibrary,
   MetaDataProviderSearchResult,
   MoveMovieLibraryParams,
   Movie,
@@ -247,12 +247,12 @@ export const getGetMovieLibrariesUrl = () => {
 }
 
 /**
- * Get available Movie libraries from configuration.
+ * Get the names of the configured movie libraries. The settings API has the paths.
  * @summary Get Movie Libraries
  */
-export const getMovieLibraries = async ( options?: Parameters<typeof apiFetch>[1]): Promise<LibraryItem[]> => {
+export const getMovieLibraries = async ( options?: Parameters<typeof apiFetch>[1]): Promise<MediaLibrary[]> => {
 
-  return apiFetch<LibraryItem[]>(getGetMovieLibrariesUrl(),
+  return apiFetch<MediaLibrary[]>(getGetMovieLibrariesUrl(),
   {
     ...options,
     method: 'GET'

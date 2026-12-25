@@ -5,7 +5,9 @@
  * OpenAPI spec version: 1.2.0
  */
 
-export interface LibraryItem {
+/**
+ * A configured library, without its path on the server.
+ */
+export interface MediaLibrary {
   name: string;
-  path: string;
 }

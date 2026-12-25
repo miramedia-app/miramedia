@@ -11,8 +11,13 @@ from miramedia.auth.users import (
     current_superuser,
     require_can_add_media,
 )
-from miramedia.config import LibraryItem, MiraMediaConfig
-from miramedia.core.schemas import LibraryMoveResult, MediaAddQueued, ResponseModel
+from miramedia.config import MiraMediaConfig
+from miramedia.core.schemas import (
+    LibraryMoveResult,
+    MediaAddQueued,
+    MediaLibrary,
+    ResponseModel,
+)
 from miramedia.database import release_session_before_external_io
 from miramedia.exceptions import NotFoundError
 from miramedia.media_mutation_lock import mutate_media_files
@@ -205,11 +210,14 @@ async def add_a_movie(
 
 
 @router.get("/libraries")
-def get_movie_libraries() -> list[LibraryItem]:
+def get_movie_libraries() -> list[MediaLibrary]:
     """
-    Get available Movie libraries from configuration.
+    Get the names of the configured movie libraries. The settings API has the paths.
     """
-    return MiraMediaConfig().misc.movie_libraries
+    return [
+        MediaLibrary(name=library.name)
+        for library in MiraMediaConfig().misc.movie_libraries
+    ]
 
 
 @router.get("/facets")
