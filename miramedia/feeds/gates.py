@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
-from miramedia.config import MiraMediaConfig
+from miramedia.config import MiraMediaConfig, configured_timezone
 from miramedia.feeds.schemas import FeedDecision, FeedEnvelope
 from miramedia.indexers.utils import evaluate_indexer_query_results
 from miramedia.movies.schemas import Movie
@@ -69,7 +69,7 @@ async def evaluate_observe_gates(
     ):
         return FeedDecision.not_wanted, None
 
-    today = datetime.now(UTC).astimezone().date()
+    today = datetime.now(configured_timezone()).date()
     if not is_tv and movie is not None:
         if movie.release_date is not None and movie.release_date > today:
             return FeedDecision.not_wanted, None

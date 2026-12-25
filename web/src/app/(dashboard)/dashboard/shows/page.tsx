@@ -150,6 +150,7 @@ export default function ShowsPage() {
     const decades = facetsQuery.data?.decades ?? [];
     const progressKey = (s: Show) => {
       const p = showDownloadProgress(s);
+      if (s.status === "skipped") return "skipped";
       if (p.complete) return "complete";
       if (p.downloaded > 0) return "partial";
       return "none";
@@ -162,6 +163,7 @@ export default function ShowsPage() {
           { value: "complete", label: "Complete" },
           { value: "partial", label: "In progress" },
           { value: "none", label: "Not started" },
+          { value: "skipped", label: "Skipped" },
         ],
         predicate: (s, values, op) => {
           const hit = values.includes(progressKey(s));

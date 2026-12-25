@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -12,6 +12,7 @@ import miramedia.settings.reload as settings_reload
 import miramedia.startup as startup
 import miramedia.streams.transcode as transcode
 from miramedia.streams.transcode import shutdown_hls_transcode
+from miramedia.torrents.backends.native import NativeDownloadClient
 
 
 def test_shutdown_startup_cancels_outstanding_startup_tasks() -> None:
@@ -116,7 +117,6 @@ def test_cancelled_shutdown_leaves_context_retryable() -> None:
 
     async def flaky_shutdown(
         _ctx: startup.SchedulerContext,
-        _native_client: object,
     ) -> bool:
         nonlocal calls
         calls += 1
@@ -149,7 +149,6 @@ def test_cancelled_shutdown_allows_waiting_caller_to_finish_cleanup() -> None:
 
     async def gated_shutdown(
         _ctx: startup.SchedulerContext,
-        _native_client: object,
     ) -> bool:
         nonlocal calls
         calls += 1
@@ -188,7 +187,6 @@ def test_permanent_shutdown_failure_runs_one_pass_and_returns() -> None:
 
     async def always_failing_shutdown(
         _ctx: startup.SchedulerContext,
-        _native_client: object,
     ) -> bool:
         nonlocal calls
         calls += 1
@@ -212,7 +210,6 @@ def test_failed_shutdown_waiter_does_not_trigger_second_pass() -> None:
 
     async def gated_failing_shutdown(
         _ctx: startup.SchedulerContext,
-        _native_client: object,
     ) -> bool:
         nonlocal calls
         calls += 1
@@ -366,7 +363,6 @@ def test_later_shutdown_retries_after_failed_pass() -> None:
 
     async def recoverable_shutdown(
         _ctx: startup.SchedulerContext,
-        _native_client: object,
     ) -> bool:
         nonlocal calls
         calls += 1
@@ -456,11 +452,9 @@ def test_native_shutdown_after_task_runtime_executor_teardown() -> None:
                 )
                 await _wait_for_dbos_launch()
 
-                class Native:
-                    def shutdown(self) -> None:
-                        native_ran.set()
-
                 with (
+                    patch.object(NativeDownloadClient, "running", MagicMock()),
+                    patch.object(NativeDownloadClient, "stop", native_ran.set),
                     patch(
                         "miramedia.notifications.delivery_health.close_delivery_health_mailbox",
                         noop,
@@ -482,10 +476,7 @@ def test_native_shutdown_after_task_runtime_executor_teardown() -> None:
                         lambda: None,
                     ),
                 ):
-                    failed = await startup._shutdown_startup_impl(
-                        ctx,
-                        Native(),  # type: ignore[arg-type]
-                    )
+                    failed = await startup._shutdown_startup_impl(ctx)
 
                 assert not failed
                 assert native_ran.wait(timeout=5)
@@ -513,20 +504,18 @@ def test_repeated_cancel_runs_every_step_and_raises_first_cancellation() -> None
         await settings_release.wait()
         steps.append("settings")
 
-    class Native:
-        def shutdown(self) -> None:
-            steps.append("native")
-
     async def run() -> None:
         ctx = startup.SchedulerContext()
         ctx._scheduler_workers_shutdown = True
         with (
+            patch.object(NativeDownloadClient, "running", MagicMock()),
+            patch.object(NativeDownloadClient, "stop", lambda: steps.append("native")),
             patch.object(transcode, "_shutdown_hls_impl", hls),
             patch.object(
                 settings_reload, "stop_settings_revision_subscriber", settings
             ),
         ):
-            caller = asyncio.create_task(startup.shutdown_startup(ctx, Native()))  # type: ignore[arg-type]
+            caller = asyncio.create_task(startup.shutdown_startup(ctx))
             await hls_entered.wait()
             caller.cancel("original")
             await asyncio.sleep(0)
@@ -562,14 +551,12 @@ def test_hung_step_is_abandoned_and_later_steps_still_run(
     async def settings() -> None:
         steps.append("settings")
 
-    class Native:
-        def shutdown(self) -> None:
-            steps.append("native")
-
     async def run() -> None:
         ctx = startup.SchedulerContext()
         ctx._scheduler_workers_shutdown = True
         with (
+            patch.object(NativeDownloadClient, "running", MagicMock()),
+            patch.object(NativeDownloadClient, "stop", lambda: steps.append("native")),
             patch.object(transcode, "_shutdown_hls_impl", hung_hls),
             patch.object(
                 settings_reload, "stop_settings_revision_subscriber", settings
@@ -578,7 +565,7 @@ def test_hung_step_is_abandoned_and_later_steps_still_run(
             # Watchdog only: without step deadlines the pass waits for it.
             watchdog = asyncio.get_running_loop().call_later(30, release.set)
             try:
-                await startup.shutdown_startup(ctx, Native())  # type: ignore[arg-type]
+                await startup.shutdown_startup(ctx)
                 assert not release.is_set()
                 assert steps == ["settings", "native"]
                 assert ctx._shutdown_complete is False

@@ -195,6 +195,18 @@ async def prune_empty_torrent_dirs() -> None:
         log.info("Pruned %d empty torrent director(ies)", removed)
 
 
+async def purge_orphan_media_inventory() -> None:
+    """Delete known file paths of episodes and movies that were deleted."""
+    from miramedia.database import SessionLocalBackground
+    from miramedia.media_inventory import delete_orphan_inventory
+
+    async with SessionLocalBackground() as db:
+        deleted = await delete_orphan_inventory(db)
+        await db.commit()
+    if deleted:
+        log.info("Deleted %d media inventory row(s) without a file row", deleted)
+
+
 async def purge_old_indexer_query_results() -> None:
     """Delete stale indexer search cache rows (unreferenced after download)."""
     from sqlalchemy import delete

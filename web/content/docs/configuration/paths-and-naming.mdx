@@ -141,10 +141,14 @@ is sanitized (illegal characters stripped, whitespace collapsed).
   `{provider}`, `{provider_id}`
 - Seasons: also `{season_number}`, `{season_number_00}`
 - Episode files: `{show_title}`, `{season_number}`, `{season_number_00}`,
-  `{episode_number}`, `{episode_number_00}`, `{quality}`, `{variant}`,
-  `{suffix}`
+  `{episode_number}`, `{episode_number_00}`, `{quality}`, `{codec}`, `{hdr}`,
+  `{source}`, `{variant}`, `{extra}`, `{suffix}`
 - Movie files: `{movie_title}`, `{title}`, `{year}`, `{quality}`,
-  `{variant}`, `{suffix}`
+  `{codec}`, `{hdr}`, `{source}`, `{variant}`, `{extra}`, `{suffix}`
+
+`{variant}` is the free text that you enter for a file, for example
+`director-cut`. `{extra}` is a number that MiraMedia adds when two files would
+otherwise have the same name.
 
 `{provider_tag}` is `[imdb-tt…]` when an IMDb id is known, otherwise
 `[{provider}id-{id}]`. `{suffix}` is a pre-rendered `" - <quality/variant>"`
@@ -152,11 +156,14 @@ string (or empty), so you usually only need `{suffix}` rather than the raw
 `{quality}`/`{variant}`.
 
 The pre-rendered `{suffix}` only includes the **codec** (e.g. `[x265]`), not
-the HDR flag or source. The full discriminator (codec, HDR, source) is still
-stored and remains available through the `{variant}`, `{hdr}`, and `{source}`
-tokens — add those to your template if you want HDR/source back in filenames,
+the HDR flag or source. These values are still stored. Use the `{hdr}` and
+`{source}` tokens in your template if you want HDR/source back in filenames,
 e.g. `… {quality} [{codec}-{hdr}-{source}]`. Files imported before this change
 keep their original `[x265-hdr-web]` names on disk and are still found.
+
+A season keeps the folder that it has. When you change `season_folder_format`,
+new files of that season go to the same folder as the old files, and new seasons
+use the new name.
 
 Keep a token that tells two versions apart, for example `{suffix}` or
 `{quality}`. When a file template gives two versions of one title the same name,

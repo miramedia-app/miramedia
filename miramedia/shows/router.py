@@ -52,7 +52,8 @@ router = APIRouter(
     tags=["shows"],
     dependencies=[Depends(current_active_user)],
 )
-_FACETS_CACHE: TTLCache = TTLCache(maxsize=1, ttl=300)
+# Another process can change the library, so the values stay for a short time.
+_FACETS_CACHE: TTLCache = TTLCache(maxsize=1, ttl=15)
 
 # Episodes and seasons are addressed by their own global ids, not nested under
 # a show id — so they get top-level routers instead of squatting `/shows/...`.
@@ -321,6 +322,7 @@ async def update_shows_metadata(
     cross-referencing via IMDb ID if the original provider is unavailable.
     """
     await show_service.refresh_metadata_with_fallback(show)
+    show = await show_service.get_show_by_id(show.id)
     return await show_service.get_public_show_by_id(show=show)
 
 

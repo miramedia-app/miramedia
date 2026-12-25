@@ -24,6 +24,7 @@ import type {
   PreferredQualityBody,
   PublicMovie,
   PublicMovieFile,
+  QualityUpgradesBody,
   RichTorrent,
   SearchForMovieParams,
   SetMovieContinuousDownloadParams,
@@ -456,6 +457,29 @@ export const setMoviePreferredQuality = async (movieId: string,
   {
     ...options,
     ...jsonRequestOptions('POST', preferredQualityBody, options?.headers)
+  }
+);}
+
+
+export const getSetMovieQualityUpgradesUrl = (movieId: string,) => {
+
+
+
+
+  return `/api/v1/movies/${movieId}/quality-upgrades`
+}
+
+/**
+ * Set the quality upgrade rule of a movie. ``None`` uses the global setting.
+ * @summary Set Movie Quality Upgrades
+ */
+export const setMovieQualityUpgrades = async (movieId: string,
+    qualityUpgradesBody: QualityUpgradesBody, options?: Parameters<typeof apiFetch>[1]): Promise<PublicMovie> => {
+
+  return apiFetch<PublicMovie>(getSetMovieQualityUpgradesUrl(movieId),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', qualityUpgradesBody, options?.headers)
   }
 );}
 

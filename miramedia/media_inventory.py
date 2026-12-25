@@ -16,9 +16,19 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, Index, UniqueConstraint, delete, select
+from sqlalchemy import (
+    BigInteger,
+    CursorResult,
+    DateTime,
+    Index,
+    UniqueConstraint,
+    delete,
+    exists,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -56,6 +66,20 @@ class MediaFileInventory(Base):
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+
+
+async def delete_orphan_inventory(db: AsyncSession) -> int:
+    """Delete the entries of file rows that no longer exist."""
+    from miramedia.movies.models import MovieFile
+    from miramedia.shows.models import EpisodeFile
+
+    result = await db.execute(
+        delete(MediaFileInventory).where(
+            ~exists().where(MovieFile.id == MediaFileInventory.file_id),
+            ~exists().where(EpisodeFile.id == MediaFileInventory.file_id),
+        )
+    )
+    return cast("CursorResult[Any]", result).rowcount or 0
 
 
 async def find_inventory_path(

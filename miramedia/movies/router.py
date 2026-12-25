@@ -44,11 +44,17 @@ router = APIRouter(
     tags=["movies"],
     dependencies=[Depends(current_active_user)],
 )
-_FACETS_CACHE: TTLCache = TTLCache(maxsize=1, ttl=300)
+# Another process can change the library, so the values stay for a short time.
+_FACETS_CACHE: TTLCache = TTLCache(maxsize=1, ttl=15)
 
 
 class PreferredQualityBody(BaseModel):
     preferred_quality: list[str] | None = None
+
+
+class QualityUpgradesBody(BaseModel):
+    quality_upgrades: bool | None = None
+    upgrade_until_quality: str | None = None
 
 
 class PreferredCodecBody(BaseModel):
@@ -175,7 +181,7 @@ async def get_all_movies(
 
 @router.post(
     "",
-    status_code=status.HTTP_201_CREATED,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_can_add_media)],
 )
 async def add_a_movie(
@@ -360,6 +366,29 @@ async def set_movie_preferred_quality(
 
 
 @router.post(
+    "/{movie_id}/quality-upgrades",
+    dependencies=[Depends(current_superuser)],
+)
+async def set_movie_quality_upgrades(
+    movie: movie_dep,
+    movie_service: movie_service_dep,
+    body: QualityUpgradesBody,
+) -> PublicMovie:
+    """Set the quality upgrade rule of a movie. ``None`` uses the global setting."""
+    _validate_option_names(
+        [body.upgrade_until_quality] if body.upgrade_until_quality else None,
+        {opt.name for opt in MiraMediaConfig().indexers.quality_options if opt.enabled},
+        "quality",
+    )
+    movie = await movie_service.set_movie_quality_upgrades(
+        movie,
+        quality_upgrades=body.quality_upgrades,
+        upgrade_until_quality=body.upgrade_until_quality or None,
+    )
+    return await movie_service.get_public_movie_by_id(movie=movie)
+
+
+@router.post(
     "/{movie_id}/preferred-codec",
     dependencies=[Depends(current_superuser)],
 )
@@ -445,6 +474,7 @@ async def update_movie_metadata(
     cross-referencing via IMDb ID if the original provider is unavailable.
     """
     await movie_service.refresh_metadata_with_fallback(movie)
+    movie = await movie_service.get_movie_by_id(movie.id)
     return await movie_service.get_public_movie_by_id(movie=movie)
 
 

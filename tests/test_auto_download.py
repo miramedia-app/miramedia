@@ -178,7 +178,7 @@ class TestAutoDownloadGates:
             searched.append((kwargs.get("season_number"), kwargs.get("episode_number")))
             return []
 
-        def is_downloaded(*, episode, season_number, season_files):  # noqa: ARG001
+        def is_downloaded(*, show, episode, season_number, season_files):  # noqa: ARG001
             return episode.air_date is not None
 
         with (
@@ -323,7 +323,7 @@ class TestAutoDownloadGates:
             searched.append((kwargs.get("season_number"), kwargs.get("episode_number")))
             return []
 
-        def is_downloaded(*, episode, season_number, season_files):  # noqa: ARG001
+        def is_downloaded(*, show, episode, season_number, season_files):  # noqa: ARG001
             return episode.air_date == yesterday
 
         with (

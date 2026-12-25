@@ -181,8 +181,7 @@ class TorrentRepository:
     async def get_active_torrents(self) -> list[TorrentSchema]:
         """Torrents the finished-download detector may still transition.
 
-        Excludes terminal or inactive statuses (``finished``, ``paused``,
-        ``error``) so the minute scheduler does not materialize the whole
+        Excludes inactive statuses (``finished``, ``paused``) so the minute scheduler does not materialize the whole
         library.
         """
         stmt = select(Torrent).where(Torrent.status.in_(ACTIVE_TORRENT_STATUSES))

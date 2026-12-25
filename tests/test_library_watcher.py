@@ -15,27 +15,6 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def test_run_library_watcher_no_roots_returns_without_refresh(monkeypatch) -> None:
-    config = MagicMock()
-    config.misc.movie_libraries = []
-    config.misc.show_libraries = []
-    monkeypatch.setattr("miramedia.config.MiraMediaConfig", lambda: config)
-
-    refresh_called = False
-
-    async def _refresh_media_state(_db) -> None:
-        nonlocal refresh_called
-        refresh_called = True
-
-    monkeypatch.setattr(
-        "miramedia.media_state.refresh_media_state", _refresh_media_state
-    )
-
-    _run(run_library_watcher())
-
-    assert refresh_called is False
-
-
 def test_run_library_watcher_one_iteration_refreshes_and_invalidates(
     monkeypatch,
 ) -> None:

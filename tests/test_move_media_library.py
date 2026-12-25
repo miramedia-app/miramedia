@@ -14,7 +14,7 @@ import pytest
 
 from miramedia.config import NamingConfig
 from miramedia.core.schemas import LibraryMoveResult
-from miramedia.exceptions import BadRequestError
+from miramedia.exceptions import BadRequestError, MetadataProviderUnavailableError
 from miramedia.imports.files import import_file as real_import_file
 from miramedia.media_service import MediaService
 from miramedia.movies.schemas import Movie
@@ -1067,7 +1067,17 @@ def test_refresh_metadata_with_fallback_uses_configured_provider(show_move_env) 
     ):
         run_async(svc.refresh_metadata_with_fallback(show))
 
-    refresh.assert_awaited_once_with(show, provider)
+    refresh.assert_awaited_once_with(show, provider, fresh_data=None)
+
+
+def test_a_manual_refresh_without_data_is_an_error(show_move_env) -> None:
+    svc, show, _config = show_move_env
+    with (
+        patch("miramedia.media_service._metadata_provider_for"),
+        patch.object(svc, "_refresh_update_metadata", AsyncMock(return_value=None)),
+        pytest.raises(MetadataProviderUnavailableError),
+    ):
+        run_async(svc.refresh_metadata_with_fallback(show))
 
 
 def test_refresh_metadata_with_fallback_raises_when_no_provider_matches(

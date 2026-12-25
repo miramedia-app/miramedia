@@ -19,6 +19,7 @@ from sqlalchemy.sql.base import ExecutableOption
 from miramedia.exceptions import ConflictError, NotFoundError
 from miramedia.file_status import ImportOutcome
 from miramedia.media_filters import apply_list_filters, apply_sort
+from miramedia.media_mutation_lock import lock_title_for_add
 from miramedia.media_status import MediaStatus
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.movies.schemas import (
@@ -210,6 +211,10 @@ class MovieRepository:
                 external_id,
             )
             raise
+
+    async def lock_title(self, imdb_id: str) -> None:
+        """Let one add of this title run at a time, until the transaction ends."""
+        await lock_title_for_add(self.db, "movie", imdb_id)
 
     async def movie_exists_by_imdb_id(self, imdb_id: str) -> MovieSchema | None:
         """Check if a movie exists by imdb_id."""
@@ -1162,11 +1167,9 @@ class MovieRepository:
     async def mark_metadata_failure(
         self, movie_id: MovieId, backoff_until: datetime
     ) -> None:
-        from datetime import UTC, datetime
 
         db_movie = await self.db.get(Movie, movie_id)
         if db_movie:
-            db_movie.last_metadata_check = datetime.now(UTC)
             db_movie.metadata_failure_backoff_until = backoff_until
             await self.db.flush()
 
@@ -1195,6 +1198,8 @@ class MovieRepository:
         preferred_quality: list[str] | None = ...,
         preferred_codec: list[str] | None = ...,
         subtitle_languages: list[str] | None = ...,
+        quality_upgrades: bool | None = ...,
+        upgrade_until_quality: str | None = ...,
     ) -> tuple[MovieSchema, bool]:
         """
         Update attributes of an existing movie.
@@ -1259,6 +1264,16 @@ class MovieRepository:
             updated = True
         if cast is not ... and not _lists_equal(db_movie.cast, cast):
             db_movie.cast = cast
+            updated = True
+        if quality_upgrades is not ... and (
+            db_movie.quality_upgrades != quality_upgrades
+        ):
+            db_movie.quality_upgrades = quality_upgrades
+            updated = True
+        if upgrade_until_quality is not ... and (
+            db_movie.upgrade_until_quality != upgrade_until_quality
+        ):
+            db_movie.upgrade_until_quality = upgrade_until_quality
             updated = True
         if preferred_quality is not ... and not _lists_equal(
             db_movie.preferred_quality, preferred_quality

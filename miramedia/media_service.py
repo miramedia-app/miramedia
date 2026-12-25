@@ -60,9 +60,13 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from miramedia.config import LibraryItem, MiraMediaConfig
+from miramedia.config import LibraryItem, MiraMediaConfig, configured_timezone
 from miramedia.core.schemas import LibraryMoveResult
-from miramedia.exceptions import BadRequestError, ConflictError
+from miramedia.exceptions import (
+    BadRequestError,
+    ConflictError,
+    MetadataProviderUnavailableError,
+)
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
     DiskSpaceError,
@@ -109,6 +113,9 @@ class MediaRepositoryProtocol(Protocol):
     ) -> Sequence[Any]: ...
 
     async def set_folder_names(self, names: dict[UUID, str]) -> None: ...
+
+    # The parameter has the type of the title id, so its name is not the same.
+    async def stamp_metadata_check(self, media_id: Any, /) -> None: ...
 
 
 class MediaFileRowProtocol(Protocol):
@@ -265,7 +272,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
         metadata_provider: AbstractMetadataProvider,
         *,
         fresh_data: TMedia | None = None,
-    ) -> None: ...
+    ) -> TMedia | None: ...
 
     @abstractmethod
     def _metadata_by_imdb(
@@ -740,11 +747,11 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                 moved=0, skipped=True, reason="already in target library"
             )
 
-        old_root = self.get_root_media_directory(media)
+        old_root = await asyncio.to_thread(self.get_root_media_directory, media)
         original_library = media.library
         media.library = target_library
         try:
-            new_root = self.get_root_media_directory(media)
+            new_root = await asyncio.to_thread(self.get_root_media_directory, media)
         finally:
             media.library = original_library
 
@@ -906,8 +913,26 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
             self._invalidate_disk_scan_cache()
             self._import_all_success_log(imported_count)
 
+    async def _store_manual_refresh(
+        self,
+        media: TMedia,
+        provider: AbstractMetadataProvider,
+        *,
+        fresh_data: TMedia | None = None,
+    ) -> None:
+        if not await self._refresh_update_metadata(
+            media, provider, fresh_data=fresh_data
+        ):
+            msg = "The metadata provider returned no data for this title."
+            raise MetadataProviderUnavailableError(msg)
+        await self.media_repository.stamp_metadata_check(self._media_id(media))
+
     async def refresh_metadata_with_fallback(self, media: TMedia) -> None:
-        """Refresh metadata using the best enabled provider."""
+        """Refresh metadata using the best enabled provider.
+
+        An empty answer from the provider is an error, because the user would
+        otherwise see "refreshed" for a title that did not change.
+        """
         from miramedia.database import release_session_before_external_io
         from miramedia.metadata.cache import forced_metadata_refresh
         from miramedia.metadata.dependencies import get_all_enabled_providers
@@ -919,7 +944,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                 provider = None
 
             if provider is not None:
-                await self._refresh_update_metadata(media, provider)
+                await self._store_manual_refresh(media, provider)
                 return
 
             imdb_id = media.imdb_id
@@ -928,7 +953,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                     await release_session_before_external_io(self.media_repository.db)
                     fresh = await asyncio.to_thread(self._metadata_by_imdb, p, imdb_id)
                     if fresh:
-                        await self._refresh_update_metadata(media, p, fresh_data=fresh)
+                        await self._store_manual_refresh(media, p, fresh_data=fresh)
                         return
 
             target_name = media.name.lower().strip()
@@ -951,7 +976,7 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
                         self._fetch_metadata, p, result.external_id
                     )
                     if fresh:
-                        await self._refresh_update_metadata(media, p, fresh_data=fresh)
+                        await self._store_manual_refresh(media, p, fresh_data=fresh)
                         return
 
             raise BadRequestError(self._refresh_not_found_message(media))
@@ -1308,7 +1333,7 @@ async def _auto_download_for_show_impl(
         _log_auto_download_backoff_skip(show)
         return
 
-    today = now_utc.astimezone().date()
+    today = now_utc.astimezone(configured_timezone()).date()
     missing_by_season: dict[int, list[int]] = {}
     first_regular_season = min(
         (
@@ -1360,7 +1385,9 @@ async def _auto_download_for_show_impl(
                     season.number,
                 )
                 continue
-            season_dir = snap.get_root_season_directory(show, season.number)
+            season_dir = await asyncio.to_thread(
+                snap.get_root_season_directory, show, season.number
+            )
             season_files = await asyncio.to_thread(
                 snap._scan_season_video_files, season_dir
             )
@@ -1370,6 +1397,7 @@ async def _auto_download_for_show_impl(
                 if episode.air_date is not None and episode.air_date > today:
                     continue
                 if not snap._episode_downloaded_from_cache(
+                    show=show,
                     episode=episode,
                     season_number=season.number,
                     season_files=season_files,
@@ -1527,7 +1555,7 @@ async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> Non
     from miramedia.background_services import bg_movie_service
     from miramedia.database import release_session_before_external_io
 
-    today = datetime.now(UTC).astimezone().date()
+    today = datetime.now(configured_timezone()).date()
     async with bg_movie_service() as svc:
         fresh = await svc.movie_repository.get_movie_by_id(movie_id=movie.id)
         if fresh is None:

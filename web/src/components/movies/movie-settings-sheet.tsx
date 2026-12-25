@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Settings, RefreshCw } from "lucide-react";
 import {
   Sheet,
@@ -27,6 +29,8 @@ import { MoveLibraryButton } from "@/components/move-library-button";
 import { PreferenceMultiSelect } from "@/components/preference-multi-select";
 import { useUser } from "@/components/providers/user-provider";
 import { useMediaPreferences } from "@/hooks/use-media-preferences";
+import { apiErrorDetail } from "@/lib/api/error-detail";
+import { setMovieQualityUpgrades } from "@/lib/api/gen/endpoints/movies/movies";
 import type { PublicMovie } from "@/lib/api/gen/models";
 
 type Movie = PublicMovie;
@@ -113,6 +117,10 @@ function MovieSettingsBody({ movie }: { movie: Movie }) {
           <p className="text-xs text-muted-foreground">Auto-download this movie when available.</p>
         </div>
 
+        {prefs.loadError ? null : (
+          <MovieQualityUpgrades movie={movie} qualityNames={prefs.enabledQualityNames} />
+        )}
+
         <Separator />
 
         <div className="flex items-center justify-between gap-3">
@@ -179,6 +187,74 @@ function MovieSettingsBody({ movie }: { movie: Movie }) {
             {prefs.refreshing ? "Refreshing…" : "Refresh Metadata"}
           </Button>
         </div>
+      </div>
+    </>
+  );
+}
+
+type UpgradeRule = { quality_upgrades: boolean | null; upgrade_until_quality: string | null };
+
+function MovieQualityUpgrades({ movie, qualityNames }: { movie: Movie; qualityNames: string[] }) {
+  const queryClient = useQueryClient();
+  const stored: UpgradeRule = {
+    quality_upgrades: movie.quality_upgrades ?? null,
+    upgrade_until_quality: movie.upgrade_until_quality ?? null,
+  };
+  const save = useMutation({
+    mutationFn: (rule: UpgradeRule) => setMovieQualityUpgrades(movie.id!, rule),
+    onSuccess: () => {
+      toast.success("Quality upgrade rule updated");
+      return queryClient.invalidateQueries({ queryKey: ["movie", movie.id] });
+    },
+    onError: (error) => toast.error(apiErrorDetail(error, "Failed to update quality upgrades")),
+  });
+  const rule = save.isPending ? save.variables : stored;
+
+  return (
+    <>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="movie-quality-upgrades">Quality Upgrades</Label>
+        <Select
+          value={rule.quality_upgrades == null ? "null" : String(rule.quality_upgrades)}
+          disabled={save.isPending}
+          onValueChange={(v) =>
+            save.mutate({ ...stored, quality_upgrades: v === "null" ? null : v === "true" })
+          }
+        >
+          <SelectTrigger id="movie-quality-upgrades" className="w-full">
+            <SelectValue>
+              {(v) => (v === "true" ? "On" : v === "false" ? "Off" : "Use global default")}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="null">Use global default</SelectItem>
+            <SelectItem value="true">On</SelectItem>
+            <SelectItem value="false">Off</SelectItem>
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">
+          Download a better resolution after the first file. Needs continuous download.
+        </p>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="movie-upgrade-until">Upgrade Until</Label>
+        <Select
+          value={rule.upgrade_until_quality ?? ""}
+          disabled={save.isPending || rule.quality_upgrades === false}
+          onValueChange={(v) => save.mutate({ ...stored, upgrade_until_quality: v || null })}
+        >
+          <SelectTrigger id="movie-upgrade-until" className="w-full">
+            <SelectValue>{(v) => v || "Use global default"}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">Use global default</SelectItem>
+            {qualityNames.map((name) => (
+              <SelectItem key={name} value={name}>
+                {name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
     </>
   );

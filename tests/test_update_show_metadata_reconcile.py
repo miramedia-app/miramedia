@@ -7,6 +7,8 @@ from datetime import date
 from datetime import time as dt_time
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from miramedia.shows.schemas import (
     Episode,
     EpisodeAttributeChange,
@@ -67,7 +69,7 @@ def _run_reconcile(
     fresh_show: Show,
 ) -> MagicMock:
     show_repo = MagicMock()
-    show_repo.db = MagicMock()
+    show_repo.db = MagicMock(execute=AsyncMock())
     show_repo.db.commit = AsyncMock()
     show_repo.db.close = AsyncMock()
     show_repo.update_show_attributes = AsyncMock()
@@ -92,6 +94,22 @@ def _run_reconcile(
         )
 
     return show_repo
+
+
+@pytest.mark.parametrize(
+    ("choice", "ended", "stored"),
+    [(None, True, False), (True, True, True), (None, False, None)],
+)
+def test_an_ended_show_keeps_the_choice_of_the_user(
+    choice: bool | None, ended: bool, stored: bool | None
+) -> None:
+    db_show = _show_with_episodes(_episode(1, title="Pilot"))
+    db_show.continuous_download = choice
+    fresh = _fresh_show_from_db(db_show)
+    fresh.ended = ended
+    repo = _run_reconcile(db_show, fresh)
+    values = repo.update_show_attributes.await_args.kwargs
+    assert values["continuous_download"] is stored
 
 
 class TestUpdateShowMetadataEpisodeReconcile:

@@ -13,6 +13,7 @@ const prefs = ({ title, name, noun, auto, metadata }) => sheet({ title, desc: na
   field('Preferred Codec', select('Use global default'), hint('codecs')),
   field('Subtitle Languages', input({ placeholder: 'Add a language' }), 'Leave empty to use global default.'),
   field('Continuous Download', select('Use global default'), auto),
+  noun === 'movie' ? field('Quality Upgrades', select('Use global default'), 'Download a better resolution after the first file. Needs continuous download.') + field('Upgrade Until', select('Use global default')) : '',
   '<hr>',
   switchRow(`Skip this ${noun}`, 'Prevent automatic downloads.'),
   switchRow('Keep forever', 'Library prune will never delete this title’s files.'),

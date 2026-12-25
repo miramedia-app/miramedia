@@ -161,7 +161,7 @@ async def add_show(
 ) -> None:
     """Background add-show: fetches metadata, persists, triggers auto-download."""
     from miramedia.background_services import bg_show_service
-    from miramedia.exceptions import MediaAlreadyExistsError
+    from miramedia.exceptions import ConflictError
     from miramedia.metadata.dependencies import get_metadata_provider
     from miramedia.shows.service import _try_auto_download_show_id_impl
 
@@ -183,7 +183,7 @@ async def add_show(
                 else global_cd
             )
             should_auto_download = bool(effective_cd) and not saved.skipped
-    except MediaAlreadyExistsError:
+    except ConflictError:
         log.info(
             "Show %s already exists in library; add was a no-op",
             external_id,
@@ -366,10 +366,13 @@ async def _show_request_progress(
         for season in _requested_seasons(show, season_number):
             season_files = await asyncio.to_thread(
                 show_service._scan_season_video_files,
-                show_service.get_root_season_directory(show, season.number),
+                await asyncio.to_thread(
+                    show_service.get_root_season_directory, show, season.number
+                ),
             )
             for episode in season.episodes:
                 if show_service._episode_downloaded_from_cache(
+                    show=show,
                     episode=episode,
                     season_number=season.number,
                     season_files=season_files,

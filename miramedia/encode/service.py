@@ -38,11 +38,10 @@ from miramedia.media_inventory import find_inventory_path
 from miramedia.media_mutation_lock import media_mutation_lock
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.naming import (
-    default_season_folder_name,
     episode_file_stem_candidates,
+    find_season_directory,
     movie_file_stem_candidates,
     movie_folder_names,
-    season_folder_name,
     show_folder_names,
 )
 from miramedia.owned_tasks import wait_owned
@@ -363,12 +362,7 @@ class EncodeService:
         show_roots = [parent / name for name in show_folder_names(show)]
         await database.release_session_before_external_io(db)
         show_root = await asyncio.to_thread(_first_existing_directory, show_roots)
-        seasons = [
-            season_folder_name(season.number),
-            default_season_folder_name(season.number),
-        ]
-        season_roots = [show_root / name for name in dict.fromkeys(seasons)]
-        root = await asyncio.to_thread(_first_existing_directory, season_roots)
+        root = await asyncio.to_thread(find_season_directory, show_root, season.number)
         stems = episode_file_stem_candidates(
             show,
             season_number=season.number,

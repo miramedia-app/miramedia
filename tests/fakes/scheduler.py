@@ -134,6 +134,7 @@ class FakeShowService:
     def _episode_downloaded_from_cache(
         self,
         *,
+        show: Show,  # noqa: ARG002
         episode: Episode,
         season_number: Any,  # noqa: ARG002
         season_files: set[str],  # noqa: ARG002

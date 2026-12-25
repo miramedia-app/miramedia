@@ -4,6 +4,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useQualityCodecOptions } from "@/hooks/use-quality-codec-options";
 import { SecretInput } from "@/components/ui/secret-input";
 import { TestButton } from "@/components/ui/test-button";
 import { OverrideMarker } from "../_marker";
@@ -31,6 +39,9 @@ export function TorrentsTab({
   setTorrentsPath: SetPath;
 }) {
   const m = misc;
+  const qualityNames = (useQualityCodecOptions().data?.qualityOptions ?? []).flatMap((o) =>
+    o.enabled !== false ? [o.name] : [],
+  );
   const tor = torrents;
   const native = (tor.native as AnyObj | undefined) ?? {};
 
@@ -165,6 +176,49 @@ export function TorrentsTab({
               checked={Boolean(m.continuous_download)}
               onCheckedChange={(v) => setMiscPath(["continuous_download"], v)}
             />
+          </div>
+          <div className="space-y-3 rounded-md border px-4 py-3">
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label htmlFor="misc-quality-upgrades">
+                  Movie quality upgrades
+                  <OverrideMarker path={["misc", "quality_upgrades"]} />
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Search for a better resolution of a movie that has a file. The old file stays.
+                  Needs continuous download.
+                </p>
+              </div>
+              <Switch
+                id="misc-quality-upgrades"
+                checked={Boolean(m.quality_upgrades)}
+                onCheckedChange={(v) => setMiscPath(["quality_upgrades"], v)}
+              />
+            </div>
+            {m.quality_upgrades ? (
+              <div className="space-y-2">
+                <Label htmlFor="misc-upgrade-until">
+                  Upgrade until
+                  <OverrideMarker path={["misc", "upgrade_until_quality"]} />
+                </Label>
+                <Select
+                  value={String(m.upgrade_until_quality ?? "")}
+                  onValueChange={(v) => setMiscPath(["upgrade_until_quality"], v ?? "")}
+                >
+                  <SelectTrigger id="misc-upgrade-until" className="w-full md:w-72">
+                    <SelectValue>{(v) => v || "First enabled quality option"}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">First enabled quality option</SelectItem>
+                    {qualityNames.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
           </div>
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">

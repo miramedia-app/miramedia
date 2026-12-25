@@ -281,8 +281,10 @@ class SubtitleService:
                 missing_languages=self._get_desired_languages(),
             )
 
-        season_dir = self.show_service.get_root_season_directory(
-            show=show, season_number=season.number
+        season_dir = await asyncio.to_thread(
+            self.show_service.get_root_season_directory,
+            show=show,
+            season_number=season.number,
         )
         file_stems = episode_file_stem_candidates(
             show,
@@ -333,12 +335,9 @@ class SubtitleService:
             for s in show.seasons
             if season_number is None or s.number == season_number
         ]
-        season_dirs = {
-            s.id: self.show_service.get_root_season_directory(
-                show=show, season_number=s.number
-            )
-            for s in seasons_in_scope
-        }
+        season_dirs = await asyncio.to_thread(
+            self.show_service.season_directories, show, seasons_in_scope
+        )
         # One iterdir per season for videos + one for subtitle files, all run
         # off the event loop in parallel.
         scans = await asyncio.gather(
@@ -375,6 +374,7 @@ class SubtitleService:
                 available = sorted({s.language for s in existing})
                 missing = [lang for lang in desired if lang not in available]
                 downloaded = ShowService._episode_downloaded_from_cache(
+                    show=show,
                     episode=episode,
                     season_number=season.number,
                     season_files=video_set,
@@ -449,7 +449,9 @@ class SubtitleService:
                 missing_languages=self._get_desired_languages(),
             )
 
-        movie_root = self.movie_service.get_movie_root_path(movie=movie)
+        movie_root = await asyncio.to_thread(
+            self.movie_service.get_movie_root_path, movie=movie
+        )
         file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
 
         existing = await asyncio.to_thread(
@@ -482,8 +484,10 @@ class SubtitleService:
         except Exception:
             return []
 
-        season_dir = self.show_service.get_root_season_directory(
-            show=show, season_number=season.number
+        season_dir = await asyncio.to_thread(
+            self.show_service.get_root_season_directory,
+            show=show,
+            season_number=season.number,
         )
         file_stems = episode_file_stem_candidates(
             show,
@@ -510,12 +514,9 @@ class SubtitleService:
         except Exception:
             return {}
 
-        season_dirs = {
-            s.id: self.show_service.get_root_season_directory(
-                show=show, season_number=s.number
-            )
-            for s in show.seasons
-        }
+        season_dirs = await asyncio.to_thread(
+            self.show_service.season_directories, show, show.seasons
+        )
         scans = await asyncio.gather(
             *(
                 asyncio.to_thread(self._scan_season_subtitle_files, d)
@@ -566,8 +567,11 @@ class SubtitleService:
             # arbitrary file.
             log.warning("Rejected subtitle delete with unsafe file_name: %r", file_name)
             return
-        season_dir = self.show_service.get_root_season_directory(
-            show=show, season_number=season.number
+        await self._release_session_before_external_io()
+        season_dir = await asyncio.to_thread(
+            self.show_service.get_root_season_directory,
+            show=show,
+            season_number=season.number,
         )
         file_stems = episode_file_stem_candidates(
             show,
@@ -576,7 +580,6 @@ class SubtitleService:
             quality=Quality.unknown,
             parts=NameParts(),
         )
-        await self._release_session_before_external_io()
         if await asyncio.to_thread(
             self._unlink_subtitle_if_candidate, season_dir, file_stems, file_name
         ):
@@ -589,7 +592,9 @@ class SubtitleService:
         except Exception:
             return []
 
-        movie_root = self.movie_service.get_movie_root_path(movie=movie)
+        movie_root = await asyncio.to_thread(
+            self.movie_service.get_movie_root_path, movie=movie
+        )
         file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
         return await asyncio.to_thread(
             self.get_existing_subtitle_languages_for_stems, movie_root, file_stems
@@ -608,9 +613,11 @@ class SubtitleService:
             # Reject non-basename input — see delete_episode_subtitle_file.
             log.warning("Rejected subtitle delete with unsafe file_name: %r", file_name)
             return
-        movie_root = self.movie_service.get_movie_root_path(movie=movie)
-        file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
         await self._release_session_before_external_io()
+        movie_root = await asyncio.to_thread(
+            self.movie_service.get_movie_root_path, movie=movie
+        )
+        file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
         if await asyncio.to_thread(
             self._unlink_subtitle_if_candidate, movie_root, file_stems, file_name
         ):
@@ -654,8 +661,10 @@ class SubtitleService:
             log.exception("Failed to resolve episode %s", episode_id)
             return []
 
-        season_dir = self.show_service.get_root_season_directory(
-            show=show, season_number=season.number
+        season_dir = await asyncio.to_thread(
+            self.show_service.get_root_season_directory,
+            show=show,
+            season_number=season.number,
         )
         video_path = await self._resolve_episode_video_for_subtitles(
             episode_id,
@@ -713,7 +722,9 @@ class SubtitleService:
             log.exception("Failed to resolve movie %s", movie_id)
             return []
 
-        movie_root = self.movie_service.get_movie_root_path(movie=movie)
+        movie_root = await asyncio.to_thread(
+            self.movie_service.get_movie_root_path, movie=movie
+        )
         file_stems = movie_file_stem_candidates(movie, Quality.unknown, NameParts())
 
         video_path = await asyncio.to_thread(

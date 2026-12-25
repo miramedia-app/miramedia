@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 48 application tables in the `public` schema |
-| Migrations | 41 revisions. The head is `e93a5c07b2d1`. |
+| Migrations | 42 revisions. The head is `b81f4c6d09e7`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -284,7 +284,7 @@ A TV show in the library.
 - Primary key: `id`.
 - Foreign keys: None.
 - Unique: (`external_id`, `metadata_provider`).
-- Indexes: `imdb_id`, `skipped`, `list_progress_status`, (`library`, `name`), a trigram GIN index on `name`, and partial indexes on `auto_download_backoff_until` and `metadata_failure_backoff_until` where the value is not NULL.
+- Indexes: `imdb_id`, `skipped`, `list_progress_status`, `last_metadata_check`, (`library`, `name`), a trigram GIN index on `name`, and partial indexes on `auto_download_backoff_until` and `metadata_failure_backoff_until` where the value is not NULL.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -311,7 +311,7 @@ A TV show in the library.
 | `metadata_failure_backoff_until` | timestamptz, null | Metadata refresh skips the show until this time. |
 | `auto_download_backoff_until` | timestamptz, null | Automatic download skips the show until this time. |
 | `wanted_episode_count`, `downloaded_episode_count` | integer | Stored counts for the library list |
-| `list_progress_status` | varchar(16) | `none`, `partial`, or `complete`. Derived from the two counts. No check constraint. |
+| `list_progress_status` | varchar(16) | `none`, `partial`, `complete`, or `skipped`. Derived from the two counts. No check constraint. |
 
 ### `season`
 
@@ -1525,7 +1525,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 38 | `9d3b61f8e24a` | Encode source time | Schema | Adds `encode_job.source_mtime_ns`. |
 | 39 | `4b8e17d2c6f9` | Scan ownership | Schema | Adds `scan_run.run_token` and `scan_run.heartbeat_at`. |
 | 40 | `d07c5e92a1b4` | Import queue order | Schema | Creates `import_queue_write` and the sequence `import_queue_ticket_seq`. Adds `import_queue_bootstrap.ticket`. |
-| 41 | `e93a5c07b2d1` | Title folder name | Schema | Adds `show.folder_name` and `movie.folder_name`. Head. |
+| 41 | `e93a5c07b2d1` | Title folder name | Schema | Adds `show.folder_name` and `movie.folder_name`. |
+| 42 | `b81f4c6d09e7` | Library defaults | Schema and data | Gives the library name `Default` to titles without one. Sets the progress `skipped`. Adds an index on `last_metadata_check` to `show` and `movie`. Head. |
 
 ### Downgrade
 
@@ -1619,7 +1620,7 @@ Gaps in the tests:
 - No code disposes the async engines at shutdown.
 - `encode_job.file_id`, `media_file_inventory.file_id`, `arr_id_map.entity_uuid`, and the other soft references can point to deleted rows.
 - `torrent_history`, `prune_run`, `encode_job`, `viewing_sync_run`, `arr_id_map`, and `seerr_request_action` grow without a limit.
-- `last_metadata_check` has no index in `show` or `movie`. `imdb_id` has an index in `show` but not in `movie`.
+- `imdb_id` has an index in `show` but not in `movie`.
 
 ### Conflicts between text and code
 
@@ -1636,7 +1637,7 @@ Gaps in the tests:
 | FUT-DATA-03 | Add a table `calendar_feed_tokens` for private calendar subscriptions. It stores only the hash of a secret with the prefix `mmcal_`. The user can create, rotate, and revoke a feed. | Candidate | Design 320 (local plan) |
 | FUT-DATA-04 | Add an access table that limits which users can stream or download which titles. The feature is optional and off by default. The design work did not start. Open: the unit of access, library or title, and the effect on search and lists. | Candidate | Plan 513 (local plan) |
 | FUT-DATA-05 | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. A report without secrets and a round-trip test on a disposable database support it. Media files are not included. Open: a command that wraps the steps. | Candidate | Design 321 (local plan) |
-| FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on an index for `last_metadata_check` and on other index changes. | Candidate | Plans 334, 335, and 489 (local plans) |
+| FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on index changes. | Candidate | Plans 334, 335, and 489 (local plans) |
 | FUT-DATA-08 | Make the unique rule on `watchlist_item` (`watchlist_id`, `position`) deferrable. A reorder then needs one step in place of two. The expected gain is small. | Candidate | Plan 330 (local plan) |
 | FUT-DATA-09 | Correct the deletion of a user with an external identity, and add a PostgreSQL test for the deletion of a user with rows in every user table. | Proposal | Code gap in `miramedia/auth/db.py` |
 | FUT-DATA-10 | Put all advisory lock keys in one module with one key for each purpose. | Proposal | Code gap in `miramedia/task_runtime.py` |
