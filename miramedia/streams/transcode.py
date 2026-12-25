@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from miramedia.config import MiraMediaConfig
 from miramedia.owned_tasks import wait_owned
 
 log = logging.getLogger(__name__)
@@ -89,6 +90,20 @@ def hls_transcode_available() -> bool:
 
 class HlsTranscodeError(RuntimeError):
     """Raised when HLS packaging cannot run (missing ffmpeg or encode failure)."""
+
+
+class TranscodeLimitError(HlsTranscodeError):
+    """The server already runs the permitted number of transcodes."""
+
+
+def _limit_reached(key: str) -> bool:
+    limit = MiraMediaConfig().streams.max_transcodes
+    return limit > 0 and key not in _inflight and len(_inflight) >= limit
+
+
+def hls_transcode_busy(source: Path) -> bool:
+    """True when the limit stops a new transcode of this file."""
+    return _limit_reached(cache_key_for(source))
 
 
 def cache_key_for(path: Path) -> str:
@@ -160,7 +175,9 @@ def schedule_hls_warm(source: Path) -> None:
         exc = t.exception()
         if exc is None:
             return
-        if isinstance(exc, HlsTranscodeError):
+        if isinstance(exc, TranscodeLimitError):
+            log.info("Background HLS warm skipped for %s: %s", source.name, exc)
+        elif isinstance(exc, HlsTranscodeError):
             log.error("Background HLS warm failed for %s: %s", source.name, exc)
         else:
             log.error("Background HLS warm crashed for %s", source.name, exc_info=exc)
@@ -690,6 +707,12 @@ async def ensure_hls_playlist(source: Path) -> Path:
             raise HlsTranscodeError(msg)
         entry = _inflight.get(key)
         if entry is None:
+            if _limit_reached(key):
+                msg = (
+                    "The server already converts other videos. "
+                    "Try again in a few minutes."
+                )
+                raise TranscodeLimitError(msg)
             tmp_dir = hls_cache_root() / f"{_TMP_DIR_PREFIX}{key}-{uuid4().hex[:8]}"
             task = asyncio.create_task(_encode_hls(source, key, tmp_dir))
             entry = _InflightEntry(task=task, tmp_dir=tmp_dir)

@@ -88,7 +88,7 @@ subsections.
 | `enabled` | `false` | Run the scheduled job. |
 | `apply` | `false` | Delete selected files instead of recording a dry run. Requires `enabled`. |
 | `include_movies` / `include_episodes` | `true` | Include movies and/or episodes in selection. |
-| `watched_days` | `0` | Require watched state to be at least this old; `0` disables this rule. |
+| `watched_days` | `0` | Require watched state to be at least this old; `0` disables this rule. For a new copy of a watched title, the time starts at its import. |
 | `play_count` | `0` | Require this many plays; `0` disables this rule. |
 | `added_days` | `0` | Require imported files to be at least this old; `0` disables this rule. |
 | `released_days` | `0` | Require release or air date to be at least this old; `0` disables this rule. |
@@ -98,7 +98,7 @@ subsections.
 | `space_enabled` | `false` | Select eligible files on volumes below the free-space threshold. |
 | `min_free_gb` | `0` | Start a space run below this free-space amount. Must be greater than zero when space reclaim is enabled. |
 | `target_free_gb` | `0` | Reclaim until this free-space amount is reached; must be at least `min_free_gb`. |
-| `max_deletes_per_run` | `50` | Maximum titles selected in one run. |
+| `max_deletes_per_run` | `50` | Maximum titles selected in one run. Expiry selects the oldest import first. |
 | `keep_latest_episode` | `true` | Protect the latest imported episode in each show. |
 | `protect_watchlisted` | `true` | Protect titles on any user's custom watchlist. |
 | `notify` | `true` | Send a summary after a run selects titles. |

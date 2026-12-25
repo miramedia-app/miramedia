@@ -24664,6 +24664,11 @@
               }
             ],
             "title": "Hls Playlist Url"
+          },
+          "transcode_busy": {
+            "type": "boolean",
+            "title": "Transcode Busy",
+            "default": false
           }
         },
         "type": "object",
@@ -24720,6 +24725,18 @@
               }
             ],
             "title": "Hls Cache Max Age Days"
+          },
+          "max_transcodes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Transcodes"
           }
         },
         "additionalProperties": false,

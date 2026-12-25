@@ -123,8 +123,8 @@ A rule with the value 0 is off. A title must pass every active rule.
 
 | Rule | A title passes when |
 |---|---|
-| `watched_days` | The qualifying watch is at least this old. With `all`, every user must have a dated watch. With `any`, one user must. Both use the most recent dated watch. |
-| `play_count` | The count is at least the value. With `all`, the lowest count of all users is used. With `any`, the highest count is used. At least one qualifying user must have a watch date. |
+| `watched_days` | The qualifying watch is at least this old. With `all`, every user must have a dated watch. With `any`, one user must. Both use the most recent dated watch. For a title with a later import, the time starts at the import. |
+| `play_count` | The count is at least the value. With `all`, the lowest count of all users is used. With `any`, the highest count is used. At least one qualifying user must have a watch date. The match time is not earlier than the import. |
 | `added_days` | The earliest import date is at least this old. |
 | `released_days` | The movie release date or the episode air date is at least this old. |
 
@@ -137,10 +137,11 @@ Each rule gives the time at which the title first matched. The grace period star
 | REQ-PRUNE-022 | A title must fail an active date rule when the date is unknown. |
 | REQ-PRUNE-023 | A title must become eligible only when `grace_days` passed after the latest match time of its active rules. |
 | REQ-PRUNE-024 | `watched_by = "all"` must include every row of the `user` table. |
+| REQ-PRUNE-025 | A new copy of a title that was watched before must get the full `watched_days` period again, from its import. |
 
 ### Selection
 
-1. When `expiry_enabled` is on, select eligible titles in load order, up to `max_deletes_per_run`.
+1. When `expiry_enabled` is on, select eligible titles, the oldest import first, up to `max_deletes_per_run`. Titles with the same import time are in id order, and an unknown import time comes last.
 2. When `space_enabled` is on and the limit is not reached, group the library folders by volume. Check each volume in path order. The first folder of a volume gives its free space.
 3. Skip a volume with free space at or above `min_free_gb`.
 4. On a volume below the minimum, rank the eligible titles. The order is earliest watch date, then earliest import date, then most reclaimable bytes. Unknown dates come last.
@@ -345,7 +346,6 @@ Conflicts between the docs or UI and the code:
 
 Limits:
 
-- Expiry selection has no defined order. The queries have no `ORDER BY`, and movies come before episodes. When more titles are eligible than the limit, the preview and the run can select different titles.
 - The run history lists all selected titles. It does not show which titles were deleted, failed, or skipped because of the lock.
 - `watched_by = "all"` includes inactive users and users who never watch. One such user stops both watch rules.
 - `freed_bytes` comes from the plan, not from a new disk measurement. Sidecar sizes are not included.
@@ -367,4 +367,3 @@ Prune stays opt-in. A change of this policy needs an owner decision.
 
 - Must a seeding torrent protect a title, or only an unfinished download?
 - Should `watched_by = "all"` ignore inactive users?
-- Which order should expiry use when more titles are eligible than the limit?

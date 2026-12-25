@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from miramedia.movies.repository import MovieRepository
+from miramedia.playback.bulk import UserMediaKey
 from miramedia.playback.repository import PlaybackRepository
 from miramedia.playback.schemas import (
     MediaKind,
@@ -179,6 +180,42 @@ def test_completion_creates_derived_watched_state_postgresql(db, run_async) -> N
         )
         assert state.watched is True
         assert state.source == "derived"
+
+    run_async(_run())
+
+
+def test_title_stays_watched_after_its_file_is_deleted(db, run_async) -> None:
+    async def _run() -> None:
+        from miramedia.watchlists.repository import WatchlistRepository
+
+        user_id = await _seed_user(db)
+        movie, movie_file = await insert_movie_file(db)
+        service = await _service(db)
+        await service.upsert_progress(
+            user_id=user_id,
+            data=PlaybackProgressUpsert(
+                file_id=movie_file.id,
+                media_kind=MediaKind.movie,
+                position_ms=95_000,
+                duration_ms=100_000,
+            ),
+        )
+        await db.delete(movie_file)
+        await db.commit()
+
+        repository = PlaybackRepository(db)
+        state = await repository.get_watched(
+            user_id=user_id, media_kind=MediaKind.movie, media_id=movie.id
+        )
+        key = UserMediaKey(
+            user_id=user_id, media_kind=MediaKind.movie, media_id=movie.id
+        )
+        listed = await WatchlistRepository(db)._watched_movies_batch(
+            user_id=user_id, movie_ids=[movie.id]
+        )
+        assert state.watched
+        assert (await repository.bulk_get_watched([key]))[key].watched
+        assert listed[movie.id].watched
 
     run_async(_run())
 

@@ -28,7 +28,8 @@ def file_matches_policy(info: MediaFileInfo, cfg: EncodeConfig) -> tuple[bool, s
     if normalize_codec(info.video_codec) != cfg.target_video_codec:
         return False, "codec"
     if (
-        cfg.target_audio_codec != "copy"
+        info.audio_codec
+        and cfg.target_audio_codec != "copy"
         and _normalize_audio(info.audio_codec) != cfg.target_audio_codec
     ):
         return False, "audio"

@@ -24,6 +24,7 @@ immediately; no restart.
 | `downloads`              | `true`  | Allow downloading media files from the player |
 | `hls_cache_max_gb`       | `20.0`  | HLS cache size budget, in gigabytes (`value × 1024³` bytes) |
 | `hls_cache_max_age_days` | `30`    | HLS cache age budget, in days |
+| `max_transcodes`         | `2`     | Videos that the server converts at the same time. `0` = no limit |
 
 ## Streaming (`enabled`)
 
@@ -56,6 +57,17 @@ gates fetching an already-imported file from the player.
 
 </Callout>
 
+## Conversion limit (`max_transcodes`)
+
+The server converts a video that the browser cannot play. This work uses much
+CPU time. `max_transcodes` limits how many videos the server converts at the
+same time. Two people who play the same file share one conversion.
+
+When the limit is reached, the next video does not start a conversion. The
+player tries to play the original file. If the browser cannot play it, the
+player tells you to try again in a few minutes. The playlist request returns
+**503** with the same message.
+
 ## HLS cache
 
 Server-side transcoding writes a cached HLS bundle under `MIRAMEDIA_HLS_CACHE`
@@ -80,4 +92,5 @@ enabled = true
 downloads = true
 hls_cache_max_gb = 20.0
 hls_cache_max_age_days = 30
+max_transcodes = 2
 ```

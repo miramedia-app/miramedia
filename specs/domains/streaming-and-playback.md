@@ -258,6 +258,7 @@ stateDiagram-v2
 | REQ-PLAY-061 | Application shutdown must cancel and settle every encode, warm, and readiness task (`shutdown_hls_transcode`). |
 | REQ-PLAY-062 | The start of an encode must remove temporary directories that have no write in the last hour. |
 | REQ-PLAY-063 | A change of the resolved source path, size, or modification time must give a new cache key. Two paths that resolve to the same file have the same key. |
+| REQ-PLAY-175 | When `[streams] max_transcodes` encodes run in the process, a request for another file must not start an encode. The playlist route must answer 503 with a message, and the probe must return `transcode_busy` as true. A value of 0 means no limit. |
 
 Two processes can encode the same file at the same time. Each process uses its own temporary directory. The second publish has no effect on playback.
 
@@ -388,8 +389,8 @@ The completion threshold is the larger of 90 percent of the duration and the dur
 | ID | Requirement |
 |---|---|
 | REQ-PLAY-130 | A manual state must win over progress. A progress write must never change a manual watched flag. |
-| REQ-PLAY-131 | Without a manual state, a title must be watched when the user has completed progress on at least one of its files. |
-| REQ-PLAY-132 | A title without a manual state and without completed progress must return `watched` false and `source` null. |
+| REQ-PLAY-131 | Without a manual state, a title must be watched when the user has completed progress on at least one of its files, or when the stored derived state is watched. A title thus stays watched after its file is deleted. The API, the lists, Up Next, and [prune](prune.md) must use this one rule. |
+| REQ-PLAY-132 | A title without a manual state, without completed progress, and without a watched derived state must return `watched` false and `source` null. |
 | REQ-PLAY-133 | A manual watched action must set `play_count` to at least 1 and must not add to a higher count. |
 | REQ-PLAY-134 | A manual unwatched action must clear `watched_at` and must keep the play count. It must keep the saved position, except when the request has `clear_progress_file_id`. |
 | REQ-PLAY-135 | A clear of the override must change a manual row to a derived row, must set `watched` from completed progress, and must keep the play count. |
@@ -490,6 +491,7 @@ HLS encodes are not DBOS tasks. They are asyncio tasks in the API process. An en
 | `[streams] enabled` | `true` | Allows probe, HLS, and playback of original files. The web app hides play buttons when it is false. |
 | `[streams] downloads` | `true` | Allows `download=true`. The web app hides download buttons when it is false. |
 | `[streams] hls_cache_max_gb` | `20.0` | Size limit of the HLS cache in GiB. Zero or less turns the sweep off. |
+| `[streams] max_transcodes` | `2` | Encodes that can run at the same time in one process. Zero means no limit. |
 | `[streams] hls_cache_max_age_days` | `30` | Age limit of an HLS copy in days. Zero or less turns the sweep off. |
 | `[playback] continue_watching` | `true` | Allows the Continue Watching route and row. |
 | `MIRAMEDIA_HLS_CACHE` (environment) | `/app/images/hls` | Root directory of the HLS cache. |
@@ -570,7 +572,6 @@ Defects:
 
 - `fallbackToMediabunny` in `web/src/components/video-player-dialog.tsx` aborts the current load and does not restart the subtitle requests. Subtitles that are still loading at that moment are lost.
 - The player labels every subtitle as `text/vtt`. The server sends `.ass`, `.ssa`, and `.sub` files unchanged, so the browser cannot show them as WebVTT.
-- After the last completed file of a title is deleted, `media_watch_state` keeps `watched` true for a derived row. `GET /api/v1/playback/watched` then reports unwatched, because it reads progress. The [prune](prune.md) domain reads the row and sees watched.
 - `_encode_hls` in `miramedia/streams/transcode.py` leaves the temporary directory when ffmpeg cannot start, and when a cancellation arrives before the process start. `_finish_hls_drain` leaves it when the publish rename fails. A later encode or sweep removes it after 1 hour.
 - `_wait_for_playlist_start` in `miramedia/streams/transcode.py` raises an error without the ffmpeg output. When ffmpeg fails before the first segment, the log does not show the cause.
 - `evictOldData` in `web/src/lib/mediabunny.ts` drops the waiting chunk when `SourceBuffer.remove` throws an error. The loss of a chunk can break later appends.
@@ -621,4 +622,3 @@ Not verified:
 - Do hidden titles also leave search results, watchlists, and requests?
 - Does the access rule default to allow or to deny when open registration is on?
 - Does the API need a stream-read token scope? The design asks for a security review first.
-- Is the derived watched state of a deleted file watched or unwatched? The API and the prune domain give different answers now.

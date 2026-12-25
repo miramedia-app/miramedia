@@ -51,6 +51,9 @@ async def run_encode_worker_loop(stop: asyncio.Event) -> None:
     cleaned = await _recover_leftovers(leftovers)
     async with _background_sessionmaker()() as db:
         await repository.requeue_reclaimed(db, cleaned)
+        await repository.fail_unrecovered(
+            db, [job[0] for job in leftovers if job[0] not in cleaned]
+        )
         await db.commit()
     await _finish_committed_publish_manifests()
     tasks: set[asyncio.Task] = set()
@@ -148,9 +151,43 @@ async def _logical_media_id(kind: str, file_id: UUID) -> UUID | None:
         return row.movie_id if kind == "movie" else row.episode_id
 
 
+async def _recover_publish(
+    job_id: UUID, kind: str, file_id: UUID, source: Path, working: Path | None
+) -> bool:
+    """Undo an interrupted publish. False when the paths cannot be trusted."""
+    media_id = await _logical_media_id(kind, file_id)
+    if media_id is None or not _is_safe_working_path(job_id, source, working):
+        return False
+    async with media_mutation_lock(kind, media_id, wait=True) as acquired:
+        if not acquired or await _logical_media_id(kind, file_id) != media_id:
+            return False
+        current_source = await EncodeService(None)._resolve_source(
+            cast(Kind, kind), file_id
+        )
+        if current_source is None:
+            return False
+        source_paths = await asyncio.gather(
+            asyncio.to_thread(current_source.resolve),
+            asyncio.to_thread(source.resolve),
+        )
+        if source_paths[0] != source_paths[1]:
+            return False
+        recover_task = asyncio.create_task(
+            asyncio.to_thread(recover_interrupted_publish, source=source, job_id=job_id)
+        )
+        await wait_owned(recover_task)
+        if working is not None:
+            unlink_task = asyncio.create_task(
+                asyncio.to_thread(working.unlink, missing_ok=True)
+            )
+            await wait_owned(unlink_task)
+    return True
+
+
 async def _recover_leftovers(
     leftovers: list[tuple[UUID, str, UUID, str | None, str | None]],
 ) -> list[UUID]:
+    """Return the jobs that can run again. The caller fails the other jobs."""
     cleaned: list[UUID] = []
     for job_id, kind, file_id, source_value, working_value in leftovers:
         if not source_value:
@@ -159,55 +196,30 @@ async def _recover_leftovers(
                     "Requeueing encode job %s claimed before source resolution", job_id
                 )
                 cleaned.append(job_id)
-                continue
-            log.warning(
-                "Leaving encode job %s running without a trusted source path", job_id
-            )
-            continue
-        source = Path(source_value)
-        working = Path(working_value) if working_value else None
-        media_id = await _logical_media_id(kind, file_id)
-        if media_id is None or not _is_safe_working_path(job_id, source, working):
-            log.warning(
-                "Leaving encode job %s running because recovery paths are unsafe",
-                job_id,
-            )
             continue
         try:
-            async with media_mutation_lock(kind, media_id, wait=True) as acquired:
-                if not acquired:
-                    continue
-                current_media_id = await _logical_media_id(kind, file_id)
-                if current_media_id != media_id:
-                    continue
-                current_source = await EncodeService(None)._resolve_source(
-                    cast(Kind, kind), file_id
-                )
-                if current_source is None:
-                    continue
-                source_paths = await asyncio.gather(
-                    asyncio.to_thread(current_source.resolve),
-                    asyncio.to_thread(source.resolve),
-                )
-                if source_paths[0] != source_paths[1]:
-                    continue
-                recover_task = asyncio.create_task(
-                    asyncio.to_thread(
-                        recover_interrupted_publish, source=source, job_id=job_id
-                    )
-                )
-                await wait_owned(recover_task)
-                if working is not None:
-                    unlink_task = asyncio.create_task(
-                        asyncio.to_thread(working.unlink, missing_ok=True)
-                    )
-                    await wait_owned(unlink_task)
-            cleaned.append(job_id)
+            if await _recover_publish(
+                job_id,
+                kind,
+                file_id,
+                Path(source_value),
+                Path(working_value) if working_value else None,
+            ):
+                cleaned.append(job_id)
         except Exception:
-            log.exception(
-                "Could not safely recover encode job %s; leaving it running", job_id
-            )
+            log.exception("Could not safely recover encode job %s", job_id)
     return cleaned
+
+
+async def _recover_failed_publish(job_id: UUID) -> None:
+    """Try the recovery of a failed job again while its manifest is on the disk."""
+    async with _background_sessionmaker()() as db:
+        job = await repository.recoverable_failed_job(db, job_id)
+        if job is None:
+            return
+        kind, file_id, source_value = job
+    if not await _recover_publish(job_id, kind, file_id, Path(source_value), None):
+        log.warning("Encode job %s still has an unrecovered publish", job_id)
 
 
 async def _completed_publish_info(job_id: UUID) -> tuple[str, str, UUID, Path] | None:
@@ -311,6 +323,7 @@ async def _finish_committed_publish_manifests() -> None:
                     )
                     info = await _completed_publish_info(job_id)
                     if info is None:
+                        await _recover_failed_publish(job_id)
                         continue
                     source_value, kind, file_id, dest = info
                     source = Path(source_value)

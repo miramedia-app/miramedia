@@ -10,4 +10,5 @@ export interface StreamsSettingsSchema {
   downloads?: boolean | null;
   hls_cache_max_gb?: number | null;
   hls_cache_max_age_days?: number | null;
+  max_transcodes?: number | null;
 }

@@ -82,6 +82,9 @@ def criteria_eligible(
             if not matches:
                 return False, None
             instant = max(w.watched_at for w in matches if w.watched_at is not None)
+        # A new copy of a watched title gets the full time again.
+        if candidate.imported_at is not None:
+            instant = max(instant, candidate.imported_at)
         if instant > now - timedelta(days=policy.watched_days):
             return False, None
         instants.append(instant + timedelta(days=policy.watched_days))
@@ -100,6 +103,8 @@ def criteria_eligible(
         if not times:
             return False, None
         instants.append(max(times) if policy.watched_by == "all" else min(times))
+        if candidate.imported_at is not None:
+            instants.append(candidate.imported_at)
     if policy.added_days:
         if candidate.imported_at is None or candidate.imported_at > now - timedelta(
             days=policy.added_days
@@ -120,6 +125,13 @@ def criteria_eligible(
         return False, None
     eligible_at = max(instants)
     return (now >= eligible_at + timedelta(days=policy.grace_days), eligible_at)
+
+
+def expiry_key(candidate: PruneCandidate) -> tuple[datetime, str]:
+    return (
+        candidate.imported_at or datetime.max.replace(tzinfo=UTC),
+        str(candidate.media_id),
+    )
 
 
 def rank_key(candidate: PruneCandidate) -> tuple[datetime, datetime, int]:
@@ -175,7 +187,7 @@ def plan_prune(
     selected: list[PruneCandidate] = []
     cap = policy.max_deletes_per_run
     if policy.expiry_enabled:
-        selected.extend(eligible[:cap])
+        selected.extend(sorted(eligible, key=expiry_key)[:cap])
     freed: dict[str, int] = {}
     for item in selected:
         disk = disk_of(item.volume_path)

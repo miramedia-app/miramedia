@@ -77,7 +77,7 @@ Indexes: `uq_encode_job_active_file` allows one `pending` or `running` job for e
 | State | Meaning | Allowed next states | Changed by |
 |---|---|---|---|
 | `pending` | The job waits for the worker. | `running`, `cancelled` | Scan, retry, or recovery creates it. |
-| `running` | The worker claimed the job. | `completed`, `failed`, `cancelled`, `pending` | The worker. Recovery returns it to `pending` after a crash. |
+| `running` | The worker claimed the job. | `completed`, `failed`, `cancelled`, `pending` | The worker. After a crash, recovery returns it to `pending`, or sets it to `failed` when the paths are not safe. |
 | `completed` | The output is in the library and the database agrees. | None | The publication transaction. |
 | `failed` | The job stopped with an error. The original stays. | `pending` | The worker. |
 | `cancelled` | An operator cancelled the job. The original stays. | `pending` | The cancel route for a pending job. The worker or recovery for a running job. |
@@ -160,7 +160,7 @@ Unique partial indexes allow one `queued` or `running` run in the whole system (
 
 1. HDR. An HDR file is protected when `reencode_hdr` is false. The reason is `hdr`. Only `ffprobe` facts can mark a file as HDR. MiraMedia does not encode a file without these facts (REQ-ENC-017 and REQ-ENC-046).
 2. Video codec. The normalized codec must equal `target_video_codec`. The reason is `codec`.
-3. Audio codec. The first audio stream must be AAC when `target_audio_codec` is `aac`. The value `copy` skips this rule. The reason is `audio`.
+3. Audio codec. The first audio stream must be AAC when `target_audio_codec` is `aac`. The value `copy` skips this rule, and a file without audio matches. The reason is `audio`.
 4. Container. The normalized container must equal `target_container`. The value `keep` skips this rule. The reason is `container`.
 5. Height. With `max_height` above 0, the height must be known and not above the limit. The reason is `height`.
 
@@ -318,7 +318,8 @@ On shutdown the worker cancels its job tasks. A cancelled job stops `ffmpeg`, re
 | ID | Requirement |
 |---|---|
 | REQ-ENC-070 | Recovery must restore or finish a publication only when the manifest, its paths, and the job id pass validation. It must delete a working file only when the file is in the source folder and its name matches the source and the job id. That deletion does not need a manifest. |
-| REQ-ENC-071 | Recovery must leave a job `running` when it cannot prove that the paths are safe, or when the wait for the title lock fails. |
+| REQ-ENC-071 | Recovery must set a job to `failed` with a reason when it cannot prove that the paths are safe, when the restore fails, or when the wait for the title lock fails. It must not change the files of that job. The user can then queue the title again. |
+| REQ-ENC-078 | While the manifest of a `failed` job is on the disk, each worker start must try the restore again. It must skip the job when a later job for the same file started. |
 | REQ-ENC-072 | Recovery must run its file changes in owned tasks and hold the title lock until the disk step settles, also after cancellation. |
 | REQ-ENC-073 | Recovery must be safe to repeat. After a crash at any file step of a restore, a second restore must put the original back. |
 | REQ-ENC-074 | Cleanup of a committed publication must use the inventory path from the database as the expected destination. |
@@ -534,9 +535,7 @@ Defects:
 - `miramedia/encode/policy.py`: a file without an audio stream never matches `target_audio_codec = "aac"`. Each scan queues it again after a successful encode, with a new quality loss each time.
 - `miramedia/encode/repository.py` (`enqueue`): only active jobs prevent a new job. A file that fails, for example because of `replace_only_if_smaller`, is queued and encoded again at each scan.
 - `miramedia/encode/preview_repository.py` (`_enforce_retention_cap`): at 20 stored runs, eviction changes finished runs to tombstones, but tombstones still count. A create then returns 409 and rolls the eviction back, unless a tombstone is at least 1 hour old.
-- `miramedia/encode/worker.py` (`_recover_leftovers`): a job stays `running` when its file row is gone or its paths fail validation. Cancel only sets a flag, and retry returns 409. No route can clear the job.
 - `miramedia/encode/commit.py` (`apply_on_disk`): two videos with the same stem, such as `Film.mkv` and `Film.mp4`, share their sidecars. When an encode changes the stem of one video, the shared subtitle moves with it. The other video then has no subtitle.
-- `miramedia/encode/commit.py` (`_restore_after_failed_publish`) and `miramedia/encode/worker.py`: when the restore after a failed publication fails, the job becomes `failed`. Startup recovery reads only `running` and `completed` jobs, so no code uses the backup and the manifest again. The library name can then hold the new output with the old metadata, and the original can exist only as the hidden backup.
 - `miramedia/encode/preview_repository.py`: the preview code catches only `DBAPIError`. A refused PostgreSQL connection raises `OSError`, and a pool timeout raises the SQLAlchemy `TimeoutError`. The route then returns 500, not the intended 503.
 - `miramedia/encode/config.py`: equal window start and end values are valid, but the window is then never open.
 
@@ -567,6 +566,4 @@ Limits:
 
 ## Open questions
 
-- Should a file without audio match every audio target?
-- How does an operator clear a job that recovery left in `running`?
 - How long should finished encode jobs stay in the database?

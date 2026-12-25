@@ -183,7 +183,7 @@ const pages = {
   'set-playback': tab('Playback', () => cards([
     ['Playback Settings', 'In-browser playback, the HLS transcode cache, and resume rows.', [
       switchRow('Streaming', 'Allow playing media in the browser. When off, play buttons are hidden and stream endpoints are disabled.', true), switchRow('Continue Watching', 'In-progress movies and episodes on the dashboard. Disabling hides the row.', true),
-      g(N('HLS cache max size (GB)', 0), N('HLS cache max age (days)', 0)),
+      g(N('HLS cache max size (GB)', 0), N('HLS cache max age (days)', 0), N('Videos converted at the same time', 2, 'For files that the browser cannot play. 0 means no limit.')),
       switchRow('Downloads', 'Allow downloading media files from the player. Disabling hides the Download buttons and blocks download requests. Independent of Streaming.', true),
     ]],
   ])),

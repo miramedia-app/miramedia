@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from miramedia.streams.router import _probe_hls_playlist_url, _render_hls_playlist
+from miramedia.streams.router import _probe_response, _render_hls_playlist
 from miramedia.streams.transcode import _COMPLETE_MARKER, segment_dir
 
 
@@ -51,13 +51,12 @@ def test_probe_partial_cache_schedules_warm_without_advertising_live_playlist(
     )
     monkeypatch.setattr("miramedia.streams.router.schedule_hls_warm", schedule)
 
-    url = _probe_hls_playlist_url(
-        direct_play=False,
+    url = _probe_response(
         media_kind="movies",
         media_id="movie-id",
         file_id=file_id,
         source_file=source,
-    )
+    ).hls_playlist_url
 
     assert url is None
     schedule.assert_called_once_with(source)
@@ -74,13 +73,12 @@ def test_probe_omits_hls_when_ffmpeg_is_unavailable(
         "miramedia.streams.router.hls_transcode_available", lambda: False
     )
 
-    url = _probe_hls_playlist_url(
-        direct_play=False,
+    url = _probe_response(
         media_kind="movies",
         media_id="movie-id",
         file_id=file_id,
         source_file=source,
-    )
+    ).hls_playlist_url
 
     assert url is None
 
@@ -99,13 +97,12 @@ def test_probe_complete_cache_advertises_without_scheduling_warm(
     )
     monkeypatch.setattr("miramedia.streams.router.schedule_hls_warm", schedule)
 
-    url = _probe_hls_playlist_url(
-        direct_play=False,
+    url = _probe_response(
         media_kind="movies",
         media_id="movie-id",
         file_id=file_id,
         source_file=source,
-    )
+    ).hls_playlist_url
 
     assert url == f"/api/v1/streams/movies/movie-id/hls/index.m3u8?file_id={file_id}"
     schedule.assert_not_called()
@@ -116,20 +113,42 @@ def test_probe_direct_play_skips_hls_even_when_cached(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    source = _make_source(tmp_path)
+    source = _make_source(tmp_path).rename(tmp_path / "movie.mp4")
     _write_complete_cache(source)
     schedule = MagicMock()
     monkeypatch.setattr("miramedia.streams.router.schedule_hls_warm", schedule)
 
-    url = _probe_hls_playlist_url(
-        direct_play=True,
+    url = _probe_response(
         media_kind="movies",
         media_id="movie-id",
         file_id=uuid.uuid4(),
         source_file=source,
-    )
+    ).hls_playlist_url
 
     assert url is None
+    schedule.assert_not_called()
+
+
+@pytest.mark.usefixtures("hls_cache")
+def test_probe_reports_a_busy_server_and_starts_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schedule = MagicMock()
+    monkeypatch.setattr(
+        "miramedia.streams.router.hls_transcode_available", lambda: True
+    )
+    monkeypatch.setattr("miramedia.streams.router.hls_transcode_busy", lambda _: True)
+    monkeypatch.setattr("miramedia.streams.router.schedule_hls_warm", schedule)
+
+    response = _probe_response(
+        media_kind="movies",
+        media_id="movie-id",
+        file_id=uuid.uuid4(),
+        source_file=_make_source(tmp_path),
+    )
+
+    assert response.transcode_busy
+    assert response.hls_playlist_url is None
     schedule.assert_not_called()
 
 

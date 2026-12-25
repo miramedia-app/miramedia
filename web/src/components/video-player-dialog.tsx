@@ -76,6 +76,7 @@ export function VideoPlayerDialog({
   // True while the native <video> src is the HLS playlist (Safari warm-cache path).
   const usingHlsRef = React.useRef(false);
   const fallbackTriedRef = React.useRef(false);
+  const transcodeBusyRef = React.useRef(false);
   const appliedResumeFromMsRef = React.useRef(false);
 
   const { downloads: downloadsEnabled } = useFeatures();
@@ -174,6 +175,12 @@ export function VideoPlayerDialog({
   }, []);
   cleanupRef.current = cleanup;
 
+  function cannotPlayText() {
+    return transcodeBusyRef.current
+      ? "This browser cannot play this file, and the server already converts other videos. Try again in a few minutes."
+      : "This browser cannot play this file.";
+  }
+
   async function waitForVideoElement(signal: AbortSignal) {
     await new Promise<void>((resolve, reject) => {
       const check = () => {
@@ -205,7 +212,7 @@ export function VideoPlayerDialog({
   ) {
     const mb = await import("@/lib/mediabunny");
     if (!mb.hasWebCodecsSupport()) {
-      setErrorMessage("This browser cannot play this file.");
+      setErrorMessage(cannotPlayText());
       setPlayerState("error");
       return;
     }
@@ -231,7 +238,7 @@ export function VideoPlayerDialog({
     }
 
     if (!mb.hasMediaSourceSupport()) {
-      setErrorMessage("This browser cannot play this file.");
+      setErrorMessage(cannotPlayText());
       setPlayerState("error");
       return;
     }
@@ -264,6 +271,7 @@ export function VideoPlayerDialog({
 
   async function loadAndPlay() {
     fallbackTriedRef.current = false;
+    transcodeBusyRef.current = false;
     loadControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
@@ -291,6 +299,9 @@ export function VideoPlayerDialog({
       startSubtitles: () => startSubtitleLoad(signal),
       canPlayHlsNatively,
       playWithMediabunny: (source, sig) => playWithMediabunny(source, sig),
+      onTranscodeBusy: () => {
+        transcodeBusyRef.current = true;
+      },
       onNativeHls: (hlsUrl) => {
         usingHlsRef.current = true;
         setVideoSrc(hlsUrl);
@@ -469,7 +480,7 @@ export function VideoPlayerDialog({
                     // warm-cache path). Fall back to mediabunny re-encode for both; if
                     // that fails too, fallbackToMediabunny surfaces the error UI.
                     if (fallbackTriedRef.current) {
-                      setErrorMessage("This browser cannot play this file.");
+                      setErrorMessage(cannotPlayText());
                       setPlayerState("error");
                     } else if (videoSrc === streamUrl || usingHlsRef.current) {
                       void fallbackToMediabunny();

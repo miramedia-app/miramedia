@@ -760,12 +760,12 @@ class PlaybackRepository:
                 play_count=row.play_count,
             )
 
-        has_completed = await self._has_completed_progress(
+        # A derived row stays watched after its file, with the progress, is deleted.
+        if (row is not None and row.watched) or await self._has_completed_progress(
             user_id=user_id,
             media_kind=media_kind,
             media_id=media_id,
-        )
-        if has_completed:
+        ):
             watched_at = row.watched_at if row is not None else None
             if watched_at is None and row is not None:
                 watched_at = row.updated_at
@@ -921,7 +921,7 @@ class PlaybackRepository:
                     )
                     continue
 
-                if key in completed_keys:
+                if key in completed_keys or (row is not None and row.watched):
                     watched_at = row.watched_at if row is not None else None
                     if watched_at is None and row is not None:
                         watched_at = row.updated_at
@@ -1167,7 +1167,7 @@ class PlaybackRepository:
             SELECT
                 e.id AS episode_id,
                 CASE
-                    WHEN mws.source = 'manual' THEN mws.watched
+                    WHEN mws.source = 'manual' OR mws.watched THEN mws.watched
                     WHEN EXISTS (
                         SELECT 1
                         FROM playback_progress pp2
