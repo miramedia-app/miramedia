@@ -1,21 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { LoaderCircle, TriangleAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { MEDIA_ADD_COLUMNS_CLASS, MediaGridSkeleton } from "@/components/media-grid-skeleton";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { AddMediaSearch } from "@/components/add-media-search";
-import { AddMediaCard } from "@/components/add-media-card";
-import type { MetaDataProviderSearchResult } from "@/lib/api/gen/models";
-
-type SearchResult = MetaDataProviderSearchResult;
 
 export default function MoviesAddPage() {
-  const [results, setResults] = React.useState<SearchResult[] | null>(null);
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [hasMore, setHasMore] = React.useState(true);
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState("");
 
   return (
     <>
@@ -27,49 +17,7 @@ export default function MoviesAddPage() {
         ]}
       />
       <main className="flex w-full flex-1 flex-col gap-4 p-4 pt-0">
-        <AddMediaSearch
-          mediaType="movie"
-          results={results}
-          onResultsChange={setResults}
-          isLoading={isLoading}
-          onLoadingChange={setIsLoading}
-          hasMore={hasMore}
-          onHasMoreChange={setHasMore}
-          errorMessage={errorMessage}
-          onErrorMessageChange={setErrorMessage}
-        />
-
-        {errorMessage ? (
-          <div className="relative w-full">
-            <div className={`grid w-full gap-3 md:gap-4 ${MEDIA_ADD_COLUMNS_CLASS}`}>
-              <div className="pointer-events-none aspect-[2/3]" />
-            </div>
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed text-center">
-              <TriangleAlert className="h-8 w-8 text-muted-foreground" />
-              <p className="max-w-xs text-sm text-muted-foreground">{errorMessage}</p>
-              <Button variant="outline" onClick={() => location.reload()}>
-                Retry
-              </Button>
-            </div>
-          </div>
-        ) : isLoading && !results ? (
-          <MediaGridSkeleton columnsClass={MEDIA_ADD_COLUMNS_CLASS} />
-        ) : results && results.length === 0 ? (
-          <h3 className="mx-auto text-muted-foreground">No movies found.</h3>
-        ) : results ? (
-          <>
-            <div className={`grid w-full gap-3 md:gap-4 ${MEDIA_ADD_COLUMNS_CLASS}`}>
-              {results.map((result) => (
-                <AddMediaCard key={String(result.external_id)} result={result} isShow={false} />
-              ))}
-            </div>
-            {hasMore && isLoading && (
-              <div className="flex w-full justify-center py-8">
-                <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
-            )}
-          </>
-        ) : null}
+        <AddMediaSearch mediaType="movie" query={query} onQueryChange={setQuery} />
       </main>
     </>
   );

@@ -59,8 +59,9 @@ export function AddMediaCard({
   const year = enriched?.year ?? result.year;
 
   const { user } = useUser();
-  const canAdd = !!user?.is_superuser;
-  const { requests: requestsEnabled } = useFeatures();
+  const { requests: requestsEnabled, ready } = useFeatures();
+  // The server permits a direct add to each user when requests are off.
+  const canAdd = !!user?.is_superuser || (ready && !requestsEnabled);
 
   function addMedia() {
     // Backend returns the existing record when the item is already tracked
@@ -162,7 +163,7 @@ export function AddMediaCard({
             {canAdd && (
               <Button
                 variant={queuedLocal ? "secondary" : "default"}
-                className={`${requestsEnabled && !canAdd ? "w-full sm:flex-1" : "w-full"} ${queuedLocal ? "text-muted-foreground" : "border-primary"} bg-clip-border font-semibold`}
+                className={`w-full ${queuedLocal ? "text-muted-foreground" : "border-primary"} bg-clip-border font-semibold`}
                 disabled={loading || queuedLocal}
                 onClick={addMedia}
               >
@@ -183,7 +184,7 @@ export function AddMediaCard({
                 imdbId={result.imdb_id ?? undefined}
                 metadataProvider={result.metadata_provider}
                 variant="secondary"
-                className={`${canAdd ? "w-full sm:flex-1" : "w-full"} border-secondary bg-clip-border font-semibold`}
+                className="w-full border-secondary bg-clip-border font-semibold"
               />
             )}
           </div>

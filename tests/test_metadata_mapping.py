@@ -363,6 +363,27 @@ def test_tmdb_trending_movie_uses_discovery_poster_size(
     assert results[0].poster_path == _discovery_poster_url("/poster.jpg")
 
 
+@pytest.mark.parametrize(("skip", "page"), [(0, 1), (19, 2), (20, 2), (40, 3), (59, 4)])
+def test_tmdb_trending_pages_do_not_repeat(
+    monkeypatch: pytest.MonkeyPatch, skip: int, page: int
+) -> None:
+    provider = _tmdb_provider()
+    pages: list[int] = []
+
+    def trending(number: int) -> dict:
+        pages.append(number)
+        return {"results": []}
+
+    for name in ("tv", "movies"):
+        monkeypatch.setattr(
+            provider, f"_TmdbMetadataProvider__get_trending_{name}", trending
+        )
+    provider.search_show(skip=skip)
+    provider.search_movie(skip=skip)
+
+    assert pages == [page, page]
+
+
 def test_tmdb_search_show_null_poster(monkeypatch: pytest.MonkeyPatch) -> None:
     provider = _tmdb_provider()
     monkeypatch.setattr(

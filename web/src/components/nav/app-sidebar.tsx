@@ -8,6 +8,7 @@ import {
   Activity,
   Film,
   Clapperboard,
+  Compass,
   Download,
   FolderInput,
   Home,
@@ -70,6 +71,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const navMain = React.useMemo<NavItem[]>(() => {
     const items: NavItem[] = [
       { title: "Dashboard", url: "/dashboard", icon: Home, isActive: true },
+      { title: "Discover", url: "/dashboard/discover", icon: Compass, isActive: true },
       {
         title: "Shows",
         url: "/dashboard/shows",

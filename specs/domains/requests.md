@@ -336,8 +336,9 @@ For a partly available show, the request list can lack the state of a requested 
 | REQ-RQ-093 | A pull must not change the local state while an `approve`, `decline`, or `mark_available` action for that request is open. |
 | REQ-RQ-094 | A pull must not create a request again while its `delete` tombstone is open. |
 | REQ-RQ-095 | An error in one Seerr request must be logged and must not stop the pull of the others. |
-| REQ-RQ-096 | A pull must reuse the title and the IMDb ID of the linked local row, without a title lookup, when both are known and the media type and TMDB ID match. A generated title does not count as known. An IMDb ID in the Seerr request wins over the local one. |
+| REQ-RQ-096 | A pull must reuse the title and the IMDb ID of the linked local row, without a title lookup, when both are known and the media type and TMDB ID match. A generated title does not count as known. An IMDb ID in the Seerr request wins over the local one. REQ-RQ-117 gives the exception for old titles. |
 | REQ-RQ-097 | A failed title lookup must keep the known title of the linked local row when its media type and TMDB ID match. In other cases, the title must be `movie` or `tv` and the TMDB ID. |
+| REQ-RQ-117 | A pull must look up at most 10 known titles again, because a provider can rename a title. It must look up each title at most one time in 24 hours. The process keeps the time of the lookup, so a restart starts again. A failed lookup must not change the row. |
 | REQ-RQ-098 | A pull must store all seasons of a Seerr request in `season_numbers`. For a row with a MiraMedia user, it must keep the stored seasons. |
 | REQ-RQ-106 | A pull must not change a `downloading` request to `approved`, and it must not replace the external ID of a `tmdb` or `tvdb` request. |
 | REQ-RQ-107 | A pull must not change the state of a `downloaded` request. |
@@ -508,49 +509,14 @@ Gaps:
 Limits:
 
 - One episode is enough to mark a show request or a request with seasons as `downloaded`. The rest can still be missing. The owner kept this rule on purpose.
-- The server does not tell a user that the title of a request is in the library already. The add pages show View for such a title.
+- The server does not tell a user that the title of a request is in the library already. The Discover page and the add pages show View for such a title.
 - The preferred quality applies to the whole title. A later request for the same title does not change it.
 
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-RQ-01 | Discovery and request hub | Candidate | Design 312 (local plan) |
-
-### Discovery and request hub (FUT-RQ-01)
-
-Intent: a user finds, requests, or adds a title on one page. Today discovery is split between two add pages and the dashboard rows, and the add pages look like administration pages. No code exists.
-
-Proposed behavior:
-
-1. The page has the address `/dashboard/discover`. The query parameter `tab` selects `shows` or `movies`, with `shows` as the default. The parameter `q` fills the search field.
-2. The page has two tabs and one search field. One tab shows one media type.
-3. Without a search, the page shows the first page of recommended titles.
-4. With a search, the page shows the result list of the search route. Suggestions start at 2 characters.
-5. Each result uses the existing card. A title in the library gets View. A superuser gets Add. A regular user gets Request when requests are on.
-6. The sidebar gets a Discover item for all users. The "More recommendations" link on the dashboard opens the hub with the matching tab.
-7. The page has loading, empty, and error states. The error state has Retry.
-
-Constraints:
-
-- The first slice changes only the frontend. It uses the existing search and recommended routes for shows and movies. See [metadata](metadata.md).
-- The server stays the authority for permissions. The hub must not weaken `require_can_add_media` or the ownership rules of requests.
-- The first slice shows only the first page of recommendations. Endless scrolling needs providers that return different pages for a rising `skip`. The design found that the providers do not guarantee this.
-- The Requests page stays the inbox for decisions. The hub does not replace it.
-- The add pages stay.
-- The hub works on a phone with one column and no horizontal overflow.
-
-Not planned: personal recommendations, a combined backend route, and special discovery for Seerr.
-
-Acceptance: a regular user can open a card, submit a request, and never sends a direct add. A superuser can add from the same page. After an add, the card shows View.
-
-Remaining work: the page, the sidebar item, the changed link, browser tests, and documentation.
 
 ### Open questions
 
-- Hub: do the add pages stay under their names, or do they become aliases of the hub?
-- Hub: does the page open with Shows, or with the tab that the user used last?
-- Hub: does the sidebar hide the add button from users who can only request?
-- Hub: is a search over movies and shows together useful, and how does it merge results?
-- Hub: when do the providers get a reliable way to page through recommendations?
 - Does a show request need a stricter rule than one episode before it becomes `downloaded`?

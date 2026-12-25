@@ -119,8 +119,8 @@ Owner specs: [auth](domains/auth.md), [architecture](architecture.md).
 
 Owner specs: [library](domains/library.md), [metadata](domains/metadata.md), [downloads](domains/downloads.md).
 
-1. On **Shows** (`/dashboard/shows`), select the add button.
-2. On the add page (`/dashboard/shows/add`), search for the show or pick a trending title.
+1. Open **Discover** (`/dashboard/discover`), or select the add button on **Shows** (`/dashboard/shows`).
+2. Search for the show or pick a trending title.
 3. Select **Add**. The API accepts the job, and `add_show_task` gets the metadata in the background.
 4. MiraMedia starts a search at once if continuous download is on for the show and the show is not skipped (`miramedia/scheduler_tasks/media.py`).
 5. On the show page (`/dashboard/shows/[showId]`), check the wanted and skipped badges. Select a badge to change it. Specials are skipped by default.

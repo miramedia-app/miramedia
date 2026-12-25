@@ -15,7 +15,7 @@ from miramedia.metadata.schemas import MetaDataProviderSearchResult
 T = TypeVar("T", bound=Hashable)
 
 _RECOMMENDED_TTL_SECONDS = 3600.0  # 1h — trending shifts daily, not per page refresh.
-# Browse infinite scroll uses skip offsets 0, 10, 20, … (PAGE_SIZE=10); cap distinct pages.
+# Each `skip` value of the endless scroll is one page.
 _RECOMMENDED_MAX_PAGES = 8
 
 

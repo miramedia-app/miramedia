@@ -177,7 +177,7 @@ The first rule that matches applies.
 
 ### Search and recommendations
 
-1. A signed-in user enters a name on the add page.
+1. A signed-in user enters a name on the Discover page or on an add page.
 2. The server asks the enabled providers in the order TMDB, TVDB, Cinemeta, and TVMaze.
 3. Movies do not use TVMaze.
 4. The first provider that returns a result supplies the whole list.
@@ -733,6 +733,7 @@ See [Frontend](../frontend.md) for shared rules.
 | Page | Path | Function |
 |---|---|---|
 | Shows | `/dashboard/shows` | A grid with search, sort, and filters. |
+| Discover | `/dashboard/discover` | Recommendations and provider search for shows and movies. |
 | Add show | `/dashboard/shows/add` | Recommendations and provider search. |
 | Show detail | `/dashboard/shows/[showId]` | Metadata, seasons, episodes, files, subtitles, and torrents. |
 | Season | `/dashboard/shows/[showId]/[seasonId]` | A redirect to the show. |

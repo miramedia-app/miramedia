@@ -127,11 +127,12 @@ Access levels:
 | `/` | `web/src/app/page.tsx` | Redirects to `/dashboard`. | Public | None | This spec |
 | `/dashboard` | `web/src/app/(dashboard)/dashboard/page.tsx` | Shows counts, Continue Watching, and trending shows and movies. Counts and the import warning are for superusers. | User | StatCards, ContinueWatchingRow, RecommendedMediaCarousel | [Library](domains/library.md), [streaming](domains/streaming-and-playback.md), [metadata](domains/metadata.md) |
 | `/dashboard/account/settings` | `web/src/app/(dashboard)/dashboard/account/settings/page.tsx` | Changes email and password, clears watch history, and manages API tokens. | User | UserSettings, ApiTokens | [Auth](domains/auth.md) |
+| `/dashboard/discover` | `web/src/app/(dashboard)/dashboard/discover/page.tsx` | Finds shows and movies to view, add, or request. The parameter `tab` selects `movies`, and `q` is the search. | User | AddMediaSearch, AddMediaCard | [Metadata](domains/metadata.md), [requests](domains/requests.md) |
 | `/dashboard/encodes` | `web/src/app/(dashboard)/dashboard/encodes/page.tsx` | Shows the encode queue. Scans, pauses, resumes, cancels, and retries. | Superuser, page | DataList | [Encode](domains/encode.md) |
 | `/dashboard/imports` | `web/src/app/(dashboard)/dashboard/imports/page.tsx` | Shows the import queue. Resolves matches, retries, ignores, and scans. | Superuser, page | DataList, ManualMapDialog, ChooseDestinationDialog | [Imports](domains/imports.md) |
 | `/dashboard/movies` | `web/src/app/(dashboard)/dashboard/movies/page.tsx` | Lists the movie library. | User | MediaGridControls, VirtualMediaGrid, MediaPagination | [Library](domains/library.md) |
 | `/dashboard/movies/[movieId]` | `web/src/app/(dashboard)/dashboard/movies/[movieId]/page.tsx` | Shows one movie with files, subtitles, and torrents. Admin controls are for superusers. | User | MediaDetailHero, MovieSettingsSheet, DataListSection, VideoPlayerDialog | [Library](domains/library.md) |
-| `/dashboard/movies/add` | `web/src/app/(dashboard)/dashboard/movies/add/page.tsx` | Browses and searches providers for movies. Superusers add. Other users request when requests are on. | User | AddMediaSearch, AddMediaCard | [Metadata](domains/metadata.md) |
+| `/dashboard/movies/add` | `web/src/app/(dashboard)/dashboard/movies/add/page.tsx` | Browses and searches providers for movies. A user adds or requests by the rule of REQ-FE-345. | User | AddMediaSearch, AddMediaCard | [Metadata](domains/metadata.md) |
 | `/dashboard/notifications` | `web/src/app/(dashboard)/dashboard/notifications/page.tsx` | Lists the notifications of the user, marks them as read or unread, and deletes them. | User, feature flag | DataList | [Notifications and events](domains/notifications-and-events.md) |
 | `/dashboard/requests` | `web/src/app/(dashboard)/dashboard/requests/page.tsx` | Lists media requests. Superusers approve and reject. | User. The sidebar link needs the feature flag. | DataList | [Requests](domains/requests.md) |
 | `/dashboard/shows` | `web/src/app/(dashboard)/dashboard/shows/page.tsx` | Lists the show library. | User | MediaGridControls, VirtualMediaGrid, MediaPagination | [Library](domains/library.md) |
@@ -197,7 +198,7 @@ The sidebar is in `web/src/components/nav/app-sidebar.tsx`. The mobile tab bar i
 
 | Navigation item | Shown to |
 |---|---|
-| Dashboard, Shows, Movies | All users |
+| Dashboard, Discover, Shows, Movies | All users |
 | Watchlists, Requests | All users when the feature is on |
 | Torrents, Imports | Superusers |
 | Encodes | Superusers when the feature is on |
@@ -359,6 +360,8 @@ flowchart TD
 | REQ-FE-146 | A change of filter, search, sort, or group must return the list to page 1. A change of the group on the Logs page keeps the current page. |
 | REQ-FE-147 | The URL must omit default values. |
 | REQ-FE-344 | A saved view must start at page 1 and must keep the page size. The menu must mark the view that has the same parameters as the list. |
+| REQ-FE-345 | A title that is not in the library must have an Add button for a superuser, and for each user when requests are off. Other users must get a Request button when requests are on. The server decides again (REQ-RQ-003). |
+| REQ-FE-346 | The trending list must load the next page when its end comes near. It must show a title one time, and it must stop after a page with no new title. A failed page must keep the loaded titles and show Retry. Without a submitted search, or after the search field is empty again, the page must show the trending list. |
 | REQ-FE-148 | A server-paged list that syncs with the URL must read the page and page size with `readListPagination`, or with `useListFilters` on the page itself, so that the query and the list agree. |
 
 ### Forms and settings
@@ -403,7 +406,7 @@ There are three column ladders. The library ladder is for the library pages. The
 | Ladder | Base | `sm` | `md` | `lg` | `xl` | `2xl` |
 |---|---|---|---|---|---|---|
 | Library, `web/src/components/virtual-media-grid.tsx` | 2 | 3 | 3 | 3 | 4 | 5 |
-| Add pages, `web/src/app/(dashboard)/dashboard/shows/add/page.tsx` and the movie page | 2 | 3 | 3 | 4 | 5 | 5 |
+| Discover page and add pages, `web/src/components/add-media-search.tsx` | 2 | 3 | 3 | 4 | 5 | 5 |
 | Dashboard row, `web/src/components/media-grid-skeleton.tsx` | 2 | 3 | 4 | 5 | 5 | 5 |
 
 | ID | Requirement |
@@ -625,7 +628,6 @@ Status values: **Planned** means that a design exists and work started. **Candid
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-FE-01 | Discover page. One page at `/dashboard/discover` finds, requests, and adds titles. It has a Shows tab, a Movies tab, and one search field. Without a search it shows trending titles. It uses the current search and recommendation routes and the current add card. The sidebar gets a Discover item, and the "More recommendations" link opens the page. The first slice changes only the frontend. Open decisions: keep or rename the add pages, the first tab, the add button for users who can only request, and a combined search. | Candidate | Design 312 and Plan 363 (local plans) |
 | FUT-FE-03 | Split the movie detail page. `web/src/app/(dashboard)/dashboard/movies/[movieId]/client-page.tsx` has 1,092 lines. The show page already uses one data hook and separate components. The movie page gets the same structure, and its behavior does not change. | Candidate | Plan 501 (local plan) |
 | FUT-FE-05 | Virtual scrolling for long lists. Lists now use pages and `content-visibility`. Build this item only if a measurement shows that they are not sufficient. | Candidate | Unified list design (local plan) |
 | FUT-FE-06 | Accessibility review. Check the focus and `aria-hidden` warnings that shared drawers caused in October 2026, then test the main flows with a screen reader. The warnings are not reproduced since then. | Candidate | Mobile UI report (local report) |
@@ -637,4 +639,3 @@ Status values: **Planned** means that a design exists and work started. **Candid
 - Do saved list views belong in the server or in the browser?
 - Can a user choose the row density of a list?
 - Are server pages and `content-visibility` sufficient for long lists?
-- Does the Discover page replace the two add pages, or do the add pages stay as links?

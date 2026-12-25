@@ -116,6 +116,9 @@ export const scenes = [
     "Request complete: The Circus (1928) is ready to watch.",
   ),
 
+  shot("discover.jpg", "/dashboard/discover", 1340, 700, "The Phantom of the Opera", {
+    open: (page) => page.getByRole("tab", { name: "Movies" }).click(),
+  }),
   shot("shows.jpg", "/dashboard/shows", 1188, 750, "The Master Mystery"),
   shot("add-show.jpg", "/dashboard/shows/add", 1340, 568, "The Perils of Pauline"),
   shot("episodes.jpg", "/dashboard/shows/[showId]", 1360, 1228, "S01E14", {

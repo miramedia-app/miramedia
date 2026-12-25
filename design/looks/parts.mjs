@@ -97,7 +97,7 @@ export const toast = (text, name = 'circle-check') => `<div class="toast" role="
 
 /* ---------- The frame of the app ---------- */
 const NAV = [
-  ['Application', [['dashboard', 'Dashboard', 'house'], ['shows', 'Shows', 'tv', 'add-show'], ['movies', 'Movies', 'clapperboard', 'add-movie'], ['watchlists', 'Watchlists', 'list-checks'], ['requests', 'Requests', 'inbox'], ['torrents', 'Torrents', 'download', '', 'admin'], ['imports', 'Imports', 'folder-input', '', 'admin'], ['encodes', 'Encodes', 'film', '', 'admin']]],
+  ['Application', [['dashboard', 'Dashboard', 'house'], ['discover', 'Discover', 'compass'], ['shows', 'Shows', 'tv', 'add-show'], ['movies', 'Movies', 'clapperboard', 'add-movie'], ['watchlists', 'Watchlists', 'list-checks'], ['requests', 'Requests', 'inbox'], ['torrents', 'Torrents', 'download', '', 'admin'], ['imports', 'Imports', 'folder-input', '', 'admin'], ['encodes', 'Encodes', 'film', '', 'admin']]],
   ['System', [['users', 'Users', 'users'], ['indexers', 'Indexers', 'search'], ['set-general', 'Settings', 'settings'], ['storage', 'Status', 'activity'], ['logs', 'Logs', 'scroll-text']], 'admin'],
 ];
 const TABS = [['dashboard', 'Home', 'house'], ['shows', 'Shows', 'tv'], ['movies', 'Movies', 'clapperboard'], ['watchlists', 'Watchlists', 'list-checks']];
@@ -106,12 +106,11 @@ export const userCard = (admin = true) => `<span class="avatar">${icon('user-rou
 /**
  * app-sidebar.tsx, dashboard-header.tsx and mobile-tab-bar.tsx around a page.
  * nav: the key of the active menu item. crumbs: [[label, page key], ...], the last one is the page. over: a dialog, sheet or menu. admin: false shows the menu of a normal user.
- * extra: planned menu items, [key, label, icon] after Movies.
  */
-export const shell = ({ nav, crumbs, body, over = '', admin = true, extra = [], sideOpen = false }) => {
+export const shell = ({ nav, crumbs, body, over = '', admin = true, sideOpen = false }) => {
   const here = (key) => (key === nav ? ' aria-current="page"' : '');
   const item = ([key, label, name, add]) => `<li><a href="${key}.html"${here(key)}>${icon(name)}<span>${label}</span></a>${when(add && admin, `<a class="side-add" href="${add}.html" aria-label="Add ${label.toLowerCase()}">${icon('plus')}</a>`)}</li>`;
-  const group = ([title, items, only]) => when(!only || admin, `<p class="side-l">${title}</p><ul>${items.filter((i) => !i[4] || admin).flatMap((i) => (i[0] === 'movies' ? [i, ...extra] : [i])).map(item).join('')}</ul>`);
+  const group = ([title, items, only]) => when(!only || admin, `<p class="side-l">${title}</p><ul>${items.filter((i) => !i[4] || admin).map(item).join('')}</ul>`);
   const active = TABS.some(([k]) => k === nav);
   return `<a class="skip" href="#main">Skip to content</a>
 <div class="shell${sideOpen ? ' is-side-open' : ''}">

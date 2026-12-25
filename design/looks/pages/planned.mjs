@@ -1,6 +1,6 @@
 // Planned pages: the future direction of specs/ (FUT-… items). They use the parts and the page shapes of the present app.
-import { general, SHOWS } from '../library.mjs';
-import { badge, btn, card, check, code, dialog, facts, field, fields, icon, input, list, note, posterCard, mediaGrid, section, select, sideTabs, switchRow, toggle, toolbar, two } from '../parts.mjs';
+import { general } from '../library.mjs';
+import { badge, btn, card, check, code, dialog, facts, field, fields, icon, input, list, note, section, select, sideTabs, switchRow, toggle, toolbar, two } from '../parts.mjs';
 import { movieBody } from './library.mjs';
 import activity from './activity.mjs';
 import system from './system.mjs';
@@ -27,7 +27,6 @@ const sec = (title, body) => section(title, body).replace('<h2>', '<h2 class="is
 const tiny = (text) => `<p class="tiny">${text}</p>`;
 
 /* ---------- Discover ---------- */
-const tabs = (active) => `<div class="pl-tabs" role="tablist" aria-label="Media type">${['Shows', 'Movies'].map((t) => `<button type="button" role="tab" aria-selected="${t === active}">${t}</button>`).join('')}</div>`;
 /* ---------- Mirror health ---------- */
 const MIRRORS = [['archive.example.org', true, true, true, 0], ['mirror-1.archive.example.org', false, true, true, 4], ['mirror-2.archive.example.org', false, true, false, 1]];
 const mirrorRow = ([host, active, on, builtIn, fails], i) => {
@@ -124,7 +123,6 @@ const editAccess = () => dialog({
 });
 
 export default {
-  discover: () => app('Discover', 'discover', [['Discover']], [tabs('Shows'), toolbar('Search for a show…', { count: 0, primary: btn('Search', { v: 'secondary', icon: 'search' }) }), section('Trending', mediaGrid(SHOWS.map((m) => posterCard(m, m.missing ? { action: 'Request', v: 'secondary' } : {}))))], { admin: false, extra: [['discover', 'Discover', 'compass']] }),
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),

@@ -3,12 +3,12 @@ import { EPISODES, MOVIES, SHOWS, circus, elaine, general, houdini, raider, trai
 import { badge, btn, bulk, empty, hero, icon, list, mediaGrid, more, pager, poster, posterCard, progress, section, stat, stats, toolbar } from '../parts.mjs';
 
 const card = (m, admin) => (m.missing ? posterCard(m, admin ? { action: 'Add', v: 'primary' } : { action: 'Request', v: 'secondary' }) : posterCard(m));
-const trending = (title, items, add, admin = true) => section(title, mediaGrid(items.map((m) => card(m, admin)), { row: true }), btn('More recommendations', { v: 'ghost', end: 'chevron-right', href: `${add}.html` }));
+const trending = (title, items, admin = true) => section(title, mediaGrid(items.map((m) => card(m, admin)), { row: true }), btn('More recommendations', { v: 'ghost', end: 'chevron-right', href: 'discover.html' }));
 
 const CONTINUE = [[train, '1903', 30], [circus, '1928', 55], [elaine, 'S01E03', 45], [houdini, 'S01E03', 71], [raider, 'S01E03', 19]];
 const resume = ([m, sub, pct]) => `<li class="media"><a class="media-p" href="player.html">${poster(m)}<span class="media-play">${icon('play')}</span>${progress(pct)}</a><div class="cw-t"><div><p class="media-t">${m.name}</p><p class="tiny">${sub}</p></div>${more()}</div></li>`;
 
-export const dashBody = ({ admin = true, counts = ['003', '004', '002', '003'], resumed = false } = {}) => `<div class="stack page-wide-gap">${stats([stat('Shows', counts[0], 'Total tracked shows', 'shows.html'), stat('Movies', counts[1], 'Total tracked movies', 'movies.html'), stat('Requests', counts[2], 'Pending media requests', 'requests.html'), stat('Torrents', counts[3], 'Active torrents/NZBs', 'torrents.html')])}${resumed ? section('Continue Watching', mediaGrid(CONTINUE.map(resume), { row: true })) : ''}${trending('Trending Shows', SHOWS, 'add-show', admin)}${trending('Trending Movies', MOVIES, 'add-movie', admin)}</div>`;
+export const dashBody = ({ admin = true, counts = ['003', '004', '002', '003'], resumed = false } = {}) => `<div class="stack page-wide-gap">${stats([stat('Shows', counts[0], 'Total tracked shows', 'shows.html'), stat('Movies', counts[1], 'Total tracked movies', 'movies.html'), stat('Requests', counts[2], 'Pending media requests', 'requests.html'), stat('Torrents', counts[3], 'Active torrents/NZBs', 'torrents.html')])}${resumed ? section('Continue Watching', mediaGrid(CONTINUE.map(resume), { row: true })) : ''}${trending('Trending Shows', SHOWS, admin)}${trending('Trending Movies', MOVIES, admin)}</div>`;
 
 const bar = (what, add, href) => toolbar(`Search or filter ${what}…`, { filters: [btn('Name A–Z', { v: 'outline', icon: 'arrow-up-down' }), btn('Views', { v: 'outline', icon: 'bookmark' })], primary: btn(add, { icon: 'plus', href }) });
 const over = (html) => `<span class="media-over">${html}</span>`;
@@ -16,6 +16,7 @@ const DONE = `${icon('circle-check')}<span class="sr-only">Fully downloaded</spa
 
 export const showsBody = () => [bar('shows', 'Add Show', 'add-show.html'), mediaGrid([[elaine, '6/8'], [raider], [houdini]].map(([m, n]) => posterCard(m, { over: over(n ? badge(n) : DONE) }))), pager(3)];
 export const moviesBody = (menu = '') => [`<div class="rel">${bar('movies', 'Add Movie', 'add-movie.html')}${menu}</div>`, mediaGrid([circus, general, train, world].map((m) => posterCard(m, { over: [circus, train].includes(m) ? over(DONE) : '' }))), pager(4)];
+const tabs = (active) => `<div class="pl-tabs" role="tablist" aria-label="Media type">${['Shows', 'Movies'].map((t) => `<button type="button" role="tab" aria-selected="${t === active}">${t}</button>`).join('')}</div>`;
 export const addBody = (kind, items, admin = true) => [`<form class="search-form" role="search"><input class="input" type="search" placeholder="Search for a ${kind}…" aria-label="Search for a ${kind}…">${btn('Search', { icon: 'search' })}</form>`, mediaGrid(items.map((m) => card(m, admin)), { row: true })];
 
 const detail = (m, meta, settings, play = false) => `<div class="lead">${hero({ m, badges: [badge('Wanted')], text: m.overview, tags: m.genres, meta, cast: m.cast, primary: btn(play ? 'Play' : 'Search', { icon: play ? 'play' : 'search', href: play ? 'player.html' : 'search.html' }), actions: [btn('Search', { v: 'outline', icon: 'search', size: 'sm', href: 'search.html' }), btn('Subtitles', { v: 'outline', icon: 'captions', size: 'sm', href: 'subtitle-search.html' }), btn('Watchlists', { v: 'outline', icon: 'list-checks', size: 'sm', href: 'add-to-watchlist.html' }), btn('Watched', { v: 'outline', icon: 'eye', size: 'sm' }), btn('Settings', { v: 'outline', icon: 'settings', size: 'sm', href: settings }), btn('Delete', { v: 'danger', icon: 'trash-2', size: 'sm', href: 'delete-media.html' })] })}</div>`;
@@ -50,6 +51,7 @@ const FILTERS = `<div class="menu filter-menu" role="listbox" aria-label="Filter
 export default {
   dashboard: () => ({ title: 'Dashboard', nav: 'dashboard', crumbs: [['Dashboard']], body: dashBody() }),
   'dashboard-member': () => ({ title: 'Dashboard', nav: 'dashboard', crumbs: [['Dashboard']], admin: false, body: dashBody({ admin: false, counts: ['002', '003', '001', '002'], resumed: true }) }),
+  discover: () => page('Discover', 'discover', [['Discover']], [tabs('Shows'), ...addBody('show', SHOWS)]),
   shows: () => page('Shows', 'shows', [['Shows']], showsBody()),
   show: () => page('The Exploits of Elaine', 'shows', [['Shows', 'shows'], ['The Exploits of Elaine']], showBody()),
   'add-show': () => page('Add a show', 'shows', [['Shows', 'shows'], ['Add']], addBody('show', SHOWS)),
