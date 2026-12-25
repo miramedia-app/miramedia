@@ -182,8 +182,9 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 3. Resolve the source from the inventory path. Fall back to the known naming stems in the title folder, or in the season folder for an episode.
 4. Probe the source. When the probe raises an exception or `ffprobe` gives no facts, log it and continue with the next file.
 5. Skip a file that matches and a file with the reason `hdr`.
-6. Insert a `pending` job in its own transaction. Skip a file that already has an active job.
-7. Publish `encode.updated` once when the scan queued at least one job.
+6. Skip a file whose last finished attempt read the same file with the same encode rules.
+7. Insert a `pending` job in its own transaction. Skip a file that already has an active job.
+8. Publish `encode.updated` once when the scan queued at least one job.
 
 | ID | Requirement |
 |---|---|
@@ -195,6 +196,7 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 | REQ-ENC-015 | A second scan in the same process must be skipped while one scan runs (`run_unless_locked` with key `encode-scan`). |
 | REQ-ENC-016 | The scan must run also while the queue is paused or outside the schedule window. Those controls stop claims only. |
 | REQ-ENC-017 | The scan must skip a file when `ffprobe` gives no facts for it, and must log a warning. |
+| REQ-ENC-124 | The scan must skip a file when the last completed, failed, or cancelled attempt read a source with the same size and modification time, and used the same encode rules. A change of `max_concurrent`, the window, or the scan interval must not count as a change. An attempt that ended before the working file was reserved does not count. A manual queue or a retry must ignore this rule. |
 
 ### Queue worker
 
@@ -259,6 +261,7 @@ The `ffmpeg` command is an argument list without a shell:
 |---|---|
 | REQ-ENC-040 | A run must fail when `ffprobe` gives no facts for the output, or when the facts have no height. The source must stay in place. |
 | REQ-ENC-041 | When both durations are known, a run must fail if they differ by more than the larger of 1 second and 2 percent of the source duration. |
+| REQ-ENC-125 | A run must fail when the output does not match the claimed policy. The source must stay in place. |
 | REQ-ENC-042 | With `replace_only_if_smaller`, a run must fail when the output size is equal to or above the source size. |
 | REQ-ENC-043 | A run must check the cancel flag again after verification and before publication. |
 | REQ-ENC-044 | A run must fail when the inode, modification time, or size of the source changed during the encode. The publication step must also compare the full five-part identity. |
@@ -526,14 +529,12 @@ Both window values must be set, or both must be empty. The window uses `[misc] t
 | Preview | `tests/test_encode_preflight.py`, `tests/test_encode_preview_surface.py`, `tests/test_encode_preview_worker.py`, `tests/integration/test_encode_preview_concurrency.py` |
 | UI | `web/src/lib/encode-queue.test.ts`, `web/src/lib/encode-preview-compare.test.ts`, `web/src/lib/encode-preview-compare-load.test.ts`, `web/src/hooks/use-encode-preview.test.tsx`, `web/src/hooks/use-encode-preview-compare.test.tsx`, `web/src/components/encode/encode-preview-decision-details.test.tsx` |
 
-Gaps found in the test names: no test covers a source without audio, a second scan after a failed size check, or eviction of finished reports at the storage cap.
+Gaps found in the test names: no test covers eviction of finished reports at the storage cap.
 
 ## Known gaps
 
 Defects:
 
-- `miramedia/encode/policy.py`: a file without an audio stream never matches `target_audio_codec = "aac"`. Each scan queues it again after a successful encode, with a new quality loss each time.
-- `miramedia/encode/repository.py` (`enqueue`): only active jobs prevent a new job. A file that fails, for example because of `replace_only_if_smaller`, is queued and encoded again at each scan.
 - `miramedia/encode/preview_repository.py` (`_enforce_retention_cap`): at 20 stored runs, eviction changes finished runs to tombstones, but tombstones still count. A create then returns 409 and rolls the eviction back, unless a tombstone is at least 1 hour old.
 - `miramedia/encode/commit.py` (`apply_on_disk`): two videos with the same stem, such as `Film.mkv` and `Film.mp4`, share their sidecars. When an encode changes the stem of one video, the shared subtitle moves with it. The other video then has no subtitle.
 - `miramedia/encode/preview_repository.py`: the preview code catches only `DBAPIError`. A refused PostgreSQL connection raises `OSError`, and a pool timeout raises the SQLAlchemy `TimeoutError`. The route then returns 500, not the intended 503.
@@ -549,7 +550,6 @@ Limits:
 
 - Embedded subtitles are not kept. HDR is not tone-mapped. AAC audio is always stereo.
 - The error output of `ffmpeg` is discarded, so the job error has only the exit code.
-- Verification does not check that the output matches the target policy.
 - `encode_job` rows have no retention rule.
 - A preview changes no media file, but its source lookup can update or delete a `media_file_inventory` row (`miramedia/media_inventory.py`, `find_inventory_path`).
 - A preview time budget cannot stop a probe that hangs. A blocked disk call can also block recovery without a limit.
@@ -562,7 +562,6 @@ Limits:
 | FUT-ENC-02 | Export a stored preview report as CSV. The export must use stored facts and must not contain file paths. | Planned | Design 578 (local plan), remaining slice |
 | FUT-ENC-03 | Support a second encode backend. MiraMedia keeps the queue, policy, verification, and publication. The backend only makes the output. The UI must not show a backend until it works. Open decision: which engine, if any. | Candidate | Plan 519 (local plan) and the backend interface in the code |
 | FUT-ENC-04 | Set a deadline for disk calls on a dead network mount. Recovery must not release the title lock while a disk step can still change files. This needs its own design. | Candidate | Plans 646, 680, and 701 (local plans) |
-| FUT-ENC-05 | Stop repeated encodes of the same unchanged file. Record the source identity and policy of a finished attempt, and skip the file until one of them changes. | Proposal | Defects in "Known gaps" |
 
 ## Open questions
 

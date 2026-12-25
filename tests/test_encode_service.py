@@ -4,6 +4,7 @@ import asyncio
 import os
 import threading
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -69,6 +70,11 @@ def _ownership_work_path(source: Path) -> Path:
     )
 
 
+def _encoded(info: MediaFileInfo) -> MediaFileInfo:
+    """The probe of an output that follows the h265 target of these tests."""
+    return replace(info, video_codec="hevc")
+
+
 def _patch_encode_run_job(
     monkeypatch,
     *,
@@ -95,8 +101,8 @@ def _patch_encode_run_job(
     async def resolve(_self, _kind, _file_id, _inventory, _root, _stems):
         return source
 
-    async def analyze(_path):
-        return info
+    async def analyze(path):
+        return info if path == source else _encoded(info)
 
     async def finish(_db, _id, *, status, **_kwargs):
         finish_calls.append(status)
@@ -329,6 +335,9 @@ def test_scan_selects_imported_ids_in_movie_then_episode_keyset_order(
         service_module, "_background_sessionmaker", lambda: library.session
     )
     monkeypatch.setattr(repository, "enqueue", enqueue)
+    monkeypatch.setattr(
+        repository, "last_finished_attempt", AsyncMock(return_value=None)
+    )
     service = EncodeService(None)
     service.config = EncodeConfig(native={"enabled": True})
     service._resolve_source = resolve
@@ -470,6 +479,99 @@ def test_scan_does_not_enqueue_source_without_a_real_probe(
 
     assert asyncio.run(service.scan_library()) == 0
     repository.enqueue.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("change", "queued"),
+    [
+        ("nothing", 0),
+        ("schedule", 0),
+        ("policy", 1),
+        ("size", 1),
+        ("time", 1),
+        ("no attempt", 1),
+    ],
+)
+def test_scan_repeats_an_attempt_only_after_a_change(
+    tmp_path: Path, monkeypatch, change: str, queued: int
+) -> None:
+    from miramedia.encode import repository
+    from miramedia.encode import service as service_module
+    from miramedia.encode.config import EncodeConfig
+    from miramedia.encode.models import EncodeJob
+
+    library = _ScanLibrary([uuid4()], [])
+    source = tmp_path / "Film.mkv"
+    source.write_bytes(b"source-bytes")
+    stat = source.stat()
+    old = {"max_concurrent": 4, "window_start": "01:00", "window_end": "02:00"}
+    settings = old if change == "schedule" else {}
+    snapshot = service_module.policy_snapshot(
+        EncodeConfig(native={"enabled": True}, **settings)
+    )
+    if change == "policy":
+        snapshot["crf"] = 28
+    attempt = EncodeJob(
+        kind="movie",
+        file_id=library.movies[0],
+        status="failed",
+        policy_snapshot=snapshot,
+        source_size_bytes=stat.st_size + (change == "size"),
+        source_mtime_ns=stat.st_mtime_ns + (change == "time"),
+    )
+    info = MediaFileInfo(
+        height=1080,
+        video_codec="hevc",
+        audio_codec="aac",
+        container="matroska",
+        source="mediainfo",
+    )
+    monkeypatch.setattr(
+        service_module, "_background_sessionmaker", lambda: library.session
+    )
+    monkeypatch.setattr(service_module, "analyze_async", AsyncMock(return_value=info))
+    monkeypatch.setattr(service_module, "publish_encode_update", lambda _id: None)
+    monkeypatch.setattr(
+        repository,
+        "last_finished_attempt",
+        AsyncMock(return_value=None if change == "no attempt" else attempt),
+    )
+    monkeypatch.setattr(repository, "enqueue", AsyncMock(return_value=object()))
+    service = EncodeService(None)
+    service.config = EncodeConfig(native={"enabled": True})
+    service._resolve_source = AsyncMock(return_value=source)
+
+    assert asyncio.run(service.scan_library()) == queued
+    assert repository.enqueue.await_count == queued
+
+
+def test_run_job_rejects_an_output_that_misses_the_policy(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from miramedia.encode import service as service_module
+
+    source = tmp_path / "source.mkv"
+    source.write_bytes(b"keep-original")
+    finish_calls: list[str] = []
+    info = MediaFileInfo(
+        height=1080,
+        video_codec="h264",
+        audio_codec="aac",
+        container="matroska",
+        duration_s=10,
+        source="mediainfo",
+    )
+    commit = AsyncMock()
+    _patch_encode_run_job(monkeypatch, source=source, finish_calls=finish_calls)
+    monkeypatch.setattr(service_module, "analyze_async", AsyncMock(return_value=info))
+    monkeypatch.setattr(service_module, "commit_encoded_file", commit)
+
+    backend = _Backend(tmp_path / "unused.mkv")
+    asyncio.run(EncodeService(None, backend).run_job(_OWNERSHIP_JOB_ID, backend))
+
+    assert finish_calls == ["failed"]
+    commit.assert_not_awaited()
+    assert source.read_bytes() == b"keep-original"
 
 
 @pytest.mark.parametrize("unprobed", ["source", "output"])
@@ -863,14 +965,6 @@ def test_identity_change_before_commit_fails_without_publish(
     original.write_bytes(b"keep-original")
     finish_calls: list[str] = []
     commit_called = {"value": False}
-    info = MediaFileInfo(
-        height=1080,
-        video_codec="h264",
-        audio_codec="aac",
-        container="matroska",
-        duration_s=10,
-        source="mediainfo",
-    )
 
     class ReplacingWaitBackend(_Backend):
         async def wait(self, handle):
@@ -888,7 +982,6 @@ def test_identity_change_before_commit_fails_without_publish(
 
     _patch_encode_run_job(monkeypatch, source=original, finish_calls=finish_calls)
     monkeypatch.setattr(service_module, "commit_encoded_file", commit)
-    monkeypatch.setattr(service_module, "analyze_async", AsyncMock(return_value=info))
 
     asyncio.run(EncodeService(None, backend).run_job(_OWNERSHIP_JOB_ID, backend))
     assert original.read_bytes() == b"keep-original"
@@ -1074,8 +1167,8 @@ def test_fake_backend_full_pipeline_and_size_policy(
     async def resolve(_self, _kind, _file_id, _inventory, _root, _stems):
         return source
 
-    async def analyze(_path):
-        return info
+    async def analyze(path):
+        return info if path == source else _encoded(info)
 
     async def commit(**kwargs):
         calls.append("commit")
@@ -1178,8 +1271,8 @@ def test_cancel_during_finalization_holds_title_lock(
     async def resolve(_self, _kind, _file_id, _inventory, _root, _stems):
         return source
 
-    async def analyze(_path):
-        return info
+    async def analyze(path):
+        return info if path == source else _encoded(info)
 
     async def commit(**kwargs):
         kwargs["working"].replace(encoded)

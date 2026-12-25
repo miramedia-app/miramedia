@@ -64,6 +64,8 @@ class EncodeJob(Base):
     source_size_bytes: Mapped[int] = mapped_column(
         BigInteger, default=0, server_default="0"
     )
+    # With source_size_bytes: the file that the last attempt read.
+    source_mtime_ns: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     output_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     claim_token: Mapped[UUID | None] = mapped_column(nullable=True)
