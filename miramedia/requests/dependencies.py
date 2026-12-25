@@ -77,4 +77,6 @@ async def get_request_service(
                 log.exception("Failed to close Seerr client in request dep")
 
 
-request_service_dep = Annotated[RequestService, Depends(get_request_service)]
+request_service_dep = Annotated[
+    RequestService, Depends(get_request_service, scope="function")
+]

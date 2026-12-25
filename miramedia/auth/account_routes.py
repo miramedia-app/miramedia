@@ -51,13 +51,11 @@ from miramedia.auth.second_factor import CODE_MAX_LENGTH
 from miramedia.auth.transports import AuthenticationBackend, OpenAPIResponses
 from miramedia.auth.users import (
     CachedJWTStrategy,
-    UserManager,
+    UserManagerDep,
     current_superuser_allow_unverified,
     current_user_allow_unverified,
-    get_user_manager,
 )
 
-UserManagerDep = Annotated[UserManager, Depends(get_user_manager)]
 AccountUserDep = Annotated[User, Depends(current_user_allow_unverified)]
 
 # Copied as published, typo included, so the OpenAPI output does not change.

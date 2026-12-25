@@ -162,7 +162,7 @@ Other status codes that routes use:
 | ID | Requirement |
 |---|---|
 | REQ-API-030 | Each exception in the table must give the status in its row when it reaches the app. |
-| REQ-API-031 | An `IntegrityError` or `UniqueViolation` that reaches the app before the response starts must give HTTP 409 without the database text. An error in the last commit of the request session comes after the response, so the client does not see it. |
+| REQ-API-031 | An `IntegrityError` or `UniqueViolation` that reaches the app before the response starts must give HTTP 409 without the database text. This includes the last commit of the request session (REQ-DATA-073). |
 | REQ-API-032 | A route of a disabled feature that uses a feature dependency must give HTTP 503. Another check can answer first. The watchlist, playback, and stream routes check the user first. The movie file route also looks up the movie first. The request routes check the feature first. |
 | REQ-API-033 | A 404 on an API path must never return the frontend page. It must be JSON with a `detail` field. |
 | REQ-API-034 | An unexpected exception must give HTTP 500 without the exception text. |

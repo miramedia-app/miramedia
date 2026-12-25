@@ -359,7 +359,10 @@ async def get_session() -> AsyncGenerator[AsyncSession]:
 
 
 db_session: ContextVar[AsyncSession] = ContextVar("db_session")
-DbSessionDependency = Annotated[AsyncSession, Depends(get_session)]
+# The function scope commits before the response starts: the next request of the client
+# finds the change, and a commit that fails gives an error response. A stream must
+# open its own session, because this one is closed when the body starts.
+DbSessionDependency = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 def _require_background_sessionmaker() -> async_sessionmaker[AsyncSession]:

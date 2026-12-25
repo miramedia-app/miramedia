@@ -7,9 +7,8 @@ login.
 import uuid
 from collections.abc import AsyncGenerator, Collection
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, cast
+from typing import Any, cast
 
-from fastapi import Depends
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -34,7 +33,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from miramedia.advisory_locks import FIRST_USER_LOCK_KEY
 from miramedia.auth.exceptions import UserAlreadyExistsError
 from miramedia.auth.second_factor import get_factor
-from miramedia.database import Base, get_session
+from miramedia.database import Base, DbSessionDependency
 
 
 class OAuthAccount(Base):
@@ -353,6 +352,6 @@ class UserDatabase:
 
 
 async def get_user_db(
-    session: Annotated[AsyncSession, Depends(get_session)],
+    session: DbSessionDependency,
 ) -> AsyncGenerator[UserDatabase]:
     yield UserDatabase(session)

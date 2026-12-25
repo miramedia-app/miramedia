@@ -133,7 +133,7 @@ Both factories set `expire_on_commit=False`, `autoflush=False`, and `autocommit=
 
 1. `get_session` opens one `AsyncSession` for the request.
 2. The session takes a connection at the first statement, not before.
-3. When the route returns without an exception, the dependency commits.
+3. When the route returns without an exception, the dependency commits and closes the session. The response starts after that.
 4. When the route raises `HTTPException`, `RequestValidationError`, or `MiraMediaError`, the dependency rolls back and raises the exception again without a log entry.
 5. When the route raises any other exception, the dependency rolls back, logs a traceback, and raises the exception again.
 
@@ -187,6 +187,7 @@ The DBOS task runtime keeps queues, jobs, and cron schedules in the schema `dbos
 | REQ-DATA-004 | The health check engine must open a new connection for each check, with a 2 second connect timeout. |
 | REQ-DATA-005 | The request pool and the background pool must test a connection before use and must recycle connections after 240 seconds by default. |
 | REQ-DATA-006 | A request session must commit after success and roll back after an exception. |
+| REQ-DATA-073 | A request session must commit and close before the response starts (`Depends(get_session, scope="function")`). The next request of the client then finds the change. A dependency with `yield` that uses this session must have the same scope. `tests/test_request_session_commit.py` checks each route. |
 | REQ-DATA-007 | A request session must log a traceback only for an exception that is not an expected HTTP, validation, or domain error. |
 | REQ-DATA-008 | A background session must commit on a clean exit and roll back on an exception. |
 | REQ-DATA-009 | `release_session_before_external_io` must commit, close the session, and leave the session usable for the next statement. |
