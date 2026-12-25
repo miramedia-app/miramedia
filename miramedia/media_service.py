@@ -69,7 +69,7 @@ from miramedia.imports.files import (
     ImportConflictError,
     import_file,
 )
-from miramedia.indexers.schemas import IndexerQueryResultId
+from miramedia.indexers.schemas import IndexerQueryResult, IndexerQueryResultId
 from miramedia.indexers.service import IndexerService
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
@@ -123,6 +123,9 @@ class BgMediaSessionProtocol(Protocol):
 
     async def store_folder_names(self) -> None: ...
 
+
+# A client that is down fails for each release.
+_MAX_START_FAILURES = 3
 
 TMedia = TypeVar("TMedia", Show, Movie)
 TMediaId = TypeVar("TMediaId", ShowId, MovieId)
@@ -671,6 +674,55 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
             except (DiskSpaceError, ImportConflictError, OSError) as exc:
                 local_errors.append(f"{rel}: {exc}")
         return local_moved, local_errors
+
+    async def _download_first_valid(
+        self,
+        results: list[IndexerQueryResult],
+        label: str,
+        download: Callable[[IndexerQueryResult], Awaitable[object]],
+    ) -> IndexerQueryResult | None:
+        """Start the first release that the checks and the client accept.
+
+        Return ``None`` when the checks rejected each one.
+        """
+        from miramedia.exceptions import (
+            MediaSkippedError,
+            NoVideoFilesError,
+            UnsafeTorrentTitleError,
+        )
+        from miramedia.torrents.manager import DownloadClientNotConfiguredError
+
+        failure: Exception | None = None
+        failures = 0
+        for candidate in results:
+            log.info("Auto-download: downloading %s: %s", label, candidate.title)
+            try:
+                await download(candidate)
+            except (
+                NoVideoFilesError,
+                UnsafeTorrentTitleError,
+                MediaSkippedError,
+            ) as exc:
+                log.info("Auto-download: skipping %s: %s", candidate.title, exc)
+            except DownloadClientNotConfiguredError:
+                raise
+            except Exception as exc:
+                failure = exc
+                failures += 1
+                log.warning(
+                    "Auto-download: could not start %s", candidate.title, exc_info=True
+                )
+                if failures == _MAX_START_FAILURES:
+                    break
+            else:
+                return candidate
+        if failure is not None:
+            raise failure
+        return None
+
+    def check_library_name(self, library: str) -> None:
+        if library not in self._valid_library_names():
+            raise BadRequestError(self._unknown_library_message(library))
 
     async def move_media_library(
         self,
@@ -1521,7 +1573,11 @@ async def _auto_download_for_movie_impl(movie: Movie, max_downloads: int) -> Non
         movie_files = await svc.movie_repository.get_movie_files_by_movie_id(
             movie_id=fresh.id
         )
-        active_torrents = [mf for mf in movie_files if mf.torrent_id is not None]
+        active_torrents = [
+            mf
+            for mf in movie_files
+            if mf.torrent_id is not None and mf.import_status != ImportOutcome.imported
+        ]
         if active_torrents:
             log.debug(
                 "Auto-download: movie %s has active downloads, skipping",

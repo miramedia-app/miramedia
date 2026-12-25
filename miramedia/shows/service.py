@@ -21,7 +21,6 @@ from miramedia.disk_scan import (
     scan_rows_for_files,
 )
 from miramedia.exceptions import (
-    BadRequestError,
     NotFoundError,
 )
 from miramedia.file_status import ImportOutcome
@@ -400,8 +399,7 @@ class ShowService(MediaService[Show, ShowId]):
 
     async def set_show_library(self, show: Show, library: str) -> None:
         """Change only the library name. The files stay where they are."""
-        if library not in self._valid_library_names():
-            raise BadRequestError(self._unknown_library_message(library))
+        self.check_library_name(library)
         await self._set_media_library(show.id, library)
 
     async def delete_show(
@@ -1557,39 +1555,20 @@ class ShowService(MediaService[Show, ShowId]):
         label: str,
         episode_target: tuple[int, int] | None = None,
     ) -> IndexerQueryResult | None:
-        """Iterate results, downloading the first one not preflight-rejected.
-
-        Returns the picked indexer result or ``None`` when every candidate
-        was deny-listed or contained no video files.
+        """See ``_download_first_valid``.
 
         *episode_target* pins linking to an explicit ``(season, episode)`` for
         releases whose title can't be parsed (Season 0 specials).
         """
-        from miramedia.exceptions import NoVideoFilesError, UnsafeTorrentTitleError
-
-        for candidate in results:
-            log.info(
-                "Auto-download: downloading %s %s: %s",
-                show.name,
-                label,
-                candidate.title,
-            )
-            try:
-                await self.download_torrent(
-                    public_indexer_result_id=candidate.id,
-                    show_id=show.id,
-                    episode_target=episode_target,
-                )
-            except (NoVideoFilesError, UnsafeTorrentTitleError) as e:
-                log.info("Auto-download: skipping %s — %s", candidate.title, e)
-                continue
-            return candidate
-        log.info(
-            "Auto-download: no usable candidates for %s %s after deny-list/no-video filtering",
-            show.name,
-            label,
+        return await self._download_first_valid(
+            results,
+            f"{show.name} {label}",
+            lambda candidate: self.download_torrent(
+                public_indexer_result_id=candidate.id,
+                show_id=show.id,
+                episode_target=episode_target,
+            ),
         )
-        return None
 
     async def download_torrent(
         self,

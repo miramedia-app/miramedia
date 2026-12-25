@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import { useEventStream } from "@/hooks/use-event-stream";
 import { apiFetchResponse } from "@/lib/api/fetch";
@@ -127,6 +128,12 @@ export function useTorrentsList(page: number, pageSize: number) {
         const id = (d as { id?: string } | null)?.id;
         invalidateTorrentListQueries(qc);
         if (id) qc.removeQueries({ queryKey: qk.torrents.detail(id) });
+      },
+      "torrent.screened": (d: unknown) => {
+        const title = (d as { title?: string } | null)?.title;
+        toast.warning("Download removed by screening", {
+          description: `${title ?? "A release"} has no real video. It is blocked now.`,
+        });
       },
       "torrent.refresh": () => {
         invalidateTorrentListQueries(qc);

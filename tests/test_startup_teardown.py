@@ -29,7 +29,6 @@ def test_shutdown_startup_cancels_outstanding_startup_tasks() -> None:
 
         await startup.shutdown_startup(
             startup.SchedulerContext(),
-            native_client=None,
         )
 
         assert task.cancelled()
@@ -53,8 +52,8 @@ def test_shutdown_startup_is_idempotent_within_one_context() -> None:
             "stop_settings_revision_subscriber",
             counting_stop,
         ):
-            await startup.shutdown_startup(ctx, None)
-            await startup.shutdown_startup(ctx, None)
+            await startup.shutdown_startup(ctx)
+            await startup.shutdown_startup(ctx)
         assert stop_calls == 1
 
     asyncio.run(run())
@@ -75,8 +74,8 @@ def test_two_sequential_contexts_each_shutdown_subscriber() -> None:
             "stop_settings_revision_subscriber",
             counting_stop,
         ):
-            await startup.shutdown_startup(startup.SchedulerContext(), None)
-            await startup.shutdown_startup(startup.SchedulerContext(), None)
+            await startup.shutdown_startup(startup.SchedulerContext())
+            await startup.shutdown_startup(startup.SchedulerContext())
         assert stop_calls == 2
 
     asyncio.run(run())
@@ -102,9 +101,9 @@ def test_concurrent_shutdown_for_same_context_stops_subscriber_once() -> None:
             "stop_settings_revision_subscriber",
             gated_stop,
         ):
-            first = asyncio.create_task(startup.shutdown_startup(ctx, None))
+            first = asyncio.create_task(startup.shutdown_startup(ctx))
             await entered.wait()
-            second = asyncio.create_task(startup.shutdown_startup(ctx, None))
+            second = asyncio.create_task(startup.shutdown_startup(ctx))
             release.set()
             await asyncio.gather(first, second)
         assert stop_calls == 1
@@ -128,14 +127,14 @@ def test_cancelled_shutdown_leaves_context_retryable() -> None:
     async def run() -> None:
         ctx = startup.SchedulerContext()
         with patch.object(startup, "_shutdown_startup_impl", flaky_shutdown):
-            first = asyncio.create_task(startup.shutdown_startup(ctx, None))
+            first = asyncio.create_task(startup.shutdown_startup(ctx))
             await asyncio.sleep(0)
             first.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await first
             assert ctx._shutdown_complete is False
 
-            await startup.shutdown_startup(ctx, None)
+            await startup.shutdown_startup(ctx)
 
         assert calls == 2
         assert ctx._shutdown_complete is True
@@ -163,9 +162,9 @@ def test_cancelled_shutdown_allows_waiting_caller_to_finish_cleanup() -> None:
     async def run() -> None:
         ctx = startup.SchedulerContext()
         with patch.object(startup, "_shutdown_startup_impl", gated_shutdown):
-            first = asyncio.create_task(startup.shutdown_startup(ctx, None))
+            first = asyncio.create_task(startup.shutdown_startup(ctx))
             await entered.wait()
-            second = asyncio.create_task(startup.shutdown_startup(ctx, None))
+            second = asyncio.create_task(startup.shutdown_startup(ctx))
             release.set()
 
             first.cancel()
@@ -176,7 +175,7 @@ def test_cancelled_shutdown_allows_waiting_caller_to_finish_cleanup() -> None:
             assert calls == 1
             assert ctx._shutdown_complete is False
 
-            await startup.shutdown_startup(ctx, None)
+            await startup.shutdown_startup(ctx)
 
             assert calls == 2
             assert ctx._shutdown_complete is True
@@ -198,7 +197,7 @@ def test_permanent_shutdown_failure_runs_one_pass_and_returns() -> None:
     async def run() -> None:
         ctx = startup.SchedulerContext()
         with patch.object(startup, "_shutdown_startup_impl", always_failing_shutdown):
-            await startup.shutdown_startup(ctx, None)
+            await startup.shutdown_startup(ctx)
 
         assert calls == 1
         assert ctx._shutdown_complete is False
@@ -224,9 +223,9 @@ def test_failed_shutdown_waiter_does_not_trigger_second_pass() -> None:
     async def run() -> None:
         ctx = startup.SchedulerContext()
         with patch.object(startup, "_shutdown_startup_impl", gated_failing_shutdown):
-            owner = asyncio.create_task(startup.shutdown_startup(ctx, None))
+            owner = asyncio.create_task(startup.shutdown_startup(ctx))
             await entered.wait()
-            waiter = asyncio.create_task(startup.shutdown_startup(ctx, None))
+            waiter = asyncio.create_task(startup.shutdown_startup(ctx))
             release.set()
             await asyncio.gather(owner, waiter)
 
@@ -261,7 +260,7 @@ def test_shutdown_startup_settles_owned_hls_tasks(
         warm = asyncio.create_task(transcode.ensure_hls_playlist(source))
         transcode.schedule_hls_warm(source)
         await asyncio.sleep(0)
-        await startup.shutdown_startup(startup.SchedulerContext(), None)
+        await startup.shutdown_startup(startup.SchedulerContext())
         assert transcode._inflight == {}
         assert transcode._warm_tasks == set()
         assert transcode._readiness_tasks == set()
@@ -331,7 +330,7 @@ def test_shutdown_hls_transcode_surfaces_cleanup_failure(
             await asyncio.sleep(0)
         assert encode_task is not None
         ctx = startup.SchedulerContext()
-        await startup.shutdown_startup(ctx, None)
+        await startup.shutdown_startup(ctx)
         assert ctx._shutdown_complete is False
         assert transcode._hls_shutdown_active is False
         assert transcode._hls_shutdown_pass is None
@@ -341,7 +340,7 @@ def test_shutdown_hls_transcode_surfaces_cleanup_failure(
         else:
             outcome = encode_task.exception() or RuntimeError("missing outcome")
         assert isinstance(outcome, asyncio.CancelledError)
-        await startup.shutdown_startup(ctx, None)
+        await startup.shutdown_startup(ctx)
         assert ctx._shutdown_complete is True
         if not waiter.done():
             waiter.cancel()
@@ -376,10 +375,10 @@ def test_later_shutdown_retries_after_failed_pass() -> None:
     async def run() -> None:
         ctx = startup.SchedulerContext()
         with patch.object(startup, "_shutdown_startup_impl", recoverable_shutdown):
-            await startup.shutdown_startup(ctx, None)
+            await startup.shutdown_startup(ctx)
             assert ctx._shutdown_complete is False
 
-            await startup.shutdown_startup(ctx, None)
+            await startup.shutdown_startup(ctx)
 
         assert calls == 2
         assert ctx._shutdown_complete is True
@@ -412,7 +411,7 @@ def test_cancel_during_worker_shutdown_still_runs_later_steps() -> None:
                 settings_reload, "stop_settings_revision_subscriber", settings
             ),
         ):
-            caller = asyncio.create_task(startup.shutdown_startup(ctx, None))
+            caller = asyncio.create_task(startup.shutdown_startup(ctx))
             await entered.wait()
             caller.cancel("original")
             await asyncio.sleep(0)

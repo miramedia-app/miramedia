@@ -23,7 +23,7 @@ class TransmissionConfig(SettingsSection):
 
 
 class SabnzbdConfig(SettingsSection):
-    host: str = "localhost"
+    host: str = "http://localhost"
     port: int = 8080
     api_key: str = ""
     enabled: bool = False

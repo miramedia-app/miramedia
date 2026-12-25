@@ -26,7 +26,7 @@ from miramedia.scheduler import (
 from miramedia.task_runtime import run_task_runtime
 
 if TYPE_CHECKING:
-    from miramedia.torrents.backends.native import NativeDownloadClient
+    pass
 
 log = logging.getLogger(__name__)
 config = MiraMediaConfig()
@@ -246,14 +246,12 @@ async def start_persistence() -> bool:
     from miramedia.movies.cleanup import cleanup_stale_movie_preferences
     from miramedia.settings.repository import SettingsRepository
     from miramedia.shows.cleanup import cleanup_stale_show_preferences
-    from miramedia.torrents.repository import TorrentRepository
 
     assert SessionLocalBackground is not None  # noqa: S101 — invariant guard
     overrides: dict = {}
     revision = 0
     async with SessionLocalBackground() as db:
         await seed_preloaded_sites(db)
-        await TorrentRepository(db).delete_orphaned_torrents()
         overrides, revision = await SettingsRepository(db).get_overrides_with_revision()
         if overrides:
             from miramedia.settings.service import apply_live_config_from_overrides
@@ -374,9 +372,7 @@ def is_scheduler_disabled() -> bool:
     return scheduler_disabled
 
 
-async def start_native_torrent_client() -> NativeDownloadClient | None:
-    # Initialize native torrent client if enabled
-    native_client = None
+async def start_native_torrent_client() -> None:
     if config.torrents.native.enabled:
         from miramedia.torrents.backends.native import NativeDownloadClient
 
@@ -392,7 +388,6 @@ async def start_native_torrent_client() -> NativeDownloadClient | None:
                 log.exception("Failed to reconcile native resume data on startup")
         except Exception:
             log.exception("Failed to start native torrent client")
-    return native_client
 
 
 def warm_cloudflare_bypass() -> None:
@@ -926,7 +921,6 @@ async def bounded_shutdown_step[T](
 
 async def _shutdown_startup_impl(
     ctx: SchedulerContext,
-    native_client: NativeDownloadClient | None,
 ) -> bool:
     """Run one shutdown pass; return True when any step failed.
 
@@ -975,10 +969,12 @@ async def _shutdown_startup_impl(
             failures,
         )
 
-    if native_client is not None:
+    from miramedia.torrents.backends.native import NativeDownloadClient
+
+    if NativeDownloadClient.running() is not None:
         await bounded_shutdown_step(
             "native torrent client shutdown",
-            asyncio.to_thread(native_client.shutdown),
+            asyncio.to_thread(NativeDownloadClient.stop),
             failures,
         )
 
@@ -1057,10 +1053,7 @@ async def _await_named_worker(name: str, task: asyncio.Task) -> None:
         log.error("%s stopped (%s)", name, error_class)
 
 
-async def shutdown_startup(
-    ctx: SchedulerContext,
-    native_client: NativeDownloadClient | None,
-) -> None:
+async def shutdown_startup(ctx: SchedulerContext) -> None:
     """Tear down one lifespan's startup acquisitions."""
     wait_event: asyncio.Event | None
     async with ctx._shutdown_lock:
@@ -1081,7 +1074,7 @@ async def shutdown_startup(
 
     async def _run_pass() -> None:
         nonlocal shutdown_succeeded
-        shutdown_succeeded = not await _shutdown_startup_impl(ctx, native_client)
+        shutdown_succeeded = not await _shutdown_startup_impl(ctx)
 
     try:
         # An owned task runs every cleanup step even when this caller is

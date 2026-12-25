@@ -117,6 +117,13 @@ class MetadataProviderUnavailableError(MiraMediaError):
         super().__init__(message)
 
 
+class DownloadClientUnavailableError(MiraMediaError):
+    """Raised when a download client refuses or cannot do an action (HTTP 503)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+
+
 # Exception handlers
 async def media_already_exists_exception_handler(
     _request: Request, _exc: Exception
@@ -195,8 +202,8 @@ async def unsafe_torrent_title_error_handler(
     )
 
 
-async def metadata_provider_unavailable_handler(
-    _request: Request, exc: MetadataProviderUnavailableError
+async def service_unavailable_handler(
+    _request: Request, exc: MiraMediaError
 ) -> JSONResponse:
     return JSONResponse(status_code=503, content={"detail": exc.message})
 
@@ -222,7 +229,10 @@ def register_exception_handlers(app: FastAPI) -> None:
         UnprocessableEntityError, unprocessable_entity_error_handler
     )
     app.add_exception_handler(
-        MetadataProviderUnavailableError, metadata_provider_unavailable_handler
+        MetadataProviderUnavailableError, service_unavailable_handler
+    )
+    app.add_exception_handler(
+        DownloadClientUnavailableError, service_unavailable_handler
     )
     app.add_exception_handler(IntegrityError, sqlalchemy_integrity_error_handler)
     app.add_exception_handler(UniqueViolation, sqlalchemy_integrity_error_handler)

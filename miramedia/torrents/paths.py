@@ -548,7 +548,7 @@ def prune_empty_dirs_under_roots(
     cfg = MiraMediaConfig().misc
     roots = _configured_torrent_roots(cfg)
     forbidden = _application_control_dir_paths(cfg)
-    protected_set = set(protected)
+    protected_set = {path.resolve() for path in protected}
     cutoff = time.time() - min_age_seconds
 
     removed = 0
@@ -560,7 +560,7 @@ def prune_empty_dirs_under_roots(
         for child in children:
             if child.is_symlink() or not child.is_dir():
                 continue
-            if child in protected_set:
+            if child.resolve() in protected_set:
                 continue
             if not _is_safe_deletion_target(child, roots, forbidden=forbidden):
                 continue

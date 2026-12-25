@@ -54,7 +54,6 @@ async def _patched_persistence(*, fail_after_subscriber: bool) -> Any:
         patch("miramedia.database.SessionLocalBackground", return_value=session),
         patch("miramedia.database.get_engine") as mock_engine,
         patch("miramedia.indexers.seed.seed_preloaded_sites", new_callable=AsyncMock),
-        patch("miramedia.torrents.repository.TorrentRepository") as mock_torrent_repo,
         patch("miramedia.settings.repository.SettingsRepository") as mock_settings_repo,
         patch(
             "miramedia.shows.cleanup.cleanup_stale_show_preferences",
@@ -83,7 +82,6 @@ async def _patched_persistence(*, fail_after_subscriber: bool) -> Any:
         conn.__aexit__ = AsyncMock(return_value=False)
         eng.connect = MagicMock(return_value=conn)
         mock_engine.return_value = eng
-        mock_torrent_repo.return_value.delete_orphaned_torrents = AsyncMock()
         mock_settings_repo.return_value.get_overrides_with_revision = AsyncMock(
             return_value=({}, 0)
         )

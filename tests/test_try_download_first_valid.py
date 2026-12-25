@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from miramedia.exceptions import NoVideoFilesError, UnsafeTorrentTitleError
 from miramedia.indexers.schemas import IndexerQueryResult
 from tests.fakes import build_movie_service, build_show_service, run_async
@@ -83,3 +85,25 @@ def test_auto_download_first_valid_skips_unsafe_title() -> None:
     svc.download_torrent = AsyncMock(side_effect=_download)
     picked = run_async(svc._auto_download_first_valid([unsafe, safe], show, "S01E01"))
     assert picked is safe
+
+
+def test_a_failed_start_tries_the_next_release_but_not_all_of_them() -> None:
+    movie = make_movie()
+    svc, _, _ = build_movie_service()
+    results = [_result(f"Release.{n}.1080p") for n in range(5)]
+    broken = {results[0].id}
+    tried: list[object] = []
+
+    async def _download(*, public_indexer_result_id, movie):  # noqa: ARG001
+        tried.append(public_indexer_result_id)
+        if public_indexer_result_id in broken:
+            raise ConnectionError
+
+    svc.download_torrent = AsyncMock(side_effect=_download)
+    assert run_async(svc._try_download_first_valid(results, movie)) is results[1]
+
+    tried.clear()
+    broken.update(r.id for r in results)
+    with pytest.raises(ConnectionError):
+        run_async(svc._try_download_first_valid(results, movie))
+    assert len(tried) == 3

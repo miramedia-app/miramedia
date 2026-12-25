@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from miramedia.events.bus import Event, get_event_bus
 from miramedia.exceptions import (
     ConflictError,
+    DownloadClientUnavailableError,
     MediaSkippedError,
     NotFoundError,
     NoVideoFilesError,
@@ -341,6 +342,11 @@ class TorrentService(TorrentScreeningMixin):
         await asyncio.to_thread(self.download_manager.resume_torrent, torrent)
         return await self.get_torrent_status(torrent=torrent)
 
+    async def retry_download(self, torrent: Torrent) -> Torrent:
+        """Stop and start the job of the client, also one that the user paused."""
+        await asyncio.to_thread(self.download_manager.pause_torrent, torrent)
+        return await self.user_resume_download(torrent)
+
     async def user_pause_download(self, torrent: Torrent) -> Torrent:
         """Pause a torrent on behalf of the user (persists paused status)."""
         log.info("User pausing download for torrent: %s", torrent.title)
@@ -420,7 +426,38 @@ class TorrentService(TorrentScreeningMixin):
         await self.delete_torrent(torrent_id=torrent_id)
         log.info("Removed orphaned torrent after file delete: %s", torrent.title)
 
-    async def _remove_from_client(self, torrent: Torrent) -> bool:
+    async def remove_download(
+        self, torrent: Torrent, *, delete_files: bool = True
+    ) -> None:
+        """Remove the client job, then the row.
+
+        The row stays when the client refuses, so that no job runs unseen.
+        """
+        if not await self._remove_from_client(torrent, delete_files=delete_files):
+            msg = (
+                f"The download client did not remove {torrent.title!r}. Check the "
+                "connection of the client, then try again."
+            )
+            raise DownloadClientUnavailableError(msg)
+        await self.delete_torrent(torrent_id=torrent.id)
+
+    async def remove_unlinked_torrents(self) -> int:
+        """Remove each download that has no show and no movie, job included."""
+        from miramedia.database import release_session_before_external_io
+
+        removed = 0
+        for torrent in await self.torrent_repository.get_unlinked_torrents():
+            await release_session_before_external_io(self.torrent_repository.db)
+            if await self._remove_from_client(torrent):
+                await self.delete_torrent(torrent_id=torrent.id)
+                removed += 1
+        if removed:
+            log.info("Removed %d download(s) without a title", removed)
+        return removed
+
+    async def _remove_from_client(
+        self, torrent: Torrent, *, delete_files: bool = True
+    ) -> bool:
         """Remove the client job and its data; False means the job can still exist.
 
         Callers keep the row on False, so the user can see the job and retry.
@@ -428,7 +465,9 @@ class TorrentService(TorrentScreeningMixin):
         from miramedia.torrents.manager import DownloadClientNotConfiguredError
 
         try:
-            await asyncio.to_thread(self.download_manager.remove_torrent, torrent, True)
+            await asyncio.to_thread(
+                self.download_manager.remove_torrent, torrent, delete_files
+            )
         except DownloadClientNotConfiguredError:
             return True
         except Exception:

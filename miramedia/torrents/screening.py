@@ -559,12 +559,15 @@ class TorrentScreeningMixin:
             )
         )
         try:
-            from miramedia.notifications.manager import notification_manager
+            from miramedia.notifications.repository import NotificationRepository
+            from miramedia.notifications.service import NotificationService
 
-            await asyncio.to_thread(
-                notification_manager.send_notification,
-                "Download removed by screening",
-                f"Removed {torrent.title!r}: no real video in payload "
+            notifications = NotificationService(
+                NotificationRepository(self.torrent_repository.db)
+            )
+            await notifications.send_notification_to_all_providers(
+                title="Download removed by screening",
+                message=f"Removed {torrent.title!r}: no real video in payload "
                 f"(reason={reason}). The release is now blocked. "
                 "Review in System → Status → Blocked Releases.",
             )

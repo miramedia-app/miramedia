@@ -506,12 +506,7 @@ def test_manual_download_applies_library_override_before_link() -> None:
     indexer_service.save_result = AsyncMock()
 
     with (
-        patch(
-            "miramedia.config.MiraMediaConfig",
-            return_value=MagicMock(
-                misc=MagicMock(movie_libraries=[type("Lib", (), {"name": "Movies"})()])
-            ),
-        ),
+        patch.object(movie_service, "_valid_library_names", return_value={"Movies"}),
         manual_download_client(
             torrent_service=torrent_service,
             indexer_service=indexer_service,

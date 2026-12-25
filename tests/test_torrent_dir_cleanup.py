@@ -201,7 +201,12 @@ def test_move_is_noop_without_incomplete_root(roots, monkeypatch) -> None:
                 effective_completed_path=roots.completed,
                 incomplete_torrent_path="",
                 torrent_directory=str(roots.completed),
-            )
+            ),
+            torrents=SimpleNamespace(
+                native=SimpleNamespace(
+                    listen_port_start=6881, max_download_rate=0, max_upload_rate=0
+                )
+            ),
         ),
     )
     client = NativeDownloadClient()
@@ -343,11 +348,12 @@ def test_prune_task_protects_live_dirs_and_skips_on_db_error(
     @contextlib.asynccontextmanager
     async def service():
         yield SimpleNamespace(
+            remove_unlinked_torrents=AsyncMock(),
             torrent_repository=SimpleNamespace(
                 get_all_torrents=AsyncMock(
                     return_value=[_torrent("Stalled.Magnet.2024")]
                 )
-            )
+            ),
         )
 
     monkeypatch.setattr("miramedia.background_services.bg_torrent_service", service)

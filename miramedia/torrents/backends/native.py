@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import threading
@@ -38,6 +39,7 @@ log = logging.getLogger(__name__)
 
 _RESUME_RECONCILE_IN_CHUNK = 500
 _MOVE_RETRY_SECONDS = 60.0
+_MOVE_ATTEMPT_LIMIT = 3
 _DELETE_SETTLE_SECONDS = 10.0
 _DELETE_POLL_SECONDS = 0.25
 
@@ -90,6 +92,8 @@ class NativeDownloadClient(AbstractDownloadClient):
             if not self._initialized:
                 self._start()
                 self._initialized = True
+            elif MiraMediaConfig().torrents.native != self.config:
+                self._apply_settings()
 
     @classmethod
     def running(cls) -> NativeDownloadClient | None:
@@ -97,8 +101,16 @@ class NativeDownloadClient(AbstractDownloadClient):
         client = cls._instance
         return client if client is not None and client._initialized else None
 
+    @classmethod
+    def stop(cls) -> None:
+        """Save the state and end the session of this process, if there is one."""
+        with cls._lock:
+            client = cls._instance
+            cls._instance = None
+            if client is not None and client._initialized:
+                client.shutdown()
+
     def _start(self) -> None:
-        self.config = MiraMediaConfig().torrents.native
         # Resume data lives next to the completed torrent directory.
         self._resume_data_dir = (
             Path(MiraMediaConfig().misc.torrent_directory) / ".resume_data"
@@ -134,28 +146,30 @@ class NativeDownloadClient(AbstractDownloadClient):
         # Last move_storage attempt per hash, so a move that never lands is
         # retried instead of wedging the torrent at 100%.
         self._move_attempts: dict[str, float] = {}
+        self._move_counts: dict[str, int] = {}
 
-        settings = {
-            "listen_interfaces": f"0.0.0.0:{self.config.listen_port_start}",
-            "alert_mask": libtorrent.alert.category_t.status_notification
-            | libtorrent.alert.category_t.error_notification,
-            "enable_dht": True,
-            "enable_lsd": True,
-        }
-
-        if self.config.max_download_rate > 0:
-            settings["download_rate_limit"] = self.config.max_download_rate * 1024
-        if self.config.max_upload_rate > 0:
-            settings["upload_rate_limit"] = self.config.max_upload_rate * 1024
-
-        self._session.apply_settings(settings)
-
+        self._apply_settings()
         self._load_resume_data()
 
         log.info(
             "Native torrent client initialized, listening on port %s",
             self.config.listen_port_start,
         )
+
+    def _apply_settings(self) -> None:
+        """Give the port and the speed limits to the session, also a running one."""
+        self.config = copy.copy(MiraMediaConfig().torrents.native)
+        settings = {
+            "listen_interfaces": f"0.0.0.0:{self.config.listen_port_start}",
+            "alert_mask": libtorrent.alert.category_t.status_notification
+            | libtorrent.alert.category_t.error_notification,
+            "enable_dht": True,
+            "enable_lsd": True,
+            # 0 means no limit.
+            "download_rate_limit": max(self.config.max_download_rate, 0) * 1024,
+            "upload_rate_limit": max(self.config.max_upload_rate, 0) * 1024,
+        }
+        self._session.apply_settings(settings)
 
     def _resolve_paths(self, title: str) -> tuple[Path, Path]:
         """Return (initial_save_path, completed_path) for a given torrent title.
@@ -484,6 +498,7 @@ class NativeDownloadClient(AbstractDownloadClient):
                 self._remove_sidecar_file(torrent)
             self._pending_move_cleanup.pop(torrent.hash, None)
             self._move_attempts.pop(torrent.hash, None)
+            self._move_counts.pop(torrent.hash, None)
             self._moved_hashes.discard(torrent.hash)
             return
 
@@ -503,6 +518,7 @@ class NativeDownloadClient(AbstractDownloadClient):
         self._moved_hashes.discard(torrent.hash)
         self._pending_move_cleanup.pop(torrent.hash, None)
         self._move_attempts.pop(torrent.hash, None)
+        self._move_counts.pop(torrent.hash, None)
 
         log.info("Removed torrent from native client: %s", torrent.title)
 
@@ -651,9 +667,16 @@ class NativeDownloadClient(AbstractDownloadClient):
                 # Payload is still in the incomplete root. Reporting
                 # ``finished`` here would hand a half-moved (or not-yet-moved)
                 # directory to the import sweep, so hold the transfer at
-                # "downloading, 100%" until the move lands.
-                return TorrentStatus.downloading, 100.0, num_peers, num_seeds, 0
+                # "downloading, 100%" until the move lands. A move that fails
+                # again and again needs the user, for example on a full disk.
+                failing = self._move_counts.get(torrent.hash, 0) > _MOVE_ATTEMPT_LIMIT
+                state = TorrentStatus.error if failing else TorrentStatus.downloading
+                return state, 100.0, num_peers, num_seeds, 0
             return TorrentStatus.finished, 100.0, num_peers, num_seeds, 0
+
+        # A torrent with a disk error stays in its earlier state.
+        if status.errc.value() != 0:
+            return TorrentStatus.error, progress, num_peers, num_seeds, 0
 
         if state in (
             libtorrent.torrent_status.states.downloading,
@@ -663,9 +686,6 @@ class NativeDownloadClient(AbstractDownloadClient):
             libtorrent.torrent_status.states.allocating,
         ):
             return TorrentStatus.downloading, progress, num_peers, num_seeds, dl_speed
-
-        if status.errc.value() != 0:
-            return TorrentStatus.error, progress, num_peers, num_seeds, 0
 
         return TorrentStatus.unknown, progress, num_peers, num_seeds, 0
 
@@ -743,6 +763,7 @@ class NativeDownloadClient(AbstractDownloadClient):
         ):
             return False
 
+        self._move_counts[torrent.hash] = self._move_counts.get(torrent.hash, 0) + 1
         try:
             handle.move_storage(
                 str(completed_path), libtorrent.move_flags_t.always_replace_files
@@ -849,4 +870,7 @@ class NativeDownloadClient(AbstractDownloadClient):
         except Exception:
             log.exception("session.pause() failed during shutdown (non-fatal)")
         self.save_resume_data()
+        # The session ends with its last reference, and then the port is free.
+        del self._session
+        self._release_resume_lock()
         log.info("Native torrent client shut down complete.")
