@@ -5,7 +5,6 @@ from __future__ import annotations
 import secrets
 import uuid
 
-from miramedia.auth.schemas import UserCreate
 from miramedia.auth.users import (
     get_async_session_context,
     get_user_db_context,
@@ -17,7 +16,7 @@ from miramedia.smoke.credentials import SmokeAdminCredentials
 
 
 async def seed_disposable_admin() -> SmokeAdminCredentials:
-    """Create a verified superuser so startup bootstrap is skipped.
+    """Create the administrator, as the first-visit setup route does.
 
     ``MIRAMEDIA_CONFIG_DIR`` and ``DATABASE_URL`` must already point at the
     disposable smoke database before this is called.
@@ -31,14 +30,6 @@ async def seed_disposable_admin() -> SmokeAdminCredentials:
     async with get_async_session_context() as session:
         async with get_user_db_context(session) as user_db:
             async with get_user_manager_context(user_db) as user_manager:
-                await user_manager.create(
-                    UserCreate(
-                        email=email,
-                        password=password,
-                        is_superuser=True,
-                        is_verified=True,
-                    )
-                )
-                await session.commit()
+                await user_manager.create_first_admin(email, password)
 
     return SmokeAdminCredentials(email=email, password=password)

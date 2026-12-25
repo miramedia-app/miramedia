@@ -21,7 +21,7 @@ from miramedia.auth.oauth_identity import (
     OpenIdIssuerResolutionError,
     provider_identity_from_openid_configuration,
 )
-from miramedia.auth.oidc_client import OpenID
+from miramedia.auth.oidc_client import OIDCConfigurationError, OpenID
 from miramedia.config import BasicConfig, MiraMediaConfig
 from miramedia.settings.service import build_isolated_config
 
@@ -123,18 +123,27 @@ def get_live_auth_config() -> AuthConfig:
 FORCE_PASSWORD_LOGIN_ENV = "MIRAMEDIA_FORCE_PASSWORD_LOGIN"  # noqa: S105 -- env var name
 
 
+def password_accounts_enabled() -> bool:
+    """Whether setup, sign-up and password reset are open.
+
+    Only the operator decides this. The state of the provider must not, else an
+    outage lets a visitor create an account, or even the first administrator.
+    """
+    if os.environ.get(FORCE_PASSWORD_LOGIN_ENV) == "1":
+        return True
+    return not get_live_auth_config().openid_connect.disable_password_login
+
+
 def password_login_enabled() -> bool:
     """Return False only while OIDC is active and password login is disabled.
 
     When the OIDC provider is disabled or its configuration does not activate,
-    password login stays available, so a broken provider cannot lock everyone
-    out. ``MIRAMEDIA_FORCE_PASSWORD_LOGIN=1`` restores it in any case.
+    login with an existing password stays available, so a broken provider cannot
+    lock everyone out. ``MIRAMEDIA_FORCE_PASSWORD_LOGIN=1`` restores it in any case.
     """
-    if os.environ.get(FORCE_PASSWORD_LOGIN_ENV) == "1":
-        return True
-    if not get_live_auth_config().openid_connect.disable_password_login:
-        return True
-    return not auth_runtime_store.get_active().oidc_enabled
+    return (
+        password_accounts_enabled() or not auth_runtime_store.get_active().oidc_enabled
+    )
 
 
 def preview_auth_config(overrides: dict) -> AuthConfig:
@@ -143,16 +152,17 @@ def preview_auth_config(overrides: dict) -> AuthConfig:
 
 
 def _build_openid_client_sync(oidc: OpenIdConfig) -> OpenID:
-    log.info("Configured OIDC provider: %s", oidc.name)
     scopes = ["openid", "email", "profile"]
     scopes += [s for s in oidc.extra_scopes if s not in scopes]
-    return OpenID(
+    client = OpenID(
         base_scopes=scopes,
         client_id=oidc.client_id,
         client_secret=oidc.client_secret,
         name=oidc.name,
         openid_configuration_endpoint=oidc.configuration_endpoint,
     )
+    log.info("Configured OIDC provider: %s", oidc.name)
+    return client
 
 
 def _cookie_secure_from_config(auth: AuthConfig, misc: BasicConfig) -> bool:
@@ -164,6 +174,8 @@ def _cookie_secure_from_config(auth: AuthConfig, misc: BasicConfig) -> bool:
 async def build_auth_runtime_generation(
     auth_config: AuthConfig,
     misc_config: BasicConfig,
+    *,
+    log_failure: bool = True,
 ) -> AuthRuntimeGeneration:
     """Validate/build a prospective OIDC runtime off the async event loop."""
     cookie_secure = _cookie_secure_from_config(auth_config, misc_config)
@@ -192,10 +204,11 @@ async def build_auth_runtime_generation(
     except AuthRuntimeActivationError:
         raise
     except Exception as exc:
-        log.warning(
-            "OpenID Connect provider activation failed: %s",
-            type(exc).__name__,
-        )
+        if log_failure:
+            log.warning(
+                "OpenID Connect provider activation failed: %s",
+                type(exc).__name__,
+            )
         raise AuthRuntimeActivationError() from exc
     return AuthRuntimeGeneration(
         generation_id=0,
@@ -208,6 +221,46 @@ async def build_auth_runtime_generation(
         cookie_secure=cookie_secure,
         frontend_url=frontend_url,
         session_lifetime=session_lifetime,
+    )
+
+
+def log_provider_not_loaded(exc: AuthRuntimeActivationError) -> None:
+    """Log one error for a stored provider that leaves OIDC inactive."""
+    cause = exc.__cause__
+    # Only these messages are fixed texts; others can contain the provider URL.
+    known = isinstance(cause, (OIDCConfigurationError, OpenIdIssuerResolutionError))
+    log.error(
+        "OpenID Connect is off and password login is available, because the "
+        "provider did not load: %s. Correct the provider in the settings. "
+        "MiraMedia also tries again regularly.",
+        cause if known else type(cause).__name__,
+    )
+
+
+async def _build_without_provider(
+    auth_config: AuthConfig, misc_config: BasicConfig
+) -> AuthRuntimeGeneration:
+    without_provider = auth_config.model_copy(update={"openid_connect": OpenIdConfig()})
+    return await build_auth_runtime_generation(without_provider, misc_config)
+
+
+async def prepare_auth_runtime_for_unloadable_provider(
+    overrides: dict,
+) -> AuthRuntimeGeneration:
+    """Stage stored settings whose provider does not load now.
+
+    The active provider stays when it was built from the same provider settings,
+    so a short outage does not end a working login. Else OIDC is inactive.
+    """
+    config = build_isolated_config(overrides)
+    inactive = await _build_without_provider(config.auth, config.misc)
+    if get_live_auth_config().openid_connect != config.auth.openid_connect:
+        return inactive
+    return replace(
+        auth_runtime_store.get_active(),
+        cookie_secure=inactive.cookie_secure,
+        frontend_url=inactive.frontend_url,
+        session_lifetime=inactive.session_lifetime,
     )
 
 
@@ -227,9 +280,17 @@ def commit_auth_runtime_generation(
 
 
 async def initialize_auth_runtime() -> AuthRuntimeGeneration:
-    """Initialize/refresh auth runtime from the live config singleton."""
+    """Initialize/refresh auth runtime from the live config singleton.
+
+    A provider that does not load leaves OIDC inactive, so the API still starts
+    and ``password_login_enabled`` keeps password login available.
+    """
     live = MiraMediaConfig()
-    prospective = await build_auth_runtime_generation(live.auth, live.misc)
+    try:
+        prospective = await build_auth_runtime_generation(live.auth, live.misc)
+    except AuthRuntimeActivationError as exc:
+        log_provider_not_loaded(exc)
+        prospective = await _build_without_provider(live.auth, live.misc)
     return commit_auth_runtime_generation(prospective)
 
 

@@ -48,9 +48,8 @@ def settings_client(
     app.dependency_overrides[get_settings_repository] = _repo_dep
     try:
         with patch(
-            "miramedia.settings.router.refresh_dynamic_schedules",
+            "miramedia.scheduler.refresh_dynamic_schedules",
             new_callable=AsyncMock,
-            create=True,
         ):
             client = TestClient(app, raise_server_exceptions=False)
             try:

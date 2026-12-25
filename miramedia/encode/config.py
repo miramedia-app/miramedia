@@ -3,7 +3,8 @@ from __future__ import annotations
 import re
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings
+
+from miramedia.settings_base import SettingsSection
 
 _PRESETS = frozenset(
     {
@@ -21,7 +22,7 @@ _PRESETS = frozenset(
 _CODECS = frozenset({"h264", "h265"})
 
 
-class NativeEncodeConfig(BaseSettings):
+class NativeEncodeConfig(SettingsSection):
     enabled: bool = Field(
         False, description="Enable local ffmpeg encodes. This rewrites library files."
     )
@@ -37,7 +38,7 @@ class NativeEncodeConfig(BaseSettings):
         return value
 
 
-class EncodeConfig(BaseSettings):
+class EncodeConfig(SettingsSection):
     target_video_codec: str = Field(
         "h264", description="Target video codec: h264 or h265."
     )

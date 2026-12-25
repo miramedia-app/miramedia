@@ -24,6 +24,11 @@ def group_names(value: object) -> set[str]:
     return set()
 
 
+def is_admin_group_member(claims: dict[str, Any], oidc: OpenIdConfig) -> bool:
+    """True only when the claim names one of the configured admin groups."""
+    return bool(group_names(claims.get(oidc.groups_claim)) & set(oidc.admin_groups))
+
+
 async def sync_superuser_from_groups(
     user_manager: UserManager,
     user: User,
@@ -45,7 +50,7 @@ async def sync_superuser_from_groups(
             oidc.groups_claim,
         )
         return user
-    is_admin = bool(group_names(claims[oidc.groups_claim]) & set(oidc.admin_groups))
+    is_admin = is_admin_group_member(claims, oidc)
     if user.is_superuser == is_admin:
         return user
     log.info(

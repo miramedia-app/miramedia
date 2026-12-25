@@ -55,9 +55,8 @@ def settings_client(
     app.dependency_overrides[get_settings_repository] = _repo_dep
     try:
         with patch(
-            "miramedia.settings.router.refresh_dynamic_schedules",
+            "miramedia.scheduler.refresh_dynamic_schedules",
             new_callable=AsyncMock,
-            create=True,
         ):
             client = TestClient(app, raise_server_exceptions=False)
             try:
@@ -67,6 +66,18 @@ def settings_client(
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prior_overrides)
+
+
+def test_saving_settings_refreshes_the_task_schedules() -> None:
+    from miramedia import scheduler
+
+    with settings_client() as (client, _repo):
+        response = client.put(SETTINGS_PREFIX, json={"misc": {"development": False}})
+        refresh = scheduler.refresh_dynamic_schedules
+
+    assert response.status_code == 200, response.text
+    assert isinstance(refresh, AsyncMock)
+    refresh.assert_awaited_once()
 
 
 def test_get_settings_returns_200() -> None:

@@ -95,7 +95,8 @@ session_lifetime = 86400  # this is how long you will be logged in after logging
 # cookie_secure = true  # default: auto — true when frontend_url is https
 
 # Superuser status is managed from the dashboard (System → Users).
-# A bootstrap admin is created automatically when the user table is empty.
+# On a new install, open MiraMedia in a browser: the first visit creates the
+# administrator account. There is no default login.
 
 # OpenID Connect settings
 [auth.openid_connect]

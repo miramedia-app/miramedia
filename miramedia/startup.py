@@ -282,17 +282,12 @@ async def start_persistence() -> bool:
         log.info("Development mode: log level forced to DEBUG")
 
     # Deprecated admin_emails → migrate any matching users to is_superuser=True at startup
-    from miramedia.auth.users import (
-        create_default_admin_user,
-        migrate_admin_emails_to_superuser_flag,
-    )
+    from miramedia.auth.users import migrate_admin_emails_to_superuser_flag
 
     try:
         await migrate_admin_emails_to_superuser_flag()
     except Exception:
         log.exception("Failed to migrate admin_emails to user.is_superuser")
-
-    await create_default_admin_user()
 
     return event_bridge_started
 

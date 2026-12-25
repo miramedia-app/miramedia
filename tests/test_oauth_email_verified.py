@@ -54,11 +54,14 @@ def _openid_client_with_profile(
     email_verified: bool | None,
     email: str = "user@example.com",
     account_id: str = "account-1",
+    groups: list[str] | None = None,
 ) -> MagicMock:
     client = build_openid_client_mock(endpoint=ENDPOINT_DEFAULT)
     profile: dict[str, object] = {"sub": account_id, "email": email}
     if email_verified is not None:
         profile["email_verified"] = email_verified
+    if groups is not None:
+        profile["groups"] = groups
     client.get_profile = AsyncMock(return_value=profile)
     return client
 
@@ -186,6 +189,8 @@ def _run_oauth_callback(
     email_verified: bool | None,
     email: str = "user@example.com",
     account_id: str = "account-1",
+    groups: list[str] | None = None,
+    admin_groups: list[str] | None = None,
 ) -> tuple[object, list[MagicMock]]:
     created: list[MagicMock] = []
 
@@ -194,12 +199,15 @@ def _run_oauth_callback(
             email_verified=email_verified,
             email=email,
             account_id=account_id,
+            groups=groups,
         )
         created.append(openid_client)
         return openid_client
 
     with patch("miramedia.auth.runtime.OpenID", side_effect=_factory):
-        client.put(SETTINGS_PREFIX, json=_oidc_payload())
+        payload = _oidc_payload()
+        payload["auth"]["openid_connect"]["admin_groups"] = admin_groups or []
+        client.put(SETTINGS_PREFIX, json=payload)
         authorize = client.get(OIDC_AUTHORIZE_PATH)
         assert authorize.status_code == 200
         oauth_cookies = _oauth_authorize_cookies(authorize)
@@ -398,6 +406,7 @@ def test_new_provider_account_verification_follows_provider(
     expected_verified: bool,
 ) -> None:
     user_db = MemoryUserDatabase()
+    owner = user_db.add_local_user(email="owner@example.com", is_superuser=True)
 
     with _client_with_user_db(user_db) as client:
         callback, _created = _run_oauth_callback(
@@ -408,9 +417,7 @@ def test_new_provider_account_verification_follows_provider(
         )
 
     assert callback.status_code == 302
-    users = list(user_db.users.values())
-    assert len(users) == 1
-    created = users[0]
+    (created,) = (user for user in user_db.users.values() if user is not owner)
     assert created.email == "fresh@example.com"
     assert created.is_verified is expected_verified
     assert created.is_active is True
@@ -418,3 +425,42 @@ def test_new_provider_account_verification_follows_provider(
     assert len(created.oauth_accounts) == 1
     assert created.oauth_accounts[0].account_id == "fresh-account"
     assert created.oauth_accounts[0].oauth_name == KEY_DEFAULT
+
+
+@pytest.mark.parametrize(
+    ("groups", "admin_groups"),
+    [
+        (["admins"], []),
+        (["media"], ["admins"]),
+        (None, ["admins"]),
+    ],
+)
+def test_first_account_is_refused_without_an_admin_group(
+    groups: list[str] | None, admin_groups: list[str]
+) -> None:
+    user_db = MemoryUserDatabase()
+
+    with _client_with_user_db(user_db) as client:
+        callback, _created = _run_oauth_callback(
+            client, email_verified=True, groups=groups, admin_groups=admin_groups
+        )
+
+    assert callback.status_code == 403
+    assert callback.json() == {"detail": ErrorCode.SETUP_REQUIRED}
+    assert user_db.users == {}
+
+
+def test_first_account_of_an_admin_group_member_is_the_administrator() -> None:
+    user_db = MemoryUserDatabase()
+    user_db.session = AsyncMock()
+
+    with _client_with_user_db(user_db) as client:
+        callback, _created = _run_oauth_callback(
+            client, email_verified=None, groups=["admins"], admin_groups=["admins"]
+        )
+
+    assert callback.status_code == 302
+    (created,) = user_db.users.values()
+    assert created.is_superuser is True
+    assert created.is_verified is True
+    assert len(created.oauth_accounts) == 1

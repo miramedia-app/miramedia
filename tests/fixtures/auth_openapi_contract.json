@@ -577,6 +577,110 @@
         ]
       }
     },
+    "/api/v1/auth/setup": {
+      "get": {
+        "operationId": "setup_status_api_v1_auth_setup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Setup:Status",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "setup_create_admin_api_v1_auth_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "SETUP_INVALID_PASSWORD": {
+                    "summary": "Password validation failed.",
+                    "value": {
+                      "detail": {
+                        "code": "SETUP_INVALID_PASSWORD",
+                        "reason": "Password must be at least 8 characters"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Password login is disabled."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "SETUP_ALREADY_COMPLETE"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "The setup is already complete."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Setup:Create Admin",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/verify": {
       "post": {
         "operationId": "verify_verify_api_v1_auth_verify_post",
@@ -1863,6 +1967,38 @@
         "authorization_url"
       ],
       "title": "OAuth2AuthorizeResponse",
+      "type": "object"
+    },
+    "SetupRequest": {
+      "properties": {
+        "email": {
+          "format": "email",
+          "title": "Email",
+          "type": "string"
+        },
+        "password": {
+          "title": "Password",
+          "type": "string"
+        }
+      },
+      "required": [
+        "email",
+        "password"
+      ],
+      "title": "SetupRequest",
+      "type": "object"
+    },
+    "SetupStatus": {
+      "properties": {
+        "setup_required": {
+          "title": "Setup Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "setup_required"
+      ],
+      "title": "SetupStatus",
       "type": "object"
     },
     "UserCreate": {

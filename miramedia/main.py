@@ -25,7 +25,12 @@ from fastapi.staticfiles import StaticFiles
 from prometheus_fastapi_instrumentator import Instrumentator
 from starlette.datastructures import Headers
 from starlette.middleware.base import RequestResponseEndpoint
-from starlette.responses import FileResponse, JSONResponse, RedirectResponse
+from starlette.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+)
 from starlette.routing import Match, Mount
 from starlette.staticfiles import NotModifiedResponse
 from starlette.types import Scope
@@ -39,6 +44,7 @@ from miramedia.auth.account_routes import (
     get_auth_router,
     get_register_router,
     get_reset_password_router,
+    get_setup_router,
     get_users_router,
     get_verify_router,
 )
@@ -49,7 +55,11 @@ from miramedia.auth.router import (
 from miramedia.auth.router import (
     users_router as custom_users_router,
 )
-from miramedia.auth.runtime import OAuthRuntimeMiddleware, password_login_enabled
+from miramedia.auth.runtime import (
+    OAuthRuntimeMiddleware,
+    password_accounts_enabled,
+    password_login_enabled,
+)
 from miramedia.auth.token_scopes import BindRequestMiddleware
 from miramedia.auth.users import (
     bearer_auth_backend,
@@ -57,7 +67,10 @@ from miramedia.auth.users import (
     current_superuser,
 )
 from miramedia.config import MiraMediaConfig
-from miramedia.core.security_headers import SecurityHeadersMiddleware
+from miramedia.core.security_headers import (
+    SecurityHeadersMiddleware,
+    apply_security_headers,
+)
 from miramedia.exceptions import register_exception_handlers
 from miramedia.filesystem_checks import run_filesystem_checks
 from miramedia.logging import LOGGING_CONFIG, setup_logging
@@ -230,7 +243,8 @@ async def api_trailing_slash_redirect_middleware(
 #   SecurityHeadersMiddleware → CorrelationIdMiddleware → GZipMiddleware →
 #   CORSMiddleware → ProxyHeadersMiddleware → app.
 # SecurityHeaders outermost is load-bearing: it stamps headers on responses
-# short-circuited by inner layers (CORS preflight, gzip'd errors).
+# short-circuited by inner layers (CORS preflight, gzip'd errors). Starlette
+# answers unhandled errors outside this stack; unhandled_error_handler covers them.
 app.add_middleware(
     ProxyHeadersMiddleware,
     trusted_hosts=config.misc.trusted_proxy_hosts,
@@ -303,6 +317,14 @@ def _password_login_enabled(request: Request) -> None:
         )
 
 
+def _password_accounts_enabled() -> None:
+    if not password_accounts_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Password login is disabled; sign in with OpenID Connect",
+        )
+
+
 def _registration_enabled() -> None:
     if not MiraMediaConfig().auth.allow_registration:
         raise HTTPException(
@@ -325,6 +347,15 @@ async def _limit_login(request: Request) -> None:
         identifier = None
     if identifier is not None:
         _login_limiter.check(f"acct:{identifier}:login")
+
+
+async def _guard_setup(request: Request) -> None:
+    # The status route shares the router and stays open.
+    if request.method != "POST":
+        return
+    client_host = request.client.host if request.client else "unknown"
+    _login_limiter.check(f"{client_host}:setup")
+    _password_accounts_enabled()
 
 
 async def _limit_password_reset(request: Request) -> None:
@@ -395,11 +426,17 @@ api_app.include_router(
     dependencies=[Depends(_limit_login), Depends(_password_login_enabled)],
 )
 api_app.include_router(
+    get_setup_router(),
+    prefix="/auth",
+    tags=["auth"],
+    dependencies=[Depends(_guard_setup)],
+)
+api_app.include_router(
     get_register_router(),
     prefix="/auth",
     tags=["auth"],
     dependencies=[
-        Depends(_password_login_enabled),
+        Depends(_password_accounts_enabled),
         Depends(_registration_enabled),
         Depends(_limit_register),
     ],
@@ -408,7 +445,7 @@ api_app.include_router(
     get_reset_password_router(),
     prefix="/auth",
     tags=["auth"],
-    dependencies=[Depends(_password_login_enabled), Depends(_limit_password_reset)],
+    dependencies=[Depends(_password_accounts_enabled), Depends(_limit_password_reset)],
 )
 api_app.include_router(
     get_verify_router(),
@@ -672,28 +709,40 @@ async def not_found_handler(request: Request, _exc: Exception) -> Response:
     return Response(content="Not Found", status_code=404)
 
 
+@app.exception_handler(Exception)
+async def unhandled_error_handler(_request: Request, _exc: Exception) -> Response:
+    response = PlainTextResponse("Internal Server Error", status_code=500)
+    apply_security_headers(response.headers)
+    return response
+
+
 # Static frontend mounted at root LAST so explicit /api/* routes win route
 # resolution. Without this ordering the mount would shadow API endpoints.
 class CachedStaticFiles(StaticFiles):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)
         # Memoize which precompressed variants (.br / .gz) exist per asset so we
-        # stat the filesystem at most once per path instead of on every request.
-        # Frontend bundles are immutable for the process lifetime, so a stale
-        # entry is not a concern.
+        # resolve them once instead of on every request. Frontend bundles are
+        # immutable for the process lifetime, so a stale entry is not a concern.
         self._precompressed: dict[str, dict[str, Path]] = {}
 
     def _variants_for(self, path: str) -> dict[str, Path]:
         cached = self._precompressed.get(path)
         if cached is None:
             cached = {}
-            br = Path(self.directory) / f"{path}.br"
-            if br.is_file():
-                cached["br"] = br
-            gz = Path(self.directory) / f"{path}.gz"
-            if gz.is_file():
-                cached["gzip"] = gz
-            self._precompressed[path] = cached
+            for encoding, suffix in (("br", ".br"), ("gzip", ".gz")):
+                try:
+                    # Same containment and symlink rules as the plain file.
+                    full_path, _ = self.lookup_path(f"{path}{suffix}")
+                except (OSError, ValueError):
+                    # The plain lookup answers unusable names.
+                    continue
+                variant = Path(full_path)
+                if variant.is_file():
+                    cached[encoding] = variant
+            # Misses stay out: clients choose the paths, so they are unbounded.
+            if cached:
+                self._precompressed[path] = cached
         return cached
 
     async def get_response(self, path: str, scope: Scope) -> Response:

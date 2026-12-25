@@ -179,7 +179,8 @@ session_lifetime = 86400  # this is how long you will be logged in after logging
 # cookie_secure = true  # default: auto — true when frontend_url is https
 
 # Superuser status is managed from the dashboard (System → Users).
-# A bootstrap admin is created automatically when the user table is empty.
+# On a new install, open MiraMedia in a browser: the first visit creates the
+# administrator account. There is no default login.
 
 # OpenID Connect settings
 [auth.openid_connect]
@@ -196,7 +197,8 @@ groups_claim = "groups"
 # Empty: OIDC login never changes roles.
 admin_groups = []
 # Refuse password login while OIDC is active. Escape hatch:
-# MIRAMEDIA_FORCE_PASSWORD_LOGIN=1.
+# MIRAMEDIA_FORCE_PASSWORD_LOGIN=1. On a new install with this set to true, the
+# first administrator is an admin_groups member or needs that variable.
 disable_password_login = false
 
 [notifications]
@@ -207,7 +209,8 @@ smtp_port = 587
 smtp_user = "admin"
 smtp_password = "admin"
 from_email = "miramedia@example.com"
-use_tls = true
+use_tls = true  # port 465 uses implicit TLS, other ports use STARTTLS
+allow_self_signed = false  # set true for a mail server with a self-signed certificate; the certificate and host name are then not checked
 
 # Email notification settings
 [notifications.email_notifications]

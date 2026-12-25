@@ -1,7 +1,7 @@
-from pydantic_settings import BaseSettings
+from miramedia.settings_base import SettingsSection
 
 
-class DbConfig(BaseSettings):
+class DbConfig(SettingsSection):
     host: str = "localhost"
     port: int = 5432
     user: str = "miramedia"

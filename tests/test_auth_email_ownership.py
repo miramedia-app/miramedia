@@ -212,6 +212,7 @@ def test_new_oauth_account_verification_follows_provider_flag(
 ) -> None:
     async def _run() -> None:
         user_db = MemoryUserDatabase()
+        user_db.add_local_user(email=OTHER_EMAIL, is_superuser=True)
         created = await _manager(user_db).oauth_callback(
             PROVIDER,
             "new-access-token",
@@ -228,6 +229,6 @@ def test_new_oauth_account_verification_follows_provider_flag(
         assert len(created.oauth_accounts) == 1
         assert created.oauth_accounts[0].account_id == ACCOUNT_ID
         assert created.oauth_accounts[0].oauth_name == PROVIDER
-        assert len(user_db.users) == 1
+        assert len(user_db.users) == 2
 
     asyncio.run(_run())

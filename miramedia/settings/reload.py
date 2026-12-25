@@ -8,10 +8,16 @@ import time
 from collections.abc import Awaitable, Callable
 
 from miramedia.auth.runtime import (
+    AuthRuntimeActivationError,
     AuthRuntimeGeneration,
+    auth_runtime_store,
+    build_auth_runtime_generation,
     commit_auth_runtime_generation,
+    log_provider_not_loaded,
     prepare_auth_runtime_for_overrides,
+    prepare_auth_runtime_for_unloadable_provider,
 )
+from miramedia.config import MiraMediaConfig
 from miramedia.events.bus import Event, get_event_bus
 from miramedia.settings.coordinator import get_settings_coordinator_lock
 from miramedia.settings.service import apply_live_config_from_overrides
@@ -54,7 +60,13 @@ async def reload_committed_settings(
     if revision <= _local_committed_revision:
         return
 
-    prospective = await prepare_auth_runtime_for_overrides(overrides)
+    try:
+        prospective = await prepare_auth_runtime_for_overrides(overrides)
+    except AuthRuntimeActivationError as exc:
+        # The settings are stored already, so the other sections must still apply.
+        prospective = await prepare_auth_runtime_for_unloadable_provider(overrides)
+        if not prospective.oidc_enabled:
+            log_provider_not_loaded(exc)
     coordinator = get_settings_coordinator_lock()
     async with coordinator:
         if revision <= _local_committed_revision:
@@ -77,6 +89,25 @@ async def reconcile_settings_revision_from_db(
     if revision <= _local_committed_revision:
         return
     await reload_committed_settings(overrides, revision=revision)
+
+
+async def _retry_unloaded_provider() -> None:
+    """Load an enabled provider that did not load before; stay silent on failure."""
+    live = MiraMediaConfig()
+    auth, misc = live.auth, live.misc
+    if not auth.openid_connect.enabled or auth_runtime_store.get_active().oidc_enabled:
+        return
+    try:
+        prospective = await build_auth_runtime_generation(auth, misc, log_failure=False)
+    except AuthRuntimeActivationError:
+        return
+    except Exception:
+        log.exception("OpenID Connect provider retry failed")
+        return
+    async with get_settings_coordinator_lock():
+        # Each apply replaces these sections, so new objects mean newer settings.
+        if live.auth is auth and live.misc is misc:
+            commit_auth_runtime_generation(prospective)
 
 
 async def handle_settings_revision_event(event: Event) -> None:
@@ -125,7 +156,13 @@ def reset_settings_reload_state_for_tests() -> None:
 
 
 async def _subscriber_loop() -> None:
+    async with asyncio.TaskGroup() as tasks:
+        await _apply_stored_settings(tasks)
+
+
+async def _apply_stored_settings(tasks: asyncio.TaskGroup) -> None:
     assert _subscriber_queue is not None  # noqa: S101
+    retry: asyncio.Task[None] | None = None
     next_reconcile_at = time.monotonic() + RECONCILE_INTERVAL_SECONDS
     while True:
         timeout = max(0.0, next_reconcile_at - time.monotonic())
@@ -137,6 +174,9 @@ async def _subscriber_loop() -> None:
                 await reconcile_settings_revision_from_db(_fetch_db_revision)
             except Exception:
                 log.exception("Periodic settings revision reconciliation failed")
+            # In its own task: a slow provider must not delay the settings here.
+            if retry is None or retry.done():
+                retry = tasks.create_task(_retry_unloaded_provider())
             continue
         if event.type != SETTINGS_REVISION_EVENT:
             continue

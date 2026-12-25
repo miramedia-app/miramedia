@@ -1,7 +1,7 @@
-from pydantic_settings import BaseSettings
+from miramedia.settings_base import SettingsSection
 
 
-class StreamsConfig(BaseSettings):
+class StreamsConfig(SettingsSection):
     enabled: bool = True  # Master switch for in-app playback/streaming
     downloads: bool = True  # Allow downloading media files from the player
     hls_cache_max_gb: float = 20.0

@@ -1,5 +1,5 @@
-from pydantic_settings import BaseSettings
+from miramedia.settings_base import SettingsSection
 
 
-class PlaybackConfig(BaseSettings):
+class PlaybackConfig(SettingsSection):
     continue_watching: bool = True  # Dashboard Continue Watching row

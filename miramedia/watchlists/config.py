@@ -1,7 +1,7 @@
-from pydantic_settings import BaseSettings
+from miramedia.settings_base import SettingsSection
 
 
-class NativeWatchlistsConfig(BaseSettings):
+class NativeWatchlistsConfig(SettingsSection):
     enabled: bool = True  # Master: sidebar + all native watchlist surfaces
     custom_lists: bool = True  # User-created private lists
     watch_next: bool = True  # Watch Next queue card / page
@@ -11,7 +11,7 @@ class NativeWatchlistsConfig(BaseSettings):
     upcoming_default_future_days: int = 30
 
 
-class WatchlistsConfig(BaseSettings):
+class WatchlistsConfig(SettingsSection):
     # Shared / cross-backend policies
     auto_remove_watched: bool = False
     max_lists_per_user: int = 0  # 0 = unlimited

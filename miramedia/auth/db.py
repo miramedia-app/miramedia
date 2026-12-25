@@ -21,11 +21,16 @@ from sqlalchemy import (
     String,
     func,
     select,
+    text,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from miramedia.database import Base, get_session
+
+# Held while the first account is created. Unique among the advisory lock keys;
+# miramedia/encode/preview_repository.py lists the others.
+_FIRST_USER_LOCK_ID = 4871260045
 
 
 class OAuthAccount(Base):
@@ -70,7 +75,10 @@ class User(Base):
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     oauth_accounts: Mapped[list[OAuthAccount]] = relationship(
-        "OAuthAccount", lazy="joined"
+        "OAuthAccount",
+        lazy="joined",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -113,6 +121,24 @@ class UserDatabase:
             .where(OAuthAccount.oauth_name == oauth)
             .where(OAuthAccount.account_id == account_id)
         )
+
+    async def is_empty(self) -> bool:
+        return await self.session.scalar(select(User.id).limit(1)) is None
+
+    async def create_first(self, create_dict: dict[str, Any]) -> User | None:
+        """Create a user only while the table is empty; else return ``None``.
+
+        The lock lasts until the commit. A request that waited for it then reads
+        with a new snapshot (READ COMMITTED), so it sees the committed user.
+        """
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_id)"),
+            {"lock_id": _FIRST_USER_LOCK_ID},
+        )
+        if not await self.is_empty():
+            await self.session.rollback()
+            return None
+        return await self.create(create_dict)
 
     async def create(self, create_dict: dict[str, Any]) -> User:
         user = User(**create_dict)

@@ -44,6 +44,12 @@ class MemoryUserDatabase:
                     return user
         return None
 
+    async def is_empty(self) -> bool:
+        return not self.users
+
+    async def create_first(self, create_dict: dict[str, Any]) -> User | None:
+        return None if self.users else await self.create(create_dict)
+
     async def create(self, create_dict: dict[str, Any]) -> User:
         user = User()
         user.id = uuid.uuid4()

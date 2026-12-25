@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 
 from pydantic import model_validator
-from pydantic_settings import BaseSettings
+
+from miramedia.settings_base import SettingsSection
 
 log = logging.getLogger(__name__)
 
@@ -16,7 +17,7 @@ _LEGACY_APPLY_KEYS = frozenset(
 )
 
 
-class UpdateConfig(BaseSettings):
+class UpdateConfig(SettingsSection):
     enabled: bool = True
     repo: str = "miramedia-app/miramedia"
     check_interval_hours: int = 24

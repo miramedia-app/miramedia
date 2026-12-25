@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import JSONResponse
 
 from miramedia.auth.errors import ErrorCode, ErrorModel
-from miramedia.auth.exceptions import UserAlreadyExistsError
+from miramedia.auth.exceptions import SetupRequiredError, UserAlreadyExistsError
 from miramedia.auth.oauth_provider import (
     OAuthProviderConflictError,
     OAuthProviderReconciliationError,
@@ -37,15 +37,20 @@ from miramedia.auth.oidc_client import (
     generate_nonce,
     generate_pkce_pair,
 )
-from miramedia.auth.oidc_roles import sync_superuser_from_groups
+from miramedia.auth.oidc_roles import (
+    is_admin_group_member,
+    sync_superuser_from_groups,
+)
 from miramedia.auth.runtime import (
     OAUTH_ROUTE_NAME,
+    AuthRuntimeGeneration,
     OIDCIdentityError,
     bind_oauth_runtime_generation,
     current_oauth_runtime_generation,
     dynamic_oauth_client,
     get_live_auth_config,
     get_oauth_identity,
+    join_frontend_path,
 )
 from miramedia.auth.tokens import OAUTH_STATE_TOKEN_AUDIENCE, decode_jwt, encode_jwt
 from miramedia.auth.transports import AuthenticationBackend
@@ -99,6 +104,16 @@ def get_dynamic_oauth_router(
     router = APIRouter()
     callback_route_name = f"oauth:{OAUTH_ROUTE_NAME}.{backend.name}.callback"
 
+    def _provider_redirect_url(
+        request: Request, generation: AuthRuntimeGeneration
+    ) -> str:
+        """The address registered with the provider; never the request's Host."""
+        if redirect_url is not None:
+            return redirect_url
+        return join_frontend_path(
+            generation.frontend_url, request.app.url_path_for(callback_route_name)
+        )
+
     def _clear_oauth_snapshot_cookie(response: Response) -> None:
         response.delete_cookie(
             oauth_snapshot_cookie_name,
@@ -115,10 +130,6 @@ def get_dynamic_oauth_router(
         request: Request, response: Response, scopes: list[str] = Query(None)
     ) -> OAuth2AuthorizeResponse:
         generation = current_oauth_runtime_generation()
-        if redirect_url is not None:
-            authorize_redirect_url = redirect_url
-        else:
-            authorize_redirect_url = str(request.url_for(callback_route_name))
 
         csrf_token = generate_csrf_token()
         code_verifier, code_challenge = generate_pkce_pair()
@@ -139,7 +150,7 @@ def get_dynamic_oauth_router(
         state_data: dict[str, str] = {CSRF_TOKEN_KEY: csrf_token}
         state = generate_state_token(state_data, state_secret)
         authorization_url = await dynamic_oauth_client.get_authorization_url(
-            authorize_redirect_url,
+            _provider_redirect_url(request, generation),
             state,
             scopes,
             code_challenge=code_challenge,
@@ -251,11 +262,6 @@ def get_dynamic_oauth_router(
                     detail=ErrorCode.OAUTH_INVALID_STATE,
                 ) from exc
 
-            if redirect_url is not None:
-                callback_redirect_url = redirect_url
-            else:
-                callback_redirect_url = str(request.url_for(callback_route_name))
-
             async with bind_oauth_runtime_generation(generation):
                 cookie_csrf_token = request.cookies.get(csrf_token_cookie_name)
                 state_csrf_token = state_data.get(CSRF_TOKEN_KEY)
@@ -278,7 +284,7 @@ def get_dynamic_oauth_router(
                 try:
                     token = await generation.client.get_access_token(
                         code,
-                        callback_redirect_url,
+                        _provider_redirect_url(request, generation),
                         authorize_snapshot.code_verifier,
                     )
                 except GetAccessTokenError as exc:
@@ -340,6 +346,7 @@ def get_dynamic_oauth_router(
                     ) from exc
 
                 provider_name = generation.account_provider_name
+                oidc_config = get_live_auth_config().openid_connect
                 try:
                     user = await user_manager.oauth_callback(
                         str(provider_name),
@@ -350,7 +357,13 @@ def get_dynamic_oauth_router(
                         token.get("refresh_token"),
                         associate_by_email=effective_associate_by_email,
                         is_verified_by_default=effective_is_verified_by_default,
+                        is_admin=is_admin_group_member(identity.claims, oidc_config),
                     )
+                except SetupRequiredError:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=ErrorCode.SETUP_REQUIRED,
+                    ) from None
                 except UserAlreadyExistsError:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
@@ -367,7 +380,7 @@ def get_dynamic_oauth_router(
                     user_manager,
                     user,
                     identity.claims,
-                    get_live_auth_config().openid_connect,
+                    oidc_config,
                 )
 
                 strategy = await _resolve_backend_strategy(backend)

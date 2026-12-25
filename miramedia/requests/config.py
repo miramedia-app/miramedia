@@ -1,20 +1,20 @@
 from pydantic import model_validator
-from pydantic_settings import BaseSettings
 
 from miramedia.settings.normalize import migrate_requests_section
+from miramedia.settings_base import SettingsSection
 
 
-class SeerrConfig(BaseSettings):
+class SeerrConfig(SettingsSection):
     enabled: bool = False
     url: str = ""
     api_key: str = ""
 
 
-class NativeRequestsConfig(BaseSettings):
+class NativeRequestsConfig(SettingsSection):
     enabled: bool = False  # Built-in requests fulfillment (no external service)
 
 
-class RequestsConfig(BaseSettings):
+class RequestsConfig(SettingsSection):
     auto_approve_users: bool = False
     fulfill_interval_hours: int = 2
     native: NativeRequestsConfig = NativeRequestsConfig()

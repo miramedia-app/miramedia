@@ -1,5 +1,6 @@
 from pydantic import BaseModel
-from pydantic_settings import BaseSettings
+
+from miramedia.settings_base import SettingsSection
 
 
 class RemoteSolverConfig(BaseModel):
@@ -63,7 +64,7 @@ class FirecrawlConfig(BaseModel):
 EXTERNAL_SOLVERS = frozenset({"byparr", "flaresolverr", "browser_run", "firecrawl"})
 
 
-class CloudflareConfig(BaseSettings):
+class CloudflareConfig(SettingsSection):
     """Top-level Cloudflare-bypass configuration.
 
     Activates automatically when a request returns a Cloudflare challenge

@@ -81,9 +81,8 @@ def settings_client(
     app.dependency_overrides[get_settings_repository] = _repo_dep
     try:
         with patch(
-            "miramedia.settings.router.refresh_dynamic_schedules",
+            "miramedia.scheduler.refresh_dynamic_schedules",
             new_callable=AsyncMock,
-            create=True,
         ):
             client = TestClient(app, raise_server_exceptions=False)
             try:
@@ -202,7 +201,7 @@ def test_every_secret_path_is_covered_by_mask_helper(path: tuple[str, ...]) -> N
             node = node.setdefault(key, [item])[0]
         else:
             node = node.setdefault(key, {})
-    node[path[-1]] = "credential-value"
+    node[path[-1]] = "http://user:credential-value@proxy.example"
     masked = mask_secret_values(tree)
     leaf: Any = masked
     index = 0
@@ -446,3 +445,62 @@ def test_put_with_new_secret_updates_override() -> None:
         fake_repo.overrides["notifications"]["smtp_config"]["smtp_password"]
         == "new-password"
     )
+
+
+PUSHOVER_AND_PROXY = {
+    "notifications": {"pushover": {"api_key": "push-app-key", "user": "push-user-key"}},
+    "cloudflare": {"proxy": "http://proxy-user:proxy-pass@proxy.example:8080"},
+}
+
+
+def test_pushover_user_and_proxy_credentials_are_masked_and_kept_on_save() -> None:
+    repo = FakeSettingsRepository(overrides=PUSHOVER_AND_PROXY)
+    with settings_client(repo=repo) as (client, _repo):
+        read = client.get(SETTINGS_PREFIX)
+        exported = client.get(f"{SETTINGS_PREFIX}/export")
+        body = read.json()
+        saved = client.put(
+            SETTINGS_PREFIX,
+            json={
+                "notifications": body["notifications"],
+                "cloudflare": body["cloudflare"],
+            },
+        )
+
+    assert body["notifications"]["pushover"]["user"] == SECRET_MASK
+    assert body["cloudflare"]["proxy"] == SECRET_MASK
+    assert saved.status_code == 200
+    for response in (read, exported, saved):
+        assert response.status_code == 200
+        assert "push-user-key" not in response.text
+        assert "proxy-pass" not in response.text
+    assert repo.overrides == PUSHOVER_AND_PROXY
+
+
+def test_replace_import_of_an_export_keeps_pushover_user_and_proxy() -> None:
+    repo = FakeSettingsRepository(overrides=PUSHOVER_AND_PROXY)
+    with settings_client(repo=repo) as (client, _repo):
+        exported = client.get(f"{SETTINGS_PREFIX}/export").json()["overrides"]
+        response = client.post(
+            f"{SETTINGS_PREFIX}/import",
+            json={"overrides": exported, "mode": "replace"},
+        )
+
+    assert response.status_code == 200
+    assert repo.overrides == PUSHOVER_AND_PROXY
+
+
+def test_proxy_without_credentials_stays_readable_and_exportable() -> None:
+    overrides = {"cloudflare": {"proxy": "http://proxy.example:8080"}}
+    repo = FakeSettingsRepository(overrides=overrides)
+    with settings_client(repo=repo) as (client, _repo):
+        read = client.get(SETTINGS_PREFIX).json()
+        exported = client.get(f"{SETTINGS_PREFIX}/export").json()
+        replaced = client.post(
+            f"{SETTINGS_PREFIX}/import", json={"overrides": {}, "mode": "replace"}
+        )
+
+    assert read["cloudflare"]["proxy"] == "http://proxy.example:8080"
+    assert exported["overrides"] == overrides
+    assert replaced.status_code == 200
+    assert repo.overrides == {}

@@ -10,8 +10,13 @@ reloaded the page — forever, on that route only.
 from __future__ import annotations
 
 import asyncio
+import gzip
+from pathlib import Path
 
 import pytest
+from starlette.applications import Starlette
+from starlette.routing import Mount
+from starlette.testclient import TestClient
 
 
 @pytest.mark.parametrize(
@@ -174,3 +179,116 @@ def test_unknown_dynamic_payload_falls_through_to_404() -> None:
     )
 
     assert resp.status_code == 404
+
+
+_SECRET = b"outside the web folder"
+
+
+@pytest.fixture
+def static_site(tmp_path: Path) -> Path:
+    site = tmp_path / "site"
+    site.mkdir()
+    # The sibling shares the name prefix of the web folder.
+    for folder in (tmp_path / "outside", tmp_path / "site-backup"):
+        folder.mkdir()
+        (folder / "dump.sql.gz").write_bytes(gzip.compress(_SECRET))
+        (folder / "dump.sql.br").write_bytes(_SECRET)
+    return site
+
+
+def _static_client(site: Path, *, follow_symlink: bool = False) -> TestClient:
+    from miramedia.main import CachedStaticFiles
+
+    static = CachedStaticFiles(directory=site, html=True, follow_symlink=follow_symlink)
+    return TestClient(Starlette(routes=[Mount("/", static)]))
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "br"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/%2e%2e/outside/dump.sql",
+        "/..%2Foutside%2Fdump.sql",
+        "/missing/%2e%2e/%2e%2e/outside/dump.sql",
+        "/%2e%2e/site-backup/dump.sql",
+    ],
+)
+@pytest.mark.parametrize("follow_symlink", [False, True])
+def test_compressed_variant_refuses_traversal(
+    static_site: Path, path: str, encoding: str, follow_symlink: bool
+) -> None:
+    client = _static_client(static_site, follow_symlink=follow_symlink)
+
+    response = client.get(path, headers={"Accept-Encoding": encoding})
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "br"])
+def test_compressed_variant_refuses_absolute_path(
+    static_site: Path, encoding: str
+) -> None:
+    from starlette.exceptions import HTTPException
+
+    from miramedia.main import CachedStaticFiles
+
+    static = CachedStaticFiles(directory=static_site, html=True)
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": [(b"accept-encoding", encoding.encode())],
+    }
+    outside = static_site.parent / "outside" / "dump.sql"
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(static.get_response(str(outside), scope))
+
+    assert exc_info.value.status_code == 404
+
+
+@pytest.mark.parametrize(("encoding", "suffix"), [("gzip", ".gz"), ("br", ".br")])
+@pytest.mark.parametrize(("follow_symlink", "status"), [(False, 404), (True, 200)])
+def test_compressed_variant_symlink_obeys_follow_symlink(
+    static_site: Path, encoding: str, suffix: str, follow_symlink: bool, status: int
+) -> None:
+    """FRONTEND_FOLLOW_SYMLINKS is the documented opt-in for links that leave."""
+    target = static_site.parent / "outside" / f"dump.sql{suffix}"
+    (static_site / f"linked.txt{suffix}").symlink_to(target)
+    client = _static_client(static_site, follow_symlink=follow_symlink)
+
+    with client.stream(
+        "GET", "/linked.txt", headers={"Accept-Encoding": encoding}
+    ) as response:
+        assert response.status_code == status
+
+
+@pytest.mark.parametrize(("encoding", "suffix"), [("gzip", ".gz"), ("br", ".br")])
+def test_compressed_variant_inside_the_web_folder_is_served(
+    static_site: Path, encoding: str, suffix: str
+) -> None:
+    (static_site / "app.js").write_text("plain")
+    (static_site / f"app.js{suffix}").write_bytes(b"compressed bytes")
+    client = _static_client(static_site)
+
+    # The repeat request takes the memoized lookup.
+    for _ in range(2):
+        with client.stream(
+            "GET", "/app.js", headers={"Accept-Encoding": encoding}
+        ) as response:
+            assert response.status_code == 200
+            assert response.headers["content-encoding"] == encoding
+            assert b"".join(response.iter_raw()) == b"compressed bytes"
+
+    plain = client.get("/app.js", headers={"Accept-Encoding": "identity"})
+    assert plain.text == "plain"
+    assert "content-encoding" not in plain.headers
+
+
+@pytest.mark.parametrize("path", ["/bad%00name.js", f"/{'a' * 254}"])
+def test_unusable_file_name_is_not_found(static_site: Path, path: str) -> None:
+    client = _static_client(static_site)
+
+    response = client.get(path, headers={"Accept-Encoding": "gzip, br"})
+
+    assert response.status_code == 404

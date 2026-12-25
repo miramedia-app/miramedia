@@ -9,6 +9,7 @@ import asyncio
 import base64
 import hashlib
 import time
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -20,6 +21,7 @@ from joserfc.jwk import OctKey, RSAKey
 from miramedia.auth import oidc_client
 from miramedia.auth.oidc_client import (
     IDTokenError,
+    OIDCConfigurationError,
     OpenID,
     generate_nonce,
     generate_pkce_pair,
@@ -55,6 +57,8 @@ class _Provider:
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
+        if path == "/.well-known/openid-configuration":
+            return httpx2.Response(200, json=DISCOVERY)
         if path == "/jwks":
             self.jwks_calls += 1
             return httpx2.Response(
@@ -74,21 +78,23 @@ class _Provider:
         return httpx2.Response(404)
 
 
-@pytest.fixture
-def provider(monkeypatch: pytest.MonkeyPatch) -> _Provider:
-    fake = _Provider([_rsa_key("key-1")])
-    transport = httpx2.MockTransport(fake.handler)
+def _answer_with(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[[httpx2.Request], httpx2.Response],
+) -> None:
+    transport = httpx2.MockTransport(handler)
     real_async_client = httpx2.AsyncClient
-
-    def _get(url: str, **_kwargs: object) -> httpx2.Response:
-        assert url == f"{ISSUER}/.well-known/openid-configuration"
-        return httpx2.Response(200, json=DISCOVERY, request=httpx2.Request("GET", url))
 
     def _async_client(**kwargs: Any) -> httpx2.AsyncClient:
         return real_async_client(transport=transport, **kwargs)
 
-    monkeypatch.setattr(oidc_client.httpx2, "get", _get)
     monkeypatch.setattr(oidc_client.httpx2, "AsyncClient", _async_client)
+
+
+@pytest.fixture
+def provider(monkeypatch: pytest.MonkeyPatch) -> _Provider:
+    fake = _Provider([_rsa_key("key-1")])
+    _answer_with(monkeypatch, fake.handler)
     return fake
 
 
@@ -246,6 +252,70 @@ def test_authorization_url_carries_pkce_and_nonce() -> None:
     assert query["code_challenge_method"] == ["S256"]
     assert query["nonce"] == [NONCE]
     assert query["scope"] == ["openid email"]
+
+
+def _client_for_discovery(
+    monkeypatch: pytest.MonkeyPatch, base_url: str, document: dict[str, Any]
+) -> OpenID:
+    _answer_with(monkeypatch, lambda _request: httpx2.Response(200, json=document))
+    return OpenID(
+        client_id=CLIENT_ID,
+        client_secret=CLIENT_SECRET,
+        openid_configuration_endpoint=f"{base_url}/.well-known/openid-configuration",
+    )
+
+
+@pytest.mark.parametrize(
+    "key", ["authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri"]
+)
+@pytest.mark.parametrize("scheme", ["http", "HTTP"])
+def test_https_discovery_refuses_a_plain_http_endpoint(
+    monkeypatch: pytest.MonkeyPatch, key: str, scheme: str
+) -> None:
+    document = DISCOVERY | {key: f"{scheme}://idp.example/changed"}
+    with pytest.raises(OIDCConfigurationError, match=key):
+        _client_for_discovery(monkeypatch, ISSUER, document)
+
+
+def test_discovery_that_never_ends_stops_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Drip(httpx2.AsyncByteStream):
+        """Each read is fast, so a timeout for each read never ends this body."""
+
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            while True:
+                await asyncio.sleep(0.001)
+                yield b" "
+
+    _answer_with(monkeypatch, lambda _request: httpx2.Response(200, stream=_Drip()))
+    monkeypatch.setattr(oidc_client, "_DISCOVERY_DEADLINE_SECONDS", 0.05)
+    with pytest.raises(OIDCConfigurationError):
+        _client()
+
+
+def test_https_discovery_accepts_a_provider_without_userinfo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = {k: v for k, v in DISCOVERY.items() if k != "userinfo_endpoint"}
+    client = _client_for_discovery(monkeypatch, ISSUER, document)
+    assert client.openid_configuration == document
+
+
+def test_http_discovery_accepts_http_endpoints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base_url = "http://localhost:8080"
+    document = DISCOVERY | {
+        "issuer": base_url,
+        "authorization_endpoint": f"{base_url}/authorize",
+        "token_endpoint": f"{base_url}/token",
+        "userinfo_endpoint": f"{base_url}/userinfo",
+        "jwks_uri": f"{base_url}/jwks",
+    }
+    client = _client_for_discovery(monkeypatch, base_url, document)
+    url = asyncio.run(client.get_authorization_url("http://localhost:8000/callback"))
+    assert url.startswith(f"{base_url}/authorize?")
 
 
 class _FakeClient:

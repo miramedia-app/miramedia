@@ -1,21 +1,37 @@
-"""Legacy OAuth provider identity reconciliation tests."""
+"""Legacy OAuth identity reconciliation and provider redirect address tests."""
 
 from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
 
+import httpx2
 import pytest
+from fastapi.testclient import TestClient
 
 from miramedia.auth import exceptions as user_exceptions
+from miramedia.auth import oidc_client
+from miramedia.auth.config import AuthConfig, OpenIdConfig
 from miramedia.auth.oauth_provider import (
     OAuthProviderConflictError,
     plan_legacy_oauth_migration,
     reconcile_legacy_oauth_account,
 )
-from tests.oauth_test_helpers import KEY_DEFAULT
+from miramedia.auth.runtime import (
+    build_auth_runtime_generation,
+    commit_auth_runtime_generation,
+)
+from miramedia.config import BasicConfig
+from tests.oauth_test_helpers import (
+    ENDPOINT_DEFAULT,
+    KEY_DEFAULT,
+    discovery_configuration_for_endpoint,
+)
 
 
 def test_plan_legacy_migration_noop_when_canonical_exists() -> None:
@@ -234,3 +250,85 @@ def test_reconcile_legacy_oauth_account_fails_closed_on_conflict() -> None:
             )
 
     asyncio.run(_run())
+
+
+@pytest.fixture
+def token_requests(monkeypatch: pytest.MonkeyPatch) -> list[httpx2.Request]:
+    """Token requests that reach the provider. It refuses each code."""
+    received: list[httpx2.Request] = []
+    document = discovery_configuration_for_endpoint(ENDPOINT_DEFAULT) | {
+        "jwks_uri": "https://idp.example/jwks"
+    }
+    real_async_client = httpx2.AsyncClient
+
+    def _answer(request: httpx2.Request) -> httpx2.Response:
+        if str(request.url) == ENDPOINT_DEFAULT:
+            return httpx2.Response(200, json=document)
+        received.append(request)
+        return httpx2.Response(400, json={"error": "invalid_grant"})
+
+    def _async_client(**kwargs: Any) -> httpx2.AsyncClient:
+        return real_async_client(transport=httpx2.MockTransport(_answer), **kwargs)
+
+    monkeypatch.setattr(oidc_client.httpx2, "AsyncClient", _async_client)
+    # conftest.py replaces the client with a mock; this test needs the real one.
+    monkeypatch.setattr("miramedia.auth.runtime.OpenID", oidc_client.OpenID)
+    return received
+
+
+@pytest.mark.parametrize(
+    ("frontend_url", "registered"),
+    [
+        (
+            "https://media.example.com",
+            "https://media.example.com/api/v1/auth/oauth/callback",
+        ),
+        (
+            "https://example.com/media/",
+            "https://example.com/media/api/v1/auth/oauth/callback",
+        ),
+    ],
+)
+def test_provider_gets_the_configured_redirect_address(
+    token_requests: list[httpx2.Request],
+    override_dependency: Callable[..., None],
+    frontend_url: str,
+    registered: str,
+) -> None:
+    from miramedia.auth.users import get_user_manager
+    from miramedia.main import app
+
+    override_dependency(get_user_manager, lambda: None)
+    auth_config = AuthConfig(
+        openid_connect=OpenIdConfig(
+            enabled=True,
+            client_id="client-a",
+            client_secret="secret",
+            configuration_endpoint=ENDPOINT_DEFAULT,
+        )
+    )
+    commit_auth_runtime_generation(
+        asyncio.run(
+            build_auth_runtime_generation(
+                auth_config, BasicConfig(frontend_url=frontend_url)
+            )
+        )
+    )
+
+    client = TestClient(app, headers={"host": "attacker.example"})
+    authorize = client.get("/api/v1/auth/oauth/authorize")
+    query = parse_qs(urlsplit(authorize.json()["authorization_url"]).query)
+    assert query["redirect_uri"] == [registered]
+
+    # The cookies are Secure, so the client does not send them over http itself.
+    cookies = "; ".join(
+        header.split(";", 1)[0] for header in authorize.headers.get_list("set-cookie")
+    )
+    client.get(
+        "/api/v1/auth/oauth/callback",
+        params={"code": "auth-code", "state": query["state"][0]},
+        headers={"cookie": cookies},
+    )
+    assert len(token_requests) == 1
+    form = parse_qs(token_requests[0].content.decode())
+    assert form["redirect_uri"] == [registered]

@@ -1,7 +1,7 @@
-from pydantic_settings import BaseSettings
+from miramedia.settings_base import SettingsSection
 
 
-class QbittorrentConfig(BaseSettings):
+class QbittorrentConfig(SettingsSection):
     host: str = "localhost"
     port: int = 8080
     username: str = "admin"
@@ -12,7 +12,7 @@ class QbittorrentConfig(BaseSettings):
     category_save_path: str = ""  # e.g."/data/torrents/miramedia", must match the completed download path, but from QBittorrent's container
 
 
-class TransmissionConfig(BaseSettings):
+class TransmissionConfig(SettingsSection):
     path: str = "/transmission/rpc"
     https_enabled: bool = True
     host: str = "localhost"
@@ -22,7 +22,7 @@ class TransmissionConfig(BaseSettings):
     enabled: bool = False
 
 
-class SabnzbdConfig(BaseSettings):
+class SabnzbdConfig(SettingsSection):
     host: str = "localhost"
     port: int = 8080
     api_key: str = ""
@@ -31,7 +31,7 @@ class SabnzbdConfig(BaseSettings):
     verify_tls: bool = True
 
 
-class NativeTorrentConfig(BaseSettings):
+class NativeTorrentConfig(SettingsSection):
     enabled: bool = False
     # Must match the host port published in docker-compose (6881 tcp+udp).
     # Dev compose overrides this to 6891 via env to dodge the bundled
@@ -41,7 +41,7 @@ class NativeTorrentConfig(BaseSettings):
     max_upload_rate: int = 0  # 0 = unlimited, KB/s
 
 
-class TorrentConfig(BaseSettings):
+class TorrentConfig(SettingsSection):
     qbittorrent: QbittorrentConfig = QbittorrentConfig()
     transmission: TransmissionConfig = TransmissionConfig()
     sabnzbd: SabnzbdConfig = SabnzbdConfig()

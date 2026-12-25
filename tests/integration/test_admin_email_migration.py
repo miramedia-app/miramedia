@@ -150,16 +150,34 @@ def test_failed_transaction_retry_promotes_on_next_startup(
     run_async(_run())
 
 
-def test_no_matching_users_defers_marker(db: AsyncSession, run_async: Callable) -> None:
+def test_user_created_after_first_start_is_not_promoted(
+    db: AsyncSession, run_async: Callable
+) -> None:
     async def _run() -> None:
-        other_user_id = await _insert_user(db, email="other@example.com")
+        with patch("miramedia.auth.users.MiraMediaConfig") as mock_cfg:
+            mock_cfg.return_value.auth.admin_emails = [_ADMIN_EMAIL]
+            await migrate_admin_emails_to_superuser_flag()
+            assert await _marker_exists(db) is True
+
+            user_id = await _insert_user(db, is_superuser=False)
+            await migrate_admin_emails_to_superuser_flag()
+
+        assert await _user_is_superuser(db, user_id) is False
+
+    run_async(_run())
+
+
+def test_first_run_matches_stored_address_in_any_case(
+    db: AsyncSession, run_async: Callable
+) -> None:
+    async def _run() -> None:
+        user_id = await _insert_user(db, email="Legacy-Admin@example.com")
 
         with patch("miramedia.auth.users.MiraMediaConfig") as mock_cfg:
             mock_cfg.return_value.auth.admin_emails = [_ADMIN_EMAIL]
             await migrate_admin_emails_to_superuser_flag()
 
-        assert await _user_is_superuser(db, other_user_id) is False
-        assert await _marker_exists(db) is False
+        assert await _user_is_superuser(db, user_id) is True
 
     run_async(_run())
 
@@ -176,24 +194,5 @@ def test_already_superuser_match_records_marker_without_promotion(
 
         assert await _user_is_superuser(db, user_id) is True
         assert await _marker_exists(db) is True
-
-    run_async(_run())
-
-
-def test_second_startup_with_no_matches_still_defers_marker(
-    db: AsyncSession, run_async: Callable
-) -> None:
-    async def _run() -> None:
-        with patch("miramedia.auth.users.MiraMediaConfig") as mock_cfg:
-            mock_cfg.return_value.auth.admin_emails = [_ADMIN_EMAIL]
-            await migrate_admin_emails_to_superuser_flag()
-
-        assert await _marker_exists(db) is False
-
-        with patch("miramedia.auth.users.MiraMediaConfig") as mock_cfg:
-            mock_cfg.return_value.auth.admin_emails = [_ADMIN_EMAIL]
-            await migrate_admin_emails_to_superuser_flag()
-
-        assert await _marker_exists(db) is False
 
     run_async(_run())

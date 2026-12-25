@@ -29,7 +29,7 @@ def write_smoke_config(
     data_root: Path,
     token_secret: str,
 ) -> Path:
-    """Write a throwaway config that never enables bootstrap admin emails."""
+    """Write a throwaway config without the deprecated ``admin_emails``."""
     config_dir.mkdir(parents=True, exist_ok=True)
     for subdir in ("images", "shows", "movies", "torrents"):
         (data_root / subdir).mkdir(parents=True, exist_ok=True)

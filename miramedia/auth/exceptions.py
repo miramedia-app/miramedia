@@ -35,6 +35,14 @@ class InvalidResetPasswordTokenError(AuthError):
     """The password-reset token is bad, expired or already used."""
 
 
+class SetupRequiredError(AuthError):
+    """No user exists: only an administrator may take the first account."""
+
+
+class SetupCompleteError(AuthError):
+    """A user exists, so the first-visit setup is over."""
+
+
 class InvalidPasswordError(AuthError):
     """The new password fails the password policy."""
 
