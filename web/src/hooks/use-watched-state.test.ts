@@ -23,7 +23,6 @@ import {
   setSeasonWatched,
   setShowWatched,
   setWatchedState,
-  showUnwatchedNeedsConfirmation,
   watchedQueryKey,
 } from "@/hooks/use-watched-state";
 import { ApiError } from "@/lib/api/fetch";
@@ -222,13 +221,5 @@ describe("playback watched API calls", () => {
     await expect(
       setSeasonWatched({ show_id: "show-1", season_number: 2, watched: true }),
     ).rejects.toBeInstanceOf(ApiError);
-  });
-});
-
-describe("showUnwatchedNeedsConfirmation", () => {
-  it("requires confirmation only when multiple episodes would be affected", () => {
-    expect(showUnwatchedNeedsConfirmation(true, 5)).toBe(false);
-    expect(showUnwatchedNeedsConfirmation(false, 1)).toBe(false);
-    expect(showUnwatchedNeedsConfirmation(false, 2)).toBe(true);
   });
 });

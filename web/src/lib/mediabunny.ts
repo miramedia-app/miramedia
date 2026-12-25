@@ -304,7 +304,8 @@ export class StreamingPlayer {
       this.appending = false;
       if (err instanceof DOMException && err.name === "QuotaExceededError") {
         this.appendQueue.unshift(chunk);
-        this.evictOldData();
+        // Without room now, playback makes room: keep the chunk and try again.
+        if (!this.evictOldData()) setTimeout(() => this.flushQueue(), 1000);
       } else {
         // Never discard an fMP4 init/media chunk. Losing one corrupts every
         // later append, which is especially easy during iOS MMS transitions.
@@ -319,22 +320,20 @@ export class StreamingPlayer {
     }
   }
 
-  private evictOldData() {
-    if (!this.sourceBuffer || !this.videoElement || this.sourceBuffer.updating) return;
+  /** Drop played data. The `updateend` event continues the queue. */
+  private evictOldData(): boolean {
+    if (!this.sourceBuffer || !this.videoElement || this.sourceBuffer.updating) return false;
     const buffered = this.sourceBuffer.buffered;
-    if (buffered.length === 0) return;
+    if (buffered.length === 0) return false;
     const currentTime = this.videoElement.currentTime;
     const bufferStart = buffered.start(0);
     const evictEnd = Math.max(bufferStart, currentTime - 30);
-    if (evictEnd <= bufferStart) return;
+    if (evictEnd <= bufferStart) return false;
     try {
       this.sourceBuffer.remove(bufferStart, evictEnd);
-      this.sourceBuffer.addEventListener("updateend", () => this.flushQueue(), { once: true });
+      return true;
     } catch {
-      if (this.appendQueue.length > 0) {
-        this.appendQueue.shift();
-        this.flushQueue();
-      }
+      return false;
     }
   }
 
@@ -469,8 +468,11 @@ export class StreamingPlayer {
   }
 }
 
+/** The remux copies the video and always encodes the audio to AAC. */
 export function hasWebCodecsSupport(): boolean {
   return (
-    typeof globalThis.VideoDecoder !== "undefined" && typeof globalThis.AudioDecoder !== "undefined"
+    typeof globalThis.VideoDecoder !== "undefined" &&
+    typeof globalThis.AudioDecoder !== "undefined" &&
+    typeof globalThis.AudioEncoder !== "undefined"
   );
 }

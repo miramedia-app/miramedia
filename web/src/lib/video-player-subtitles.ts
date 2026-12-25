@@ -57,7 +57,8 @@ export async function fetchSubtitleTracks(
  * fire-and-forget: never rejects.
  */
 export async function loadSubtitlesIfCurrent(opts: {
-  languages: string[];
+  /** Lists the subtitle languages of the title. */
+  languages: (signal: AbortSignal) => Promise<string[]>;
   trackUrl: (lang: string) => string;
   signal: AbortSignal;
   deps: SubtitleLoadDeps;
@@ -67,10 +68,10 @@ export async function loadSubtitlesIfCurrent(opts: {
   const { signal, deps, isCurrent, install } = opts;
   let tracks: SubtitleTrack[] = [];
   try {
-    tracks = await fetchSubtitleTracks(opts.languages, opts.trackUrl, signal, deps);
+    const languages = [...new Set(await opts.languages(signal))].sort();
+    tracks = await fetchSubtitleTracks(languages, opts.trackUrl, signal, deps);
   } catch {
-    // fetchSubtitleTracks tolerates per-track failure; guard defensively so a
-    // fire-and-forget caller never sees an unhandled rejection.
+    // Subtitles are optional: a failed list must not stop playback.
     tracks = [];
   }
 
@@ -84,11 +85,21 @@ export async function loadSubtitlesIfCurrent(opts: {
   install(tracks);
 }
 
-type ProbeResponse = {
+export type ProbeResponse = {
   direct_play: boolean;
   hls_playlist_url?: string | null;
   transcode_busy?: boolean;
+  transcode_started?: boolean;
 };
+
+/** What the server can do for a file that this browser cannot play. */
+export type ServerCopyState = "none" | "busy" | "started" | "ready";
+
+export function serverCopyState(probe: ProbeResponse): ServerCopyState {
+  if (probe.hls_playlist_url) return "ready";
+  if (probe.transcode_busy) return "busy";
+  return probe.transcode_started ? "started" : "none";
+}
 
 export interface PlaybackLoadEnv {
   fetch: typeof fetch;
@@ -104,8 +115,8 @@ export interface PlaybackLoadEnv {
   onNativeHls: (hlsUrl: string) => void;
   /** Fall back to the raw direct stream URL on the native <video>. */
   onDirect: (streamUrl: string) => void;
-  /** The server cannot make a playable copy now, because it converts other videos. */
-  onTranscodeBusy?: () => void;
+  /** Tells whether the server makes a playable copy at this moment. */
+  onServerCopy?: (state: ServerCopyState) => void;
 }
 
 /**
@@ -127,7 +138,7 @@ export async function runPlaybackLoad(env: PlaybackLoadEnv): Promise<void> {
     });
     if (probeRes.ok) {
       const probe = (await probeRes.json()) as ProbeResponse;
-      if (probe.transcode_busy) env.onTranscodeBusy?.();
+      env.onServerCopy?.(serverCopyState(probe));
       if (probe.hls_playlist_url && (env.canPlayHlsNatively() || !probe.direct_play)) {
         const hlsUrl = `${env.apiUrl}${probe.hls_playlist_url}`;
         if (env.canPlayHlsNatively()) {

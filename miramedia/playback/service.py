@@ -4,6 +4,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from miramedia.database import release_session_before_external_io
 from miramedia.exceptions import NotFoundError
 from miramedia.movies.repository import MovieRepository
 from miramedia.movies.schemas import MovieId
@@ -22,15 +23,15 @@ from miramedia.playback.schemas import (
 )
 from miramedia.shows.repository import ShowRepository
 from miramedia.shows.schemas import EpisodeId, ShowId
-from miramedia.watchlists.auto_remove import (
-    auto_remove_watched_from_lists,
-    auto_remove_watched_media_ids,
-)
+from miramedia.torrents.mediainfo import analyze_async
+from miramedia.watchlists.auto_remove import auto_remove_watched_media_ids
+from miramedia.watchlists.schemas import WatchlistMediaKind
 
 log = logging.getLogger(__name__)
 
 _COALESCE_WINDOW = timedelta(seconds=5)
 _COALESCE_POSITION_DELTA_MS = 2_000
+_MIN_DURATION_SHARE = 0.95
 
 
 class PlaybackService:
@@ -115,6 +116,10 @@ class PlaybackService:
             file_id=data.file_id,
             media_kind=data.media_kind,
         )
+        duration_ms = data.duration_ms
+        if completed and (existing is None or not existing.completed):
+            duration_ms = await self._real_duration_ms(data)
+            completed = is_completed(data.position_ms, duration_ms)
         now = datetime.now(UTC)
         if self._should_coalesce_write(
             existing=existing,
@@ -129,22 +134,41 @@ class PlaybackService:
             file_id=data.file_id,
             media_kind=data.media_kind,
             position_ms=data.position_ms,
-            duration_ms=data.duration_ms,
+            duration_ms=duration_ms,
             completed=completed,
             sampled_at=data.sampled_at,
+            on_completed=lambda media_id: self._remove_from_lists(
+                user_id, data.media_kind.value, [media_id]
+            ),
         )
-        if written.became_completed:
-            media_id = await self.repository.get_logical_media_id(
-                file_id=data.file_id,
-                media_kind=data.media_kind,
-            )
-            await auto_remove_watched_from_lists(
-                self.repository.db,
-                user_id=user_id,
-                media_kind="movie" if data.media_kind == MediaKind.movie else "episode",
-                media_id=media_id,
-            )
         return written.progress
+
+    async def _real_duration_ms(self, data: PlaybackProgressUpsert) -> int:
+        """Return the length of the file when the player reports a shorter one.
+
+        A player that reads a part of a file reports the length of that part,
+        and its end is not the end of the title.
+        """
+        path = await self.repository.find_video_path(data.file_id)
+        if path is None:
+            return data.duration_ms
+        await release_session_before_external_io(self.repository.db)
+        info = await analyze_async(path)
+        real_ms = int((info.duration_s or 0) * 1000)
+        if data.duration_ms >= real_ms * _MIN_DURATION_SHARE:
+            return data.duration_ms
+        return real_ms
+
+    async def _remove_from_lists(
+        self, user_id: UUID, media_kind: WatchlistMediaKind, media_ids: list[UUID]
+    ) -> None:
+        """Remove watched media from custom lists, in the open transaction."""
+        await auto_remove_watched_media_ids(
+            self.repository.db,
+            user_id=user_id,
+            media_kind=media_kind,
+            media_ids=media_ids,
+        )
 
     async def delete_progress(self, *, user_id: UUID, file_id: UUID) -> None:
         await self.repository.delete_progress(user_id=user_id, file_id=file_id)
@@ -211,21 +235,21 @@ class PlaybackService:
     ) -> WatchState:
         media_kind = MediaKind(data.media_kind)
         await self._resolve_logical_media(media_kind, data.media_id)
+
+        async def _before_commit() -> None:
+            if data.watched:
+                await self._remove_from_lists(
+                    user_id, media_kind.value, [data.media_id]
+                )
+
         if data.clear_progress_file_id is None:
-            state = await self.repository.set_watched(
+            return await self.repository.set_watched(
                 user_id=user_id,
                 media_kind=media_kind,
                 media_id=data.media_id,
                 watched=data.watched,
+                before_commit=_before_commit,
             )
-            if data.watched:
-                await auto_remove_watched_from_lists(
-                    self.repository.db,
-                    user_id=user_id,
-                    media_kind="movie" if media_kind == MediaKind.movie else "episode",
-                    media_id=data.media_id,
-                )
-            return state
 
         await self._resolve_file(data.clear_progress_file_id, media_kind)
         logical_id = await self.repository.get_logical_media_id(
@@ -235,18 +259,6 @@ class PlaybackService:
         if logical_id != data.media_id:
             msg = "Playback progress not found"
             raise NotFoundError(msg)
-
-        list_kind = "movie" if media_kind == MediaKind.movie else "episode"
-
-        async def _before_commit() -> None:
-            if data.watched:
-                await auto_remove_watched_from_lists(
-                    self.repository.db,
-                    user_id=user_id,
-                    media_kind=list_kind,
-                    media_id=data.media_id,
-                    commit=False,
-                )
 
         return await self.repository.set_watched_clearing_progress(
             user_id=user_id,
@@ -287,18 +299,17 @@ class PlaybackService:
         if data.season_number == 0 and not data.include_specials:
             return
         episode_ids = [UUID(str(episode.id)) for episode in season.episodes]
+
+        async def _before_commit() -> None:
+            if data.watched:
+                await self._remove_from_lists(user_id, "episode", episode_ids)
+
         await self.repository.set_episodes_watched(
             user_id=user_id,
             episode_ids=episode_ids,
             watched=data.watched,
+            before_commit=_before_commit,
         )
-        if data.watched:
-            await auto_remove_watched_media_ids(
-                self.repository.db,
-                user_id=user_id,
-                media_kind="episode",
-                media_ids=episode_ids,
-            )
 
     async def set_show_watched(
         self,
@@ -316,24 +327,18 @@ class PlaybackService:
             if season.number == 0 and not data.include_specials:
                 continue
             episode_ids.extend(UUID(str(episode.id)) for episode in season.episodes)
+
+        async def _before_commit() -> None:
+            if data.watched:
+                await self._remove_from_lists(user_id, "episode", episode_ids)
+                await self._remove_from_lists(user_id, "show", [data.show_id])
+
         await self.repository.set_episodes_watched(
             user_id=user_id,
             episode_ids=episode_ids,
             watched=data.watched,
+            before_commit=_before_commit,
         )
-        if data.watched:
-            await auto_remove_watched_media_ids(
-                self.repository.db,
-                user_id=user_id,
-                media_kind="episode",
-                media_ids=episode_ids,
-            )
-            await auto_remove_watched_from_lists(
-                self.repository.db,
-                user_id=user_id,
-                media_kind="show",
-                media_id=data.show_id,
-            )
 
     async def delete_all_viewing_state(self, *, user_id: UUID) -> None:
         await self.repository.delete_all_viewing_state(user_id=user_id)

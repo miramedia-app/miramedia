@@ -9628,6 +9628,16 @@
               "format": "uuid",
               "title": "File Id"
             }
+          },
+          {
+            "name": "needs_copy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Needs Copy"
+            }
           }
         ],
         "responses": {
@@ -9688,6 +9698,16 @@
               "type": "string",
               "format": "uuid",
               "title": "File Id"
+            }
+          },
+          {
+            "name": "needs_copy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Needs Copy"
             }
           }
         ],
@@ -25129,6 +25149,11 @@
             "type": "boolean",
             "title": "Transcode Busy",
             "default": false
+          },
+          "transcode_started": {
+            "type": "boolean",
+            "title": "Transcode Started",
+            "default": false
           }
         },
         "type": "object",
@@ -25136,7 +25161,8 @@
           "direct_play",
           "container",
           "hls_playlist_url",
-          "transcode_busy"
+          "transcode_busy",
+          "transcode_started"
         ],
         "title": "StreamProbeResponse"
       },

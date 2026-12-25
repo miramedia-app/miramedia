@@ -47,7 +47,8 @@ vi.mock("@/hooks/use-playback-progress", () => ({
   }),
 }));
 
-vi.mock("@/lib/video-player-subtitles", () => ({
+vi.mock("@/lib/video-player-subtitles", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   runPlaybackLoad: async (opts: {
     signal: AbortSignal;
     streamUrl: string;

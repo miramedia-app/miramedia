@@ -58,10 +58,6 @@ export function applyOptimisticWatched(
   };
 }
 
-export function showUnwatchedNeedsConfirmation(watched: boolean, affectedEpisodeCount: number) {
-  return watched === false && affectedEpisodeCount > 1;
-}
-
 export function setWatchedState(body: WatchStateUpdate): Promise<WatchState> {
   return playbackApi.setWatched(body);
 }
@@ -131,6 +127,24 @@ export function useSetWatched() {
   return useMutation(buildSetWatchedMutationOptions(queryClient));
 }
 
+/** Remove the manual mark. The state then follows the playback of the user again. */
+export function useClearWatchedOverride() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (variables: Pick<WatchStateUpdate, "media_kind" | "media_id">) =>
+      playbackApi.clearWatchedOverride(variables),
+    onSuccess: (state) => {
+      toast.success(`Manual status cleared: ${state.watched ? "watched" : "unwatched"}`);
+    },
+    onError: () => {
+      toast.error("Failed to clear the manual status");
+    },
+    onSettled: async (_data, _error, variables) => {
+      await invalidateWatchedItem(queryClient, variables.media_kind, variables.media_id);
+    },
+  });
+}
+
 export function useSetSeasonWatched() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -176,13 +190,4 @@ export function useClearViewingActivity() {
       toast.error("Failed to clear viewing activity");
     },
   });
-}
-
-export function countDownloadedEpisodes(
-  seasons: { episodes: { downloaded?: boolean | null }[] }[],
-) {
-  return seasons.reduce(
-    (sum, season) => sum + season.episodes.filter((episode) => episode.downloaded).length,
-    0,
-  );
 }

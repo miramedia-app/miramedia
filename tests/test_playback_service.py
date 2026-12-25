@@ -36,6 +36,7 @@ def _service(
     repo = repository or AsyncMock()
     movie_repo = movie_repository or AsyncMock()
     show_repo = show_repository or AsyncMock()
+    repo.find_video_path = AsyncMock(return_value=None)
     return PlaybackService(repo, movie_repo, show_repo), repo, movie_repo, show_repo
 
 
@@ -1149,7 +1150,7 @@ async def test_set_watched_clearing_progress_rolls_back_on_watchlist_failure(
         raise RuntimeError(msg)
 
     monkeypatch.setattr(
-        "miramedia.playback.service.auto_remove_watched_from_lists",
+        "miramedia.playback.service.auto_remove_watched_media_ids",
         boom,
     )
 
@@ -1198,7 +1199,7 @@ async def test_set_watched_clearing_progress_rolls_back_on_cancelled(
         raise asyncio.CancelledError
 
     monkeypatch.setattr(
-        "miramedia.playback.service.auto_remove_watched_from_lists",
+        "miramedia.playback.service.auto_remove_watched_media_ids",
         cancel,
     )
 

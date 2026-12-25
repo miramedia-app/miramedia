@@ -102,33 +102,6 @@ class WatchlistRepository:
         )
         return int((await self.db.execute(stmt)).scalar_one())
 
-    async def delete_items_for_media(
-        self,
-        *,
-        user_id: UUID,
-        media_kind: WatchlistMediaKind,
-        media_id: UUID,
-        commit: bool = True,
-    ) -> int:
-        """Remove matching items from every list owned by ``user_id``."""
-        if media_kind == "movie":
-            media_col = WatchlistItem.movie_id
-        elif media_kind == "show":
-            media_col = WatchlistItem.show_id
-        else:
-            media_col = WatchlistItem.episode_id
-
-        list_ids = select(Watchlist.id).where(Watchlist.user_id == user_id)
-        result = await self.db.execute(
-            delete(WatchlistItem).where(
-                WatchlistItem.watchlist_id.in_(list_ids),
-                media_col == media_id,
-            )
-        )
-        if commit:
-            await self.db.commit()
-        return int(result.rowcount or 0)
-
     async def delete_items_for_media_ids(
         self,
         *,
@@ -136,10 +109,9 @@ class WatchlistRepository:
         media_kind: WatchlistMediaKind,
         media_ids: list[UUID],
     ) -> int:
-        """Batch variant of :meth:`delete_items_for_media`.
+        """Remove matching items from every list owned by ``user_id``.
 
-        One DELETE for the whole id set, scoped to lists owned by
-        ``user_id``; single commit, so the removal is atomic.
+        The caller commits: the removal belongs to its change of watched state.
         """
         if not media_ids:
             return 0
@@ -157,7 +129,6 @@ class WatchlistRepository:
                 media_col.in_(media_ids),
             )
         )
-        await self.db.commit()
         return int(result.rowcount or 0)
 
     async def _cover_posters_for_watchlists(

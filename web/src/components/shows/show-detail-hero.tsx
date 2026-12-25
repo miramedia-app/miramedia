@@ -2,6 +2,7 @@
 
 import { MediaDetailHero } from "@/components/media-detail-hero";
 import { ShowSettingsSheet } from "@/components/shows/show-settings-sheet";
+import { ShowWatchedMenu } from "@/components/watchlists/watched-batch-menu";
 import type { ShowDetail } from "@/hooks/use-show-detail";
 
 export interface ShowDetailHeroProps {
@@ -26,6 +27,7 @@ export function ShowDetailHero({ show, isSuperuser }: ShowDetailHeroProps) {
           {seasonCount} Season{seasonCount !== 1 ? "s" : ""} &middot; {episodeCount} Episodes
         </>
       }
+      watchedMenu={show.id ? <ShowWatchedMenu showId={show.id} /> : null}
       settings={isSuperuser ? <ShowSettingsSheet show={show} /> : null}
     />
   );

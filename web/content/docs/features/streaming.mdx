@@ -6,33 +6,35 @@ description: "Play movies and episodes in the browser, with subtitles."
 import { Callout } from "fumadocs-ui/components/callout";
 
 Any imported movie or episode can be played directly in the browser from its
-detail page. Playback tries the **original file** over HTTP range requests
-first so seeking works immediately — no server-side transcode pipeline is
-required for that path.
+detail page. MP4, M4V, WebM, and MOV files play from the **original file** over
+HTTP range requests, so seeking works immediately. For other containers, the
+player uses a server copy when one exists, and otherwise tries the original file.
 
 ![The browser player paused on a train scene in The Great Train Robbery](../../screenshots/player.jpg)
 
 If the browser cannot decode the container or codecs natively, the player falls
-back to in-browser remuxing or re-encoding via **WebCodecs** and
-[Mediabunny](https://mediabunny.dev) when the browser exposes
-`VideoDecoder` and `AudioDecoder`. When WebCodecs is unavailable or playback
-still fails, use **Download** to fetch the raw file and play it locally.
+back to in-browser remuxing via **WebCodecs** and
+[Mediabunny](https://mediabunny.dev). The browser changes the container and
+encodes the audio to AAC. It does not encode the video. When this also fails,
+the player asks the server for a copy, and tells you when to try again. You can
+always use **Download** to fetch the raw file and play it locally.
 
 <Callout type="info">
 
-**Server-side transcoding (optional).** For containers other than MP4, M4V,
-WebM, and MOV, the API may transcode once to a cached HLS bundle when `ffmpeg`
-is present. That warm-cache path is separate from the browser-side fallback
-above — see [Performance](/docs/advanced-features/performance#streaming) for
-details.
+**Server copy.** When `ffmpeg` is present, the server converts a file one time to
+H.264 video and AAC audio, and keeps the result in the HLS cache. It starts this
+work on the first play of a container other than MP4, M4V, WebM, and MOV, and
+when a browser reports that it cannot play a file. The copy is available when
+the conversion is complete. See
+[Performance](/docs/advanced-features/performance#streaming).
 
 </Callout>
 
 - **Seeking** works via HTTP range requests against the original file (and
-  during browser-side remux/re-encode).
-- **Subtitles** are served alongside the video. `.srt` is converted to WebVTT
-  on the fly (the format browsers need); other formats are served as-is.
-  Available languages depend on what's been fetched — see
+  during browser-side remux).
+- **Subtitles** load in each place that plays a file: detail pages, Continue
+  Watching, Watch Next, and watchlists. The server sends each text format as
+  WebVTT. Available languages depend on what is on disk — see
   [Subtitles](/docs/configuration/subtitles).
 - A **Download** option serves the raw file.
 

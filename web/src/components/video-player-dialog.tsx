@@ -16,11 +16,28 @@ import { useFeatures } from "@/components/providers/features-provider";
 import { usePlaybackProgress } from "@/hooks/use-playback-progress";
 import type { MediaStreamSource, StreamingPlayer } from "@/lib/mediabunny";
 import { languageName } from "@/lib/languages";
-import { loadSubtitlesIfCurrent, runPlaybackLoad } from "@/lib/video-player-subtitles";
+import {
+  loadSubtitlesIfCurrent,
+  runPlaybackLoad,
+  serverCopyState,
+  type ProbeResponse,
+  type ServerCopyState,
+} from "@/lib/video-player-subtitles";
+import {
+  getEpisodeSubtitleFiles,
+  getMovieSubtitleFiles,
+} from "@/lib/api/gen/endpoints/subtitles/subtitles";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 type PlayerState = "idle" | "loading" | "playing" | "error";
+
+const CANNOT_PLAY = "This browser cannot play this file.";
+const SERVER_COPY_TEXT: Partial<Record<ServerCopyState, string>> = {
+  busy: "This browser cannot play this file, and the server already converts other videos. Try again in a few minutes.",
+  started:
+    "This browser cannot play this file. The server now makes a copy that it can play. Try again in a few minutes.",
+};
 
 function formatResumeClock(positionMs: number): string {
   const totalSec = Math.max(0, Math.floor(positionMs / 1000));
@@ -34,7 +51,6 @@ export function VideoPlayerDialog({
   mediaId,
   fileId,
   title,
-  subtitleLanguages = [],
   buttonVariant = "outline",
   buttonSize = "sm",
   buttonClassName,
@@ -48,7 +64,6 @@ export function VideoPlayerDialog({
   mediaId: string;
   fileId: string;
   title: string;
-  subtitleLanguages?: string[];
   buttonVariant?: "outline" | "ghost" | "default";
   buttonSize?: "sm" | "default" | "icon";
   buttonClassName?: string;
@@ -77,7 +92,7 @@ export function VideoPlayerDialog({
   // True while the native <video> src is the HLS playlist (Safari warm-cache path).
   const usingHlsRef = React.useRef(false);
   const fallbackTriedRef = React.useRef(false);
-  const transcodeBusyRef = React.useRef(false);
+  const serverCopyRef = React.useRef<ServerCopyState>("none");
   const appliedResumeFromMsRef = React.useRef(false);
 
   const { downloads: downloadsEnabled } = useFeatures();
@@ -102,7 +117,9 @@ export function VideoPlayerDialog({
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "";
   const endpoint = mediaType === "movie" ? "movies" : "episodes";
   // Streaming endpoints identify the target file by its surrogate uuid.
-  const streamUrl = `${apiUrl}/api/v1/streams/${endpoint}/${mediaId}?file_id=${encodeURIComponent(fileId)}`;
+  const streamBase = `${apiUrl}/api/v1/streams/${endpoint}/${mediaId}`;
+  const streamUrl = `${streamBase}?file_id=${encodeURIComponent(fileId)}`;
+  const probeUrl = `${streamBase}/probe?file_id=${encodeURIComponent(fileId)}`;
 
   const resumePromptPositionMs =
     resumeFromMs == null &&
@@ -135,7 +152,12 @@ export function VideoPlayerDialog({
    */
   function startSubtitleLoad(signal: AbortSignal) {
     void loadSubtitlesIfCurrent({
-      languages: subtitleLanguages,
+      languages: async (listSignal) => {
+        const files = await (
+          mediaType === "movie" ? getMovieSubtitleFiles : getEpisodeSubtitleFiles
+        )(mediaId, { signal: listSignal });
+        return files.map((file) => file.language);
+      },
       trackUrl: subtitleTrackUrl,
       signal,
       deps: {
@@ -176,10 +198,43 @@ export function VideoPlayerDialog({
   }, []);
   cleanupRef.current = cleanup;
 
-  function cannotPlayText() {
-    return transcodeBusyRef.current
-      ? "This browser cannot play this file, and the server already converts other videos. Try again in a few minutes."
-      : "This browser cannot play this file.";
+  /**
+   * The browser refused the file. Use the copy of the server, or ask for one:
+   * the extension alone does not show that an MP4 file has an unknown codec.
+   */
+  async function playServerCopyOrFail(signal: AbortSignal, reason = CANNOT_PLAY) {
+    try {
+      if (serverCopyRef.current === "none") {
+        const response = await fetch(`${probeUrl}&needs_copy=true`, {
+          signal,
+          credentials: "include",
+        });
+        if (response.ok) {
+          const probe = (await response.json()) as ProbeResponse;
+          serverCopyRef.current = serverCopyState(probe);
+          if (probe.hls_playlist_url) {
+            await playServerCopy(`${apiUrl}${probe.hls_playlist_url}`, signal);
+            return;
+          }
+        }
+      }
+    } catch {
+      // Show the first problem: it is the reason that the user can act on.
+    }
+    if (signal.aborted) return;
+    setErrorMessage(SERVER_COPY_TEXT[serverCopyRef.current] ?? reason);
+    setPlayerState("error");
+  }
+
+  async function playServerCopy(hlsUrl: string, signal: AbortSignal) {
+    if (canPlayHlsNatively()) {
+      usingHlsRef.current = true;
+      appliedResumeFromMsRef.current = false;
+      setVideoSrc(hlsUrl);
+      setPlayerState("playing");
+      return;
+    }
+    await playWithMediabunny({ type: "url", url: hlsUrl }, signal);
   }
 
   async function waitForVideoElement(signal: AbortSignal) {
@@ -213,8 +268,7 @@ export function VideoPlayerDialog({
   ) {
     const mb = await import("@/lib/mediabunny");
     if (!mb.hasWebCodecsSupport()) {
-      setErrorMessage(cannotPlayText());
-      setPlayerState("error");
+      await playServerCopyOrFail(signal);
       return;
     }
 
@@ -239,8 +293,7 @@ export function VideoPlayerDialog({
     }
 
     if (!mb.hasMediaSourceSupport()) {
-      setErrorMessage(cannotPlayText());
-      setPlayerState("error");
+      await playServerCopyOrFail(signal);
       return;
     }
 
@@ -272,7 +325,7 @@ export function VideoPlayerDialog({
 
   async function loadAndPlay() {
     fallbackTriedRef.current = false;
-    transcodeBusyRef.current = false;
+    serverCopyRef.current = "none";
     loadControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
@@ -281,11 +334,6 @@ export function VideoPlayerDialog({
     appliedResumeFromMsRef.current = false;
     setPlayerState("loading");
     setVideoReady(false);
-
-    const qIndex = streamUrl.indexOf("?");
-    const streamBase = qIndex >= 0 ? streamUrl.slice(0, qIndex) : streamUrl;
-    const query = qIndex >= 0 ? streamUrl.slice(qIndex) : "";
-    const probeUrl = `${streamBase}/probe${query}`;
 
     // Warm-cache HLS: the server already transcoded to H.264/AAC. Safari plays
     // the .m3u8 natively; other browsers remux it through Mediabunny (cheap — no
@@ -300,8 +348,8 @@ export function VideoPlayerDialog({
       startSubtitles: () => startSubtitleLoad(signal),
       canPlayHlsNatively,
       playWithMediabunny: (source, sig) => playWithMediabunny(source, sig),
-      onTranscodeBusy: () => {
-        transcodeBusyRef.current = true;
+      onServerCopy: (state) => {
+        serverCopyRef.current = state;
       },
       onNativeHls: (hlsUrl) => {
         usingHlsRef.current = true;
@@ -338,6 +386,19 @@ export function VideoPlayerDialog({
     };
   }, [open]);
 
+  // A phone does not send `pause` when the user leaves the page or closes the tab.
+  React.useEffect(() => {
+    if (!open) return;
+    const save = () => {
+      const video = videoRef.current;
+      if (document.visibilityState !== "hidden" || !video) return;
+      reporterRef.current.report(video.currentTime * 1000, video.duration * 1000);
+      void reporterRef.current.flush("hidden");
+    };
+    document.addEventListener("visibilitychange", save);
+    return () => document.removeEventListener("visibilitychange", save);
+  }, [open]);
+
   // Native <video> failed — transcode/remux via Mediabunny with HTTP range reads.
   async function fallbackToMediabunny() {
     fallbackTriedRef.current = true;
@@ -347,6 +408,8 @@ export function VideoPlayerDialog({
     const { signal } = controller;
 
     usingHlsRef.current = false;
+    // The abort above also stopped the subtitles that were still loading.
+    startSubtitleLoad(signal);
     try {
       setPlayerState("loading");
       await playWithMediabunny({ type: "url", url: streamUrl }, signal, { forceRemux: true });
@@ -354,8 +417,7 @@ export function VideoPlayerDialog({
       const e = err as { name?: string; message?: string };
       if (e?.name === "AbortError") return;
       console.error("Fallback playback error:", err);
-      setErrorMessage(e?.message || "Playback failed");
-      setPlayerState("error");
+      await playServerCopyOrFail(signal, e?.message || "Playback failed");
     }
   }
 
@@ -481,8 +543,8 @@ export function VideoPlayerDialog({
                     // warm-cache path). Fall back to mediabunny re-encode for both; if
                     // that fails too, fallbackToMediabunny surfaces the error UI.
                     if (fallbackTriedRef.current) {
-                      setErrorMessage(cannotPlayText());
-                      setPlayerState("error");
+                      const signal = loadControllerRef.current?.signal;
+                      if (signal) void playServerCopyOrFail(signal);
                     } else if (videoSrc === streamUrl || usingHlsRef.current) {
                       void fallbackToMediabunny();
                     }

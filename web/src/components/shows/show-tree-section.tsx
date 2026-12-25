@@ -433,7 +433,6 @@ export function ShowTreeSection({
                       mediaId={r.id}
                       fileId={playable.id!}
                       title={`S${String(r.seasonNumber).padStart(2, "0")}E${String(r.data.number).padStart(2, "0")} ${r.data.title ?? ""}`}
-                      subtitleLanguages={subtitlesByEpisode[r.id] ?? []}
                       buttonVariant="ghost"
                       buttonSize="icon"
                     />
@@ -513,7 +512,6 @@ export function ShowTreeSection({
                       mediaId={r.episodeId}
                       fileId={r.data.id!}
                       title={`S${String(r.seasonNumber).padStart(2, "0")}E${String(r.episodeNumber).padStart(2, "0")} ${r.episodeTitle}`}
-                      subtitleLanguages={subtitlesByEpisode[r.episodeId] ?? []}
                       buttonVariant="ghost"
                       buttonSize="icon"
                     />

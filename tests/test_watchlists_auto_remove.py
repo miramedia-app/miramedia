@@ -10,7 +10,6 @@ import pytest
 
 from miramedia.config import MiraMediaConfig
 from miramedia.watchlists.auto_remove import (
-    auto_remove_watched_from_lists,
     auto_remove_watched_media_ids,
 )
 from tests.fakes.repositories import FakeWatchlistRepository
@@ -42,7 +41,6 @@ def _patch_fake_repo(
     class StubRepo:
         def __init__(self, db) -> None:
             self._db = db
-            self.delete_items_for_media = fake.delete_items_for_media
             self.delete_items_for_media_ids = fake.delete_items_for_media_ids
 
     monkeypatch.setattr(
@@ -154,133 +152,6 @@ async def test_auto_remove_watched_media_ids_skips_when_custom_lists_disabled() 
         )
         assert removed == 0
         repo_cls.assert_not_called()
-
-
-async def test_auto_remove_watched_from_lists_passes_commit_flag(monkeypatch) -> None:
-    cfg = MiraMediaConfig().watchlists
-    cfg.auto_remove_watched = True
-    cfg.native.enabled = True
-    cfg.native.custom_lists = True
-
-    user_id = uuid.uuid4()
-    _fake, media_id = await _fake_with_item(user_id=user_id)
-    delete_mock = AsyncMock(return_value=1)
-
-    class StubRepo:
-        def __init__(self, _db) -> None:
-            self.delete_items_for_media = delete_mock
-
-    monkeypatch.setattr(
-        "miramedia.watchlists.auto_remove.WatchlistRepository", StubRepo
-    )
-
-    removed = await auto_remove_watched_from_lists(
-        AsyncMock(),
-        user_id=user_id,
-        media_kind="movie",
-        media_id=media_id,
-        commit=False,
-    )
-
-    assert removed == 1
-    delete_mock.assert_awaited_once_with(
-        user_id=user_id,
-        media_kind="movie",
-        media_id=media_id,
-        commit=False,
-    )
-
-
-async def test_auto_remove_watched_from_lists_removes_when_flags_on(
-    monkeypatch,
-) -> None:
-    cfg = MiraMediaConfig().watchlists
-    cfg.auto_remove_watched = True
-    cfg.native.enabled = True
-    cfg.native.custom_lists = True
-
-    user_id = uuid.uuid4()
-    fake, media_id = await _fake_with_item(user_id=user_id)
-    _patch_fake_repo(monkeypatch, fake)
-
-    removed = await auto_remove_watched_from_lists(
-        AsyncMock(),
-        user_id=user_id,
-        media_kind="movie",
-        media_id=media_id,
-    )
-
-    assert removed == 1
-    assert fake.items == {}
-
-
-async def test_auto_remove_watched_from_lists_skips_when_auto_remove_disabled(
-    monkeypatch,
-) -> None:
-    cfg = MiraMediaConfig().watchlists
-    cfg.auto_remove_watched = False
-    cfg.native.enabled = True
-    cfg.native.custom_lists = True
-
-    user_id = uuid.uuid4()
-    fake, media_id = await _fake_with_item(user_id=user_id)
-    _patch_fake_repo(monkeypatch, fake)
-
-    removed = await auto_remove_watched_from_lists(
-        AsyncMock(),
-        user_id=user_id,
-        media_kind="movie",
-        media_id=media_id,
-    )
-
-    assert removed == 0
-    assert len(fake.items) == 1
-
-
-async def test_auto_remove_watched_from_lists_skips_when_custom_lists_disabled(
-    monkeypatch,
-) -> None:
-    cfg = MiraMediaConfig().watchlists
-    cfg.auto_remove_watched = True
-    cfg.native.enabled = True
-    cfg.native.custom_lists = False
-
-    user_id = uuid.uuid4()
-    fake, media_id = await _fake_with_item(user_id=user_id)
-    _patch_fake_repo(monkeypatch, fake)
-
-    removed = await auto_remove_watched_from_lists(
-        AsyncMock(),
-        user_id=user_id,
-        media_kind="movie",
-        media_id=media_id,
-    )
-
-    assert removed == 0
-    assert len(fake.items) == 1
-
-
-async def test_auto_remove_watched_from_lists_skips_when_native_disabled(
-    monkeypatch,
-) -> None:
-    cfg = MiraMediaConfig().watchlists
-    cfg.auto_remove_watched = True
-    cfg.native.enabled = False
-    cfg.native.custom_lists = True
-
-    user_id = uuid.uuid4()
-    fake, media_id = await _fake_with_item(user_id=user_id)
-    _patch_fake_repo(monkeypatch, fake)
-
-    removed = await auto_remove_watched_from_lists(
-        AsyncMock(),
-        user_id=user_id,
-        media_kind="movie",
-        media_id=media_id,
-    )
-
-    assert removed == 0
-    assert len(fake.items) == 1
 
 
 async def test_auto_remove_watched_media_ids_removes_when_flags_on(monkeypatch) -> None:

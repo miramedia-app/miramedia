@@ -7,4 +7,5 @@
 
 export type ProbeMovieStreamParams = {
   file_id: string;
+  needs_copy?: boolean;
 };
