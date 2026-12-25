@@ -144,7 +144,7 @@ Each run first updates the list of sources from the indexer configuration.
 | ID | Requirement |
 |---|---|
 | REQ-FEED-006 | The sync must create a source for each current indexer, and enable it again when it exists. |
-| REQ-FEED-007 | The sync must disable each source that is not in the current source list of its backend. It must not delete it. A failed read of the Prowlarr list counts as an empty list. See "Known gaps". |
+| REQ-FEED-007 | The sync must disable each source that is not in the current source list of its backend. It must not delete it. A failed read of the Prowlarr list must keep the Prowlarr sources as they are. |
 | REQ-FEED-008 | The sync must disable all sources of a backend that is off. |
 | REQ-FEED-009 | The sync must not change `next_poll_at`, so that a source in a hold stays in the hold. |
 | REQ-FEED-010 | A native site that is not a Torznab site must not become a source. |
@@ -357,7 +357,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 
 ### Defects
 
-- A failed read of the Prowlarr indexer list returns an empty list. The sync then disables all Prowlarr sources until a later read works. The function is `prowlarr_feed_indexer_ids` in `miramedia/feeds/poller.py`.
 - The same function sends a blocking HTTP request on the event loop, while the database session is open. The caller is `sync_sources` in `miramedia/feeds/service.py`.
 - The TMDB lookup tries movies before shows. TMDB uses separate number ranges for the two. A show release can match a movie with the same number. The function is `bind_feed_envelope_indexed` in `miramedia/feeds/bind.py`.
 - A GUID longer than 512 characters does not fit the column. The insert of the whole page then fails.

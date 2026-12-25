@@ -754,7 +754,6 @@ These items come from a code review. They were not fixed.
 
 | Path | Defect |
 |---|---|
-| `miramedia/auth/users.py` | The reset link, the approval link, and the redirect to the frontend after a provider login use the path prefix `web/`. The frontend has no such route and mounts at the root. The `Dockerfile` removes `404.html`, so `miramedia/main.py` answers a `/web/` path with the root page and status 200. That page redirects to `/dashboard`. The provider login therefore still reaches the dashboard. The approval link opens the dashboard and not the users page. A reset or invitation link loses its token, and an anonymous visitor lands on `/login`. When `404.html` is present outside the image, the address shows "Page not found". This comes from the code and the export folder, not from a live run. |
 | `web/src/components/auth/login-card.tsx` | While a provider on a provider-only install does not load, the login page still shows "Forgot your password?". The reset routes answer 403. |
 | `miramedia/auth/users.py` | `UserManager.verify` does not clear the auth cache. A cached user can get 403 until the cache time ends. A probe confirmed the old entry. |
 | `miramedia/auth/users.py` | A user cannot change only the letter case of the own email. The lookup ignores case and finds the same user, so the API refuses the change. A probe confirmed this. |
@@ -790,7 +789,6 @@ These items come from a code review. They were not fixed.
 | FUT-AUTH-06 | Add a switch for open registration to the settings page. The settings API already accepts the key. | Candidate | Plan 515 (local plan) |
 | FUT-AUTH-07 | Remove the `admin_emails` startup code after a deprecation period. | Candidate | Recorded technical debt |
 | FUT-AUTH-08 | Identify a user in auth log messages by the user ID only. | Planned | Plan 476 (local plan) |
-| FUT-AUTH-09 | Correct the frontend addresses of the reset link, the approval link, and the step after a provider login. Add a test for each one. | Proposal | Defects in this spec |
 
 Open questions:
 

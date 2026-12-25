@@ -48,6 +48,7 @@ from miramedia.streams.transcode import (
     schedule_hls_warm,
     segment_dir,
 )
+from miramedia.torrents.parsing import VIDEO_EXTENSIONS
 from miramedia.torrents.paths import resolve_within
 from miramedia.torrents.quality_naming import NameParts
 
@@ -104,7 +105,6 @@ router = APIRouter(
     dependencies=[Depends(current_active_user)],
 )
 
-VIDEO_EXTENSIONS = {".mp4", ".mkv", ".avi", ".webm", ".mov", ".m4v", ".ts", ".wmv"}
 SUBTITLE_EXTENSIONS = {".srt", ".vtt", ".ass", ".ssa", ".sub"}
 _VTT_CACHE: TTLCache = TTLCache(maxsize=512, ttl=3600)
 # TTLCache is not thread-safe and _convert_srt_to_vtt runs in to_thread

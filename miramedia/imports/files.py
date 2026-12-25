@@ -110,6 +110,43 @@ def find_renamed_duplicate[K](
     return None
 
 
+def find_slot_conflict(
+    directory: Path,
+    source_file: Path,
+    stem: str,
+    owner_stems: Iterable[Sequence[str]],
+) -> Path | None:
+    """Return the video that another library row already keeps under ``stem``.
+
+    ``owner_stems`` holds the possible names of each other row, best first. A
+    row owns the first name that has a video on disk. A name template without a
+    quality token gives two qualities the same name, and publishing would then
+    replace the older copy.
+    """
+    for candidates in owner_stems:
+        for candidate in candidates:
+            videos = [
+                path
+                for path in files_matching_stem(directory, candidate)
+                if is_video_file(path)
+            ]
+            if not videos:
+                continue
+            if candidate == stem and not any(
+                path.samefile(source_file) for path in videos
+            ):
+                return videos[0]
+            break
+    return None
+
+
+def slot_conflict_message(path: Path) -> str:
+    return (
+        f"{path.name} already belongs to another quality or version of this title. "
+        "Add {suffix} or {quality} to the file name template, or delete the old file."
+    )
+
+
 def rename_media_slot(directory: Path, old_stem: str, new_stem: str) -> None:
     """Rename every file in ``directory`` whose name starts with ``old_stem.``.
 

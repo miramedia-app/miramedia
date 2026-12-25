@@ -125,6 +125,20 @@ def test_set_season_skipped_scans_once_and_preserves_downloaded_episode(
     assert repo.episodes[season.episodes[2].id].skipped is True
 
 
+def test_three_digit_episode_does_not_mark_its_prefix_as_downloaded() -> None:
+    _, season, _ = _season_with_episodes(episode_count=10)
+    svc, _, _ = build_show_service()
+
+    def downloaded(name: str) -> bool:
+        return svc._episode_downloaded_from_cache(
+            episode=season.episodes[9], season_number=season.number, season_files={name}
+        )
+
+    assert downloaded("show s01e100.mkv") is False
+    assert downloaded("show s01e10.mkv") is True
+    assert downloaded("show s01e10e11.mkv") is True
+
+
 def test_set_season_skipped_empty_season_does_not_crash(tmp_path: Path) -> None:
     show_id = ShowId(uuid.uuid4())
     season_id = SeasonId(uuid.uuid4())

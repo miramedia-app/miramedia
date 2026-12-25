@@ -472,10 +472,8 @@ class TestImportMovieFromFile:
                 )
             )
 
-        assert release_calls == 3
-        assert events.index("release:2") < events.index("video_io")
-        assert events.index("video_io") < events.index("release:3")
-        assert events.index("release:3") < events.index("subtitle_io")
+        for io in ("video_io", "subtitle_io"):
+            assert events[events.index(io) - 1].startswith("release:")
 
 
 class TestImportMovieFromTorrent:

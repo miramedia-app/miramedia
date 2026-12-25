@@ -570,7 +570,6 @@ Defects:
 
 - `fallbackToMediabunny` in `web/src/components/video-player-dialog.tsx` aborts the current load and does not restart the subtitle requests. Subtitles that are still loading at that moment are lost.
 - The player labels every subtitle as `text/vtt`. The server sends `.ass`, `.ssa`, and `.sub` files unchanged, so the browser cannot show them as WebVTT.
-- `miramedia/streams/transcode.py` calls `Task.uncancel()`. The rules in `CLAUDE.md` forbid this call.
 - After the last completed file of a title is deleted, `media_watch_state` keeps `watched` true for a derived row. `GET /api/v1/playback/watched` then reports unwatched, because it reads progress. The [prune](prune.md) domain reads the row and sees watched.
 - `_encode_hls` in `miramedia/streams/transcode.py` leaves the temporary directory when ffmpeg cannot start, and when a cancellation arrives before the process start. `_finish_hls_drain` leaves it when the publish rename fails. A later encode or sweep removes it after 1 hour.
 - `_wait_for_playlist_start` in `miramedia/streams/transcode.py` raises an error without the ffmpeg output. When ffmpeg fails before the first segment, the log does not show the cause.

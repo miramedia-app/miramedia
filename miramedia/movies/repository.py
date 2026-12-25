@@ -1,12 +1,12 @@
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select, tuple_, update
+from sqlalchemy import Row, delete, func, or_, select, tuple_, update
 from sqlalchemy.exc import (
     IntegrityError,
     SQLAlchemyError,
@@ -294,6 +294,19 @@ class MovieRepository:
         except SQLAlchemyError:
             log.exception("Database error while retrieving all movies")
             raise
+
+    async def get_title_folder_rows(self) -> Sequence[Row]:
+        """Return the columns that decide the library folder of every movie."""
+        stmt = select(
+            Movie.id,
+            Movie.name,
+            Movie.year,
+            Movie.library,
+            Movie.metadata_provider,
+            Movie.external_id,
+            Movie.imdb_id,
+        )
+        return (await self.db.execute(stmt)).all()
 
     async def get_movie_match_candidates(self) -> list[MovieMatchCandidate]:
         """Return (id, name, year) rows for fuzzy title matching without files."""

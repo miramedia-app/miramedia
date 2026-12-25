@@ -21,7 +21,10 @@ def test_strict_movie_delete_enumeration_failure_keeps_repository_file_row(
     from miramedia.movies import service as movie_module
 
     file_id = uuid4()
-    row = SimpleNamespace(torrent_id=None, source_info_hash=None, quality=None)
+    movie = SimpleNamespace(id=uuid4())
+    row = SimpleNamespace(
+        movie_id=movie.id, torrent_id=None, source_info_hash=None, quality=None
+    )
     repository = SimpleNamespace(
         db=object(),
         get_movie_file_by_id=AsyncMock(return_value=row),
@@ -45,11 +48,7 @@ def test_strict_movie_delete_enumeration_failure_keeps_repository_file_row(
     monkeypatch.setattr(Path, "iterdir", _iterdir)
 
     with pytest.raises(PermissionError, match="denied"):
-        asyncio.run(
-            service.delete_movie_file(
-                SimpleNamespace(id=uuid4()), file_id, strict_disk_delete=True
-            )
-        )
+        asyncio.run(service.delete_movie_file(movie, file_id, strict_disk_delete=True))
 
     repository.delete_movie_file.assert_not_awaited()
     assert (tmp_path / "title.mkv").exists()
@@ -67,7 +66,9 @@ def test_native_prune_enumeration_failure_does_not_set_skipped(
 
     file_id = uuid4()
     media_id = uuid4()
-    row = SimpleNamespace(torrent_id=None, source_info_hash=None, quality=None)
+    row = SimpleNamespace(
+        movie_id=media_id, torrent_id=None, source_info_hash=None, quality=None
+    )
     movie = SimpleNamespace(id=media_id)
     repository = SimpleNamespace(
         db=object(),
@@ -135,7 +136,10 @@ def test_strict_movie_delete_failure_keeps_repository_file_row(
     from miramedia.movies import service as movie_module
 
     file_id = uuid4()
-    row = SimpleNamespace(torrent_id=None, source_info_hash=None, quality=None)
+    movie = SimpleNamespace(id=uuid4())
+    row = SimpleNamespace(
+        movie_id=movie.id, torrent_id=None, source_info_hash=None, quality=None
+    )
     repository = SimpleNamespace(
         db=object(),
         get_movie_file_by_id=AsyncMock(return_value=row),
@@ -150,11 +154,7 @@ def test_strict_movie_delete_failure_keeps_repository_file_row(
     monkeypatch.setattr(movie_module, "delete_files_matching_stems", _fail_unlink)
 
     with pytest.raises(PermissionError, match="denied"):
-        asyncio.run(
-            service.delete_movie_file(
-                SimpleNamespace(id=uuid4()), file_id, strict_disk_delete=True
-            )
-        )
+        asyncio.run(service.delete_movie_file(movie, file_id, strict_disk_delete=True))
 
     repository.delete_movie_file.assert_not_awaited()
 

@@ -59,6 +59,13 @@ class FakeShowRepository:
         self.get_show_by_id_calls += 1
         return self.shows.get(show_id)
 
+    async def get_title_folder_rows(self) -> list[Show]:
+        return list(self.shows.values())
+
+    async def delete_episode_files(self, file_ids: list[UUID]) -> None:
+        for file_id in file_ids:
+            self.episode_files.pop(file_id, None)
+
     async def get_shows_by_ids(self, show_ids: list[ShowId]) -> dict[ShowId, Show]:
         self.get_shows_by_ids_calls = getattr(self, "get_shows_by_ids_calls", 0) + 1
         self.last_show_ids_batch = list(show_ids)
@@ -408,6 +415,9 @@ class FakeMovieRepository:
     async def get_movie_by_id(self, *, movie_id: MovieId) -> Movie | None:
         self.get_movie_by_id_calls += 1
         return self.movies.get(movie_id)
+
+    async def get_title_folder_rows(self) -> list[Movie]:
+        return list(self.movies.values())
 
     async def get_movies_by_ids(self, movie_ids: list[MovieId]) -> dict[MovieId, Movie]:
         self.get_movies_by_ids_calls = getattr(self, "get_movies_by_ids_calls", 0) + 1

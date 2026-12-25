@@ -70,6 +70,15 @@ def test_unknown_size_non_sample_video_is_meaningful() -> None:
     assert has_meaningful_video(files) is True
 
 
+def test_zero_size_video_beside_a_known_size_is_not_meaningful() -> None:
+    files = [
+        TorrentFile(Path("Show.S01E01.mkv"), 0),
+        TorrentFile(Path("Show.S01E01.exe"), 1_201_588_661),
+    ]
+
+    assert has_meaningful_video(files) is False
+
+
 def test_unknown_size_sample_only_is_not_meaningful() -> None:
     files = [TorrentFile(Path("Release/Sample/sample.mkv"), 0)]
 

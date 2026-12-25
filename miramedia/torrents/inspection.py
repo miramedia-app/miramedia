@@ -134,7 +134,7 @@ def has_meaningful_video(
     Ignore README clips packaged with a large executable. Other videos that
     meet ``min_video_bytes`` pass regardless of name. Below that threshold,
     filter sample/extras/trailer files and accept a video
-    only when its size is unknown. A torrent with only tiny decoy videos
+    only when no file has a known size. A torrent with only tiny decoy videos
     alongside an ``.exe`` fails this check.
     """
     from miramedia.torrents.parsing import is_sample_or_extra, is_video_file
@@ -151,9 +151,9 @@ def has_meaningful_video(
     real_videos = [f for f in videos if not is_sample_or_extra(f.path)]
     if not real_videos:
         return False
-    # No video met the floor. Unknown sizes cannot be judged, so preserve the
-    # pre-size behavior and accept only if every remaining size is unknown.
-    return not any(f.size > 0 for f in real_videos)
+    # No video met the floor. A client that reports sizes reports them for every
+    # file, so a zero is only unknown when the whole list is zero.
+    return not any(f.size > 0 for f in files)
 
 
 # File suffixes are unambiguous, unlike executable tokens in release titles.

@@ -798,7 +798,6 @@ Test gaps:
 - The size step of the result order never runs, because an earlier step always returns first (`miramedia/indexers/schemas.py`).
 - The first failure after the 600-second pause stops the solves for that domain again, because the failure count remains.
 - An empty or invalid remote endpoint starts a local browser. An unknown solver name also uses the native solver.
-- The explanation code calls `uncancel` on a task (`miramedia/indexers/explanation.py`). The repository rules do not permit this call.
 - `miramedia/indexers/utils.py` is a deprecated module that only exports names from other modules.
 
 ### Limits

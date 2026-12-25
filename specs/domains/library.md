@@ -406,7 +406,8 @@ The Bazarr routes read only the file sizes from the table (`miramedia/subtitles/
 |---|---|
 | REQ-LIB-110 | A title delete must keep the title directory when `delete_files_on_disk` is false. |
 | REQ-LIB-111 | A show delete must stop before the database change when the directory delete fails. |
-| REQ-LIB-112 | A movie delete must log a directory delete failure and continue. |
+| REQ-LIB-112 | A movie delete must stop before the database change when the directory delete fails. |
+| REQ-LIB-115 | A title delete must delete only the files of its own file rows when the folder of another title is the same folder or is in it. |
 | REQ-LIB-113 | A title delete must keep a torrent that has a file row for another title. |
 | REQ-LIB-114 | A title delete must remove an unlinked torrent even when `delete_files_on_disk` is false. |
 
@@ -417,16 +418,17 @@ By default it also deletes the video and each file with the same name stem, whic
 
 | ID | Requirement |
 |---|---|
-| REQ-LIB-120 | A file delete must return status 204 when the file row does not exist. |
+| REQ-LIB-120 | A file delete must return status 204 when the file row does not exist. It must return 404 when the file belongs to another movie. |
 | REQ-LIB-121 | A file delete must keep the disk files when `delete_from_disk` is false. |
 | REQ-LIB-122 | A file delete must add the source hash to the deny list when `block_source` is true and the file row has a source hash. |
 | REQ-LIB-123 | A file delete must remove the source torrent when no other file row uses it. |
 | REQ-LIB-124 | A file delete for prune must raise an error when a disk delete fails. |
 | REQ-LIB-125 | A file delete from a user must log a disk delete failure and continue. |
-| REQ-LIB-126 | A season delete must delete the season folder when `delete_from_disk` is true. |
+| REQ-LIB-126 | A season delete must delete the season folder when `delete_from_disk` is true. When another season or title uses the folder, it must delete only the files of the season. |
 | REQ-LIB-127 | A season delete must set the skip flag on all episodes of the season. |
+| REQ-LIB-128 | A season delete with `delete_from_disk` must remove the file rows of the season, and each source torrent that no other file row uses. |
 
-A season delete keeps the season, episode, and file rows.
+A season delete keeps the season and episode rows.
 
 ### Preferences
 
@@ -516,7 +518,7 @@ The server finds the cutoff from the first value that exists:
 | REQ-LIB-172 | The server must not search for an upgrade when the library file meets the cutoff. |
 | REQ-LIB-173 | An upgrade candidate must have a better quality than the best library file. |
 | REQ-LIB-174 | An upgrade candidate must not have a better quality than the cutoff. |
-| REQ-LIB-175 | An upgrade must keep the old file. Exception: when the movie file template gives both files the same name, the new file replaces the old file. See Known gaps. |
+| REQ-LIB-175 | An upgrade must keep the old file. When the file template gives both files the same name, the import must fail with a message and change no file. |
 | REQ-LIB-176 | The server must create the notification "Quality upgrade started" when an upgrade starts. |
 
 ### Media mutation lock
@@ -782,7 +784,6 @@ Gaps:
 
 - `miramedia/shows/repository.py` does not store the rating, content rating, genres, or cast of a new show. They are empty until the first refresh.
 - `miramedia/shows/service.py` does not refresh the stored counters after an add, a skip change, or a refresh that adds episodes. The list badge and status filter can be out of date.
-- `miramedia/shows/service.py` looks for the `SxxEyy` token as part of a file name. Episode 10 also matches a file for episode 100.
 - An episode file template without the `SxxEyy` token makes downloaded episodes look missing on the detail page and in the sweep.
 - The list and the detail page can show different statuses. A show with only skipped seasons is wanted in the list and skipped on its page.
 - `miramedia/shows/repository.py` counts file rows for `/api/v1/episodes/count`, not downloaded episodes.
@@ -796,17 +797,12 @@ Gaps:
 - A refresh that changes the name, year, or IMDb id changes the expected folder name. The server does not rename the old folder and can fail to find it.
 - A change from one custom template to another has the same effect. The read fallback covers only the default and legacy names.
 - `miramedia/media_service.py` leaves linked files in the target directory after a failed move.
-- `miramedia/config.py` accepts a movie file template without the `quality`, `extra`, and `suffix` tokens. A quality upgrade can then have the same name as the old file. With the same file extension, `import_file` in `miramedia/imports/files.py` replaces the old file, and two file rows name one file.
 - `miramedia/naming.py` does not catch `TypeError` or `AttributeError` from a template. For example, `{year:04d}` raises an exception for a title without a year. An import then fails, and each page that reads the folder name fails.
 
 ### Delete
 
-- `miramedia/shows/service.py` keeps the file rows after a season delete. The stored state still shows the episodes as downloaded.
-- The season delete does not remove source torrents or clear the scan cache. It also holds the database session during the disk delete.
 - File and title deletes do not clear the scan cache or remove `media_file_inventory` rows.
-- `miramedia/movies/service.py` deletes the movie row when the directory delete fails, and the show service does not. The movie files then stay on disk without a title.
 - Imports, metadata refreshes, and the change of the library name (`POST /{id}/library`) do not take the media mutation lock. They can overlap with prune, an encode, a delete, or a move.
-- `miramedia/movies/service.py` does not check that a file row belongs to the movie in the path of the file delete route. A wrong movie id deletes the row of the other movie and leaves its file on the disk.
 
 ### Add, refresh, and sweep
 

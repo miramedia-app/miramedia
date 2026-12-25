@@ -270,7 +270,7 @@ Some work must finish even when its caller is cancelled. Examples are file delet
 |---|---|
 | REQ-ARCH-011 | Work that must finish must run in its own task and use `wait_owned` or `settle_owned`. HLS transcodes, import queue hooks, the event bus, and search explanations break this rule. |
 | REQ-ARCH-012 | The caller's original `CancelledError` must be raised again after the owned work settles. HLS transcodes, search explanations, and one prune path raise a new error, and some encode cleanup drops the cancellation. |
-| REQ-ARCH-013 | Code must not call `Task.uncancel()`, because the cancel count belongs to asyncio and AnyIO scopes. `miramedia/streams/transcode.py` and `miramedia/indexers/explanation.py` break this rule. |
+| REQ-ARCH-013 | Code must not call `Task.uncancel()`, because the cancel count belongs to asyncio and AnyIO scopes. |
 | REQ-ARCH-014 | Owned work that can hang must have its own deadline. The disk work of encodes and prune breaks this rule. |
 
 ## Exceptions
@@ -495,7 +495,6 @@ Defects in code:
 
 - The 404 handler in `miramedia/main.py` compares `request.url.path`, which keeps the URL prefix. With a prefix, an API 404 returns `index.html` with status 200, a detail page returns the root page, and a missing RSC payload returns 404 in place of the `_shell` payload. The trailing slash redirect has the same problem. This comes from code reading and a small FastAPI check, not from a full deployment.
 - The 404 handler in `miramedia/main.py` also receives each `HTTPException` with status 404 from a route. It replaces the JSON detail with the plain text `Not Found`. `NotFoundError` is not affected.
-- `miramedia/streams/transcode.py` and `miramedia/indexers/explanation.py` call `Task.uncancel()`, which breaks REQ-ARCH-013.
 - `ShowService.delete_season_files` in `miramedia/shows/service.py` reads the show and then deletes the directory without a release of the session, which breaks REQ-ARCH-008. The import tasks in `miramedia/imports/tasks.py` have the same problem. See [background jobs](background-jobs.md#known-gaps).
 - `miramedia/streams/transcode.py`, `miramedia/imports/queue_hooks.py`, `miramedia/events/bus.py`, and `miramedia/indexers/explanation.py` use their own shields and not `wait_owned`. This breaks REQ-ARCH-011.
 - `miramedia/streams/transcode.py`, `miramedia/indexers/explanation.py`, and `_finish_run` in `miramedia/prune/service.py` raise a new `CancelledError`. Cleanup in `miramedia/encode/commit.py` and `miramedia/encode/service.py` drops a cancellation that arrives while another error is handled. This breaks REQ-ARCH-012.
