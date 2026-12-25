@@ -1283,8 +1283,6 @@ Defects:
 - `miramedia/config.py` and the domain configuration classes: these legacy keys are converted in stored overrides only, and in the file they stop the start: `watchlists.continue_watching`, `notifications.enabled`, `torrents.native.download_path`, `indexers.native.cloudflare_solver`, `indexers.native.cloudflare_bypass`, and `timeout_seconds` in `[indexers.prowlarr]`, `[indexers.jackett]`, and `[indexers.native]`.
 - `miramedia/config.py`: the class default of `auth` is made at import. The app logs the warning that `auth.token_secret` is not configured at each start, also when the file sets the key.
 - `miramedia/startup.py` (`start_persistence`): a stored override that no longer passes validation, for example a key that a new version removed, stops the start. The API is then not available to remove it.
-- `web/src/app/(dashboard)/dashboard/system/settings/tabs/general-tab.tsx`: the fields for the Cloudflare API token and the Firecrawl API key do not use the secret field. They hold the mask as text, so a value that the user types after the mask is saved together with the mask.
-- `web/src/components/ui/secret-input.tsx`: the text "unchanged" also shows when no secret is stored, so the page does not show the difference.
 
 Conflicts between the docs and the code:
 

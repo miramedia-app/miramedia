@@ -65,6 +65,7 @@ async def list_requests(
     request_status: Annotated[RequestStatus | None, Query(alias="status")] = None,
     media_type: Annotated[MediaType | None, Query()] = None,
     mine: Annotated[bool, Query()] = False,
+    q: Annotated[str | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[MediaRequest]:
@@ -72,7 +73,8 @@ async def list_requests(
 
     The body stays a JSON array. ``limit`` defaults to 100 (min 1, max 500)
     and ``offset`` defaults to 0. ``X-Total-Count`` is the filtered total
-    before that page, not the global pending count.
+    before that page, not the global pending count. ``q`` matches a part of the
+    title.
     """
     if user.is_superuser and not mine:
         requested_by = None
@@ -82,6 +84,7 @@ async def list_requests(
         status=request_status,
         media_type=media_type,
         requested_by_id=requested_by,
+        search=q,
         limit=limit,
         offset=offset,
     )
@@ -89,6 +92,7 @@ async def list_requests(
         status=request_status,
         media_type=media_type,
         requested_by_id=requested_by,
+        search=q,
     )
     response.headers["X-Total-Count"] = str(total)
     return rows

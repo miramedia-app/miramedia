@@ -4,6 +4,7 @@ import {
   createSettingsMockState,
   settingsApiRoutes,
 } from "../../e2e/settings-fixtures.ts";
+import { SECRET_MASK } from "../../src/lib/secret-mask.ts";
 
 const demo = {
   misc: {

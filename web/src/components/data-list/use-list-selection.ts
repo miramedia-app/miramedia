@@ -26,6 +26,8 @@ export interface UseListSelectionOptions {
   allIds?: string[];
   /** Ids that cannot be selected (e.g. current user). */
   disabledIds?: Set<string>;
+  /** The rows are not known yet, so an empty list says nothing about the selection. */
+  loading?: boolean;
 }
 
 /**
@@ -54,6 +56,7 @@ export function useListSelection({
   ids,
   allIds,
   disabledIds,
+  loading = false,
 }: UseListSelectionOptions): ListSelectionState {
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [anchorId, setAnchorId] = React.useState<string | null>(null);
@@ -135,12 +138,10 @@ export function useListSelection({
   // recreates `ids`/`allIds` every render (no update loop).
   const universe = allIds ?? ids;
   React.useEffect(() => {
-    // An empty universe is ambiguous: it also happens during the loading /
-    // empty-flash window before data arrives. Selection is cleared explicitly
-    // by the consumer's clear-on-filter paths in that case, so skip here.
-    if (universe.length === 0) return;
+    // The list is also empty before its data arrives.
+    if (loading && universe.length === 0) return;
     setSelected((prev) => pruneSelection(prev, universe) ?? prev);
-  }, [universe]);
+  }, [universe, loading]);
 
   // Stable wrapper around `selected.has` — `selection.isSelected` retains
   // identity across renders so downstream useMemos (selectedItems, the

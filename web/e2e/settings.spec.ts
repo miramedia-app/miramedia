@@ -28,7 +28,7 @@ function frontendUrlInput(page: import("@playwright/test").Page) {
 }
 
 function tmdbApiKeyInput(page: import("@playwright/test").Page) {
-  return page.getByPlaceholder("Enter your TMDB API key");
+  return page.locator("#tmdb-api-key");
 }
 
 test("settings: load, edit scalar + nested secret, save exact payload", async ({ page }) => {

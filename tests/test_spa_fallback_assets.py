@@ -76,6 +76,11 @@ def frontend_dir(tmp_path, monkeypatch):
     from miramedia import main
 
     (tmp_path / "index.html").write_text("<!doctype html><html></html>")
+    (tmp_path / "404.html").write_text("<!doctype html><html>export 404</html>")
+    (tmp_path / "_not-found").mkdir()
+    (tmp_path / "_not-found" / "index.html").write_text(
+        "<!doctype html><html>not found</html>"
+    )
     shell = tmp_path / "dashboard" / "shows" / "_shell"
     (shell / "_shell").mkdir(parents=True)
     (shell / "index.html").write_text("<!doctype html><html>shell</html>")
@@ -86,7 +91,7 @@ def frontend_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _not_found(path: str):
+def _not_found(path: str, root_path: str = ""):
     """Drive the 404 handler directly.
 
     The app's static mount is constructed at import time from an env var that
@@ -100,13 +105,13 @@ def _not_found(path: str):
     scope = {
         "type": "http",
         "method": "GET",
-        "path": path,
-        "raw_path": path.encode(),
+        "path": root_path + path,
+        "raw_path": (root_path + path).encode(),
         "query_string": b"",
         "headers": [],
         "scheme": "http",
         "server": ("testserver", 80),
-        "root_path": "",
+        "root_path": root_path,
     }
     return asyncio.run(not_found_handler(Request(scope), Exception()))
 
@@ -125,10 +130,11 @@ def test_missing_route_payload_404s() -> None:
     assert resp.status_code == 404
 
 
-def test_unknown_route_still_gets_the_shell_and_revalidates() -> None:
+def test_unknown_route_gets_the_not_found_page_and_revalidates() -> None:
     resp = _not_found("/dashboard/imports/deep/link")
 
-    assert resp.status_code == 200
+    assert resp.status_code == 404
+    assert Path(resp.path).parent.name == "_not-found"
     assert resp.media_type == "text/html"
     # Without this the browser keeps a build-specific shell across deploys.
     assert resp.headers["cache-control"] == "no-cache"
@@ -160,6 +166,57 @@ def test_dynamic_route_document_still_gets_the_shell_html() -> None:
 
     assert resp.status_code == 200
     assert resp.media_type == "text/html"
+
+
+@pytest.mark.parametrize(
+    ("path", "media_type"),
+    [
+        ("/dashboard/shows/67f6ee6d-6225-48a7-8753-0b52e77404a3/", "text/html"),
+        (
+            "/dashboard/shows/67f6ee6d-6225-48a7-8753-0b52e77404a3/__next._tree.txt",
+            "text/plain",
+        ),
+    ],
+)
+def test_detail_pages_work_below_a_url_prefix(path: str, media_type: str) -> None:
+    resp = _not_found(path, root_path="/media")
+
+    assert resp.status_code == 200
+    assert resp.media_type == media_type
+
+
+def test_api_404_is_json_below_a_url_prefix() -> None:
+    resp = _not_found("/api/v1/nope", root_path="/media")
+
+    assert resp.media_type == "application/json"
+
+
+def test_mount_gives_unknown_paths_to_the_404_handler(tmp_path: Path) -> None:
+    """The exported 404.html must not hide the detail pages."""
+    from starlette.responses import PlainTextResponse
+
+    from miramedia.main import CachedStaticFiles
+
+    app = Starlette(
+        routes=[Mount("/", CachedStaticFiles(directory=tmp_path, html=True))],
+        exception_handlers={404: lambda *_: PlainTextResponse("handler")},
+    )
+
+    assert TestClient(app).get("/dashboard/shows/any/").text == "handler"
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "identity"])
+def test_svg_has_the_same_cache_time_with_compression(
+    tmp_path: Path, encoding: str
+) -> None:
+    (tmp_path / "logo.svg").write_text("<svg/>")
+    (tmp_path / "logo.svg.gz").write_bytes(gzip.compress(b"<svg/>"))
+
+    response = _static_client(tmp_path).get(
+        "/logo.svg", headers={"Accept-Encoding": encoding}
+    )
+
+    assert response.headers["cache-control"] == "public, max-age=604800"
 
 
 def test_dynamic_payload_rewrite_refuses_traversal() -> None:

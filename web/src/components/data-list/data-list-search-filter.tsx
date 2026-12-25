@@ -229,13 +229,13 @@ export function DataListSearchFilter<T>({
             return (
               <span
                 key={f.facetId}
-                className="inline-flex h-6 items-center gap-1 rounded bg-muted pr-0.5 pl-1.5 text-xs"
+                className="inline-flex h-6 items-center gap-1 rounded bg-muted pr-0.5 pl-1.5 text-xs coarse:h-11"
                 onMouseDown={(e) => e.stopPropagation()}
               >
                 <span className="font-medium">{facet.label}</span>
                 <button
                   type="button"
-                  className="rounded px-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                  className="rounded px-1 text-muted-foreground hover:bg-background hover:text-foreground coarse:h-11 coarse:min-w-8"
                   onClick={(e) => {
                     e.stopPropagation();
                     toggleOperator(f.facetId);
@@ -245,7 +245,7 @@ export function DataListSearchFilter<T>({
                 </button>
                 <button
                   type="button"
-                  className="rounded px-1 hover:bg-background"
+                  className="rounded px-1 hover:bg-background coarse:h-11 coarse:min-w-11"
                   onClick={(e) => {
                     e.stopPropagation();
                     clearSearchOnApply.current = false;
@@ -258,7 +258,7 @@ export function DataListSearchFilter<T>({
                 </button>
                 <button
                   type="button"
-                  className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+                  className="inline-flex items-center justify-center rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground coarse:size-11"
                   onClick={(e) => {
                     e.stopPropagation();
                     removeFilter(f.facetId);
@@ -280,12 +280,12 @@ export function DataListSearchFilter<T>({
             }}
             onKeyDown={handleKeyDown}
             placeholder={filters.length === 0 ? placeholder : ""}
-            className="min-w-[80px] flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground sm:text-sm"
+            className="min-w-[80px] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground coarse:text-base"
           />
           {(search.length > 0 || filters.length > 0) && (
             <button
               type="button"
-              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="relative shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground coarse:after:absolute coarse:after:-inset-3.5"
               onClick={(e) => {
                 e.stopPropagation();
                 onSearchChange("");
@@ -487,7 +487,7 @@ function FacetValuePicker<T>({
       <div className="flex items-center gap-1 border-b px-1 py-1">
         <button
           type="button"
-          className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:bg-muted"
+          className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:bg-muted coarse:h-11"
           onClick={onBack}
         >
           <ChevronLeftIcon className="h-3.5 w-3.5" />
@@ -495,7 +495,7 @@ function FacetValuePicker<T>({
         </button>
         <button
           type="button"
-          className="ml-auto inline-flex h-6 items-center rounded px-2 text-xs font-medium text-primary hover:bg-primary/10"
+          className="ml-auto inline-flex h-6 items-center rounded px-2 text-xs font-medium text-primary hover:bg-primary/10 coarse:h-11 coarse:px-3"
           onClick={() => onApply(staged)}
         >
           Apply

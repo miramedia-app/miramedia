@@ -41,5 +41,5 @@ See [Paths & Naming](/docs/configuration/paths-and-naming).
 ![General settings with the media path in Frontend URL and a separate CORS origin](../../screenshots/url-prefix.png)
 
 Finally, configure your reverse proxy to **pass the path through unchanged** —
-do not strip `/media` from `/media/web/`. The container healthcheck also runs
-at `${BASE_PATH}/api/v1/health`.
+do not strip `/media` from `/media/web/`. The container healthcheck
+does not use the proxy or the prefix. It calls `/api/v1/health` directly.

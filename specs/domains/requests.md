@@ -342,6 +342,7 @@ For a partly available show, the request list can lack the state of a requested 
 | REQ-RQ-106 | A pull must not change a `downloading` request to `approved`, and it must not replace the external ID of a `tmdb` or `tvdb` request. |
 | REQ-RQ-107 | A pull must not change the state of a `downloaded` request. |
 | REQ-RQ-115 | When a linked request without a MiraMedia user is not in the list of Seerr, the pull must ask Seerr for that request. Only a 404 answer must delete the local row, and it must close the open actions of the row. One pull must ask for at most 50 requests. A request of a MiraMedia user must stay. |
+| REQ-RQ-116 | The search text `q` must match a part of the title without a difference between capital and small letters. The characters `%` and `_` in it must have no special meaning. `X-Total-Count` must count the matching requests that the user can see. |
 
 A pull keeps the state `downloading` when Seerr reports the request as approved, and it always keeps the state `downloaded`. It keeps `external_id` unless the stored provider is empty or `native`. It also keeps the local `movie_id`, `show_id`, `wanted_quality`, `note`, `requested_by_id`, and `metadata_provider` of an existing row. It overwrites the title, the other IDs, the state, and `source`. A native request that was sent to Seerr therefore gets the source `seerr`.
 
@@ -368,7 +369,7 @@ All routes use `current_active_user` and `require_requests_enabled`. The routes 
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/requests` | user, own requests. superuser, all requests | List requests. Query: `status`, `media_type`, `mine`, `limit`, `offset`. |
+| GET | `/api/v1/requests` | user, own requests. superuser, all requests | List requests. Query: `status`, `media_type`, `mine`, `q` (a part of the title, up to 200 characters), `limit`, `offset`. |
 | POST | `/api/v1/requests` | user | Create a request. Returns 201. |
 | GET | `/api/v1/requests/count` | user | Get the number of pending requests. |
 | GET | `/api/v1/requests/{request_id}` | user, owner only. superuser | Get one request. |
@@ -426,7 +427,8 @@ The page (`web/src/app/(dashboard)/dashboard/requests/page.tsx`) lists requests.
 
 - Columns are Title, Type, Quality, Requested by, Created, Note, and Status.
 - Status and Type filters apply to the full list on the server.
-- Search, the Quality filter, the sort, and the grouping apply to the loaded page only. The labels say so.
+- The search covers the titles of all pages on the server. The status, type, search, and page are in the URL.
+- The Quality filter, the sort, and the grouping apply to the loaded page only. The labels say so.
 - The page size is 100. The user can choose 20, 50, 100, or 200.
 - The default group is Status, in the order Pending, Approved, Downloading, Downloaded, Rejected.
 - A superuser gets Approve and Reject on a pending row. The bulk bar has Approve, Reject, and Delete. Bulk approve and bulk reject skip requests that are not pending.

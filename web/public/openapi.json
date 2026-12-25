@@ -11306,7 +11306,7 @@
           "requests"
         ],
         "summary": "List Requests",
-        "description": "List one page of requests.\n\nThe body stays a JSON array. ``limit`` defaults to 100 (min 1, max 500)\nand ``offset`` defaults to 0. ``X-Total-Count`` is the filtered total\nbefore that page, not the global pending count.",
+        "description": "List one page of requests.\n\nThe body stays a JSON array. ``limit`` defaults to 100 (min 1, max 500)\nand ``offset`` defaults to 0. ``X-Total-Count`` is the filtered total\nbefore that page, not the global pending count. ``q`` matches a part of the\ntitle.",
         "operationId": "list_requests_api_v1_requests_get",
         "security": [
           {
@@ -11357,6 +11357,23 @@
               "type": "boolean",
               "default": false,
               "title": "Mine"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           },
           {

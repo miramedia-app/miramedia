@@ -130,12 +130,8 @@ export function AddMediaCard({
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {year != null && <span>{year}</span>}
           {voteAverage != null && (
-            <span className="ml-auto flex items-center font-medium text-yellow-800 dark:text-yellow-400">
-              <svg
-                className="mr-1 h-3.5 w-3.5 text-yellow-400"
-                fill="currentColor"
-                viewBox="0 0 20 20"
-              >
+            <span className="ml-auto flex items-center font-medium text-warning">
+              <svg className="mr-1 h-3.5 w-3.5 text-rating" fill="currentColor" viewBox="0 0 20 20">
                 <path d="M10 15l-5.878 3.09 1.122-6.545L.488 6.91l6.561-.955L10 0l2.951 5.955 6.561.955-4.756 4.635 1.122 6.545z" />
               </svg>
               {Math.round(voteAverage)}/10

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -385,10 +386,9 @@ export function GeneralTab({
                   Cloudflare API Token
                   <OverrideMarker path={["cloudflare", "browser_run", "api_token"]} />
                 </Label>
-                <Input
-                  type="password"
+                <SecretInput
                   value={String(browserRun.api_token ?? "")}
-                  onChange={(e) => setCloudflarePath(["browser_run", "api_token"], e.target.value)}
+                  onValueChange={(v) => setCloudflarePath(["browser_run", "api_token"], v)}
                   placeholder="token with Browser Rendering permission"
                 />
               </div>
@@ -413,10 +413,9 @@ export function GeneralTab({
                   Firecrawl API Key
                   <OverrideMarker path={["cloudflare", "firecrawl", "api_key"]} />
                 </Label>
-                <Input
-                  type="password"
+                <SecretInput
                   value={String(firecrawl.api_key ?? "")}
-                  onChange={(e) => setCloudflarePath(["firecrawl", "api_key"], e.target.value)}
+                  onValueChange={(v) => setCloudflarePath(["firecrawl", "api_key"], v)}
                   placeholder="fc-..."
                 />
               </div>

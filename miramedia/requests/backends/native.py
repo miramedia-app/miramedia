@@ -47,6 +47,7 @@ class NativeRequestProvider(AbstractRequestProvider):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
         *,
         limit: int = 100,
         offset: int = 0,
@@ -55,6 +56,7 @@ class NativeRequestProvider(AbstractRequestProvider):
             status=status,
             media_type=media_type,
             requested_by_id=requested_by_id,
+            search=search,
             limit=limit,
             offset=offset,
         )
@@ -64,11 +66,13 @@ class NativeRequestProvider(AbstractRequestProvider):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
     ) -> int:
         return await self.repository.count_requests(
             status=status,
             media_type=media_type,
             requested_by_id=requested_by_id,
+            search=search,
         )
 
     async def get_request(self, request_id: MediaRequestId) -> MediaRequest:

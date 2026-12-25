@@ -84,6 +84,27 @@ export function withBasePath(path: string): string {
   return `${base}${path}`;
 }
 
+/** The login page, with the current page as the return address. */
+export function loginPathWithReturn(): string {
+  const { pathname, search } = window.location;
+  const here = pathname + search;
+  return returnPath(here) === null ? "/login" : `/login?next=${encodeURIComponent(here)}`;
+}
+
+/** `next` as a page of the dashboard, or null. Another site or scheme is never a return address. */
+export function returnPath(next: string | null): string | null {
+  if (!next) return null;
+  let url: URL;
+  try {
+    url = new URL(next, window.location.origin);
+  } catch {
+    return null;
+  }
+  const home = withBasePath("/dashboard");
+  const inside = url.pathname === home || url.pathname.startsWith(`${home}/`);
+  return url.origin === window.location.origin && inside ? url.pathname + url.search : null;
+}
+
 /**
  * Leave the SPA via a full document load — never an SPA navigation.
  *

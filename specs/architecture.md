@@ -389,8 +389,8 @@ Next.js exports one shell page for each dynamic route. The 404 handler connects 
 2. A request for an RSC payload file of a show, movie, or watchlist page gets the payload file of the `_shell` route. The handler rejects a path that leaves the export directory.
 3. A show, movie, or watchlist page path with an ID gets the `_shell` page. A season page gets the nested `_shell` page.
 4. A missing asset, such as a path under `/_next/`, gets a real 404.
-5. A path under `/api/` gets a 404.
-6. All other paths get the root `index.html` with status 200.
+5. A path under `/api/` gets a JSON 404 with the reason of the route.
+6. All other paths get the not-found page of the export with status 404.
 
 | ID | Requirement |
 |---|---|
@@ -400,13 +400,13 @@ Next.js exports one shell page for each dynamic route. The 404 handler connects 
 | REQ-ARCH-027 | HTML pages and RSC payloads must have `Cache-Control: no-cache`. |
 | REQ-ARCH-028 | The server must send the Brotli copy of a file when it exists and the client accepts it, and the GZip copy as second choice. This applies when the URL names the file. A directory URL and the shells and payloads from the 404 handler get GZip from the middleware instead. |
 
-WOFF, WOFF2, ICO, and SVG files outside `_next/static/` have a cache time of 604800 seconds. Other icon files, for example PNG icons, get no cache header. An SVG file that the server sends as its Brotli or GZip copy does not get this header.
+WOFF, WOFF2, ICO, and SVG files outside `_next/static/` have a cache time of 604800 seconds. Other icon files, for example PNG icons, get no cache header.
 
 ## URL prefix
 
 `BASE_PATH` puts the application below a path, for example `/media`. Set it as a build argument, because the static export contains the prefix. Set it also as an environment variable, because FastAPI uses it as `root_path`. The published images have no prefix, so a prefix needs a local build. The procedure is in `web/content/docs/advanced-features/url-prefix.mdx`.
 
-Route matching accepts a path with the prefix. The 404 handler and the trailing slash redirect do not remove the prefix. See [known gaps](#known-gaps).
+Route matching accepts a path with the prefix. `_path_without_prefix` in `miramedia/main.py` removes the prefix before the 404 handler and the trailing slash redirect compare a path, and the redirect adds it again.
 
 ## Health checks
 
@@ -494,8 +494,6 @@ With a dedicated scheduler, upgrade in this order:
 
 Defects in code:
 
-- The 404 handler in `miramedia/main.py` compares `request.url.path`, which keeps the URL prefix. With a prefix, an API 404 returns `index.html` with status 200, a detail page returns the root page, and a missing RSC payload returns 404 in place of the `_shell` payload. The trailing slash redirect has the same problem. This comes from code reading and a small FastAPI check, not from a full deployment.
-- The 404 handler in `miramedia/main.py` also receives each `HTTPException` with status 404 from a route. It replaces the JSON detail with the plain text `Not Found`. `NotFoundError` is not affected.
 - `ShowService.delete_season_files` in `miramedia/shows/service.py` reads the show and then deletes the directory without a release of the session, which breaks REQ-ARCH-008. The import tasks in `miramedia/imports/tasks.py` have the same problem. See [background jobs](background-jobs.md#known-gaps).
 - `miramedia/streams/transcode.py`, `miramedia/imports/queue_hooks.py`, `miramedia/events/bus.py`, and `miramedia/indexers/explanation.py` use their own shields and not `wait_owned`. This breaks REQ-ARCH-011.
 - `miramedia/streams/transcode.py`, `miramedia/indexers/explanation.py`, and `_finish_run` in `miramedia/prune/service.py` raise a new `CancelledError`. Cleanup in `miramedia/encode/commit.py` and `miramedia/encode/service.py` drops a cancellation that arrives while another error is handled. This breaks REQ-ARCH-012.
@@ -515,10 +513,6 @@ Stale text:
 - `.env.example` names `/metrics`. The code serves `/api/v1/metrics`.
 - `Dockerfile` and `web/content/docs/contributing-to-miramedia/developer-guide.mdx` describe a generated documentation folder that the build no longer writes.
 
-Missing tests:
-
-- No test of the SPA fallback uses a URL prefix. `tests/test_spa_fallback_assets.py` uses an empty prefix.
-
 ## Future direction
 
 | ID | Item | Status | Source |
@@ -527,8 +521,6 @@ Missing tests:
 | FUT-ARCH-02 | Support a Python version after 3.13 when libtorrent publishes wheels for it and CI tests it. | Candidate | `pyproject.toml` |
 | FUT-ARCH-03 | Pin the image tags for reproducible installations. | Candidate | Plan 384 (local plan) |
 | FUT-ARCH-05 | Move HTTP exceptions out of the services and into the router layer. | Candidate | Plans 415 and 552 (local plans) |
-| FUT-ARCH-06 | Remove the URL prefix before the 404 handler and the trailing slash redirect compare paths, and add a test with a prefix. | Proposal | Known gap in this spec |
-| FUT-ARCH-07 | Keep the detail of a 404 that a route raises on purpose. | Proposal | Known gap in this spec |
 
 Open questions:
 

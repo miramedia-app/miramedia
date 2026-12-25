@@ -12,6 +12,10 @@ import { MEDIA_GRID_COLUMNS_CLASS, MEDIA_GRID_GAP_CLASS } from "@/components/vir
 /** Ladder for fixed-count dashboard rows (5 items max — never more columns than items). */
 export const MEDIA_ROW_COLUMNS_CLASS = "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5";
 
+/** Ladder of the search results on the add pages. */
+export const MEDIA_ADD_COLUMNS_CLASS =
+  "grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
+
 export function MediaGridSkeleton({
   count = 10,
   layout = "default",
@@ -24,7 +28,7 @@ export function MediaGridSkeleton({
 }) {
   if (layout === "compact") {
     return (
-      <div className={`grid w-full ${MEDIA_GRID_GAP_CLASS} ${columnsClass}`}>
+      <div className={`grid w-full ${MEDIA_GRID_GAP_CLASS} ${columnsClass}`} aria-busy="true">
         {Array.from({ length: count }).map((_, i) => (
           <Skeleton key={i} className="aspect-[2/3] w-full rounded-lg" />
         ))}
@@ -33,7 +37,10 @@ export function MediaGridSkeleton({
   }
 
   return (
-    <div className={`grid w-full auto-rows-min ${MEDIA_GRID_GAP_CLASS} ${columnsClass}`}>
+    <div
+      className={`grid w-full auto-rows-min ${MEDIA_GRID_GAP_CLASS} ${columnsClass}`}
+      aria-busy="true"
+    >
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="flex flex-col">
           <Skeleton className="aspect-[2/3] w-full rounded-lg" />

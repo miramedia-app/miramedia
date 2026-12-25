@@ -95,7 +95,7 @@ export function DashboardHome() {
               )}
               {importCounts.ambiguous > 0 && (
                 <>
-                  <AlertTriangle className="h-4 w-4 text-yellow-800 dark:text-yellow-400" />
+                  <AlertTriangle className="h-4 w-4 text-warning" />
                   <span>
                     <strong>{importCounts.ambiguous}</strong> ambiguous
                   </span>

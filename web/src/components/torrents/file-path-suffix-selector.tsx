@@ -15,6 +15,13 @@ import { useLibraries } from "@/hooks/use-libraries";
 import type { Movie, PublicMovie, PublicShow, Show } from "@/lib/api/gen/models";
 
 type Quality = "uhd" | "fullhd" | "hd" | "sd" | "unknown";
+const QUALITY_LABELS: Record<Quality, string> = {
+  unknown: "unknown (auto)",
+  uhd: "2160p (UHD)",
+  fullhd: "1080p (Full HD)",
+  hd: "720p (HD)",
+  sd: "480p (SD)",
+};
 type Media = Movie | Show | PublicMovie | PublicShow;
 
 export function FilePathSuffixSelector({
@@ -78,14 +85,14 @@ export function FilePathSuffixSelector({
           <Label htmlFor="quality-select">Quality</Label>
           <Select value={quality} onValueChange={(v) => onQualityChange(v as Quality)}>
             <SelectTrigger id="quality-select" className="w-[180px]">
-              <SelectValue />
+              <SelectValue>{QUALITY_LABELS[quality]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="unknown">unknown (auto)</SelectItem>
-              <SelectItem value="uhd">2160p (UHD)</SelectItem>
-              <SelectItem value="fullhd">1080p (Full HD)</SelectItem>
-              <SelectItem value="hd">720p (HD)</SelectItem>
-              <SelectItem value="sd">480p (SD)</SelectItem>
+              {Object.entries(QUALITY_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">

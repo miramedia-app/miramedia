@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   dismiss: vi.fn(),
 }));
 
+const confirmAction = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@/components/confirm-dialog", () => ({ confirmAction }));
+
 vi.mock("sonner", () => ({
   toast: {
     loading: mocks.loading,
@@ -740,52 +743,36 @@ describe("row and bulk invalidations", () => {
   });
 
   it("ignoreItem invalidates all after a confirmed torrent remove", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => true),
-    );
+    confirmAction.mockResolvedValue(true);
     await ignoreItem(torrentItem(), { setBusyId, refreshAll });
     expect(api.callsTo(IGNORE).map((c) => c.body)).toEqual([
       { kind: "torrent", id: "t1", delete_files: true },
     ]);
     expect(mocks.success).toHaveBeenCalledWith("Torrent removed.");
     expect(refreshAll).toHaveBeenCalledOnce();
-    vi.unstubAllGlobals();
   });
 
   it("ignoreItem does not invalidate when confirm is cancelled", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => false),
-    );
+    confirmAction.mockResolvedValue(false);
     await ignoreItem(torrentItem(), { setBusyId, refreshAll });
     expect(api.calls).toHaveLength(0);
     expect(refreshAll).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
   });
 
   it("resolveIntegrity rebaseline invalidates all after confirm", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => true),
-    );
+    confirmAction.mockResolvedValue(true);
     await resolveIntegrity(integrityItem(), "rebaseline", { setBusyId, refreshAll });
     expect(mocks.success).toHaveBeenCalledWith('Accepted current file for "Some Show".');
     expect(refreshAll).toHaveBeenCalledOnce();
-    vi.unstubAllGlobals();
   });
 
   it("bulkRetry invalidates all after queueing torrent retries", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => true),
-    );
+    confirmAction.mockResolvedValue(true);
     await bulkRetry([torrentItem("t1"), torrentItem("t2", "Other")], { refreshAll });
     expect(mocks.success).toHaveBeenCalledWith("Queued retry for 2/2", {
       description: "Re-imports will run in the background.",
     });
     expect(refreshAll).toHaveBeenCalledOnce();
-    vi.unstubAllGlobals();
   });
 
   it("bulkRetry does not invalidate when no torrents are selected", async () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "@/components/confirm-dialog";
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -167,7 +168,13 @@ export function ApiTokens() {
   }
 
   async function revoke(token: ApiTokenRead) {
-    if (!confirm(`Revoke token "${token.name}"? This cannot be undone.`)) return;
+    const confirmed = await confirmAction({
+      title: `Revoke token "${token.name}"?`,
+      description: "Programs that use this token lose access. This cannot be undone.",
+      confirmLabel: "Revoke",
+      destructive: true,
+    });
+    if (!confirmed) return;
     clearRevokeFailure(token.id);
     setRevoking((r) => ({ ...r, [token.id]: true }));
     try {
@@ -225,7 +232,12 @@ export function ApiTokens() {
         </CardHeader>
         <CardContent>
           {loading ? (
-            <div className="flex items-center justify-center py-8">
+            <div
+              className="flex items-center justify-center py-8"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading API tokens"
+            >
               <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           ) : (

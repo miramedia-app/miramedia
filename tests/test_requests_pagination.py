@@ -54,10 +54,12 @@ class StatefulRequestRepository:
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
         *,
         limit: int = 100,
         offset: int = 0,
     ) -> list[MediaRequest]:
+        assert search is None
         matched = self._matching(status, media_type, requested_by_id)
         return matched[offset : offset + limit]
 
@@ -66,7 +68,9 @@ class StatefulRequestRepository:
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
     ) -> int:
+        assert search is None
         return len(self._matching(status, media_type, requested_by_id))
 
 
@@ -339,6 +343,7 @@ def test_sql_orders_by_created_at_and_id_and_count_shares_filters() -> None:
             status=RequestStatus.approved,
             media_type=MediaType.show,
             requested_by_id=owner,
+            search=" 50% ",
             limit=25,
             offset=40,
         )
@@ -349,6 +354,7 @@ def test_sql_orders_by_created_at_and_id_and_count_shares_filters() -> None:
             status=RequestStatus.approved,
             media_type=MediaType.show,
             requested_by_id=owner,
+            search=" 50% ",
         )
     )
 
@@ -369,6 +375,8 @@ def test_sql_orders_by_created_at_and_id_and_count_shares_filters() -> None:
         assert "media_request.status" in sql
         assert "media_request.media_type" in sql
         assert "media_request.requested_by_id" in sql
+        # The user types text, not a pattern.
+        assert "50/%" in sql
     assert filtered.whereclause.compare(counted.whereclause)
 
 

@@ -24,7 +24,12 @@ import {
   buildImportMobileActions,
   isImportExpandable,
 } from "@/components/imports/import-list-config";
-import { DataList, DataListEmpty, readListPagination } from "@/components/data-list";
+import {
+  DataList,
+  DataListEmpty,
+  DataListRefreshError,
+  readListPagination,
+} from "@/components/data-list";
 import type { BulkAction, FacetDef } from "@/components/data-list";
 import { useImportsQueue } from "@/hooks/use-imports-queue";
 import type { ImportItem, ScanImport } from "@/lib/imports";
@@ -58,6 +63,7 @@ export default function ImportsPage() {
     totalCount,
     isLoading,
     listView,
+    refreshFailed,
     refetchList,
     scanState,
     busyId,
@@ -185,6 +191,12 @@ export default function ImportsPage() {
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Imports" }]}
       />
       <main className="flex w-full flex-col gap-4 p-4 pt-0">
+        {refreshFailed && (
+          <DataListRefreshError
+            title="Failed to refresh imports"
+            onRetry={() => void refetchList()}
+          />
+        )}
         <DataList<ImportItem>
           data={items}
           getId={(it) => it.id}

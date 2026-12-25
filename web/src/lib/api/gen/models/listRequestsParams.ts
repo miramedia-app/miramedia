@@ -11,6 +11,7 @@ export type ListRequestsParams = {
   status?: RequestStatus | null;
   media_type?: MiramediaRequestsSchemasMediaType | null;
   mine?: boolean;
+  q?: string | null;
   /**
    * @minimum 1
    * @maximum 500

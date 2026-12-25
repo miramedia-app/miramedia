@@ -431,7 +431,9 @@ describe("Edit User session", () => {
       await waitFor(() => expect(queryDialog()).toBeNull());
       expect(screen.getAllByText(ALPHA_SUCCESS)).toHaveLength(1);
       expect(screen.queryByText(ALPHA_FAILURE)).toBeNull();
-      expect(screen.getByText("Failed to load users")).toBeTruthy();
+      // The rows of the last load stay on the page.
+      expect(screen.getByText("Failed to refresh users")).toBeTruthy();
+      expect(screen.getByText(BRAVO.email)).toBeTruthy();
 
       applyAlphaRename();
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));

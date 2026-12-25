@@ -108,10 +108,8 @@ RUN python -c "from miramedia.version import APP_VERSION; print('MiraMedia', APP
 # CachedStaticFiles mount in main.py can serve it directly. Used by all
 # deployments (prod + dev both build `--target app`); dev mounts source
 # code over /app/miramedia so this baked frontend is only relevant when
-# FastAPI serves it. Removing Next's static 404.html so the SPA router
-# can claim unknown paths via FastAPI's 404 handler fallback.
+# FastAPI serves it.
 COPY --chown=miramedia:miramedia --from=frontend-build /frontend/out /app/web/build
-RUN rm -f /app/web/build/404.html
 
 # No ${BASE_PATH} prefix: BASE_PATH is passed to FastAPI as root_path (proxy
 # metadata only) — the app still serves health at /api/v1/health, so prefixing

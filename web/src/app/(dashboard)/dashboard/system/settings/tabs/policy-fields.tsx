@@ -54,7 +54,6 @@ export function PolicySwitchRow({
       </div>
       <Switch
         id={id}
-        className="coarse:after:-inset-y-3.5"
         checked={checked}
         disabled={disabled}
         onCheckedChange={(v) => (v && onEnable ? onEnable() : setPath(path.slice(1), v))}
@@ -101,7 +100,6 @@ export function PolicyField({
       {typeof value === "boolean" ? (
         <Switch
           id={id}
-          className="coarse:after:-inset-y-3.5"
           checked={value}
           disabled={disabled}
           onCheckedChange={(v) => (v && onEnable ? onEnable() : setPath(relative, v))}

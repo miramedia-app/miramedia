@@ -77,9 +77,6 @@ test("imports recovery: retry a torrent and ignore a scan through confirmation",
     "POST /api/v1/imports/ignore": () => ({ body: {} }),
   });
 
-  // The scan Ignore path guards on window.confirm — auto-accept it.
-  page.on("dialog", (d) => void d.accept());
-
   await page.goto("/dashboard/imports/");
 
   // Retry the failed torrent import (scope to its row: the toolbar also has a
@@ -100,6 +97,7 @@ test("imports recovery: retry a torrent and ignore a scan through confirmation",
   const scanRow = page.getByRole("row").filter({ hasText: "Scan Beta Movie" });
   await scanRow.getByRole("button").last().click();
   await page.getByTestId("import-scan-ignore").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Ignore" }).click();
 
   await expect.poll(() => mock.find("POST /api/v1/imports/ignore")).toBeTruthy();
   const ignore = mock.find("POST /api/v1/imports/ignore");

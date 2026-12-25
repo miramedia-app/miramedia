@@ -433,10 +433,14 @@ export function useMediaPreferences(media: MediaInput, kind: MediaKind) {
       }
       toast.success("Metadata refreshed");
       await invalidate();
+      // The cards of the library show the name, year, and rating too.
+      await queryClient.invalidateQueries({
+        queryKey: kind === "movie" ? qk.movies.all : qk.shows.all,
+      });
     } finally {
       setRefreshing(false);
     }
-  }, [cfg, id, invalidate]);
+  }, [kind, cfg, id, invalidate, queryClient]);
 
   const loadError = optionsQuery.isError ? "Failed to load quality and codec options" : null;
 

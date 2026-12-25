@@ -7,6 +7,9 @@ import { toast, Toaster } from "sonner";
 import type { ApiTokenRead } from "@/lib/api/gen/models";
 import { stubApiFetch, type ApiReply } from "@/test-utils/api-fetch";
 
+const confirmAction = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@/components/confirm-dialog", () => ({ confirmAction }));
+
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
@@ -202,7 +205,6 @@ beforeEach(() => {
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
   process.on("unhandledRejection", onUnhandledRejection);
-  vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 
 afterEach(() => {

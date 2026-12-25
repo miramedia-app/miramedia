@@ -1571,10 +1571,12 @@ class TrackingRequestProvider(AbstractRequestProvider):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
         *,
         limit: int = 100,
         offset: int = 0,
     ) -> list[MediaRequest]:
+        assert search is None
         matched = self._matching(status, media_type, requested_by_id)
         return matched[offset : offset + limit]
 
@@ -1583,7 +1585,9 @@ class TrackingRequestProvider(AbstractRequestProvider):
         status: RequestStatus | None = None,
         media_type: MediaType | None = None,
         requested_by_id: UUID | None = None,
+        search: str | None = None,
     ) -> int:
+        assert search is None
         return len(self._matching(status, media_type, requested_by_id))
 
     async def get_request(self, request_id: MediaRequestId) -> MediaRequest:

@@ -14,6 +14,7 @@ type Props = {
   id?: string;
   value: string | null | undefined;
   onValueChange?: (value: string) => void;
+  /** Text for a field without a stored secret. */
   placeholder?: string;
   className?: string;
   disabled?: boolean;
@@ -23,7 +24,7 @@ export function SecretInput({
   id,
   value,
   onValueChange,
-  placeholder = "unchanged",
+  placeholder = "not set",
   className,
   disabled = false,
 }: Props) {
@@ -44,14 +45,14 @@ export function SecretInput({
         type={revealed && showReveal ? "text" : "password"}
         value={displayValue}
         onChange={(e) => onValueChange?.(e.target.value)}
-        placeholder={placeholder}
+        placeholder={isMaskedSecretValue(value) ? "unchanged" : placeholder}
         disabled={disabled}
         className={cn(showReveal && "pr-9")}
       />
       {showReveal ? (
         <button
           type="button"
-          className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground coarse:after:absolute coarse:after:-inset-3.5"
           aria-label={revealed ? "Hide value" : "Reveal value"}
           title={revealed ? "Hide" : "Reveal"}
           onClick={() => setRevealed((v) => !v)}

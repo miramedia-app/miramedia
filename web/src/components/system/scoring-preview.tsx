@@ -125,9 +125,7 @@ export function ScoringPreview() {
                       <td className="py-1 pr-2 font-mono">{entry.rule}</td>
                       <td
                         className={`py-1 pr-2 text-right font-mono ${
-                          entry.delta < 0
-                            ? "text-red-800 dark:text-red-300"
-                            : "text-green-800 dark:text-green-400"
+                          entry.delta < 0 ? "text-destructive" : "text-success"
                         }`}
                       >
                         {entry.delta > 0 ? "+" : ""}

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { MediaGridSkeleton } from "@/components/media-grid-skeleton";
+import { MEDIA_ADD_COLUMNS_CLASS, MediaGridSkeleton } from "@/components/media-grid-skeleton";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { AddMediaSearch } from "@/components/add-media-search";
 import { AddMediaCard } from "@/components/add-media-card";
@@ -41,7 +41,7 @@ export default function MoviesAddPage() {
 
         {errorMessage ? (
           <div className="relative w-full">
-            <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+            <div className={`grid w-full gap-3 md:gap-4 ${MEDIA_ADD_COLUMNS_CLASS}`}>
               <div className="pointer-events-none aspect-[2/3]" />
             </div>
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed text-center">
@@ -53,12 +53,12 @@ export default function MoviesAddPage() {
             </div>
           </div>
         ) : isLoading && !results ? (
-          <MediaGridSkeleton />
+          <MediaGridSkeleton columnsClass={MEDIA_ADD_COLUMNS_CLASS} />
         ) : results && results.length === 0 ? (
           <h3 className="mx-auto text-muted-foreground">No movies found.</h3>
         ) : results ? (
           <>
-            <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+            <div className={`grid w-full gap-3 md:gap-4 ${MEDIA_ADD_COLUMNS_CLASS}`}>
               {results.map((result) => (
                 <AddMediaCard key={String(result.external_id)} result={result} isShow={false} />
               ))}

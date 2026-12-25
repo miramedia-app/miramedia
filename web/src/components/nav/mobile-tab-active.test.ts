@@ -22,22 +22,26 @@ describe("isTabActive", () => {
 
 describe("selectMobileTabs", () => {
   it("uses Watchlists as the fourth tab when the feature is enabled", () => {
-    expect(selectMobileTabs(true).map((t) => t.title)).toEqual([
+    expect(selectMobileTabs(true, false).map((t) => t.title)).toEqual([
       "Home",
       "Shows",
       "Movies",
       "Watchlists",
     ]);
-    expect(selectMobileTabs(true)[3]?.url).toBe("/dashboard/watchlists");
+    expect(selectMobileTabs(true, false)[3]?.url).toBe("/dashboard/watchlists");
   });
 
-  it("falls back to Torrents when watchlists are disabled", () => {
-    expect(selectMobileTabs(false).map((t) => t.title)).toEqual([
+  it("falls back to Torrents for administrators when watchlists are disabled", () => {
+    expect(selectMobileTabs(false, true).map((t) => t.title)).toEqual([
       "Home",
       "Shows",
       "Movies",
       "Torrents",
     ]);
-    expect(selectMobileTabs(false)[3]?.url).toBe("/dashboard/torrents");
+    expect(selectMobileTabs(false, true)[3]?.url).toBe("/dashboard/torrents");
+  });
+
+  it("does not show Torrents to a user who cannot open it", () => {
+    expect(selectMobileTabs(false, false).map((t) => t.title)).toEqual(["Home", "Shows", "Movies"]);
   });
 });

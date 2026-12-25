@@ -54,7 +54,7 @@ export default function LoginLayout({ children }: { children: React.ReactNode })
       </div>
       <div className="relative hidden lg:block">
         <Image
-          src="/images/login-background.jpg"
+          src={`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/images/login-background.jpg`}
           alt="background"
           fill
           priority

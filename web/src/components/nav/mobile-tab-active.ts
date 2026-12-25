@@ -19,7 +19,13 @@ export const MOVIES_TAB: MobileTabSpec = { title: "Movies", url: "/dashboard/mov
 export const WATCHLISTS_TAB: MobileTabSpec = { title: "Watchlists", url: "/dashboard/watchlists" };
 export const TORRENTS_TAB: MobileTabSpec = { title: "Torrents", url: "/dashboard/torrents" };
 
-/** Home / Shows / Movies plus Watchlists when the feature is on, else Torrents. */
-export function selectMobileTabs(watchlistsEnabled: boolean): MobileTabSpec[] {
-  return [HOME_TAB, SHOWS_TAB, MOVIES_TAB, watchlistsEnabled ? WATCHLISTS_TAB : TORRENTS_TAB];
+/** Home / Shows / Movies plus Watchlists when the feature is on, else Torrents for administrators. */
+export function selectMobileTabs(
+  watchlistsEnabled: boolean,
+  isSuperuser: boolean,
+): MobileTabSpec[] {
+  const tabs = [HOME_TAB, SHOWS_TAB, MOVIES_TAB];
+  if (watchlistsEnabled) tabs.push(WATCHLISTS_TAB);
+  else if (isSuperuser) tabs.push(TORRENTS_TAB);
+  return tabs;
 }

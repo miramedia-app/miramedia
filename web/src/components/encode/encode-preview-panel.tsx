@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Eye } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { statusVariant } from "@/components/ui/status-pill";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -169,7 +170,7 @@ export function EncodePreviewPanel() {
         {header && (
           <section className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">{statusLabel(header)}</Badge>
+              <Badge variant={statusVariant(statusLabel(header))}>{statusLabel(header)}</Badge>
               {header.cancel_state === "acknowledged" && (
                 <Badge variant="outline">Cancel requested</Badge>
               )}

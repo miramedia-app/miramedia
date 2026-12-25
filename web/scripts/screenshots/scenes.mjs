@@ -78,9 +78,16 @@ export const scenes = [
   login("reset-password.png", "/login/reset-password", "Request New Reset Link", 720),
 
   shot("account.png", account, 1360, 1080, "No API tokens yet."),
-  shot("notification-preferences.png", account, 1360, 1080, "Select the messages", {
-    focus: (page) => card(page, "Notifications"),
-  }),
+  shot(
+    "notification-preferences.png",
+    account,
+    1360,
+    1080,
+    "Select the messages that go to your inbox.",
+    {
+      focus: (page) => card(page, "Notifications"),
+    },
+  ),
   shot("account-menu.png", account, 1360, 840, "Light Mode", {
     open: (page) => page.getByRole("button", { name: /demo@film/ }).click(),
     focus: (page) => page.getByRole("menu"),
@@ -242,11 +249,11 @@ export const scenes = [
   setting("encode-preview.png", "Encodes", "Select two stored reports.", 1010, {
     focus: (p) => [card(p, "Encode Preview"), card(p, "Compare Stored Reports")],
   }),
-  setting("viewing-sync.png", "Viewing Sync", "2 of 2 users read", 1240),
+  setting("viewing-sync.png", "Viewing Sync", "Proposals", 1240),
   setting("watchlist-settings.png", "Watchlists", "Watchlist Settings", 936),
   setting("request-settings.png", "Requests", "Request Settings", 637),
   setting("notification-settings.png", "Notifications", "Notification Settings", 920),
-  setting("notification-webhook.png", "Notifications", "Notification Settings", 1500, {
+  setting("notification-webhook.png", "Notifications", "Notification Settings", 1640, {
     focus: (p) => card(p, "Webhook"),
   }),
   setting("authentication.png", "Authentication", "Authentication Settings", 906),

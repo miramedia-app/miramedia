@@ -91,7 +91,7 @@ export function UpdatesTab({
                 </div>
               </div>
               {info.update_available ? (
-                <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm">
+                <div className="space-y-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
                   <p>
                     Update available.{" "}
                     {info.release_url ? (

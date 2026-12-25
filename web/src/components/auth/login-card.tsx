@@ -14,7 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api/fetch";
 import { authCookieLogin } from "@/lib/api/gen/endpoints/auth/auth";
-import { beginAuthTransition, hardNavigate } from "@/lib/auth";
+import { beginAuthTransition, hardNavigate, returnPath } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -63,7 +63,8 @@ export function LoginCard({
         toast.success(message);
         // Full document load: no QueryObserver from the previous session can
         // survive into the new one.
-        hardNavigate("/dashboard");
+        const next = new URLSearchParams(window.location.search).get("next");
+        hardNavigate(returnPath(next) ?? "/dashboard");
       } else {
         toast.error("Login failed!");
         setErrorMessage("Login failed! Please check your credentials and try again.");

@@ -146,6 +146,7 @@ export function useImportsQueue(
     totalCount: listQuery.data?.total,
     isLoading,
     listView,
+    refreshFailed: listQuery.isError && listView === "list",
     refetchList: listQuery.refetch,
     scanState,
     busyId,

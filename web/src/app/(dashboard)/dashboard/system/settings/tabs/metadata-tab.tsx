@@ -110,8 +110,9 @@ export function MetadataTab({
               </div>
             </div>
             <div className="space-y-2">
-              <Label>API Key</Label>
+              <Label htmlFor="tmdb-api-key">API Key</Label>
               <SecretInput
+                id="tmdb-api-key"
                 value={String(tmdb.api_key ?? "")}
                 onValueChange={(v) => setMetadataPath(["tmdb", "api_key"], v)}
                 placeholder="Enter your TMDB API key"
@@ -169,8 +170,9 @@ export function MetadataTab({
               </div>
             </div>
             <div className="space-y-2">
-              <Label>API Key</Label>
+              <Label htmlFor="tvdb-api-key">API Key</Label>
               <SecretInput
+                id="tvdb-api-key"
                 value={String(tvdb.api_key ?? "")}
                 onValueChange={(v) => setMetadataPath(["tvdb", "api_key"], v)}
                 placeholder="Enter your TVDB API key"

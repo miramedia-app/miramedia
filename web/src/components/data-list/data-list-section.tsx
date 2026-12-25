@@ -175,8 +175,12 @@ export function DataListSection<T>({
     );
   }
 
+  const headerVisible = showHeader && !cardMode;
+
   return (
     <div
+      role="table"
+      aria-rowcount={data.length + (headerVisible ? 1 : 0)}
       className={cn(
         bordered && "overflow-hidden rounded-lg border bg-card",
         scrollMode && "overflow-x-auto overscroll-x-contain",
@@ -187,7 +191,7 @@ export function DataListSection<T>({
         minWidth: scrollMode ? (mobile?.minWidth ?? scrollMinWidth(gridTracks)) : undefined,
       }}
     >
-      {showHeader && !cardMode && (
+      {headerVisible && (
         <DataListHeaderRow
           columns={columns}
           gridTemplate={gridTemplate}
@@ -199,8 +203,9 @@ export function DataListSection<T>({
           hasRowActions={!!rowActions}
         />
       )}
-      <div className="flex flex-col">
-        {data.map((item) => {
+      <div role="rowgroup" className="flex flex-col">
+        {data.map((item, index) => {
+          const rowIndex = index + (headerVisible ? 2 : 1);
           const id = getId(item);
           // With `isExpandable` the expanded subtree is built only for rows
           // that are actually open. Without a predicate we can't know whether
@@ -221,6 +226,7 @@ export function DataListSection<T>({
             return (
               <DataListCardRow<T>
                 key={id}
+                rowIndex={rowIndex}
                 item={item}
                 id={id}
                 columns={columns}
@@ -245,6 +251,7 @@ export function DataListSection<T>({
           return (
             <DataListRow<T>
               key={id}
+              rowIndex={rowIndex}
               item={item}
               id={id}
               columns={columns}

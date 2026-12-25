@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "@/components/confirm-dialog";
 import * as React from "react";
 import { toast } from "sonner";
 
@@ -132,11 +133,20 @@ export async function resolveIntegrity(
   },
 ) {
   const m = item.mismatch;
-  const msg =
+  const confirmed = await confirmAction(
     action === "rebaseline"
-      ? `Accept the current file for "${m.media_title}"? Its checksum will be re-baselined from disk on the next audit.`
-      : `Dismiss the mismatch for "${m.media_title}"? The original checksum is kept and re-verified on the next audit.`;
-  if (!confirm(msg)) return;
+      ? {
+          title: `Accept the current file for "${m.media_title}"?`,
+          description: "Its checksum will be re-baselined from disk on the next audit.",
+          confirmLabel: "Accept file",
+        }
+      : {
+          title: `Dismiss the mismatch for "${m.media_title}"?`,
+          description: "The original checksum is kept and re-verified on the next audit.",
+          confirmLabel: "Dismiss",
+        },
+  );
+  if (!confirmed) return;
   setBusyId(item.id);
   try {
     if (action === "rebaseline") await rebaselineIntegrityFile(m.media_type, m.file_id);
@@ -167,10 +177,21 @@ export async function ignoreItem(
   if (isMedia(item) || isIntegrity(item)) return;
   const isTor = isTorrent(item);
   const label = isTor ? item.entry.torrent_title : item.result.detected_name;
-  const msg = isTor
-    ? `Remove torrent "${label}" and delete files?`
-    : `Ignore "${item.result.directory}" forever?`;
-  if (!confirm(msg)) return;
+  const confirmed = await confirmAction(
+    isTor
+      ? {
+          title: `Remove torrent "${label}"?`,
+          description: "This also deletes its downloaded files.",
+          confirmLabel: "Remove",
+          destructive: true,
+        }
+      : {
+          title: `Ignore "${label}"?`,
+          description: `Library scans skip ${item.result.directory} from now on.`,
+          confirmLabel: "Ignore",
+        },
+  );
+  if (!confirmed) return;
   setBusyId(item.id);
   try {
     await postIgnoreItem({ kind: item.kind, id: item.id, delete_files: isTor });
@@ -192,7 +213,11 @@ export async function bulkRetry(
     toast.info("Select torrent rows to retry.");
     return;
   }
-  if (!confirm(`Retry ${torrents.length} torrent(s)?`)) return;
+  const confirmed = await confirmAction({
+    title: `Retry ${torrents.length} torrent${torrents.length === 1 ? "" : "s"}?`,
+    confirmLabel: "Retry",
+  });
+  if (!confirmed) return;
   const { ok, failed } = await bulkMutate(torrents, async (t) => {
     await resolveItem({ kind: "torrent", id: t.id, action: "retry" });
   });

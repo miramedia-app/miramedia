@@ -629,7 +629,12 @@ export default function MovieDetailClientPage() {
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 text-muted-foreground"
+                aria-label="More actions"
+              >
                 <EllipsisVertical className="h-4 w-4" />
               </Button>
             }
@@ -714,7 +719,12 @@ export default function MovieDetailClientPage() {
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground"
+                  aria-label="More actions"
+                >
                   <EllipsisVertical className="h-4 w-4" />
                 </Button>
               }

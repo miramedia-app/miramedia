@@ -168,7 +168,6 @@ export function PruneSettings({
             action={
               <Switch
                 aria-label="Automatic Prune"
-                className="coarse:after:-inset-y-3.5"
                 checked={p.enabled ?? false}
                 onCheckedChange={(v) => setPath(["enabled"], v)}
               />
