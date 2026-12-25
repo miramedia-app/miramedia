@@ -1,8 +1,4 @@
 import asyncio
-import os
-import pprint
-import re
-import shutil
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
@@ -17,11 +13,7 @@ from miramedia import media_state
 from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import (
-    _DISK_SCAN_CACHE_TTL,
-    _scan_cache,
-    _scan_cache_lock,
     invalidate_disk_scan_cache,
-    scan_rows_for_files,
 )
 from miramedia.exceptions import (
     NotFoundError,
@@ -29,7 +21,6 @@ from miramedia.exceptions import (
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
     delete_files_matching_stems,
-    get_files_for_import,
 )
 from miramedia.imports.single_file import FileOwner, import_single_file
 from miramedia.imports.source_folder import hide_imported_folder
@@ -50,35 +41,27 @@ from miramedia.media_service import (
     MediaFileRowProtocol,
     MediaService,
 )
-from miramedia.media_state import ProgressStatus, progress_status
-from miramedia.media_status import MediaStatus
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
 from miramedia.metadata.schemas import MetaDataProviderSearchResult
 from miramedia.naming import (
-    default_season_folder_name,
     episode_file_stem,
     episode_file_stem_candidates,
     find_season_directory,
-    season_folder_name,
     show_folder_name,
     show_folder_names,
 )
 from miramedia.notifications.service import NotificationService
-from miramedia.shows import log
-from miramedia.shows.models import Show as ShowOrm
+from miramedia.shows import files, library_import, log, metadata_update, public
 from miramedia.shows.repository import ShowMatchCandidate, ShowRepository
 from miramedia.shows.schemas import (
     Episode,
-    EpisodeAttributeChange,
     EpisodeFile,
     EpisodeId,
     EpisodeIntegrityContext,
     PublicEpisodeFile,
-    PublicSeason,
     PublicShow,
     Season,
     SeasonId,
-    SeasonNumber,
     Show,
     ShowId,
 )
@@ -86,14 +69,8 @@ from miramedia.torrents.integrity import (
     resolve_episode_file_path_in_memory,
 )
 from miramedia.torrents.parsing import (
-    VIDEO_EXTENSIONS,
-    match_episode_file,
-    match_special_file,
     match_subtitle_file,
-    parse_release,
 )
-from miramedia.torrents.paths import get_torrent_filepath
-from miramedia.torrents.quality_naming import NameParts
 from miramedia.torrents.schemas import (
     MediaType,
     Quality,
@@ -126,14 +103,6 @@ def filter_results_to_season(
     season_number: int,
 ) -> list[IndexerQueryResult]:
     return [t for t in torrents if season_number in t.season]
-
-
-def _show_status(skipped: bool, progress: str) -> MediaStatus:
-    if skipped or progress == ProgressStatus.skipped:
-        return MediaStatus.skipped
-    if progress == ProgressStatus.complete:
-        return MediaStatus.downloaded
-    return MediaStatus.wanted
 
 
 class ShowService(MediaService[Show, ShowId]):
@@ -410,86 +379,7 @@ class ShowService(MediaService[Show, ShowId]):
         show: Show,
         delete_files_on_disk: bool = False,
     ) -> None:
-        """
-        Delete a show from the database, optionally deleting files from disk.
-
-        :param show: The show to delete.
-        :param delete_files_on_disk: Whether to delete the show's files from disk.
-        """
-        log.debug("Deleting ID: %s - Name: %s", show.id, show.name)
-
-        # Snapshot linked torrents before the cascade removes episode_file rows
-        # (FK ON DELETE CASCADE), so the now-orphaned torrents can be reaped and
-        # don't survive as "Unlinked" ghosts on the torrents page.
-        torrents = await self.show_repository.get_torrents_by_show_id(show_id=show.id)
-        torrent_ids = [t.id for t in torrents]
-
-        if delete_files_on_disk:
-            from miramedia.database import release_session_before_external_io
-
-            sharing = await self._titles_sharing_folder(show)
-            stems = await self._season_stems(show, sharing) if sharing else {}
-            await release_session_before_external_io(self.show_repository.db)
-
-            def _delete_show_directory() -> None:
-                show_dir = self.get_root_show_directory(show=show)
-                log.debug("Attempt to delete show directory: %s", show_dir)
-                if sharing:
-                    for number, season_stems in stems.items():
-                        delete_files_matching_stems(
-                            self.get_root_season_directory(show, number),
-                            season_stems,
-                            strict=True,
-                        )
-                    log.info("Deleted show files in shared directory: %s", show_dir)
-                elif show_dir.is_dir():
-                    shutil.rmtree(show_dir)
-                    log.info("Deleted show directory: %s", show_dir)
-
-            await asyncio.to_thread(_delete_show_directory)
-
-        # Delete the show (cascades season/episode/episode_file rows), then reap
-        # orphaned torrents. ``cleanup_torrent_if_orphaned`` only removes a
-        # torrent with no remaining media link, so running it unconditionally is
-        # safe.
-        await self.show_repository.delete_show(show_id=show.id)
-        for tid in torrent_ids:
-            await self.torrent_service.cleanup_torrent_if_orphaned(tid)
-
-    async def _season_stems(
-        self, show: Show, sharing: Sequence[Any]
-    ) -> dict[SeasonNumber, set[str]]:
-        """Return the file name stems per season that only ``show`` can use."""
-        others = await self.show_repository.get_shows_by_ids([s.id for s in sharing])
-        titles = [show, *others.values()]
-        files = await self.show_repository.get_episode_files_by_season_ids(
-            [season.id for title in titles for season in title.seasons]
-        )
-
-        def _stems(title: Show) -> dict[SeasonNumber, set[str]]:
-            return {
-                season.number: {
-                    stem
-                    for episode in season.episodes
-                    for row in files.get(season.id, [])
-                    if row.episode_id == episode.id
-                    for stem in episode_file_stem_candidates(
-                        title,
-                        season_number=season.number,
-                        episode_number=episode.number,
-                        quality=row.quality,
-                        parts=NameParts.from_row(row),
-                    )
-                }
-                for season in title.seasons
-            }
-
-        own = _stems(show)
-        for other in others.values():
-            for number, stems in _stems(other).items():
-                if number in own:
-                    own[number] -= stems
-        return own
+        return await files.delete_show(self, show, delete_files_on_disk)
 
     async def delete_episode_file(
         self,
@@ -501,54 +391,8 @@ class ShowService(MediaService[Show, ShowId]):
             delete_files_matching_stems
         ),
     ) -> None:
-        """
-        Delete an episode file record (by surrogate id) and optionally its
-        files from disk.
-
-        Idempotent: a missing row is a no-op so a repeat DELETE after a
-        successful delete (or a stale UI retry) is not a 404.
-        """
-        row = await self.show_repository.get_episode_file_by_id(file_id=file_id)
-        if row is None:
-            return
-
-        # Capture the linked torrent before we drop the file row so we can
-        # reap a now-orphaned, still-downloading torrent afterwards.
-        torrent_id = row.torrent_id
-        if block_source and row.source_info_hash:
-            await self.torrent_service.torrent_repository.add_blocked_hash(
-                row.source_info_hash, reason="user_blocked"
-            )
-        episode = await self.show_repository.get_episode(episode_id=row.episode_id)
-        season = await self.show_repository.get_season_by_episode(
-            episode_id=row.episode_id
-        )
-        if delete_from_disk:
-            show = await self.show_repository.get_show_by_id(show_id=season.show_id)
-            from miramedia.database import release_session_before_external_io
-
-            await release_session_before_external_io(self.show_repository.db)
-            season_dir = await asyncio.to_thread(
-                self.get_root_season_directory, show=show, season_number=season.number
-            )
-            stems = episode_file_stem_candidates(
-                show,
-                season_number=season.number,
-                episode_number=episode.number,
-                quality=row.quality,
-                parts=NameParts.from_row(row),
-            )
-
-            # iterdir + unlink are blocking syscalls; running them inline in
-            # an ``async def`` freezes the event loop and stalls every other
-            # request until the delete finishes.
-            await asyncio.to_thread(remove_files, season_dir, stems)
-        await self.show_repository.delete_episode_file(file_id=file_id)
-        if torrent_id is not None:
-            await self.torrent_service.cleanup_torrent_if_orphaned(torrent_id)
-
-        await media_state.refresh_media_state(
-            self.show_repository.db, show_id=season.show_id
+        return await files.delete_episode_file(
+            self, file_id, delete_from_disk, block_source, remove_files=remove_files
         )
 
     async def delete_season_files(
@@ -556,72 +400,12 @@ class ShowService(MediaService[Show, ShowId]):
         season: Season,
         delete_from_disk: bool = True,
     ) -> None:
-        """
-        Delete all episode files for a season and mark all episodes as skipped.
-
-        A folder that another season or show can use too loses only the files of
-        this season.
-        """
-        rows = await self.show_repository.get_episode_files_by_season_id(
-            season_id=season.id
-        )
-        if delete_from_disk:
-            from miramedia.database import release_session_before_external_io
-
-            show = await self.show_repository.get_show_by_id(show_id=season.show_id)
-            sharing = await self._titles_sharing_folder(show)
-            season_stems = await self._season_stems(show, sharing)
-            stems = season_stems.pop(season.number, set())
-            stems = stems.difference(*season_stems.values())
-            other_folders = {
-                name.casefold()
-                for other in show.seasons
-                if other.id != season.id
-                for name in (
-                    season_folder_name(other.number),
-                    default_season_folder_name(other.number),
-                )
-            }
-            await release_session_before_external_io(self.show_repository.db)
-
-            def _delete_season_directory() -> None:
-                season_dir = self.get_root_season_directory(
-                    show=show, season_number=season.number
-                )
-                if sharing or season_dir.name.casefold() in other_folders:
-                    delete_files_matching_stems(season_dir, stems, strict=True)
-                    log.info("Deleted season files in shared directory: %s", season_dir)
-                elif season_dir.is_dir():
-                    shutil.rmtree(season_dir)
-                    log.info("Deleted season directory: %s", season_dir)
-
-            await asyncio.to_thread(_delete_season_directory)
-            invalidate_disk_scan_cache()
-        await self.show_repository.delete_episode_files([row.id for row in rows])
-        for torrent_id in {row.torrent_id for row in rows if row.torrent_id}:
-            await self.torrent_service.cleanup_torrent_if_orphaned(torrent_id)
-        await self.show_repository.update_episodes_skipped_bulk(
-            [episode.id for episode in season.episodes],
-            skipped=True,
-        )
-
-        await media_state.refresh_media_state(
-            self.show_repository.db, show_id=season.show_id
-        )
+        return await files.delete_season_files(self, season, delete_from_disk)
 
     async def get_public_episode_files_by_season_id(
         self, season: Season
     ) -> list[PublicEpisodeFile]:
-        """
-        Get all public episode files for a given season.
-
-        :param season: The season object.
-        :return: A list of public episode files.
-        """
-        results, errors = await self.get_public_episode_files_by_season_ids([season.id])
-        if season.id in errors:
-            raise NotFoundError(errors[season.id])
-        return results.get(season.id, [])
+        return await files.get_public_episode_files_by_season_id(self, season)
 
     async def get_public_episode_files_by_season_ids(
         self,
@@ -629,159 +413,9 @@ class ShowService(MediaService[Show, ShowId]):
         *,
         show_id: ShowId | None = None,
     ) -> tuple[dict[SeasonId, list[PublicEpisodeFile]], dict[SeasonId, str]]:
-        """Batch-fetch public episode files for many seasons in bounded set-oriented queries."""
-        from miramedia.database import release_session_before_external_io
-
-        distinct_ids = list(dict.fromkeys(season_ids))
-        results: dict[SeasonId, list[PublicEpisodeFile]] = {}
-        errors: dict[SeasonId, str] = {}
-
-        if not distinct_ids:
-            return results, errors
-
-        seasons_by_id = await self.show_repository.get_seasons_by_ids(distinct_ids)
-
-        for season_id in distinct_ids:
-            if season_id not in seasons_by_id:
-                errors[season_id] = f"Season with ID {season_id} not found."
-                continue
-            season = seasons_by_id[season_id]
-            if show_id is not None and season.show_id != show_id:
-                errors[season_id] = (
-                    f"Season {season_id} does not belong to show {show_id}."
-                )
-
-        valid_ids = [season_id for season_id in distinct_ids if season_id not in errors]
-        if not valid_ids:
-            return results, errors
-
-        files_by_season = await self.show_repository.get_episode_files_by_season_ids(
-            valid_ids
+        return await files.get_public_episode_files_by_season_ids(
+            self, season_ids, show_id=show_id
         )
-
-        show_ids = list(
-            {
-                seasons_by_id[season_id].show_id
-                for season_id in valid_ids
-                if seasons_by_id[season_id].show_id is not None
-            }
-        )
-        shows_by_id = await self.show_repository.get_shows_by_ids(show_ids)
-
-        public_files_by_season: dict[SeasonId, list[PublicEpisodeFile]] = {
-            season_id: [
-                PublicEpisodeFile.model_validate(episode_file)
-                for episode_file in files_by_season.get(season_id, [])
-            ]
-            for season_id in valid_ids
-        }
-
-        torrent_ids = [
-            episode_file.torrent_id
-            for season_id in valid_ids
-            for episode_file in public_files_by_season[season_id]
-            if episode_file.torrent_id is not None
-        ]
-        imported_by_torrent = (
-            await self.torrent_service.bulk_check_torrents_imported(torrent_ids)
-            if torrent_ids
-            else {}
-        )
-
-        await release_session_before_external_io(self.show_repository.db)
-
-        async def scan_one(season_id: SeasonId) -> tuple[SeasonId, dict[UUID, str]]:
-            season = seasons_by_id[season_id]
-            show = shows_by_id.get(season.show_id)
-            if show is None:
-                return season_id, {}
-            season_dir = await asyncio.to_thread(
-                self.get_root_season_directory, show=show, season_number=season.number
-            )
-            public_episode_files = public_files_by_season[season_id]
-            episode_map = {episode.id: episode for episode in season.episodes}
-
-            def _stems_for_episode_file(episode_file: EpisodeFile) -> list[str]:
-                episode = episode_map.get(episode_file.episode_id)
-                if episode is None:
-                    return []
-                return episode_file_stem_candidates(
-                    show,
-                    season_number=season.number,
-                    episode_number=episode.number,
-                    quality=episode_file.quality,
-                    parts=NameParts.from_row(episode_file),
-                )
-
-            disk_names = await asyncio.to_thread(
-                scan_rows_for_files,
-                season_dir,
-                public_episode_files,
-                key=lambda ef: ef.id,
-                stems=_stems_for_episode_file,
-                video_exts=VIDEO_EXTENSIONS,
-            )
-            return season_id, disk_names
-
-        scan_results = await asyncio.gather(
-            *(scan_one(season_id) for season_id in valid_ids)
-        )
-        disk_names_by_season = dict(scan_results)
-
-        for season_id in valid_ids:
-            season = seasons_by_id[season_id]
-            show = shows_by_id.get(season.show_id)
-            if show is None:
-                errors[season_id] = f"Show for season {season_id} not found."
-                continue
-            disk_names = disk_names_by_season.get(season_id, {})
-            results[season_id] = self._enrich_public_episode_files(
-                public_episode_files=public_files_by_season[season_id],
-                imported_by_torrent=imported_by_torrent,
-                disk_names=disk_names,
-            )
-
-        return results, errors
-
-    @staticmethod
-    def _enrich_public_episode_files(
-        *,
-        public_episode_files: list[PublicEpisodeFile],
-        imported_by_torrent: dict[TorrentId, bool],
-        disk_names: dict[UUID, str | None],
-    ) -> list[PublicEpisodeFile]:
-        from miramedia.file_status import FileStatus
-
-        result: list[PublicEpisodeFile] = []
-        for episode_file in public_episode_files:
-            tid = episode_file.torrent_id
-            considered_imported = (
-                episode_file.import_status == ImportOutcome.imported
-                or tid is None
-                or imported_by_torrent.get(tid, False)
-            )
-            if considered_imported:
-                episode_file.downloaded = True
-                episode_file.status = MediaStatus.downloaded
-
-            file_name = disk_names.get(episode_file.id)
-            file_on_disk = file_name is not None
-            if file_on_disk:
-                episode_file.file_name = file_name
-
-            if file_on_disk:
-                episode_file.file_status = FileStatus.imported
-            elif episode_file.import_status == ImportOutcome.imported:
-                episode_file.file_status = FileStatus.removed
-            elif tid is None:
-                episode_file.file_status = FileStatus.orphaned
-            elif episode_file.downloaded:
-                episode_file.file_status = FileStatus.removed
-            else:
-                episode_file.file_status = FileStatus.queued
-
-            result.append(episode_file)
-        return result
 
     @overload
     async def check_if_show_exists(
@@ -1071,25 +705,7 @@ class ShowService(MediaService[Show, ShowId]):
             excluded_statuses=excluded_statuses,
             watched=watched,
         )
-        return self._shows_to_public_list(shows), total
-
-    def _shows_to_public_list(self, shows: list[ShowOrm]) -> list[PublicShow]:
-        """Fast list transform using denormalized counters (no disk scan)."""
-        from sqlalchemy import inspect as sa_inspect
-
-        out: list[PublicShow] = []
-        for show in shows:
-            data = {
-                c.key: getattr(show, c.key)
-                for c in sa_inspect(show).mapper.column_attrs
-            }
-            data["prune_exempt"] = bool(show.prune_exempt)
-            data["wanted_episode_count"] = int(show.wanted_episode_count)
-            data["downloaded_episode_count"] = int(show.downloaded_episode_count)
-            data["seasons"] = []
-            data["status"] = _show_status(show.skipped, show.list_progress_status)
-            out.append(PublicShow.model_validate(data))
-        return out
+        return public.shows_to_public_list(shows), total
 
     async def discover_shows(
         self, query: str | None = None, skip: int = 0
@@ -1122,183 +738,10 @@ class ShowService(MediaService[Show, ShowId]):
             raise MetadataProviderUnavailableError
         return []
 
-    @staticmethod
-    def _scan_season_video_files(season_dir: Path) -> set[str]:
-        """Sync helper: list lowercase video filenames in a season directory.
-
-        Uses ``os.scandir`` so the whole listing is one syscall batch and the
-        is-file check reads the cached dirent type — no per-entry ``stat()``,
-        which is the expensive part on a NAS spinning disk.
-        """
-        if _DISK_SCAN_CACHE_TTL > 0:
-            key = str(season_dir)
-            with _scan_cache_lock:
-                hit = _scan_cache.get(key)
-            if hit is not None:
-                return hit
-
-        names: set[str] = set()
-        try:
-            with os.scandir(season_dir) as it:
-                for entry in it:
-                    name = entry.name
-                    dot = name.rfind(".")
-                    if dot == -1:
-                        continue
-                    if name[dot:].lower() not in VIDEO_EXTENSIONS:
-                        continue
-                    try:
-                        if entry.is_file():
-                            names.add(name.lower())
-                    except OSError:
-                        continue
-        except FileNotFoundError:
-            # Cache the empty result too — a missing season dir is stable, no
-            # point re-scandir'ing it every list load.
-            if _DISK_SCAN_CACHE_TTL > 0:
-                with _scan_cache_lock:
-                    _scan_cache[str(season_dir)] = set()
-            return set()
-        except OSError as e:
-            # Transient (permissions/IO) — don't cache, let the next call retry.
-            log.error("Disk scan failed for %s: %s", season_dir, e)
-            return set()
-        if _DISK_SCAN_CACHE_TTL > 0:
-            with _scan_cache_lock:
-                _scan_cache[str(season_dir)] = names
-        return names
-
-    def _show_to_public(
-        self,
-        show: Show,
-        *,
-        disk_by_season: dict[SeasonId, set[str]],
-        include_seasons: bool = True,
-    ) -> PublicShow:
-        """Pure transform: Show + pre-scanned disk maps → PublicShow.
-
-        Used by detail and per-show disk-scan paths so season directories are
-        scanned once and shared across episodes.
-        """
-        # PERF TODO: ``PublicShow.model_validate`` runs full pydantic
-        # validation per row (and recursively per PublicSeason/PublicEpisode).
-        # ``Model.model_construct`` would skip validation for a meaningful
-        # speedup on list paths, but PublicShow/PublicSeason/PublicEpisode
-        # rely on nested validation + status enums get assigned after the
-        # initial validate() call, so swapping in model_construct is fragile
-        # (any missed field becomes a 500 at serialise time). Revisit if
-        # this transform shows up in flamegraphs.
-        public_show = PublicShow.model_validate(show)
-        public_show.skipped = show.skipped
-        public_show.prune_exempt = bool(show.prune_exempt)
-        public_seasons: list[PublicSeason] = []
-
-        # Specials (Season 0) are persisted as skipped at add time when specials
-        # auto-download is off (see ``add_show``), so the skipped flags below are
-        # the single source of truth — a user can mark an individual special
-        # wanted and it sticks.
-        for season in show.seasons:
-            public_season = PublicSeason.model_validate(season)
-            season_files = disk_by_season.get(season.id, set())
-
-            for public_episode, episode in zip(
-                public_season.episodes, season.episodes, strict=True
-            ):
-                public_episode.downloaded = self._episode_downloaded_from_cache(
-                    show=show,
-                    episode=episode,
-                    season_number=season.number,
-                    season_files=season_files,
-                )
-                if public_episode.skipped:
-                    public_episode.status = MediaStatus.skipped
-                elif public_episode.downloaded:
-                    public_episode.status = MediaStatus.downloaded
-                else:
-                    public_episode.status = MediaStatus.wanted
-
-            # Season status: season.skipped is sticky (never auto-changes to downloaded)
-            has_episodes = bool(public_season.episodes)
-            any_downloaded = any(ep.downloaded for ep in public_season.episodes)
-            all_skipped = has_episodes and all(
-                ep.skipped for ep in public_season.episodes
-            )
-            all_accounted_for = has_episodes and all(
-                ep.downloaded or ep.skipped for ep in public_season.episodes
-            )
-            public_season.downloaded = (
-                has_episodes and any_downloaded and all_accounted_for
-            )
-            if season.skipped:
-                public_season.status = MediaStatus.skipped
-            elif not has_episodes:
-                public_season.status = MediaStatus.wanted
-            elif all_skipped:
-                # No episodes wanted — effective skip even if season flag is False
-                public_season.status = MediaStatus.skipped
-            elif all_accounted_for and any_downloaded:
-                public_season.status = MediaStatus.downloaded
-            else:
-                public_season.status = MediaStatus.wanted
-            public_seasons.append(public_season)
-
-        public_show.seasons = public_seasons
-
-        # Aggregate counts over wanted (non-skipped) episodes — matches the
-        # frontend's per-show progress badge. Computed from the built tree so it
-        # stays consistent with the per-episode ``downloaded`` flags above.
-        wanted = 0
-        downloaded = 0
-        for s in public_seasons:
-            for ep in s.episodes:
-                if ep.skipped:
-                    continue
-                wanted += 1
-                if ep.downloaded:
-                    downloaded += 1
-        public_show.wanted_episode_count = wanted
-        public_show.downloaded_episode_count = downloaded
-        public_show.status = _show_status(
-            show.skipped,
-            progress_status(
-                sum(len(s.episodes) for s in public_seasons), wanted, downloaded
-            ),
-        )
-
-        if not include_seasons:
-            # List path: drop the heavy season/episode tree from the response —
-            # the grid only needs the counts above. Detail keeps the full tree.
-            public_show.seasons = []
-
-        return public_show
+    _scan_season_video_files = staticmethod(public.scan_season_video_files)
 
     async def get_public_show_by_id(self, show: Show) -> PublicShow:
-        """
-        Get a public show from a Show object.
-
-        :param show: The show object.
-        :return: A public show.
-        """
-        # Scan every season directory in parallel, off the event loop, so the
-        # per-episode download check is a pure set lookup instead of a
-        # blocking iterdir() per episode.
-        season_dirs = await asyncio.to_thread(
-            self.season_directories, show, show.seasons
-        )
-        if season_dirs:
-            scanned = await asyncio.gather(
-                *(
-                    asyncio.to_thread(self._scan_season_video_files, d)
-                    for d in season_dirs.values()
-                )
-            )
-            disk_by_season: dict[SeasonId, set[str]] = dict(
-                zip(season_dirs.keys(), scanned, strict=True)
-            )
-        else:
-            disk_by_season = {}
-
-        return self._show_to_public(show, disk_by_season=disk_by_season)
+        return await public.get_public_show_by_id(self, show)
 
     async def get_show_by_id(self, show_id: ShowId) -> Show:
         """
@@ -1338,39 +781,7 @@ class ShowService(MediaService[Show, ShowId]):
                 return False
         return True
 
-    @staticmethod
-    def _episode_downloaded_from_cache(
-        show: Show,
-        episode: Episode,
-        season_number: SeasonNumber,
-        season_files: set[str],
-    ) -> bool:
-        """Sync helper: decide download status from precomputed inputs.
-
-        ``episode.episode_files`` is eager-loaded by the Show repository, so
-        no DB roundtrip happens here. ``season_files`` is a single per-season
-        disk scan shared across every episode in that season.
-        """
-        if not episode.episode_files:
-            return False
-        if not season_files:
-            return False
-        token = re.compile(rf"s{season_number:02d}e{episode.number:02d}(?!\d)")
-        if any(token.search(name) for name in season_files):
-            return True
-        # A file name template does not have to contain the SxxEyy token.
-        stems = {
-            stem.casefold()
-            for row in episode.episode_files
-            for stem in episode_file_stem_candidates(
-                show,
-                season_number=season_number,
-                episode_number=episode.number,
-                quality=row.quality,
-                parts=NameParts.from_row(row),
-            )
-        }
-        return any(Path(name).stem.casefold() in stems for name in season_files)
+    _episode_downloaded_from_cache = staticmethod(public.episode_downloaded_from_cache)
 
     async def is_episode_downloaded(
         self, episode: Episode, season: Season, show: Show
@@ -1789,7 +1200,7 @@ class ShowService(MediaService[Show, ShowId]):
             await import_media_files(
                 self.show_repository.db,
                 self._import_targets(show),
-                lambda: self._run_import_show_from_torrent(show=show, torrent=torrent),
+                lambda: library_import.import_torrent_files(self, show, torrent),
             )
         finally:
             # Targeted torrent + history sync: cleanup_after_import may delete the
@@ -1800,483 +1211,15 @@ class ShowService(MediaService[Show, ShowId]):
 
             schedule_import_completion_queue_sync(torrent.id)
 
-    async def _run_import_show_from_torrent(self, show: Show, torrent: Torrent) -> None:
-        """Map torrent files onto the pre-created EpisodeFile rows for this
-        torrent. Per-row: match a video via guessit, then delegate to
-        ``import_episode_from_file``.
-        """
-        video_files, subtitle_files, _all_files = await asyncio.to_thread(
-            get_files_for_import, get_torrent_filepath(torrent=torrent)
-        )
-        # Warm the guessit cache off-loop so the per-episode match loop below
-        # (match_episode_file → parse_release) hits cache instead of blocking
-        # the event loop with synchronous guessit calls. See the matching note
-        # in import_show_from_directory.
-        await asyncio.to_thread(lambda: [parse_release(f.name) for f in video_files])
-
-        outcomes: list[ImportOutcome] = []
-
-        log.debug(
-            f"Importing these {len(video_files)} files:\n" + pprint.pformat(video_files)
-        )
-
-        episode_files = await self.torrent_service.get_episode_files_of_torrent(
-            torrent=torrent
-        )
-        if not episode_files:
-            log.warning(
-                "No episode files associated with torrent %s, skipping import.",
-                torrent.title,
-            )
-            return
-
-        log.info(
-            "Found %s episode files associated with torrent %s",
-            len(episode_files),
-            torrent.title,
-        )
-
-        if not video_files:
-            log.error(
-                "No video files found in source for show %s; marking failed_io.",
-                show.name,
-            )
-            if self.notification_service:
-                await self.notification_service.send_notification_to_all_providers(
-                    title="Source Files Missing",
-                    message=(
-                        f"No video files on disk for show {show.name}. "
-                        "Re-download or remove the torrent via Imports."
-                    ),
-                )
-            await self.show_repository.update_episode_file_import_status_bulk(
-                file_ids=[ef.id for ef in episode_files],
-                status=ImportOutcome.failed_io,
-                error="Source files missing on disk.",
-            )
-            await self.torrent_service.record_import_history(torrent)
-            return
-
-        imported_episodes_by_season: dict[int, list[int]] = {}
-
-        lookup = await self.show_repository.get_episodes_with_seasons(
-            [ef.episode_id for ef in episode_files]
-        )
-
-        for episode_file in episode_files:
-            pair = lookup.get(episode_file.episode_id)
-            if pair is None:
-                msg = f"Season not found for episode {episode_file.episode_id}"
-                raise NotFoundError(msg)
-            season, episode = pair
-
-            # An earlier attempt imported this file already.
-            if episode_file.import_status == ImportOutcome.imported:
-                outcomes.append(ImportOutcome.imported)
-                continue
-
-            matched_video = next(
-                (
-                    f
-                    for f in video_files
-                    if match_episode_file(
-                        f.name,
-                        season=season.number,
-                        episode=episode.number,
-                    )
-                ),
-                None,
-            )
-
-            # Season 0 specials rarely carry S00E00 markers — fall back to
-            # title-overlap matching (mirrors the download-time search).
-            if matched_video is None and season.number == 0:
-                matched_video = next(
-                    (
-                        f
-                        for f in video_files
-                        if match_special_file(
-                            f.name,
-                            episode_title=episode.title,
-                            show_name=show.name,
-                            accept_lone_file=len(video_files) == 1,
-                        )
-                    ),
-                    None,
-                )
-
-            if matched_video is None:
-                await self.show_repository.update_episode_file_import_status(
-                    file_id=episode_file.id,
-                    status=ImportOutcome.failed_no_match,
-                    error="No matching video file",
-                )
-                if self.notification_service:
-                    await self.notification_service.send_notification_to_all_providers(
-                        title="Missing Episode File",
-                        message=(
-                            f"No video file found for S{season.number:02d}E{episode.number:02d} "
-                            f"for show {show.name}. Manual intervention may be required."
-                        ),
-                    )
-                log.warning(
-                    "File for S%sE%s not found when trying to import episode for show %s.",
-                    season.number,
-                    episode.number,
-                    show.name,
-                )
-                outcomes.append(ImportOutcome.failed_no_match)
-                continue
-
-            outcome, error = await self.import_episode_from_file(
-                show=show,
-                season=season,
-                episode=episode,
-                source_file=matched_video,
-                subtitle_files=subtitle_files,
-                torrent_id=torrent.id,
-                source_info_hash=torrent.deny_key,
-                variant=episode_file.variant,
-                # quality omitted on purpose: detect it from the actual file
-                # (mediainfo) so torrent imports name files identically to scan
-                # imports. The indexer's claimed quality can be wrong.
-                existing_file_id=episode_file.id,
-            )
-
-            if outcome != ImportOutcome.imported:
-                await self.show_repository.update_episode_file_import_status(
-                    file_id=episode_file.id,
-                    status=outcome,
-                    error=error,
-                )
-            outcomes.append(outcome)
-
-            if outcome == ImportOutcome.imported:
-                imported_episodes_by_season.setdefault(season.number, []).append(
-                    episode.number
-                )
-                log.info(
-                    "Episode %s from Season %s successfully imported from torrent %s",
-                    episode.number,
-                    season.number,
-                    torrent.title,
-                )
-            else:
-                log.warning(
-                    "Episode %s from Season %s failed (%s) from torrent %s: %s",
-                    episode.number,
-                    season.number,
-                    outcome,
-                    torrent.title,
-                    error,
-                )
-
-        success_messages: list[str] = []
-        for season_number, episodes in imported_episodes_by_season.items():
-            episode_list = ",".join(str(e) for e in sorted(episodes))
-            success_messages.append(
-                f"Episode(s): {episode_list} from Season {season_number}"
-            )
-
-        episodes_summary = "; ".join(success_messages)
-        all_imported = bool(outcomes) and all(
-            o == ImportOutcome.imported for o in outcomes
-        )
-
-        # Snapshot the outcome into the durable history log BEFORE any
-        # cleanup_after_import removes the live torrent row.
-        await self.torrent_service.record_import_history(torrent)
-
-        if all_imported:
-            if self.notification_service:
-                await self.notification_service.send_notification_to_all_providers(
-                    title="TV Show imported successfully",
-                    message=(
-                        f"Successfully imported {episodes_summary} "
-                        f"of {show.name} ({show.year}) "
-                        f"from torrent {torrent.title}."
-                    ),
-                )
-
-            if MiraMediaConfig().misc.cleanup_after_import:
-                try:
-                    await self.torrent_service.cancel_download(
-                        torrent, delete_files=True
-                    )
-                    await self.torrent_service.delete_torrent(torrent_id=torrent.id)
-                    log.info(
-                        "Cleaned up torrent %s after successful import",
-                        torrent.title,
-                    )
-                except Exception:
-                    log.exception(
-                        "Failed to clean up torrent %s after import",
-                        torrent.title,
-                    )
-        else:
-            if self.notification_service:
-                await self.notification_service.send_notification_to_all_providers(
-                    title="Failed to import TV Show",
-                    message=f"Importing {show.name} ({show.year}) from torrent {torrent.title} completed with errors. Please check the logs for details.",
-                )
-
-        log.info(
-            "Finished importing files for torrent %s %s errors",
-            torrent.title,
-            "without" if all_imported else "with",
-        )
-
     async def update_show_metadata(
         self,
         db_show: Show,
         metadata_provider: AbstractMetadataProvider,
         fresh_show_data: Show | None = None,
     ) -> Show | None:
-        """
-        Updates the metadata of a show.
-        This includes adding new seasons and episodes if available from the metadata provider.
-        It also updates existing show, season, and episode attributes if they have changed.
-
-        :param metadata_provider: The metadata provider object to fetch fresh data from.
-        :param db_show: The Show to update
-        :param fresh_show_data: Pre-fetched metadata. If None, fetches from provider using db_show.external_id.
-        :return: The updated Show object, or None if the show is not found or an error occurs.
-        """
-        from miramedia.database import release_session_before_external_io
-
-        log.debug("Found show: %s for metadata update.", db_show.name)
-
-        if fresh_show_data is None:
-            # Release session before the slow metadata HTTP fetch so the
-            # asyncpg connection doesn't sit idle-in-TX while the provider
-            # responds. Session re-checks out on the next statement (the
-            # update_show_attributes write below).
-            await release_session_before_external_io(self.show_repository.db)
-            # Use stored original_language preference for metadata fetching
-            fresh_show_data = await asyncio.to_thread(
-                partial(
-                    metadata_provider.get_show_metadata,
-                    show_id=db_show.external_id,
-                    language=db_show.original_language,
-                )
-            )
-        if not fresh_show_data:
-            log.warning(
-                "Could not fetch fresh metadata for show %s (%s: %s) from %s.",
-                db_show.name,
-                db_show.metadata_provider,
-                db_show.external_id,
-                db_show.metadata_provider,
-            )
-            return None
-        log.debug("Fetched fresh metadata for show: %s", fresh_show_data.name)
-
-        # Only update external_id if the provider matches — a fallback provider
-        # returns IDs in a different format that would break directory matching.
-        new_external_id = (
-            fresh_show_data.external_id
-            if metadata_provider.name == db_show.metadata_provider
-            else None
+        return await metadata_update.update_show_metadata(
+            self, db_show, metadata_provider, fresh_show_data
         )
-
-        await self.show_repository.update_show_attributes(
-            show_id=db_show.id,
-            name=fresh_show_data.name,
-            overview=fresh_show_data.overview,
-            year=fresh_show_data.year,
-            ended=fresh_show_data.ended,
-            external_id=new_external_id,
-            imdb_id=fresh_show_data.imdb_id,
-            # An ended show does not follow the global setting, but the user can
-            # still turn the search on for it.
-            continuous_download=False
-            if fresh_show_data.ended and db_show.continuous_download is None
-            else db_show.continuous_download,
-            **self._refreshed_optional_fields(
-                db_show,
-                fresh_show_data,
-                ("vote_average", "content_rating", "genres", "cast"),
-            ),
-            # None = the provider could not tell; keep what is stored.
-            alternative_titles=fresh_show_data.alternative_titles
-            if fresh_show_data.alternative_titles is not None
-            else ...,
-        )
-
-        # Track whether new seasons/episodes were added (poster may have changed)
-        poster_refresh_needed = False
-
-        # Process seasons and episodes. Match on season/episode NUMBER (the DB
-        # natural key — UNIQUE(show_id, number) / UNIQUE(season_id, number)),
-        # not provider external_id. This keeps refresh idempotent even when the
-        # active provider changes (e.g. native flips Cinemeta↔TVMaze), whose id
-        # formats differ — matching by external_id would create duplicate
-        # seasons/episodes on the next refresh.
-        existing_seasons_by_number = {s.number: s for s in db_show.seasons}
-        pending_episode_updates: list[EpisodeAttributeChange] = []
-        pending_episode_log_labels: list[tuple[int, int]] = []
-
-        for fresh_season_data in fresh_show_data.seasons:
-            if fresh_season_data.number in existing_seasons_by_number:
-                # Season already exists (matched by number). Seasons carry no
-                # mutable attributes of their own anymore — just reconcile the
-                # episodes below.
-                existing_season = existing_seasons_by_number[fresh_season_data.number]
-
-                # Process episodes for this season
-                existing_episodes_by_number = {
-                    ep.number: ep for ep in existing_season.episodes
-                }
-                pending_episodes: list[Episode] = []
-                for fresh_episode_data in fresh_season_data.episodes:
-                    if fresh_episode_data.number in existing_episodes_by_number:
-                        # Update existing episode
-                        existing_episode = existing_episodes_by_number[
-                            fresh_episode_data.number
-                        ]
-
-                        # Repository treats None as "no change", so only a
-                        # non-None differing value can write; diff in memory
-                        # first to avoid a SELECT+UPDATE round-trip per
-                        # episode on the (common) nothing-changed refresh.
-                        changed = any(
-                            fresh_value is not None and fresh_value != current_value
-                            for fresh_value, current_value in (
-                                (fresh_episode_data.title, existing_episode.title),
-                                (
-                                    fresh_episode_data.overview,
-                                    existing_episode.overview,
-                                ),
-                                (
-                                    fresh_episode_data.air_date,
-                                    existing_episode.air_date,
-                                ),
-                                (
-                                    fresh_episode_data.air_time,
-                                    existing_episode.air_time,
-                                ),
-                            )
-                        )
-                        if changed:
-                            pending_episode_updates.append(
-                                EpisodeAttributeChange(
-                                    episode_id=existing_episode.id,
-                                    title=fresh_episode_data.title,
-                                    overview=fresh_episode_data.overview,
-                                    air_date=fresh_episode_data.air_date,
-                                    air_time=fresh_episode_data.air_time,
-                                )
-                            )
-                            pending_episode_log_labels.append(
-                                (existing_season.number, existing_episode.number)
-                            )
-                    else:
-                        # Add new episode — inherit skipped from season
-                        log.debug(
-                            "Adding new episode %s to season %s",
-                            fresh_episode_data.number,
-                            existing_season.number,
-                        )
-                        pending_episodes.append(
-                            Episode(
-                                id=EpisodeId(fresh_episode_data.id),
-                                number=fresh_episode_data.number,
-                                title=fresh_episode_data.title,
-                                overview=fresh_episode_data.overview,
-                                air_date=fresh_episode_data.air_date,
-                                air_time=fresh_episode_data.air_time,
-                            )
-                        )
-                if pending_episodes:
-                    await self.show_repository.add_episodes_to_season(
-                        season_id=existing_season.id,
-                        episodes=pending_episodes,
-                        skipped=existing_season.skipped,
-                    )
-            else:
-                # Add new season (and its episodes)
-                # Mark as skipped if continuous_download is effectively off
-                poster_refresh_needed = True
-                log.debug(
-                    "Adding new season %s to show %s",
-                    fresh_season_data.number,
-                    db_show.name,
-                )
-                global_cd = MiraMediaConfig().misc.continuous_download
-                effective_cd = (
-                    db_show.continuous_download
-                    if db_show.continuous_download is not None
-                    else global_cd
-                )
-                specials_enabled = MiraMediaConfig().misc.download_specials
-                if fresh_season_data.number == 0 and not specials_enabled:
-                    skip_new = True  # Specials default to skipped unless enabled
-                else:
-                    skip_new = not effective_cd
-
-                episodes_for_schema = [
-                    Episode(
-                        id=EpisodeId(ep_data.id),
-                        number=ep_data.number,
-                        title=ep_data.title,
-                        overview=ep_data.overview,
-                        air_date=ep_data.air_date,
-                        air_time=ep_data.air_time,
-                    )
-                    for ep_data in fresh_season_data.episodes
-                ]
-
-                season_schema = Season(
-                    id=SeasonId(fresh_season_data.id),
-                    number=fresh_season_data.number,
-                    episodes=episodes_for_schema,
-                )
-                await self.show_repository.add_season_to_show(
-                    show_id=db_show.id, season_data=season_schema, skipped=skip_new
-                )
-
-        if pending_episode_updates:
-            await self.show_repository.update_episodes_attributes_bulk(
-                pending_episode_updates
-            )
-            for season_number, episode_number in pending_episode_log_labels:
-                log.debug(
-                    "Updated episode S%02dE%02d for show %s",
-                    season_number,
-                    episode_number,
-                    db_show.name,
-                )
-
-        await media_state.refresh_media_state(
-            self.show_repository.db, show_id=db_show.id
-        )
-        updated_show = await self.show_repository.get_show_by_id(show_id=db_show.id)
-
-        from miramedia.metadata.utils import poster_exists
-
-        _poster_exists = poster_exists(metadata_provider.storage_path, updated_show.id)
-        if poster_refresh_needed or not _poster_exists:
-            log.debug(
-                "Poster download for %s: new_season=%s, missing=%s",
-                updated_show.name,
-                poster_refresh_needed,
-                not _poster_exists,
-            )
-            await release_session_before_external_io(self.show_repository.db)
-            try:
-                await asyncio.to_thread(
-                    partial(
-                        metadata_provider.download_show_poster_image, show=updated_show
-                    )
-                )
-            except Exception:
-                log.warning(
-                    "Failed to download poster for show: %s",
-                    updated_show.name,
-                    exc_info=True,
-                )
-        log.info("Updated metadata for show: %s", updated_show.name)
-        return updated_show
 
     async def set_show_continuous_download(
         self, show: Show, continuous_download: bool | None
@@ -2331,7 +1274,7 @@ class ShowService(MediaService[Show, ShowId]):
         imported = await import_media_files(
             self.show_repository.db,
             self._import_targets(show),
-            lambda: self._import_show_folder(show, source_directory),
+            lambda: library_import.import_folder_files(self, show, source_directory),
             wait_seconds=FOLDER_IMPORT_LOCK_WAIT_SECONDS,
         )
         if imported:
@@ -2339,165 +1282,6 @@ class ShowService(MediaService[Show, ShowId]):
                 hide_imported_folder, source_directory, canonical_dir
             )
         return imported
-
-    async def _import_show_folder(self, show: Show, source_directory: Path) -> bool:
-        video_files, subtitle_files, _all_files = await asyncio.to_thread(
-            partial(get_files_for_import, directory=source_directory)
-        )
-
-        # Warm the guessit cache for every video in ONE worker thread before the
-        # episodexfile match loop. guessit is synchronous CPU work; called
-        # inline on the event loop (match_episode_file → parse_release) across a
-        # large show it blocks the loop for seconds and freezes the UI. Parsing
-        # off-loop here means every subsequent parse_release on the loop is a
-        # cheap cache hit. (lru_cache is thread-safe; the cache is process-wide.)
-        await asyncio.to_thread(lambda: [parse_release(f.name) for f in video_files])
-
-        any_imported = False
-        total_matched = 0
-        total_skipped_already_imported = 0
-        season_ids_for_files = [
-            season.id
-            for season in show.seasons
-            if not getattr(season, "skipped", False)
-        ]
-        files_by_season_id = await self.show_repository.get_episode_files_by_season_ids(
-            season_ids_for_files
-        )
-        for season in show.seasons:
-            if getattr(season, "skipped", False):
-                log.info(
-                    "Scan import: season %s of show %s is skipped; not importing any episodes",
-                    season.number,
-                    show.name,
-                )
-                continue
-            season_files = files_by_season_id.get(season.id, [])
-
-            # Per-episode physical identities of already-linked library files.
-            # Source videos matching one of *this episode's* identities are
-            # already imported under a different stem — skip them so we don't
-            # insert a duplicate row + double-link. Multi-episode sources share
-            # one inode across episodes; dedupe only within the same episode.
-            # ``import_episode_from_file`` derives the collision ``extra`` from
-            # the file's detected components, so the scan loop no longer
-            # pre-computes any variant.
-            paths_by_episode_id: dict[EpisodeId, list[Path]] = {}
-            for ef in season_files:
-                try:
-                    path = await self.resolve_episode_file_path(ef)
-                except Exception:
-                    path = None
-                if path is not None:
-                    paths_by_episode_id.setdefault(ef.episode_id, []).append(path)
-
-            def _collect_episode_identities(
-                by_episode: dict[EpisodeId, list[Path]],
-            ) -> dict[EpisodeId, set[tuple[int, int]]]:
-                identities: dict[EpisodeId, set[tuple[int, int]]] = {}
-                for episode_id, paths in by_episode.items():
-                    episode_identities: set[tuple[int, int]] = set()
-                    for path in paths:
-                        try:
-                            st = path.stat()
-                            episode_identities.add((st.st_dev, st.st_ino))
-                        except OSError:
-                            continue
-                    identities[episode_id] = episode_identities
-                return identities
-
-            existing_identities_by_episode: dict[
-                EpisodeId, set[tuple[int, int]]
-            ] = await asyncio.to_thread(
-                _collect_episode_identities, paths_by_episode_id
-            )
-
-            for episode in season.episodes:
-                if getattr(episode, "skipped", False):
-                    log.info(
-                        "Scan import: episode S%02dE%02d of show %s is skipped; not importing",
-                        season.number,
-                        episode.number,
-                        show.name,
-                    )
-                    continue
-                matched_videos = [
-                    f
-                    for f in video_files
-                    if match_episode_file(
-                        f.name,
-                        season=season.number,
-                        episode=episode.number,
-                    )
-                ]
-                # Season 0 specials: title-overlap fallback when no S00E00 marker.
-                # Only accept a lone file when this season has a single special,
-                # so a generic filename can't be claimed by the wrong special.
-                if not matched_videos and season.number == 0:
-                    lone = len(video_files) == 1 and len(season.episodes) == 1
-                    matched_videos = [
-                        f
-                        for f in video_files
-                        if match_special_file(
-                            f.name,
-                            episode_title=episode.title,
-                            show_name=show.name,
-                            accept_lone_file=lone,
-                        )
-                    ]
-                if not matched_videos:
-                    continue
-                await asyncio.to_thread(
-                    partial(
-                        matched_videos.sort,
-                        key=lambda p: p.stat().st_size,
-                        reverse=True,
-                    )
-                )
-
-                episode_identities = existing_identities_by_episode.setdefault(
-                    episode.id, set()
-                )
-                for video in matched_videos:
-                    total_matched += 1
-                    try:
-                        st = video.stat()
-                        if (st.st_dev, st.st_ino) in episode_identities:
-                            log.debug(
-                                "Skipping %s: file already imported for %s S%02dE%02d",
-                                video,
-                                show.name,
-                                season.number,
-                                episode.number,
-                            )
-                            total_skipped_already_imported += 1
-                            continue
-                    except OSError:
-                        pass
-
-                    outcome, _ = await self.import_episode_from_file(
-                        show=show,
-                        season=season,
-                        episode=episode,
-                        source_file=video,
-                        subtitle_files=subtitle_files,
-                        torrent_id=None,
-                        variant="",
-                    )
-                    if outcome == ImportOutcome.imported:
-                        any_imported = True
-                        try:
-                            st = video.stat()
-                            episode_identities.add((st.st_dev, st.st_ino))
-                        except OSError:
-                            pass
-
-        # Treat "every matched video already linked" as success — nothing
-        # new to do. Caller (scan task) records the dir as imported so the
-        # next scan's _still_resolved snapshot drops it from the imports UI.
-        return any_imported or (
-            total_matched > 0 and total_skipped_already_imported == total_matched
-        )
 
     async def update_all_shows_metadata(self) -> None:
         """Thin wrapper around :func:`_update_all_shows_metadata_impl`.

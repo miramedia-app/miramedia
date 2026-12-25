@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
+from types import EllipsisType
 from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
@@ -1835,7 +1836,7 @@ class ShowRepository:
         content_rating: str | None = ...,
         genres: list[str] | None = ...,
         cast: list[str] | None = ...,
-        alternative_titles: list[str] | None = ...,
+        alternative_titles: list[str] | EllipsisType | None = ...,
         custom_alternative_titles: list[str] | None = ...,
     ) -> tuple[ShowSchema, bool]:
         """

@@ -1,6 +1,6 @@
 """Regression: marking a Season 0 special "wanted" must stick.
 
-Specials used to be force-skipped in ``ShowService._show_to_public`` whenever
+Specials used to be force-skipped in ``show_to_public`` whenever
 ``download_specials`` was off — a derived override that ignored the persisted
 ``skipped`` flag. So when a user marked an individual special wanted
 (``skipped=False``), the next read re-skipped it. The override is gone; the
@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from miramedia.media_status import MediaStatus
 from miramedia.shows.models import Episode, Season, Show
-from miramedia.shows.service import ShowService
+from miramedia.shows.public import show_to_public
 
 
 def _show_with_special(*, special_skipped: list[bool]) -> Show:
@@ -52,8 +52,7 @@ def _show_with_special(*, special_skipped: list[bool]) -> Show:
 
 
 def _public(show: Show):
-    service = ShowService.__new__(ShowService)  # no deps needed for the transform
-    return service._show_to_public(show, disk_by_season={})
+    return show_to_public(show, disk_by_season={})
 
 
 def test_wanted_special_is_not_masked_to_skipped():

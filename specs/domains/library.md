@@ -814,8 +814,6 @@ Local plans are working files. A row with the status Planned has a design and ap
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-LIB-08 | Split the show service into smaller modules. | Candidate | Plan 510 (local plan) |
-| FUT-LIB-09 | Use one import pipeline for shows and movies. | Candidate | Plan 511 (local plan) |
 | FUT-LIB-10 | Split the movie detail page into smaller components. | Candidate | Plan 501 (local plan) |
 
 [Watchlists](watchlists.md) covers the calendar subscription. [Requests](requests.md) covers the discovery page. [Roadmap](../roadmap.md) gives the order of work.

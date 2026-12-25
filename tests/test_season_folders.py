@@ -38,7 +38,7 @@ def test_a_file_name_without_the_episode_token_counts(
     show, season, _ = _season_with_episodes()
     episode = season.episodes[0]
     monkeypatch.setattr(
-        "miramedia.shows.service.episode_file_stem_candidates",
+        "miramedia.shows.public.episode_file_stem_candidates",
         lambda _show, *, episode_number, quality, **_: [
             f"1x{episode_number:02d} {Quality(quality).name}"
         ],

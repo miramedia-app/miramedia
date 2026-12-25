@@ -226,7 +226,7 @@ def test_strict_episode_delete_failure_keeps_repository_file_row(
     tmp_path: Path, monkeypatch
 ) -> None:
     from miramedia import database
-    from miramedia.shows import service as show_module
+    from miramedia.shows import files as show_module
 
     file_id, episode_id, show_id = uuid4(), uuid4(), uuid4()
     row = SimpleNamespace(
@@ -240,9 +240,9 @@ def test_strict_episode_delete_failure_keeps_repository_file_row(
         get_episode_file_by_id=AsyncMock(return_value=row),
         get_episode=AsyncMock(return_value=SimpleNamespace(number=1)),
         get_season_by_episode=AsyncMock(
-            return_value=SimpleNamespace(number=1, show_id=show_id)
+            return_value=SimpleNamespace(id=uuid4(), number=1, show_id=show_id)
         ),
-        get_show_by_id=AsyncMock(return_value=SimpleNamespace(id=show_id)),
+        get_show_by_season_id=AsyncMock(return_value=SimpleNamespace(id=show_id)),
         delete_episode_file=AsyncMock(),
     )
     service = ShowService(repository, None, None, None)

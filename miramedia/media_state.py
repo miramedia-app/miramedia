@@ -140,7 +140,7 @@ async def _update_show_progress_counters(
     # Wanted = non-skipped episodes. Specials (Season 0) are persisted as
     # skipped at add time when download_specials is off, so the skipped flag
     # alone keeps the denormalized list counters consistent with the detail
-    # page in ShowService._show_to_public.
+    # page in miramedia.shows.public.show_to_public.
     wanted_filter = Episode.skipped.is_(False)
 
     stats_stmt = (

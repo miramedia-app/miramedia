@@ -696,13 +696,6 @@ class MovieService(MediaService[Movie, MovieId]):
         own enrichment flow because the detail view needs live torrent
         status from the download client.
         """
-        # PERF TODO: same as ``ShowService._show_to_public`` — switching
-        # ``PublicMovie.model_validate`` to ``model_construct`` would skip
-        # per-row validation, but the transform mutates ``status`` /
-        # ``downloaded`` / ``torrents`` after the validate call and the
-        # nested RichTorrent serialisation still has to go through the
-        # normal model_validate path on every torrent. Net win is small
-        # and the failure mode (silent missing field) is nasty — defer.
         public_movie = PublicMovie.model_validate(movie)
         public_movie.downloaded = downloaded
         if movie.skipped:

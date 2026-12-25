@@ -26,7 +26,7 @@ This spec owns these parts:
 
 Other specs own these related parts:
 
-- [Library](library.md) owns shows, movies, file rows, status enums, file names, and library paths. The import methods are in `miramedia/shows/service.py` and `miramedia/movies/service.py`. This spec describes the import part of those files.
+- [Library](library.md) owns shows, movies, file rows, status enums, file names, and library paths. The import of a show is in `miramedia/shows/library_import.py`, and that of a movie in `miramedia/movies/service.py`. Both put a file into the library with `miramedia/imports/single_file.py`. This spec describes the import.
 - [Downloads](downloads.md) owns the download clients, the torrent rows, the history rows, payload screening, the `/api/v1/torrents` routes, and the `manual_parse_token` table.
 - [Background jobs](../background-jobs.md) owns the task runtime, the lanes, and scheduler leadership. This spec states what the import tasks do.
 - [Metadata](metadata.md) owns the provider search that a scan calls.
@@ -317,7 +317,7 @@ Files get mode 0644, folders get mode 0755, and the container gets mode 0750.
 
 ### Matching shows
 
-The media link comes from the download. The file row already names the episode. The import only finds the source video for each file row. `import_show_from_torrent` in `miramedia/shows/service.py` runs it.
+The media link comes from the download. The file row already names the episode. The import only finds the source video for each file row. `import_torrent_files` in `miramedia/shows/library_import.py` runs it.
 
 `match_episode_file` parses the file name with `guessit`. It compares season and episode numbers. If `guessit` gives no match, it uses the patterns `S01E02` and `1x02`. When no number matches, a special in season 0 can match by title words.
 
@@ -539,6 +539,8 @@ The user recovers a torrent item in three ways: map, retry, or remove. The map d
 | REQ-IMP-158 | An import must hold the media lock of its movie, or of all episodes of its show. A torrent import waits a maximum of 5 seconds, and a folder import waits a maximum of 10 minutes. When the lock stays busy, a sweep must skip the torrent without a failed attempt, and a manual action must return status 409. |
 | REQ-IMP-159 | A manual map must complete the waiting file row of the torrent for that episode or movie. It must use the quality of the user, write a history row, and update the queue. |
 | REQ-IMP-160 | When the video of a library copy cannot get its new name, the import must fail and the file row must not change. |
+| REQ-IMP-161 | The import of one file must do the same steps for an episode and for a movie (`miramedia/imports/single_file.py`). `tests/test_single_file_import.py` runs each test for both. |
+| REQ-IMP-162 | The import of a file that a row already names, from the library folder itself, must change the name of the file and keep that row. Another file of the same size in that folder is a second file. |
 | REQ-IMP-113 | A torrent retry must set the linked file rows that are not imported to `pending`, clear the error, set the number of attempts to 0, and run the import. The resolve route runs the retry in the background. The routes `/api/v1/torrents/{torrent_id}/retry-import` and `/api/v1/torrents/bulk-retry-import` run it in the request. |
 | REQ-IMP-114 | The `map` action of the resolve route must not change a torrent or its file rows. The route returns 202 with `ok` true. For a torrent with linked media, the job then logs that the caller must use the map route. A scan item ignores the action and starts an import. |
 | REQ-IMP-115 | A manual map must refuse a source path outside the torrent folder. An error on one file must not stop the other files. |
@@ -867,7 +869,6 @@ The topic of each file comes from its name and test names. This spec does not cl
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-IMP-05 | Use one pipeline for the import of a single file. The episode and movie versions are separate today, so each fix needs two changes. Tests must pin the behavior first. | Candidate | Plan 511 (local plan) |
 | FUT-IMP-07 | Start an import when a download client reports a finished download. An earlier review dropped this idea and chose faster polling. | Candidate | Import system notes (local plan) |
 | FUT-IMP-08 | Compare a Sonarr or Radarr library with MiraMedia offline and show a report. The tool must only compare. It must not write to a library. It needs a fixed JSON export format and real sample exports. The current decision is not to build it. | Candidate | Design 579 (local plan) |
 

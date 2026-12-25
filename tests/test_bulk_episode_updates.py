@@ -345,7 +345,7 @@ class TestDeleteSeasonFilesBulkPath:
         with ExitStack() as stack:
             stack.enter_context(
                 patch(
-                    "miramedia.shows.service.MiraMediaConfig",
+                    "miramedia.shows.metadata_update.MiraMediaConfig",
                     return_value=MagicMock(show_directory=tmp_path / "shows"),
                 )
             )
