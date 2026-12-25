@@ -241,7 +241,7 @@ def test_import_of_a_second_quality_keeps_the_older_copy(
     source.write_bytes(b"better video")
     info = types.SimpleNamespace(quality=Quality.uhd, video_codec=None, hdr=False)
     monkeypatch.setattr(
-        "miramedia.movies.service.analyze_async", AsyncMock(return_value=info)
+        "miramedia.imports.single_file.analyze_async", AsyncMock(return_value=info)
     )
     rows_before = dict(svc.movie_repository.movie_files)
 

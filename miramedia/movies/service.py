@@ -10,6 +10,7 @@ from uuid import UUID
 
 from sqlalchemy import ColumnElement
 
+from miramedia import media_state
 from miramedia.config import LibraryItem, MiraMediaConfig
 from miramedia.core.schemas import LibraryMoveResult
 from miramedia.disk_scan import invalidate_disk_scan_cache, scan_rows_for_files
@@ -18,18 +19,11 @@ from miramedia.exceptions import (
 )
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
-    DiskSpaceError,
-    ImportConflictError,
     delete_files_matching_stems,
     files_matching_stem,
-    find_renamed_duplicate,
-    find_slot_conflict,
     get_files_for_import,
-    link_subtitles,
-    link_video_into_slot,
-    rename_media_slot,
-    slot_conflict_message,
 )
+from miramedia.imports.single_file import FileOwner, import_single_file
 from miramedia.imports.source_folder import hide_imported_folder
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
@@ -73,14 +67,10 @@ from miramedia.notifications.service import NotificationService
 from miramedia.torrents.integrity import (
     resolve_movie_file_path_in_memory,
 )
-from miramedia.torrents.mediainfo import analyze_async
 from miramedia.torrents.parsing import (
     VIDEO_EXTENSIONS,
     SubtitleInfo,
     is_video_file,
-    normalize_codec,
-    normalize_source,
-    parse_release,
     parse_subtitle_filename,
 )
 from miramedia.torrents.paths import get_torrent_filepath
@@ -1031,224 +1021,47 @@ class MovieService(MediaService[Movie, MovieId]):
         quality: Quality | None = None,
         existing_file_id: UUID | None = None,
     ) -> tuple[ImportOutcome, str | None]:
-        """Link ``source_file`` to ``movie`` and persist the MovieFile row.
+        """Put ``source_file`` into the movie folder as a file of ``movie``.
+        See :func:`miramedia.imports.single_file.import_single_file`."""
 
-        Detects the file's naming properties (``codec``/``hdr``/``source`` and,
-        when ``quality`` is ``None``, the resolution bucket) from the actual
-        file at import time, derives an ``extra`` collision discriminator so the
-        rendered stem stays unique, hardlinks to that stem, then persists.
+        async def add_row(values: dict[str, Any]) -> UUID:
+            row = MovieFile(movie_id=movie.id, **values)
+            return (await self.movie_repository.add_movie_file(row)).id
 
-        ``variant``: free text the user entered.
-        ``existing_file_id``: the pre-created (link-time) row to finalize. When
-        ``None`` a brand-new row is inserted (scan / fresh import path).
+        def match_subtitle(sub: Path) -> SubtitleInfo | None:
+            info = parse_subtitle_filename(sub.name)
+            return info if info and info.language is not None else None
 
-        ``subtitle_files``: optional pool; each parsed via
-        ``parse_subtitle_filename`` and linked next to the target video.
-        """
-        try:
-            root = await asyncio.to_thread(
-                self.get_movie_root_path, movie=movie, write=True
-            )
-            root.mkdir(parents=True, exist_ok=True)
-        except Exception as exc:
-            return ImportOutcome.failed_io, f"mkdir movie root: {exc}"
-
-        from miramedia.database import release_session_before_external_io
-
-        # Detect file properties at import time (the file exists now).
-        # mediainfo scan can take seconds on multi-GB files. Release session
-        # so the asyncpg conn doesn't sit idle-in-TX through it.
-        await release_session_before_external_io(self.movie_repository.db)
-        info = await analyze_async(source_file, fallback_title=source_file.name)
-        release = parse_release(source_file.name)
-        codec = normalize_codec(info.video_codec or release.video_codec)
-        hdr = bool(info.hdr)
-        detected_source = normalize_source(release.source)
-        chosen_quality = quality if quality is not None else info.quality
-
-        existing_files = await self.movie_repository.get_movie_files_by_movie_id(
-            movie_id=movie.id
-        )
-        movie_rows = [f for f in existing_files if f.id != existing_file_id]
-
-        # Rename-in-place dedup: if this exact content is already in the library
-        # under an older name (e.g. a pre-codec-tag "...1080p.mkv" when importing
-        # "...1080p [h265].mkv"), reuse that slot — rename it to the new
-        # canonical name and update its row — instead of writing a second
-        # physical copy. Scan/manual path only (existing_file_id is None); the
-        # torrent flow has a pre-created row whose identity must be preserved.
-        dup_row = None
-        dup_stem = ""
-        if existing_file_id is None:
-            slot_paths: dict[UUID, Path] = {}
-            slot_stems: dict[UUID, str] = {}
-            for f in movie_rows:
-                for cand_stem in movie_file_stem_candidates(
-                    movie, f.quality, NameParts.from_row(f)
-                ):
-                    matches = [
-                        p
-                        for p in files_matching_stem(root, cand_stem)
-                        if is_video_file(p)
-                    ]
-                    if matches:
-                        slot_paths[f.id] = matches[0]
-                        slot_stems[f.id] = cand_stem
-                        break
-            dup_id = find_renamed_duplicate(source_file, slot_paths)
-            if dup_id is not None:
-                dup_row = next(f for f in movie_rows if f.id == dup_id)
-                dup_stem = slot_stems[dup_id]
-
-        # Compute the collision discriminator over OTHER files for this movie
-        # keyed by (quality, codec, variant, extra). Start "" and bump
-        # "2","3"… until the rendered tuple is unique. The dup row we are about
-        # to overwrite is excluded so it can reclaim its own tuple.
-        taken = {
-            (f.quality, f.codec, f.variant, f.extra)
-            for f in movie_rows
-            if dup_row is None or f.id != dup_row.id
-        }
-        extra = ""
-        counter = 2
-        while (chosen_quality, codec, variant, extra) in taken:
-            extra = str(counter)
-            counter += 1
-
-        parts = NameParts(
-            codec=codec, hdr=hdr, source=detected_source, variant=variant, extra=extra
-        )
-        stem = movie_file_stem(movie, chosen_quality, parts)
-        target_video = root / f"{stem}{source_file.suffix}"
-
-        # The source already lives in the destination dir when scan drops files
-        # straight into the canonical movie folder. Hardlinking a new canonical
-        # name onto that same inode leaves the original name behind as a visible
-        # duplicate, so we rename the source in place instead of copying.
-        source_in_place = source_file.parent.resolve() == target_video.parent.resolve()
-
-        await release_session_before_external_io(self.movie_repository.db)
-        conflict = await asyncio.to_thread(
-            find_slot_conflict,
-            root,
-            source_file,
-            stem,
-            [
-                movie_file_stem_candidates(movie, f.quality, NameParts.from_row(f))
-                for f in movie_rows
-                if f is not dup_row and f.import_status == ImportOutcome.imported
-            ],
-        )
-        if conflict is not None:
-            return ImportOutcome.failed_io, slot_conflict_message(conflict)
-
-        if dup_row is not None and not source_in_place:
-            # Same content already on disk under ``dup_stem``: rename the whole
-            # slot (video + sibling subtitles) to the new canonical name and
-            # finalize the existing row. No copy, no duplicate.
-            old_stem = dup_stem
-
-            await release_session_before_external_io(self.movie_repository.db)
-            try:
-                await asyncio.to_thread(rename_media_slot, root, old_stem, stem)
-            except ImportConflictError as exc:
-                return ImportOutcome.failed_io, str(exc)
-            await self.movie_repository.finalize_movie_file_import(
-                file_id=dup_row.id,
-                quality=chosen_quality,
-                codec=codec,
-                hdr=hdr,
-                source=detected_source,
-                variant=variant,
-                extra=extra,
-                status=ImportOutcome.imported,
-            )
+        async def after_import(file_id: UUID) -> None:
             await self._trigger_subtitle_search_for_movie(movie.id)
-            await self._trigger_bazarr_notify_for_movie(dup_row.id, movie.id)
-            from miramedia.media_state import refresh_media_state
-
-            await refresh_media_state(self.movie_repository.db, movie_id=movie.id)
-            invalidate_disk_scan_cache()
-            log.info("Renamed existing movie slot %r -> %r (dedup)", old_stem, stem)
-            return ImportOutcome.imported, None
-
-        # Hardlink is fast on same FS; cross-FS falls back to copy which
-        # can take minutes for multi-GB files. Release session in both
-        # cases — the cost is one extra checkout on the next write.
-        await release_session_before_external_io(self.movie_repository.db)
-        try:
-            await asyncio.to_thread(
-                link_video_into_slot,
-                root,
-                source_file,
-                stem,
-                target_video,
-                source_in_place=source_in_place,
-            )
-        except (DiskSpaceError, ImportConflictError) as exc:
-            return ImportOutcome.failed_io, str(exc)
-
-        if subtitle_files and not source_in_place:
-
-            def _movie_subtitle_match(sub: Path) -> SubtitleInfo | None:
-                sub_info = parse_subtitle_filename(sub.name)
-                if sub_info is None or sub_info.language is None:
-                    return None
-                return sub_info
-
-            def _movie_subtitle_target(sub_info: SubtitleInfo, n: int) -> Path:
-                return root / f"{stem}{sub_info.suffix(n)}"
-
-            await release_session_before_external_io(self.movie_repository.db)
-            await asyncio.to_thread(
-                partial(
-                    link_subtitles,
-                    subtitle_files,
-                    match=_movie_subtitle_match,
-                    target_for=_movie_subtitle_target,
-                )
+            await self._trigger_bazarr_notify_for_movie(file_id, movie.id)
+            await media_state.refresh_media_state(
+                self.movie_repository.db, movie_id=movie.id
             )
 
-        now = datetime.now(UTC)
-        if existing_file_id is not None:
-            await self.movie_repository.finalize_movie_file_import(
-                file_id=existing_file_id,
-                quality=chosen_quality,
-                codec=codec,
-                hdr=hdr,
-                source=detected_source,
-                variant=variant,
-                extra=extra,
-                status=ImportOutcome.imported,
-            )
-            imported_file_id = existing_file_id
-        else:
-            added = await self.movie_repository.add_movie_file(
-                MovieFile(
-                    movie_id=movie.id,
-                    quality=chosen_quality,
-                    codec=codec,
-                    hdr=hdr,
-                    source=detected_source,
-                    variant=variant,
-                    extra=extra,
-                    torrent_id=torrent_id,
-                    source_info_hash=source_info_hash,
-                    import_status=ImportOutcome.imported,
-                    imported_at=now,
-                    last_attempt_at=now,
-                    attempt_count=1,
-                )
-            )
-            imported_file_id = added.id
-
-        await self._trigger_subtitle_search_for_movie(movie.id)
-        await self._trigger_bazarr_notify_for_movie(imported_file_id, movie.id)
-        from miramedia.media_state import refresh_media_state
-
-        await refresh_media_state(self.movie_repository.db, movie_id=movie.id)
-        invalidate_disk_scan_cache()
-        return ImportOutcome.imported, None
+        owner = FileOwner(
+            db=self.movie_repository.db,
+            folder=partial(self.get_movie_root_path, movie, write=True),
+            rows=partial(
+                self.movie_repository.get_movie_files_by_movie_id, movie_id=movie.id
+            ),
+            stem=partial(movie_file_stem, movie),
+            stem_candidates=partial(movie_file_stem_candidates, movie),
+            match_subtitle=match_subtitle,
+            add_row=add_row,
+            finalize_row=self.movie_repository.finalize_movie_file_import,
+            after_import=after_import,
+        )
+        return await import_single_file(
+            owner,
+            source_file=source_file,
+            subtitle_files=subtitle_files,
+            torrent_id=torrent_id,
+            source_info_hash=source_info_hash,
+            variant=variant,
+            quality=quality,
+            existing_file_id=existing_file_id,
+        )
 
     async def _trigger_subtitle_search_for_movie(self, movie_id: MovieId) -> None:
         """Best-effort native subtitle search for a just-imported movie.

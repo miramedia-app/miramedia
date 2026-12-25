@@ -28,18 +28,10 @@ from miramedia.exceptions import (
 )
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import (
-    DiskSpaceError,
-    ImportConflictError,
     delete_files_matching_stems,
-    files_matching_stem,
-    find_renamed_duplicate,
-    find_slot_conflict,
     get_files_for_import,
-    link_subtitles,
-    link_video_into_slot,
-    rename_media_slot,
-    slot_conflict_message,
 )
+from miramedia.imports.single_file import FileOwner, import_single_file
 from miramedia.imports.source_folder import hide_imported_folder
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
@@ -93,16 +85,11 @@ from miramedia.shows.schemas import (
 from miramedia.torrents.integrity import (
     resolve_episode_file_path_in_memory,
 )
-from miramedia.torrents.mediainfo import analyze_async
 from miramedia.torrents.parsing import (
     VIDEO_EXTENSIONS,
-    SubtitleInfo,
-    is_video_file,
     match_episode_file,
     match_special_file,
     match_subtitle_file,
-    normalize_codec,
-    normalize_source,
     parse_release,
 )
 from miramedia.torrents.paths import get_torrent_filepath
@@ -1686,253 +1673,56 @@ class ShowService(MediaService[Show, ShowId]):
         quality: Quality | None = None,
         existing_file_id: UUID | None = None,
     ) -> tuple[ImportOutcome, str | None]:
-        """Link ``source_file`` to ``episode`` and persist the EpisodeFile row.
+        """Put ``source_file`` into the season folder as the file of ``episode``.
+        See :func:`miramedia.imports.single_file.import_single_file`."""
+        numbers = {"season_number": season.number, "episode_number": episode.number}
 
-        Detection happens here, at import time, because the file is present:
-        ``codec``/``hdr``/``source`` (and ``quality`` when not supplied) are
-        read from ``source_file`` via mediainfo + filename parse. ``variant``
-        is the free text the user entered; ``extra`` is an auto collision
-        discriminator that keeps same-quality filenames unique on disk.
+        async def add_row(values: dict[str, Any]) -> UUID:
+            row = EpisodeFile(episode_id=episode.id, **values)
+            return (await self.show_repository.add_episode_file(episode_file=row)).id
 
-        ``subtitle_files``: optional pool of candidate subtitle files; each
-        is re-matched via ``match_subtitle_file`` and linked next to the
-        target video. Caller may pass the whole season pool — non-matches
-        are skipped.
-
-        ``quality``: caller-supplied (torrent flow uses search-time quality).
-        ``None`` triggers detection from the source file.
-
-        ``existing_file_id``: the pre-created link row (downloaded-torrent
-        path) to finalize; ``None`` for scan/new imports, which insert a fresh
-        row.
-        """
-        from datetime import datetime
-
-        try:
-            season_dir = await asyncio.to_thread(
-                self.get_root_season_directory,
-                show=show,
-                season_number=season.number,
-                write=True,
+        async def episode_rows() -> list[EpisodeFile]:
+            rows = await self.show_repository.get_episode_files_by_season_id(
+                season_id=season.id
             )
-            season_dir.mkdir(parents=True, exist_ok=True)
-        except Exception as exc:
-            return ImportOutcome.failed_io, f"mkdir season dir: {exc}"
+            return [row for row in rows if row.episode_id == episode.id]
 
-        from miramedia.database import release_session_before_external_io
-
-        # mediainfo scan can take seconds on multi-GB files. Release session
-        # so the asyncpg conn doesn't sit idle-in-TX through it. analyze_async
-        # runs the scan in a worker thread (capped by MIRAMEDIA_MEDIAINFO_-
-        # CONCURRENCY), so it never blocks the event loop / UI.
-        await release_session_before_external_io(self.show_repository.db)
-        info = await analyze_async(source_file, fallback_title=source_file.name)
-        release = parse_release(source_file.name)
-
-        chosen_quality = quality if quality is not None else info.quality
-        codec = normalize_codec(info.video_codec or release.video_codec)
-        hdr = bool(info.hdr)
-        source = normalize_source(release.source)
-
-        existing_files = await self.show_repository.get_episode_files_by_season_id(
-            season_id=season.id
-        )
-        episode_rows = [
-            f
-            for f in existing_files
-            if f.episode_id == episode.id and f.id != existing_file_id
-        ]
-
-        # Rename-in-place dedup: if this exact content is already in the library
-        # under an older name (e.g. a pre-codec-tag "...1080p.mkv" when importing
-        # "...1080p [h265].mkv"), reuse that slot — rename it to the new
-        # canonical name and update its row — instead of writing a second
-        # physical copy. Scan/manual path only (existing_file_id is None); the
-        # torrent flow has a pre-created row whose identity must be preserved.
-        dup_row = None
-        dup_stem = ""
-        if existing_file_id is None:
-            slot_paths: dict[UUID, Path] = {}
-            slot_stems: dict[UUID, str] = {}
-            for f in episode_rows:
-                for cand_stem in episode_file_stem_candidates(
-                    show,
-                    season_number=season.number,
-                    episode_number=episode.number,
-                    quality=f.quality,
-                    parts=NameParts.from_row(f),
-                ):
-                    matches = [
-                        p
-                        for p in files_matching_stem(season_dir, cand_stem)
-                        if is_video_file(p)
-                    ]
-                    if matches:
-                        slot_paths[f.id] = matches[0]
-                        slot_stems[f.id] = cand_stem
-                        break
-            dup_id = find_renamed_duplicate(source_file, slot_paths)
-            if dup_id is not None:
-                dup_row = next(f for f in episode_rows if f.id == dup_id)
-                dup_stem = slot_stems[dup_id]
-
-        # Collision discriminator: build the set of (quality, codec, variant,
-        # extra) tuples already used by OTHER files for this episode, then bump
-        # extra "2","3"… until ours is unique. The dup row we are about to
-        # overwrite is excluded so it can reclaim its own tuple.
-        taken = {
-            (f.quality, f.codec, f.variant, f.extra)
-            for f in episode_rows
-            if dup_row is None or f.id != dup_row.id
-        }
-        extra = ""
-        n = 2
-        while (chosen_quality, codec, variant, extra) in taken:
-            extra = str(n)
-            n += 1
-
-        parts = NameParts(
-            codec=codec, hdr=hdr, source=source, variant=variant, extra=extra
-        )
-        stem = episode_file_stem(
-            show,
-            season_number=season.number,
-            episode_number=episode.number,
-            quality=chosen_quality,
-            parts=parts,
-        )
-        target_video = season_dir / f"{stem}{source_file.suffix}"
-
-        # The source already lives in the destination dir when scan drops files
-        # straight into the canonical show folder. Hardlinking a new canonical
-        # name onto that same inode leaves the original name behind as a visible
-        # duplicate, so we rename the source in place instead of copying.
-        source_in_place = source_file.parent.resolve() == target_video.parent.resolve()
-
-        await release_session_before_external_io(self.show_repository.db)
-        conflict = await asyncio.to_thread(
-            find_slot_conflict,
-            season_dir,
-            source_file,
-            stem,
-            [
-                episode_file_stem_candidates(
-                    show,
-                    season_number=season.number,
-                    episode_number=episode.number,
-                    quality=f.quality,
-                    parts=NameParts.from_row(f),
-                )
-                for f in episode_rows
-                if f is not dup_row and f.import_status == ImportOutcome.imported
-            ],
-        )
-        if conflict is not None:
-            return ImportOutcome.failed_io, slot_conflict_message(conflict)
-
-        if dup_row is not None and not source_in_place:
-            # Same content already on disk under ``dup_stem``: rename the whole
-            # slot (video + sibling subtitles) to the new canonical name and
-            # finalize the existing row. No copy, no duplicate.
-            old_stem = dup_stem
-
-            await release_session_before_external_io(self.show_repository.db)
-            try:
-                await asyncio.to_thread(rename_media_slot, season_dir, old_stem, stem)
-            except ImportConflictError as exc:
-                return ImportOutcome.failed_io, str(exc)
-            await self.show_repository.finalize_episode_file_import(
-                file_id=dup_row.id,
-                quality=chosen_quality,
-                codec=codec,
-                hdr=hdr,
-                source=source,
-                variant=variant,
-                extra=extra,
-                status=ImportOutcome.imported,
-            )
+        async def after_import(file_id: UUID) -> None:
             await self._trigger_subtitle_search_for_episode(episode.id)
-            await self._trigger_bazarr_notify_for_episode(dup_row.id, episode.id)
-
+            await self._trigger_bazarr_notify_for_episode(file_id, episode.id)
             await media_state.refresh_media_state(
                 self.show_repository.db, show_id=show.id
             )
-            invalidate_disk_scan_cache()
-            log.info("Renamed existing episode slot %r -> %r (dedup)", old_stem, stem)
-            return ImportOutcome.imported, None
 
-        # Hardlink is fast on same FS; cross-FS falls back to copy which
-        # can take minutes for multi-GB files. Release session in both
-        # cases — the cost is one extra checkout on the next write.
-        await release_session_before_external_io(self.show_repository.db)
-        try:
-            await asyncio.to_thread(
-                link_video_into_slot,
-                season_dir,
-                source_file,
-                stem,
-                target_video,
-                source_in_place=source_in_place,
-            )
-        except (DiskSpaceError, ImportConflictError) as exc:
-            return ImportOutcome.failed_io, str(exc)
-
-        if subtitle_files and not source_in_place:
-
-            def _episode_subtitle_target(sub_info: SubtitleInfo, n: int) -> Path:
-                return target_video.with_suffix(sub_info.suffix(n))
-
-            await release_session_before_external_io(self.show_repository.db)
-            await asyncio.to_thread(
-                partial(
-                    link_subtitles,
-                    subtitle_files,
-                    match=lambda sub: match_subtitle_file(
-                        sub.name, season=season.number, episode=episode.number
-                    ),
-                    target_for=_episode_subtitle_target,
-                )
-            )
-
-        now = datetime.now(UTC)
-        if existing_file_id is not None:
-            await self.show_repository.finalize_episode_file_import(
-                file_id=existing_file_id,
-                quality=chosen_quality,
-                codec=codec,
-                hdr=hdr,
-                source=source,
-                variant=variant,
-                extra=extra,
-                status=ImportOutcome.imported,
-            )
-            imported_file_id = existing_file_id
-        else:
-            added = await self.show_repository.add_episode_file(
-                episode_file=EpisodeFile(
-                    episode_id=episode.id,
-                    quality=chosen_quality,
-                    codec=codec,
-                    hdr=hdr,
-                    source=source,
-                    variant=variant,
-                    extra=extra,
-                    torrent_id=torrent_id,
-                    source_info_hash=source_info_hash,
-                    import_status=ImportOutcome.imported,
-                    imported_at=now,
-                    last_attempt_at=now,
-                    attempt_count=1,
-                )
-            )
-            imported_file_id = added.id
-
-        await self._trigger_subtitle_search_for_episode(episode.id)
-        await self._trigger_bazarr_notify_for_episode(imported_file_id, episode.id)
-
-        await media_state.refresh_media_state(self.show_repository.db, show_id=show.id)
-        invalidate_disk_scan_cache()
-        return ImportOutcome.imported, None
+        owner = FileOwner(
+            db=self.show_repository.db,
+            folder=partial(
+                self.get_root_season_directory, show, season.number, write=True
+            ),
+            rows=episode_rows,
+            stem=lambda quality, parts: episode_file_stem(
+                show, quality=quality, parts=parts, **numbers
+            ),
+            stem_candidates=lambda quality, parts: episode_file_stem_candidates(
+                show, quality=quality, parts=parts, **numbers
+            ),
+            match_subtitle=lambda sub: match_subtitle_file(
+                sub.name, season=season.number, episode=episode.number
+            ),
+            add_row=add_row,
+            finalize_row=self.show_repository.finalize_episode_file_import,
+            after_import=after_import,
+        )
+        return await import_single_file(
+            owner,
+            source_file=source_file,
+            subtitle_files=subtitle_files,
+            torrent_id=torrent_id,
+            source_info_hash=source_info_hash,
+            variant=variant,
+            quality=quality,
+            existing_file_id=existing_file_id,
+        )
 
     async def _trigger_subtitle_search_for_episode(self, episode_id: EpisodeId) -> None:
         """Best-effort native subtitle search for a just-imported episode.

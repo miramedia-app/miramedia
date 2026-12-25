@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 from miramedia.exceptions import ConflictError
 from miramedia.file_status import ImportOutcome
 from miramedia.imports.files import DiskSpaceError
-from miramedia.movies.schemas import MovieFile
+from miramedia.movies.schemas import MovieFile, MovieId
 from miramedia.torrents.mediainfo import MediaFileInfo
 from miramedia.torrents.route_orchestration import map_torrent_files
 from miramedia.torrents.schemas import (
@@ -54,12 +54,12 @@ def _patch_import_io():
         ),
         patch("miramedia.media_state.refresh_media_state", new_callable=AsyncMock),
         patch(
-            "miramedia.shows.service.analyze_async",
+            "miramedia.imports.single_file.analyze_async",
             new_callable=AsyncMock,
             return_value=MediaFileInfo(quality=Quality.fullhd, video_codec="h264"),
         ),
         patch(
-            "miramedia.movies.service.analyze_async",
+            "miramedia.imports.single_file.analyze_async",
             new_callable=AsyncMock,
             return_value=MediaFileInfo(quality=Quality.fullhd, video_codec="h264"),
         ),
@@ -230,7 +230,7 @@ class TestImportMovieFromFile:
             _enter_patches(stack)
             stack.enter_context(
                 patch(
-                    "miramedia.movies.service.link_video_into_slot",
+                    "miramedia.imports.single_file.link_video",
                     side_effect=DiskSpaceError("no space left"),
                 )
             )
@@ -405,13 +405,18 @@ class TestImportMovieFromFile:
 
         svc, _, _ = build_movie_service(movie_repo=repo)
         events: list[str] = []
-        release_calls = 0
         from miramedia.imports.files import import_file as real_import_file
 
         async def _track_release(*_args: object, **_kwargs: object) -> None:
-            nonlocal release_calls
-            release_calls += 1
-            events.append(f"release:{release_calls}")
+            events.append("release")
+
+        read_rows = repo.get_movie_files_by_movie_id
+
+        async def _track_read(**kwargs: MovieId) -> list[MovieFile]:
+            events.append("read")
+            return await read_rows(**kwargs)
+
+        repo.get_movie_files_by_movie_id = _track_read
 
         def _track_import_file(*, target_file: Path, source_file: Path) -> None:
             if target_file.suffix == ".mkv":
@@ -436,7 +441,7 @@ class TestImportMovieFromFile:
             )
             stack.enter_context(
                 patch(
-                    "miramedia.movies.service.analyze_async",
+                    "miramedia.imports.single_file.analyze_async",
                     new_callable=AsyncMock,
                     return_value=MediaFileInfo(
                         quality=Quality.fullhd, video_codec="h264"
@@ -479,8 +484,7 @@ class TestImportMovieFromFile:
                 )
             )
 
-        for io in ("video_io", "subtitle_io"):
-            assert events[events.index(io) - 1].startswith("release:")
+        assert events[-4:] == ["read", "release", "video_io", "subtitle_io"]
 
 
 class TestImportMovieFromTorrent:

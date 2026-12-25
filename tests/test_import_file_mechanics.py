@@ -22,7 +22,7 @@ from miramedia.imports.files import (
     find_renamed_duplicate,
     get_files_for_import,
     import_file,
-    link_video_into_slot,
+    link_video,
     rename_media_slot,
 )
 
@@ -818,30 +818,7 @@ def test_files_matching_stem_strict_missing_directory_is_empty(tmp_path: Path) -
     assert files_matching_stem(missing, "Show.S01E01.1080p", strict=True) == []
 
 
-# ---------------------------------------------------------------------------
-# link_video_into_slot
-# ---------------------------------------------------------------------------
-
-
-def test_link_video_into_slot_source_in_place_renames(tmp_path: Path) -> None:
-    source = tmp_path / "old_stem.mkv"
-    source.write_bytes(b"video")
-    target = tmp_path / "new_stem.mkv"
-
-    link_video_into_slot(
-        tmp_path,
-        source,
-        "new_stem",
-        target,
-        source_in_place=True,
-    )
-
-    assert not source.exists()
-    assert target.exists()
-    assert target.read_bytes() == b"video"
-
-
-def test_link_video_into_slot_cross_dir_hardlinks(tmp_path: Path) -> None:
+def test_link_video_makes_a_hard_link(tmp_path: Path) -> None:
     src_dir = tmp_path / "download"
     lib_dir = tmp_path / "library"
     src_dir.mkdir()
@@ -850,13 +827,7 @@ def test_link_video_into_slot_cross_dir_hardlinks(tmp_path: Path) -> None:
     source.write_bytes(b"video content")
     target = lib_dir / "canonical.mkv"
 
-    link_video_into_slot(
-        lib_dir,
-        source,
-        "canonical",
-        target,
-        source_in_place=False,
-    )
+    link_video(source, target)
 
     assert target.exists()
     assert target.stat().st_ino == source.stat().st_ino
