@@ -19,6 +19,7 @@ from miramedia.encode.preview_service import (
     _header_from_row,
     _terminal,
 )
+from miramedia.exceptions import ServiceUnavailableError
 
 
 def _row(**overrides: object) -> EncodePreviewRun:
@@ -171,9 +172,5 @@ async def test_get_header_maps_db_failure_to_store_unavailable(
     db.get = AsyncMock(side_effect=error)
     service = EncodePreviewService(db)
 
-    from fastapi import HTTPException
-
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(ServiceUnavailableError):
         await service.get_header(uuid.uuid4(), uuid.uuid4())
-
-    assert exc.value.status_code == 503

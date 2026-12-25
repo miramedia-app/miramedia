@@ -261,7 +261,7 @@ One process runs the workers. `miramedia/scheduler_leadership.py` uses a Postgre
 |---|---|
 | REQ-JOB-020 | A stop by an operator must exit with code 0 after step 3, unless a worker failed at the same time. A `SIGTERM` before step 3 ends the process with the default signal result. |
 | REQ-JOB-021 | A worker failure or a loss of leadership must exit with code 1. |
-| REQ-JOB-022 | Each asynchronous shutdown step must have a limit of 10 seconds. |
+| REQ-JOB-022 | Each shutdown step must have a limit of 10 seconds. |
 
 The dedicated process does not run migrations, does not add the built-in indexer sites, and does not queue the startup tasks. The API must do the migrations first. See [architecture](architecture.md#docker) for the upgrade order.
 
@@ -332,7 +332,6 @@ The background pool has 10 connections plus 10 overflow connections by default. 
 ## Known gaps
 
 - After a crash, a job that a schedule started runs from an internal DBOS queue and not from its lane (`miramedia/task_runtime.py`). The lane limit does not apply to it. This comes from code reading.
-- Encode recovery, encode jobs, and prune can wait without a limit on a disk mount that does not answer (`miramedia/encode/worker.py`, `miramedia/encode/service.py`, `miramedia/encode/commit.py`, `miramedia/prune/service.py`).
 
 Not verified:
 
@@ -342,7 +341,6 @@ Not verified:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-JOB-02 | Add a deadline for owned disk work on a mount that does not answer. This needs its own design. | Candidate | Plans 646, 680, and 701 (local plans) |
 | FUT-JOB-03 | Check the dedicated scheduler container against a live stack and record the result. | Candidate | Plan 642 (local plan) |
 
 Open questions:

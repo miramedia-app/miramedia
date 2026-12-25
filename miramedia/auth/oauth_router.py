@@ -56,6 +56,7 @@ from miramedia.auth.tokens import OAUTH_STATE_TOKEN_AUDIENCE, decode_jwt, encode
 from miramedia.auth.transports import AuthenticationBackend
 from miramedia.auth.users import UserManager
 from miramedia.core.schemas import ResponseModel
+from miramedia.exceptions import ServiceUnavailableError
 
 log = logging.getLogger(__name__)
 
@@ -392,6 +393,8 @@ def get_dynamic_oauth_router(
                 status_code=exc.status_code,
                 content={"detail": exc.detail},
             )
+        except ServiceUnavailableError as exc:
+            response = JSONResponse(status_code=503, content={"detail": exc.message})
         _clear_oauth_snapshot_cookie(response)
         return response
 

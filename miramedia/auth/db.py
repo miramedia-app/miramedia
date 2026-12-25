@@ -7,11 +7,12 @@ login.
 import uuid
 from collections.abc import AsyncGenerator, Collection
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import Depends
 from sqlalchemy import (
     Boolean,
+    CursorResult,
     DateTime,
     ForeignKey,
     Index,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     func,
     select,
     text,
+    update,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -116,6 +118,18 @@ class UserDatabase:
         return await self._get_user(
             select(User).where(func.lower(User.email) == func.lower(email))
         )
+
+    async def list_all(self) -> list[User]:
+        result = await self.session.execute(select(User))
+        return list(result.scalars().unique())
+
+    async def set_active(self, user_ids: Collection[uuid.UUID], active: bool) -> int:
+        """Activate or deactivate many users. Return the number of changed rows."""
+        result = await self.session.execute(
+            update(User).where(User.id.in_(user_ids)).values(is_active=active)
+        )
+        await self.session.commit()
+        return cast(CursorResult[Any], result).rowcount or 0
 
     async def active_superuser_emails(self) -> list[str]:
         """Email addresses of the active administrators."""

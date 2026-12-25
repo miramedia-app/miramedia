@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -146,6 +147,22 @@ def test_migration_failure_cleans_database_and_temp_dir(
 
     assert exc_info.value is migration_error
     _assert_no_owned_resources(harness)
+
+
+def test_stop_signal_during_the_migrations_cleans_owned_resources(
+    harness: SmokeHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = signal.getsignal(signal.SIGTERM)
+    monkeypatch.setattr(
+        smoke_stack,
+        "_run_alembic_upgrade",
+        lambda _url: signal.raise_signal(signal.SIGTERM),
+    )
+    with pytest.raises(SystemExit) as raised:
+        smoke_stack.main(_argv(harness))
+    assert raised.value.code == 128 + signal.SIGTERM
+    _assert_no_owned_resources(harness)
+    assert signal.getsignal(signal.SIGTERM) is before
 
 
 def test_seed_failure_cleans_database_and_temp_dir(

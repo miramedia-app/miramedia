@@ -103,7 +103,11 @@ def test_native_prune_enumeration_failure_does_not_set_skipped(
     monkeypatch.setattr(Path, "iterdir", _iterdir)
 
     candidate = SimpleNamespace(
-        kind="movie", media_id=media_id, file_ids=(file_id,), library="Default"
+        kind="movie",
+        media_id=media_id,
+        file_ids=(file_id,),
+        library="Default",
+        volume_path=str(tmp_path),
     )
 
     @asynccontextmanager
@@ -175,7 +179,11 @@ def test_native_prune_propagates_strict_delete_failure_without_skipping(
     from miramedia.prune.config import PruneConfig
 
     candidate = SimpleNamespace(
-        kind="movie", media_id=uuid4(), file_ids=(uuid4(),), library="Default"
+        kind="movie",
+        media_id=uuid4(),
+        file_ids=(uuid4(),),
+        library="Default",
+        volume_path="/missing",
     )
     movie_service = SimpleNamespace(
         movie_repository=SimpleNamespace(db=object(), update_movie_skipped=AsyncMock()),

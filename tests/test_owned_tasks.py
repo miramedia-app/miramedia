@@ -7,6 +7,7 @@ import asyncio
 import anyio
 import pytest
 
+from miramedia import owned_tasks
 from miramedia.owned_tasks import wait_owned
 
 
@@ -288,3 +289,17 @@ def test_anyio_move_on_after_catches_its_cancellation_after_work_settles() -> No
         assert work.result() == "done"
 
     asyncio.run(run())
+
+
+def test_long_work_with_a_label_is_reported(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(owned_tasks, "REPORT_SECONDS", 0.01)
+
+    async def run() -> None:
+        work, release = _owned_work()
+        asyncio.get_running_loop().call_later(0.05, release.set)
+        assert await wait_owned(work, label="The deletion of a file") == "done"
+
+    asyncio.run(run())
+    assert "The deletion of a file still runs" in caplog.text

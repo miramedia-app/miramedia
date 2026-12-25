@@ -197,6 +197,9 @@ def main(argv: list[str] | None = None) -> int:
         if cleanup_finished:
             return
         cleanup_finished = True
+        # A second signal must not leave the database or the credentials behind.
+        for signum in previous_handlers:
+            signal.signal(signum, signal.SIG_IGN)
 
         _terminate_server()
 
@@ -219,7 +222,19 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:
                 log.exception("Failed to remove smoke temp directory")
 
+    def _request_shutdown(signum: int, _frame: object) -> None:
+        nonlocal shutdown_requested
+        shutdown_requested = True
+        log.info("Smoke stack shutdown requested (signal %s)", signum)
+        if proc is None:
+            raise SystemExit(128 + signum)
+        _terminate_server()
+
     exit_code = 0
+    previous_handlers = {
+        signum: signal.signal(signum, _request_shutdown)
+        for signum in (signal.SIGTERM, signal.SIGINT)
+    }
     try:
         dbname = smoke_database_name()
         smoke_url = create_smoke_database(parent_url, dbname)
@@ -290,15 +305,6 @@ def main(argv: list[str] | None = None) -> int:
             env=os.environ.copy(),
         )
 
-        def _request_shutdown(signum: int, _frame: object) -> None:
-            nonlocal shutdown_requested
-            shutdown_requested = True
-            log.info("Smoke stack shutdown requested (signal %s)", signum)
-            _terminate_server()
-
-        signal.signal(signal.SIGTERM, _request_shutdown)
-        signal.signal(signal.SIGINT, _request_shutdown)
-
         wait_for_smoke_stack_ready(base_url)
         log.info("Smoke stack ready")
         while proc.poll() is None and not shutdown_requested:
@@ -306,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
         exit_code = proc.returncode or 0
     finally:
         cleanup()
+        for signum, handler in previous_handlers.items():
+            signal.signal(signum, handler)
 
     if shutdown_requested:
         return 128 + signal.SIGTERM

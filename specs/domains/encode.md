@@ -288,6 +288,7 @@ The original library name is gone after step 8. A torrent hard link keeps its ow
 | REQ-ENC-051 | Publication must fail when the destination exists and is not the source, when a sidecar target exists, or when a sidecar target is equal to the destination. |
 | REQ-ENC-052 | Publication must rename matching sidecar files when the stem changes. A video file must never count as a sidecar. A file that starts with the longer stem of another video must stay with that video. |
 | REQ-ENC-126 | When another video in the folder has the same stem, publication must leave the sidecars at their names. After the commit it must copy them to the new stem. An error of a copy must not fail the job. |
+| REQ-ENC-127 | An encode job must stop with an error before a change when the disk of the library does not answer in 30 seconds. |
 | REQ-ENC-053 | The backup must exist before the output replaces the library name. |
 | REQ-ENC-054 | The metadata, inventory path, and `completed` status must commit in one transaction. |
 | REQ-ENC-055 | A failure before the commit starts must roll back the database and restore the original file and sidecars. A restore that succeeds must leave no backup and no manifest, so a retry can publish. Exception: when the restore fails, or a leftover `.copying` file cannot be removed, the job becomes `failed` and the files stay as they are. REQ-ENC-078 tries the restore again. |
@@ -544,7 +545,7 @@ Limits:
 - Embedded subtitles are not kept. HDR is not tone-mapped. AAC audio is always stereo.
 - The error output of `ffmpeg` is discarded, so the job error has only the exit code.
 - A preview changes no media file, but its source lookup can update or delete a `media_file_inventory` row (`miramedia/media_inventory.py`, `find_inventory_path`).
-- A preview time budget cannot stop a probe that hangs. A blocked disk call can also block recovery without a limit.
+- A preview time budget cannot stop a probe that hangs. If the disk stops to answer during a step that changes files, the job waits and writes a warning every 5 minutes (REQ-ARCH-039).
 
 ## Future direction
 
@@ -553,7 +554,6 @@ Limits:
 | FUT-ENC-01 | Add file facts to the preview. Detect hard links, so the user knows when a replacement does not free space. Probe embedded subtitle streams, so the user knows what an encode would drop. The preview must stay read-only and keep its file and time bounds. Open decision: whether the facts are worth the extra file reads. | Candidate | Design 578 (local plan), remaining slice |
 | FUT-ENC-02 | Export a stored preview report as CSV. The export must use stored facts and must not contain file paths. | Planned | Design 578 (local plan), remaining slice |
 | FUT-ENC-03 | Support a second encode backend. MiraMedia keeps the queue, policy, verification, and publication. The backend only makes the output. The UI must not show a backend until it works. Open decision: which engine, if any. | Candidate | Plan 519 (local plan) and the backend interface in the code |
-| FUT-ENC-04 | Set a deadline for disk calls on a dead network mount. Recovery must not release the title lock while a disk step can still change files. This needs its own design. | Candidate | Plans 646, 680, and 701 (local plans) |
 
 ## Open questions
 

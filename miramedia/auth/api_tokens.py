@@ -17,12 +17,14 @@ import hashlib
 import logging
 import secrets
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, String, select
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from miramedia.auth.token_scopes import (
@@ -79,6 +81,28 @@ class UserApiToken(Base):
 def hash_token(plaintext: str) -> str:
     """Hash a token for storage. SHA-256 is sufficient — token is full-entropy random."""
     return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
+
+
+async def list_user_tokens(
+    db: AsyncSession, user_id: uuid.UUID
+) -> Sequence[UserApiToken]:
+    rows = await db.scalars(
+        select(UserApiToken)
+        .where(UserApiToken.user_id == user_id)
+        .order_by(UserApiToken.created_at.desc())
+    )
+    return rows.all()
+
+
+async def revoke_user_token(
+    db: AsyncSession, user_id: uuid.UUID, token_id: uuid.UUID
+) -> bool:
+    """Delete a token of this user. Return False when the user has no such token."""
+    row = await db.get(UserApiToken, token_id)
+    if row is None or row.user_id != user_id:
+        return False
+    await db.delete(row)
+    return True
 
 
 def generate_token() -> tuple[str, str, str]:

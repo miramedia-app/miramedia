@@ -11,7 +11,7 @@ from typing import Annotated
 from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select, text
+from sqlalchemy import text
 from starlette.responses import FileResponse
 
 from miramedia.auth.token_scopes import (
@@ -21,6 +21,7 @@ from miramedia.auth.token_scopes import (
 )
 from miramedia.auth.users import CurrentUserDep, current_superuser
 from miramedia.config import MiraMediaConfig
+from miramedia.core.repository import count_dashboard
 from miramedia.core.schemas import (
     HealthCheck,
     HealthDetails,
@@ -286,59 +287,12 @@ async def get_dashboard_summary(
     db: DbSessionDependency, user: CurrentUserDep
 ) -> DashboardSummary:
     """One cheap dashboard-count read instead of several parallel requests."""
-    from miramedia.file_status import ImportOutcome
-    from miramedia.movies.models import Movie, MovieFile
-    from miramedia.requests.models import MediaRequest, RequestStatus
-    from miramedia.shows.models import EpisodeFile, Show
-    from miramedia.torrents.models import Torrent
-    from miramedia.torrents.schemas import TorrentStatus
-
-    failed_statuses = (ImportOutcome.failed_io, ImportOutcome.failed_no_match)
-    show_count = await db.scalar(select(func.count()).select_from(Show))
-    movie_count = await db.scalar(select(func.count()).select_from(Movie))
-    torrent_count = await db.scalar(
-        select(func.count())
-        .select_from(Torrent)
-        .where(Torrent.status != TorrentStatus.finished)
-    )
-    pending_stmt = (
-        select(func.count())
-        .select_from(MediaRequest)
-        .where(MediaRequest.status == RequestStatus.pending)
-    )
     # Same owner rule as GET /requests.
-    if not user.is_superuser:
-        pending_stmt = pending_stmt.where(MediaRequest.requested_by_id == user.id)
-    pending_requests = await db.scalar(pending_stmt)
-    # Collapse the failed/ambiguous counts per table into a single SELECT each
-    # using conditional aggregates, so we issue one round-trip per table instead
-    # of four.
-    movie_failed, movie_ambiguous = (
-        await db.execute(
-            select(
-                func.count().filter(MovieFile.import_status.in_(failed_statuses)),
-                func.count().filter(MovieFile.import_status == ImportOutcome.ambiguous),
-            ).select_from(MovieFile)
-        )
-    ).one()
-    episode_failed, episode_ambiguous = (
-        await db.execute(
-            select(
-                func.count().filter(EpisodeFile.import_status.in_(failed_statuses)),
-                func.count().filter(
-                    EpisodeFile.import_status == ImportOutcome.ambiguous
-                ),
-            ).select_from(EpisodeFile)
-        )
-    ).one()
-    return DashboardSummary(
-        shows=int(show_count or 0),
-        movies=int(movie_count or 0),
-        torrents=int(torrent_count or 0),
-        requests_pending=int(pending_requests or 0) if config.requests.enabled else 0,
-        imports_failed=int(movie_failed or 0) + int(episode_failed or 0),
-        imports_ambiguous=int(movie_ambiguous or 0) + int(episode_ambiguous or 0),
-    )
+    requester_id = None if user.is_superuser else user.id
+    counts = await count_dashboard(db, requester_id=requester_id)
+    if not config.requests.enabled:
+        counts["requests_pending"] = 0
+    return DashboardSummary(**counts)
 
 
 # Poster filenames are content-hashed (id-based), so a long cache + revalidate

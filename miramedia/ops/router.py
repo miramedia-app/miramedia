@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import text
 
 from miramedia.auth.token_scopes import (
     SCOPE_OPS_READ,
@@ -14,6 +13,7 @@ from miramedia.auth.token_scopes import (
 from miramedia.auth.users import current_superuser
 from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency
+from miramedia.ops.repository import slowest_queries
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/ops", tags=["ops"])
@@ -33,18 +33,7 @@ async def ops_summary(db: DbSessionDependency) -> OpsSummary:
     """Lightweight snapshot from pg_stat_statements + pool stats."""
     slow: list[dict] = []
     try:
-        rows = await db.execute(
-            text(
-                """
-                SELECT query, calls, mean_exec_time::float AS mean_ms,
-                       total_exec_time::float AS total_ms
-                FROM pg_stat_statements
-                ORDER BY mean_exec_time DESC
-                LIMIT 10
-                """
-            )
-        )
-        slow = [dict(r._mapping) for r in rows]
+        slow = await slowest_queries(db)
     except Exception:
         log.debug("pg_stat_statements unavailable", exc_info=True)
 

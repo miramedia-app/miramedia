@@ -7,16 +7,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.database import release_session_before_external_io
+from miramedia.exceptions import NotFoundError
 from miramedia.file_status import ImportOutcome
 from miramedia.shows.models import Episode, EpisodeFile, Show
 from miramedia.shows.repository import ShowRepository
 from miramedia.subtitles.arr_ids import get_or_create_arr_ids, resolve_arr_id
 from miramedia.subtitles.arr_shim import common, shim_paths, sonarr_schemas
 from miramedia.torrents.integrity import IntegrityPathLayout
+
+_NOT_FOUND = "Not Found"
 
 
 @dataclass(frozen=True)
@@ -39,28 +41,28 @@ async def _load_show_by_uuid(db: AsyncSession, show_uuid: UUID) -> Show:
     repo = ShowRepository(db)
     show = await repo.get_show_with_tree_by_id(show_uuid)
     if show is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
     return show
 
 
 async def _resolve_show_uuid(db: AsyncSession, series_arr_id: int) -> UUID:
     show_uuid = await resolve_arr_id(db, "series", series_arr_id)
     if show_uuid is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
     return show_uuid
 
 
 async def _resolve_episode_uuid(db: AsyncSession, episode_arr_id: int) -> UUID:
     episode_uuid = await resolve_arr_id(db, "episode", episode_arr_id)
     if episode_uuid is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
     return episode_uuid
 
 
 async def _resolve_episode_file_uuid(db: AsyncSession, file_arr_id: int) -> UUID:
     file_uuid = await resolve_arr_id(db, "episode_file", file_arr_id)
     if file_uuid is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
     return file_uuid
 
 
@@ -270,7 +272,7 @@ async def get_episode(
     repo = ShowRepository(db)
     episode = await repo.get_episode_with_show_tree(episode_uuid)
     if episode is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
 
     show = episode.season.show
     ctx = await _resolve_episode_file_context(db, show, episode, episode.episode_files)
@@ -320,7 +322,7 @@ async def get_episode_file(db: AsyncSession, file_arr_id: int) -> dict:
     repo = ShowRepository(db)
     episode_file = await repo.get_episode_file_with_show_tree(file_uuid)
     if episode_file is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
 
     show = episode_file.episode.season.show
     ctx = await _resolve_episode_file_context(
@@ -328,7 +330,7 @@ async def get_episode_file(db: AsyncSession, file_arr_id: int) -> dict:
     )
     payload = _episode_file_payload(ctx, episode_file)
     if payload is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
     return payload
 
 

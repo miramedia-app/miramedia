@@ -6,6 +6,8 @@ import asyncio
 import logging
 from uuid import UUID
 
+from miramedia.owned_tasks import wait_owned
+
 log = logging.getLogger(__name__)
 
 # Keep strong references to fire-and-forget tasks so they aren't GC'd mid-flight.
@@ -107,13 +109,11 @@ async def _debounced_incremental_flush() -> None:
         _incremental_waiting = True
         try:
             await asyncio.sleep(_INCREMENTAL_DEBOUNCE_S)
-        except asyncio.CancelledError:
+        finally:
             _incremental_waiting = False
-            return
-        _incremental_waiting = False
         _incremental_flushing = True
         try:
-            await asyncio.shield(_flush_incremental_queue())
+            await wait_owned(asyncio.create_task(_flush_incremental_queue()))
         finally:
             _incremental_flushing = False
         if not _incremental_rerun:
@@ -129,11 +129,9 @@ async def _debounced_rebuild() -> None:
         _rebuild_waiting = True
         try:
             await asyncio.sleep(_REBUILD_DEBOUNCE_S)
-        except asyncio.CancelledError:
+        finally:
             _rebuild_waiting = False
-            return
-        _rebuild_waiting = False
-        await asyncio.shield(_rebuild_queue())
+        await wait_owned(asyncio.create_task(_rebuild_queue()))
         if not _rerun_requested:
             break
         _rerun_requested = False

@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from miramedia.owned_tasks import settle_owned
+
 log = logging.getLogger(__name__)
 
 # Helper tasks for one LISTEN connection. Tests use the prefix to prove
@@ -48,11 +50,6 @@ class _TerminationSignal:
         self.active = False
 
 
-def _task_is_cancelling() -> bool:
-    current = asyncio.current_task()
-    return current is not None and current.cancelling() > 0
-
-
 def _event_if_done(task: asyncio.Task[Event]) -> Event | None:
     if not task.done() or task.cancelled():
         return None
@@ -69,11 +66,13 @@ def _requeue_taken_event(queue: asyncio.Queue[Event], event: Event) -> None:
         )
 
 
-async def _cancel_bridge_tasks(*tasks: asyncio.Task[Any]) -> None:
+async def _cancel_bridge_tasks(
+    *tasks: asyncio.Task[Any],
+) -> asyncio.CancelledError | None:
+    """Stop the helper tasks. Return the first cancellation of the caller."""
     for task in tasks:
-        if not task.done():
-            task.cancel()
-    await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
+        task.cancel()
+    return await settle_owned(asyncio.gather(*tasks, return_exceptions=True))
 
 
 @dataclass
@@ -240,10 +239,9 @@ class EventBus:
         if task is None or task.done():
             return
         task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        cancelled = await settle_owned(task)
+        if cancelled is not None:
+            raise cancelled
 
     def _encode_notify_payload(self, event: Event) -> str:
         """Serialise ``event`` for NOTIFY, keeping it under the pg_notify cap.
@@ -299,24 +297,23 @@ class EventBus:
             terminated.wait(),
             name=_TERMINATION_WAIT_TASK_NAME,
         )
-        dequeued: Event | None = None
+        cancelled: asyncio.CancelledError | None = None
         try:
             await asyncio.wait(
                 {get_task, term_task},
                 return_when=asyncio.FIRST_COMPLETED,
             )
-        finally:
-            # The queue get can finish during this await, after an earlier
-            # snapshot. Read the result only once the helper tasks are done.
-            try:
-                await _cancel_bridge_tasks(get_task, term_task)
-            finally:
-                dequeued = _event_if_done(get_task)
-                if dequeued is not None and _task_is_cancelling():
-                    _requeue_taken_event(outbound, dequeued)
-                    dequeued = None
-        if _task_is_cancelling():
-            raise asyncio.CancelledError
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+        # The queue get can finish during this await. Read its result only once
+        # the helper tasks are done.
+        interrupted = await _cancel_bridge_tasks(get_task, term_task)
+        cancelled = cancelled or interrupted
+        dequeued = _event_if_done(get_task)
+        if cancelled is not None:
+            if dequeued is not None:
+                _requeue_taken_event(outbound, dequeued)
+            raise cancelled
         return dequeued
 
     async def _run_postgres_bridge(self, dsn: str, channel: str) -> None:

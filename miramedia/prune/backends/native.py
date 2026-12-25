@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.background_services import bg_movie_service, bg_show_service
 from miramedia.config import MiraMediaConfig
+from miramedia.disk_answer import require_disk_answer
 from miramedia.imports.files import delete_files_matching_stems
 from miramedia.movies.models import MovieFile
 from miramedia.movies.schemas import MovieId
@@ -116,6 +117,7 @@ class NativePruneBackend(AbstractPruneBackend):
 
     async def apply(self, candidate: PruneCandidate) -> None:
         policy = self.config.prune
+        await require_disk_answer(Path(candidate.volume_path))
         free_bytes: int | None = None
         if policy.space_enabled and not policy.expiry_enabled:
             # Probe before opening a DB session so slow filesystem I/O does not hold a transaction.

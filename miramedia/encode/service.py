@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from miramedia import database
 from miramedia.config import MiraMediaConfig
+from miramedia.disk_answer import require_disk_answer
 from miramedia.encode import repository
 from miramedia.encode.backends.abstract_encode_backend import (
     AbstractEncodeBackend,
@@ -44,7 +45,7 @@ from miramedia.naming import (
     movie_folder_names,
     show_folder_names,
 )
-from miramedia.owned_tasks import wait_owned
+from miramedia.owned_tasks import settle_owned, wait_owned
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show
 from miramedia.torrents.mediainfo import MediaFileInfo, analyze_async
 from miramedia.torrents.quality_naming import NameParts
@@ -162,24 +163,14 @@ async def _cleanup_encode_work(ownership: _EncodeWorkOwnership | None) -> None:
     await asyncio.to_thread(_unlink_encode_work_if_owned, ownership)
 
 
-async def _recover_owned_task[T](task: asyncio.Task[T] | None) -> T | None:
+async def _outcome[T](task: asyncio.Task[T] | None) -> T | None:
+    """Wait for a task. Return None when it did not start, failed, or stopped."""
     if task is None:
         return None
-    if task.done():
-        if task.cancelled():
-            return None
-        error = task.exception()
-        if error is not None:
-            return None
-        return task.result()
-    try:
-        return await wait_owned(task)
-    except asyncio.CancelledError:
-        if task.done() and not task.cancelled():
-            error = task.exception()
-            if error is None:
-                return task.result()
+    await settle_owned(task)
+    if task.cancelled() or task.exception() is not None:
         return None
+    return task.result()
 
 
 def _is_real_probe(info: MediaFileInfo) -> bool:
@@ -509,6 +500,36 @@ class EncodeService:
         # Strong reference so cancellation cannot drop finalization mid-write.
         finalize_task: asyncio.Task[None] | None = None
         publication_outcome: Literal["uncertain", "confirmed"] | None = None
+
+        async def settle_job(
+            status: Literal["cancelled", "failed"] | None, error: str | None = None
+        ) -> None:
+            """Stop the encoder and remove the work file, then record the end.
+
+            Runs in its own task: a cancellation cannot stop it halfway. A job
+            without a status goes back to the queue at the next start.
+            """
+            ownership = work_ownership or await _outcome(reserve_task)
+            if finalize_task is not None and not finalize_task.done():
+                await settle_owned(finalize_task)
+                _log_finalize_failure(finalize_task, job_id)
+            started = handle or await _outcome(start_task)
+            if started is not None and backend is not None:
+                await _stop_backend(backend, started, wait_task)
+            if status is not None and publication_outcome is not None:
+                log.warning(
+                    "Encode job %s requires startup recovery after publication commit",
+                    job_id,
+                )
+                return
+            await _cleanup_encode_work(ownership)
+            if status is None:
+                return
+            async with _background_sessionmaker()() as db:
+                await repository.finish(db, job_id, status=status, error=error)
+                await db.commit()
+            publish_encode_update(job_id)
+
         try:
             if backend is None or not await backend.is_available():
                 msg = "Native ffmpeg is not available on PATH"
@@ -521,6 +542,7 @@ class EncodeService:
                 src = await EncodeService(db, backend)._source_context(kind, file_id)
                 inventory, root, stems, _, _ = src
                 await db.commit()
+            await require_disk_answer(root)
             source = await self._resolve_source_for_job(
                 kind, file_id, inventory, root, stems
             )
@@ -718,7 +740,7 @@ class EncodeService:
                 )
             )
             try:
-                await wait_owned(finalize_task)
+                await wait_owned(finalize_task, label=f"The replacement of {source}")
             except asyncio.CancelledError:
                 _log_finalize_failure(finalize_task, job_id)
                 raise
@@ -726,61 +748,20 @@ class EncodeService:
                 log.exception("Could not safely finalize encode publish for %s", job_id)
             publish_encode_update(job_id)
         except EncodeCancelledError:
-            work_ownership = work_ownership or await _recover_owned_task(reserve_task)
-            handle = handle or await _recover_owned_task(start_task)
-            if handle is not None and backend is not None:
-                await _stop_backend(backend, handle, wait_task)
-            await _cleanup_encode_work(work_ownership)
-            async with _background_sessionmaker()() as db:
-                await repository.finish(
-                    db, job_id, status="cancelled", error="Cancelled by user"
-                )
-                await db.commit()
-            publish_encode_update(job_id)
+            await wait_owned(
+                asyncio.create_task(settle_job("cancelled", "Cancelled by user"))
+            )
         except asyncio.CancelledError:
-            work_ownership = work_ownership or await _recover_owned_task(reserve_task)
-            if finalize_task is not None and not finalize_task.done():
-                try:
-                    await wait_owned(finalize_task)
-                except asyncio.CancelledError:
-                    _log_finalize_failure(finalize_task, job_id)
-                except (OSError, ValueError):
-                    log.exception(
-                        "Could not safely finalize encode publish for %s", job_id
-                    )
-            handle = handle or await _recover_owned_task(start_task)
-            if handle is not None and backend is not None:
-                await _stop_backend(backend, handle, wait_task)
-            await _cleanup_encode_work(work_ownership)
+            settled = asyncio.create_task(settle_job(None))
+            await settle_owned(settled)
+            if (error := settled.exception()) is not None:
+                log.error(  # noqa: TRY400 — log the cleanup error, not the cancellation
+                    "Could not clean up encode job %s", job_id, exc_info=error
+                )
             raise
         except Exception as exc:
-            work_ownership = work_ownership or await _recover_owned_task(reserve_task)
-            if finalize_task is not None and not finalize_task.done():
-                try:
-                    await wait_owned(finalize_task)
-                except asyncio.CancelledError:
-                    _log_finalize_failure(finalize_task, job_id)
-                except (OSError, ValueError):
-                    log.exception(
-                        "Could not safely finalize encode publish for %s", job_id
-                    )
-            handle = handle or await _recover_owned_task(start_task)
-            if handle is not None and backend is not None:
-                await _stop_backend(backend, handle, wait_task)
-            if publication_outcome in {"uncertain", "confirmed"}:
-                log.warning(
-                    "Encode job %s requires startup recovery after publication commit",
-                    job_id,
-                )
-                return
-            await _cleanup_encode_work(work_ownership)
             log.exception("Encode job %s failed", job_id)
-            async with _background_sessionmaker()() as db:
-                await repository.finish(
-                    db, job_id, status="failed", error=str(exc)[:2000]
-                )
-                await db.commit()
-            publish_encode_update(job_id)
+            await wait_owned(asyncio.create_task(settle_job("failed", str(exc)[:2000])))
 
     async def _resolve_source_for_job(
         self,

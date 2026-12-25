@@ -1350,6 +1350,39 @@ def _manifest(source: Path, job_id) -> Path:
     return source.with_name(f".miramedia-encode-{job_id.hex}.json")
 
 
+def test_cancellation_during_the_cleanup_of_a_failed_publication_is_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, working, _sidecar, movie_file = _movie_paths(tmp_path)
+    commit_module, session, _finish = _install_movie(monkeypatch, movie_file)
+    failure = ValueError("the row changed")
+    monkeypatch.setattr(
+        commit_module, "_persist_publication", AsyncMock(side_effect=failure)
+    )
+    real_restore = commit_module._restore_after_failed_publish
+    caller: list[asyncio.Task[Path]] = []
+
+    async def main() -> None:
+        loop = asyncio.get_running_loop()
+
+        def restore(**kwargs) -> None:
+            loop.call_soon_threadsafe(caller[0].cancel, "stop")
+            real_restore(**kwargs)
+
+        monkeypatch.setattr(commit_module, "_restore_after_failed_publish", restore)
+        caller.append(
+            asyncio.create_task(
+                _commit_movie(source, working, movie_file, session=session)
+            )
+        )
+        with pytest.raises(asyncio.CancelledError, match="stop") as raised:
+            await caller[0]
+        assert raised.value.__cause__ is failure
+
+    asyncio.run(main())
+    assert source.read_bytes() == b"original"
+
+
 def test_rollback_completes_under_cancelled_anyio_scope() -> None:
     class Session:
         completed = False

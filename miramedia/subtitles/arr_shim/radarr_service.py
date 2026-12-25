@@ -6,15 +6,17 @@ import asyncio
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.database import release_session_before_external_io
+from miramedia.exceptions import NotFoundError
 from miramedia.movies.models import Movie
 from miramedia.movies.repository import MovieRepository
 from miramedia.subtitles.arr_ids import get_or_create_arr_ids, resolve_arr_id
 from miramedia.subtitles.arr_shim import common, radarr_schemas, shim_paths
 from miramedia.torrents.integrity import IntegrityPathLayout
+
+_NOT_FOUND = "Not Found"
 
 
 @dataclass(frozen=True)
@@ -36,14 +38,14 @@ async def _load_movie_by_uuid(db: AsyncSession, movie_uuid: UUID) -> Movie:
     repo = MovieRepository(db)
     movie = await repo.get_movie_with_files_by_id(movie_uuid)
     if movie is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
     return movie
 
 
 async def _resolve_movie_uuid(db: AsyncSession, movie_arr_id: int) -> UUID:
     movie_uuid = await resolve_arr_id(db, "movie", movie_arr_id)
     if movie_uuid is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        raise NotFoundError(_NOT_FOUND)
     return movie_uuid
 
 

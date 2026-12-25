@@ -104,7 +104,14 @@ class UnprocessableEntityError(MiraMediaError):
         super().__init__(message)
 
 
-class MetadataProviderUnavailableError(MiraMediaError):
+class ServiceUnavailableError(MiraMediaError):
+    """Raised when something that the server needs does not answer (HTTP 503)."""
+
+    def __init__(self, message: str = "Service unavailable.") -> None:
+        super().__init__(message)
+
+
+class MetadataProviderUnavailableError(ServiceUnavailableError):
     """Raised when an external metadata provider can't be reached — DNS
     failure, connection refused, timeout (HTTP 503).
 
@@ -117,11 +124,12 @@ class MetadataProviderUnavailableError(MiraMediaError):
         super().__init__(message)
 
 
-class DownloadClientUnavailableError(MiraMediaError):
+class DownloadClientUnavailableError(ServiceUnavailableError):
     """Raised when a download client refuses or cannot do an action (HTTP 503)."""
 
-    def __init__(self, message: str) -> None:
-        super().__init__(message)
+
+class DiskNotAnsweringError(ServiceUnavailableError):
+    """Raised when a media disk does not answer in time (HTTP 503)."""
 
 
 # Exception handlers
@@ -228,11 +236,6 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         UnprocessableEntityError, unprocessable_entity_error_handler
     )
-    app.add_exception_handler(
-        MetadataProviderUnavailableError, service_unavailable_handler
-    )
-    app.add_exception_handler(
-        DownloadClientUnavailableError, service_unavailable_handler
-    )
+    app.add_exception_handler(ServiceUnavailableError, service_unavailable_handler)
     app.add_exception_handler(IntegrityError, sqlalchemy_integrity_error_handler)
     app.add_exception_handler(UniqueViolation, sqlalchemy_integrity_error_handler)

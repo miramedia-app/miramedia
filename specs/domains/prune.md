@@ -232,6 +232,7 @@ A restore moves the files back, adds the file rows again, clears `skipped`, and 
 | REQ-PRUNE-105 | A restore that stops at any step must be safe to repeat. |
 | REQ-PRUNE-106 | A daily job must delete the entries whose time ended, also when prune is off. |
 | REQ-PRUNE-107 | With `apply` and `space_enabled` on, a run must first delete the oldest entries on a disk below `min_free_gb`, until the disk reaches `target_free_gb`. Then it must measure the disk again and select titles. |
+| REQ-PRUNE-108 | A prune run must stop with an error before a deletion when the disk of a library does not answer in 30 seconds. |
 
 ### Cancellation and history
 
@@ -364,14 +365,13 @@ Limits:
 - A quota on one library folder makes it a different volume, although the disk is the same. Two different disks with the same size and almost the same free space count as one volume.
 - Recycled files do not count as free space in the preview.
 - `freed_bytes` comes from the plan, not from a new disk measurement. Sidecar sizes are not included.
-- A blocked disk call on a dead network mount can block a run without a limit.
+- If the disk stops to answer during a deletion, the run waits and writes a warning every 5 minutes (REQ-ARCH-039).
 - A play in Jellyfin counts only when [viewing sync](viewing-sync.md) imports watched titles.
 
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-PRUNE-02 | Set a deadline for disk calls on a dead network mount. A run must not release the title lock while a deletion can still change files. This needs its own design. | Candidate | Plans 646, 680, and 701 (local plans) |
 
 Prune stays opt-in. A change of this policy needs an owner decision.
 

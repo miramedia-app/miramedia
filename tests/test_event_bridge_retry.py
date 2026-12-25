@@ -351,7 +351,9 @@ async def test_bridge_keeps_event_that_finishes_during_helper_cancel() -> None:
 
     harness = _ConnectHarness(on_connect)
 
-    async def finish_get_during_cancel(*tasks: asyncio.Task[object]) -> None:
+    async def finish_get_during_cancel(
+        *tasks: asyncio.Task[object],
+    ) -> asyncio.CancelledError | None:
         nonlocal injected
         if not injected:
             injected = True
@@ -370,7 +372,7 @@ async def test_bridge_keeps_event_that_finishes_during_helper_cancel() -> None:
             assert not get_task.cancelled()
             assert get_task.result() is event
             assert bus._outbound.empty()
-        await original_cancel(*tasks)
+        return await original_cancel(*tasks)
 
     with (
         patch("asyncpg.connect", harness.connect),

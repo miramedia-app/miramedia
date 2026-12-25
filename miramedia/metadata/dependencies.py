@@ -2,9 +2,9 @@ import logging
 from typing import Annotated, Literal
 
 from fastapi import Depends
-from fastapi.exceptions import HTTPException
 
 from miramedia.config import MiraMediaConfig
+from miramedia.exceptions import BadRequestError
 from miramedia.metadata.backends.generic import AbstractMetadataProvider
 
 log = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ def get_discovery_providers() -> list[AbstractMetadataProvider]:
     for name in _PROVIDER_ORDER:
         try:
             providers.append(get_metadata_provider(name))
-        except HTTPException:
+        except BadRequestError:
             continue  # not enabled / missing key
     return providers
 
@@ -75,38 +75,30 @@ def get_metadata_provider(
 
     if metadata_provider == "native":
         if not config.native.enabled:
-            raise HTTPException(
-                status_code=400,
-                detail="Native metadata provider is not enabled.",
-            )
+            msg = "Native metadata provider is not enabled."
+            raise BadRequestError(msg)
         from miramedia.metadata.backends.native import NativeMetadataProvider
 
         return NativeMetadataProvider()
 
     if metadata_provider == "tmdb":
         if not config.tmdb.enabled or not config.tmdb.api_key:
-            raise HTTPException(
-                status_code=400,
-                detail="TMDB is not enabled or API key is missing.",
-            )
+            msg = "TMDB is not enabled or API key is missing."
+            raise BadRequestError(msg)
         from miramedia.metadata.backends.tmdb import TmdbMetadataProvider
 
         return TmdbMetadataProvider()
 
     if metadata_provider == "tvdb":
         if not config.tvdb.enabled or not config.tvdb.api_key:
-            raise HTTPException(
-                status_code=400,
-                detail="TVDB is not enabled or API key is missing.",
-            )
+            msg = "TVDB is not enabled or API key is missing."
+            raise BadRequestError(msg)
         from miramedia.metadata.backends.tvdb import TvdbMetadataProvider
 
         return TvdbMetadataProvider()
 
-    raise HTTPException(
-        status_code=400,
-        detail=f"Invalid metadata provider: {metadata_provider}. Supported: 'native', 'tmdb', 'tvdb'.",
-    )
+    msg = f"Invalid metadata provider: {metadata_provider}. Supported: 'native', 'tmdb', 'tvdb'."
+    raise BadRequestError(msg)
 
 
 metadata_provider_dep = Annotated[

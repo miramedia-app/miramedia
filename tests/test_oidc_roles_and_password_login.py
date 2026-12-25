@@ -18,6 +18,7 @@ from miramedia.auth.runtime import (
     FORCE_PASSWORD_LOGIN_ENV,
     AuthRuntimeGeneration,
     auth_runtime_store,
+    oauth_runtime_request_scope,
     password_login_enabled,
     reset_auth_runtime_for_tests,
 )
@@ -148,6 +149,20 @@ def test_password_login_disabled_only_while_oidc_is_active(
 ) -> None:
     oidc_only(disable, active)
     assert password_login_enabled() is expected
+
+
+def test_a_request_keeps_its_provider_state_for_the_password_login(
+    oidc_only: Callable[[bool, bool], None],
+) -> None:
+    oidc_only(True, True)
+
+    async def run() -> None:
+        async with oauth_runtime_request_scope():
+            reset_auth_runtime_for_tests()
+            assert password_login_enabled() is False
+        assert password_login_enabled() is True
+
+    asyncio.run(run())
 
 
 def test_env_var_restores_password_login(

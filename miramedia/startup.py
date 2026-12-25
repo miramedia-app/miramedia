@@ -918,20 +918,6 @@ async def _best_effort(
         failures.append(exc)
 
 
-def _best_effort_sync(
-    label: str,
-    failures: list[BaseException],
-    fn: Callable[[], object] | None,
-) -> None:
-    if fn is None:
-        return
-    try:
-        fn()
-    except Exception as exc:
-        log.exception("%s failed", label)
-        failures.append(exc)
-
-
 # Uvicorn applies no deadline to lifespan shutdown, so each cleanup step has
 # its own. The longest internal wait in a step is the 5 s HLS terminate grace.
 SHUTDOWN_STEP_TIMEOUT_SECONDS = 10.0
@@ -1048,42 +1034,23 @@ async def _shutdown_startup_impl(
             failures,
         )
 
-    try:
-        from miramedia.torrents.manager import reset_download_manager
-
-        _best_effort_sync("download manager shutdown", failures, reset_download_manager)
-    except Exception as exc:
-        log.exception("Download manager shutdown failed (non-fatal)")
-        failures.append(exc)
-
-    try:
-        from miramedia.cloudflare import get_cloudflare_bypass
-
-        bypass = get_cloudflare_bypass()
-        if bypass is not None:
-            _best_effort_sync("cloudflare bypass shutdown", failures, bypass.shutdown)
-    except Exception as exc:
-        log.exception("Cloudflare bypass shutdown failed")
-        failures.append(exc)
-
-    try:
-        from miramedia.indexers.sites.base import close_http_client
-
-        _best_effort_sync("httpx2 client close", failures, close_http_client)
-    except Exception as exc:
-        log.exception("httpx2 client close failed (non-fatal)")
-        failures.append(exc)
-    try:
-        from miramedia.metadata.backends.native import close_ipv4_session
-
-        _best_effort_sync("ipv4 session close", failures, close_ipv4_session)
-    except Exception as exc:
-        log.exception("ipv4 session close failed (non-fatal)")
-        failures.append(exc)
-
+    from miramedia.cloudflare import get_cloudflare_bypass
+    from miramedia.indexers.sites.base import close_http_client
+    from miramedia.metadata.backends.native import close_ipv4_session
     from miramedia.task_runtime import close_task_client
+    from miramedia.torrents.manager import reset_download_manager
 
-    _best_effort_sync("task client close", failures, close_task_client)
+    bypass = get_cloudflare_bypass()
+    blocking_steps: list[tuple[str, Callable[[], object]]] = [
+        ("download manager shutdown", reset_download_manager),
+        *([("cloudflare bypass shutdown", bypass.shutdown)] if bypass else []),
+        ("indexer HTTP client close", close_http_client),
+        ("metadata session close", close_ipv4_session),
+        ("task client close", close_task_client),
+    ]
+    for label, close in blocking_steps:
+        # A thread keeps the event loop free, so the time limit can act.
+        await bounded_shutdown_step(label, asyncio.to_thread(close), failures)
 
     try:
         from miramedia.events.bus import get_event_bus
@@ -1096,6 +1063,10 @@ async def _shutdown_startup_impl(
     except Exception as exc:
         log.exception("Postgres event bridge shutdown failed")
         failures.append(exc)
+
+    from miramedia.database import close_engines
+
+    await bounded_shutdown_step("database pool close", close_engines(), failures)
 
     deferred_cancel = health_close_cancelled or hls_cancelled
     if deferred_cancel is not None:

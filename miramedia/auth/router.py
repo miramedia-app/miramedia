@@ -5,9 +5,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import select
 
-from miramedia.auth.api_tokens import UserApiToken, generate_token
+from miramedia.auth.api_tokens import (
+    UserApiToken,
+    generate_token,
+    list_user_tokens,
+    revoke_user_token,
+)
 from miramedia.auth.db import User, UserDatabase
 from miramedia.auth.errors import ErrorCode
 from miramedia.auth.exceptions import (
@@ -76,9 +80,7 @@ def get_openid_router() -> APIRouter:
 )
 @token_scope(TOKEN_SCOPE_SESSION)
 async def get_all_users(db: DbSessionDependency) -> list[UserRead]:
-    stmt = select(User)
-    result = (await db.execute(stmt)).scalars().unique()
-    return [UserRead.model_validate(user) for user in result]
+    return [UserRead.model_validate(user) for user in await UserDatabase(db).list_all()]
 
 
 @auth_metadata_router.get("/auth/metadata", status_code=status.HTTP_200_OK)
@@ -161,17 +163,7 @@ async def list_my_tokens(
     db: DbSessionDependency,
     user: CurrentUserDep,
 ) -> list[ApiTokenRead]:
-    rows = (
-        (
-            await db.execute(
-                select(UserApiToken)
-                .where(UserApiToken.user_id == user.id)
-                .order_by(UserApiToken.created_at.desc())
-            )
-        )
-        .scalars()
-        .all()
-    )
+    rows = await list_user_tokens(db, user.id)
     return [ApiTokenRead.model_validate(row, from_attributes=True) for row in rows]
 
 
@@ -223,12 +215,10 @@ async def revoke_my_token(
     db: DbSessionDependency,
     user: CurrentInteractiveUserDep,
 ) -> None:
-    row = await db.get(UserApiToken, token_id)
-    if row is None or row.user_id != user.id:
+    if not await revoke_user_token(db, user.id, token_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Token not found"
         )
-    await db.delete(row)
 
 
 # --- Admin: trigger password reset --------------------------------------------------
@@ -306,28 +296,22 @@ async def admin_bulk_user_update(
     if body.is_active is None:
         return BulkUserUpdateResult(updated=0)
 
-    from sqlalchemy import update as sa_update
-
     target_ids = [uid for uid in body.user_ids if uid != actor.id]
     if not target_ids:
         return BulkUserUpdateResult(updated=0)
 
-    if not body.is_active and not await UserDatabase(db).has_other_active_superuser(
-        target_ids
-    ):
+    users = UserDatabase(db)
+    if not body.is_active and not await users.has_other_active_superuser(target_ids):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=ErrorCode.LAST_SUPERUSER
         )
 
-    result = await db.execute(
-        sa_update(User).where(User.id.in_(target_ids)).values(is_active=body.is_active)
-    )
-    await db.commit()
+    updated = await users.set_active(target_ids, body.is_active)
     # Bulk update bypasses ``UserManager.on_after_update``; drop cached auth
     # state for the affected users so deactivation takes effect immediately.
     for uid in target_ids:
         invalidate_auth_cache(uid)
-    return BulkUserUpdateResult(updated=result.rowcount or 0)
+    return BulkUserUpdateResult(updated=updated)
 
 
 # --- Admin: invite by email --------------------------------------------------------
