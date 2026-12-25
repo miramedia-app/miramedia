@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import UUID
 
-from miramedia.imports.schemas import ScanRunState
+from miramedia.imports.source_folder import FolderLockState, source_folder_lock
+from miramedia.owned_tasks import settle_owned, wait_owned
 from miramedia.task_runtime import task
 
 if TYPE_CHECKING:
@@ -25,16 +27,6 @@ if TYPE_CHECKING:
     from miramedia.torrents.schemas import MediaType
 
 log = logging.getLogger(__name__)
-
-_SCAN_LOCK: asyncio.Lock | None = None
-
-
-def _get_scan_lock() -> asyncio.Lock:
-    """Lazy-init the scan lock so it's bound to the running event loop."""
-    global _SCAN_LOCK
-    if _SCAN_LOCK is None:
-        _SCAN_LOCK = asyncio.Lock()
-    return _SCAN_LOCK
 
 
 def _top_confidences(item: ScanResult) -> tuple[float, float]:
@@ -60,7 +52,19 @@ async def _claim_and_auto_import(
     """
     if max(_top_confidences(item)) < min_confidence:
         return None
+    async with source_folder_lock(Path(item.directory)) as lock:
+        if lock is FolderLockState.busy:
+            log.info("Skipping auto-import of %s: another import runs", item.directory)
+            return None
+        # File threads outlive a cancelled scan, so the lock must too.
+        return await wait_owned(
+            asyncio.create_task(_claim_and_import_locked(item, snapshot))
+        )
 
+
+async def _claim_and_import_locked(
+    item: ScanResult, snapshot: dict[str, dict]
+) -> tuple[str, MediaType | None, object] | None:
     from miramedia.database import background_session
     from miramedia.imports.repository import ImportsRepository, ScanWorkerBeginResult
 
@@ -130,8 +134,6 @@ async def _auto_import_item(
     * ``("imported", MediaType, media)`` — imported OK (run follow-up).
     * ``("failed", None, None)`` — attempted but the import did not succeed.
     """
-    from pathlib import Path
-
     from miramedia.background_services import bg_movie_service, bg_show_service
     from miramedia.metadata.dependencies import get_metadata_provider
     from miramedia.torrents.schemas import MediaType
@@ -235,7 +237,11 @@ async def _publish_scan_cache(
     await repo.reconcile_scan_cache(pairs, snapshot)
 
 
-async def _scan_and_cache() -> None:
+class _ScanTakenOverError(Exception):
+    """Another run owns the scan now."""
+
+
+async def _scan_and_cache(run_token: UUID | None = None) -> None:
     """Run the pure scan, optionally auto-import strong matches, cache the
     rest, and maintain the scan_run singleton.
 
@@ -258,15 +264,49 @@ async def _scan_and_cache() -> None:
       then mark scan_run done. The administrative cache clear stays on
       ``replace_scan_cache([])``.
     """
-    lock = _get_scan_lock()
-    if lock.locked():
-        log.info("Library scan already running; skipping this trigger")
-        return
-    async with lock:
-        await _scan_and_cache_body()
+    from miramedia.database import background_session
+    from miramedia.imports.repository import ImportsRepository
+
+    # Phase 1: own the scan_run row (short session, released before walk).
+    async with background_session() as db:
+        repo = ImportsRepository(db=db)
+        token = run_token or await repo.reserve_scan_run()
+        if token is None or not await repo.touch_scan_run(token):
+            log.info("Another library scan runs or replaced this one; skipping")
+            return
+    heartbeat = asyncio.create_task(_keep_scan_run_alive(token))
+    try:
+        await _scan_and_cache_body(token)
+    finally:
+        heartbeat.cancel()
+        await settle_owned(heartbeat)
 
 
-async def _scan_and_cache_body() -> None:
+async def _touch_scan_run(token: UUID) -> bool:
+    from miramedia.database import background_session
+    from miramedia.imports.repository import ImportsRepository
+
+    async with background_session() as db:
+        return await ImportsRepository(db=db).touch_scan_run(token)
+
+
+async def _keep_scan_run_alive(token: UUID) -> None:
+    from miramedia.imports.repository import SCAN_HEARTBEAT_SECONDS
+
+    while True:
+        await asyncio.sleep(SCAN_HEARTBEAT_SECONDS)
+        try:
+            await _touch_scan_run(token)
+        except Exception:
+            log.warning("Could not write the scan heartbeat", exc_info=True)
+
+
+async def _require_scan_run(token: UUID) -> None:
+    if not await _touch_scan_run(token):
+        raise _ScanTakenOverError
+
+
+async def _scan_and_cache_body(token: UUID) -> None:
     from miramedia.background_services import (
         bg_movie_service,
         bg_show_service,
@@ -276,16 +316,6 @@ async def _scan_and_cache_body() -> None:
     from miramedia.imports.repository import ImportsRepository
 
     imports_cfg = MiraMediaConfig().imports
-
-    # Phase 1: mark scan_run running (short session, released before walk).
-    async with background_session() as db:
-        repo = ImportsRepository(db=db)
-        await repo.set_scan_run(
-            state=ScanRunState.running,
-            started_at=datetime.now(UTC).replace(tzinfo=None),
-            items_found=0,
-            last_error=None,
-        )
 
     try:
         # Phase 2: walk + provider HTTP. ``scan_libraries`` opens its own
@@ -344,6 +374,8 @@ async def _scan_and_cache_body() -> None:
         # Phase 4: per-item auto-import. Each item opens its own short bg
         # sessions inside ``_claim_and_auto_import`` and the follow-up.
         for item in active_items:
+            if imports_cfg.auto_import_on_scan:
+                await _require_scan_run(token)
             result = (
                 await _claim_and_auto_import(
                     item,
@@ -391,32 +423,27 @@ async def _scan_and_cache_body() -> None:
             pairs.append((item.directory, item.model_dump(mode="json")))
 
         # Phase 5: conditional publish + mark scan_run done (short session).
+        await _require_scan_run(token)
         async with background_session() as db:
             repo = ImportsRepository(db=db)
             await _publish_scan_cache(repo, pairs, snapshot)
             actionable_count = sum(
                 1 for _, p in pairs if (p or {}).get("status") != "imported"
             )
-            await repo.set_scan_run(
-                state=ScanRunState.done,
-                finished_at=datetime.now(UTC).replace(tzinfo=None),
-                items_found=actionable_count,
-                last_error=None,
-            )
+            await repo.finish_scan_run(token, items_found=actionable_count)
         log.info(
             "Library scan complete: %d actionable candidate(s) (%d total cached, %d auto-imported)",
             actionable_count,
             len(pairs),
             auto_imported,
         )
+    except _ScanTakenOverError:
+        log.warning("Library scan stopped: another scan replaced it")
     except Exception as exc:
         log.exception("Library scan failed")
         async with background_session() as db:
-            repo = ImportsRepository(db=db)
-            await repo.set_scan_run(
-                state=ScanRunState.error,
-                finished_at=datetime.now(UTC).replace(tzinfo=None),
-                last_error=str(exc),
+            await ImportsRepository(db=db).finish_scan_run(
+                token, error=str(exc) or repr(exc)
             )
 
 
@@ -426,13 +453,13 @@ async def _scan_and_cache_body() -> None:
 # a user explicitly clicks Scan they want it to start NOW, not queue behind
 # a multi-minute auto-import sweep.
 @task("interactive")
-async def run_library_scan_task() -> None:
+async def run_library_scan_task(run_token: str | None = None) -> None:
     """Walk all library roots, auto-import strong matches, cache the rest.
 
     No outer bg session — ``_scan_and_cache`` owns short-lived sessions per
     phase. See its docstring for the phase split.
     """
-    await _scan_and_cache()
+    await _scan_and_cache(UUID(run_token) if run_token else None)
 
 
 # Per-item user-driven resolve from /dashboard/imports (manual map, retry,
@@ -508,33 +535,36 @@ async def resolve_import_task(body_json: dict) -> None:
                         body.id,
                     )
                     return
-                began = await repo.begin_manual_scan_worker(
-                    body.id,
-                    claim_token=payload.scan_claim_token,
-                    media_type=body.media_type.value,
-                )
-                if began.result is ScanWorkerBeginResult.duplicate:
-                    log.info(
-                        "Duplicate scan delivery for %s; skipping mutation",
+                async with source_folder_lock(Path(body.id), wait_seconds=30) as lock:
+                    if lock is FolderLockState.busy:
+                        log.info("Another import uses %s; skipping", body.id)
+                        return
+                    began = await repo.begin_manual_scan_worker(
                         body.id,
+                        claim_token=payload.scan_claim_token,
+                        media_type=body.media_type.value,
                     )
-                    return
-                if began.result is ScanWorkerBeginResult.stale:
-                    log.info(
-                        "Stale scan claim for %s; skipping mutation",
-                        body.id,
+                    if (
+                        began.result is ScanWorkerBeginResult.duplicate
+                        and lock is not FolderLockState.held
+                    ):
+                        log.info(
+                            "Duplicate scan delivery for %s; skipping mutation",
+                            body.id,
+                        )
+                        return
+                    if began.result is ScanWorkerBeginResult.stale:
+                        log.info(
+                            "Stale scan claim for %s; skipping mutation",
+                            body.id,
+                        )
+                        return
+                    # A duplicate that gets the folder lock is a second run of a
+                    # job whose worker died. It continues the import.
+                    worker_began = True
+                    result = await service.resolve_manual_scan(
+                        body, claim_token=payload.scan_claim_token
                     )
-                    return
-                if began.worker_started_at is None:
-                    log.error(
-                        "Scan resolve for %s missing worker lease; refusing to mutate",
-                        body.id,
-                    )
-                    return
-                worker_began = True
-                result = await service.resolve_manual_scan(
-                    body, claim_token=payload.scan_claim_token
-                )
             else:
                 result = await service.resolve(body)
             log.info(

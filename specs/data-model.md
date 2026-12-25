@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 47 application tables in the `public` schema |
-| Migrations | 38 revisions. The head is `9d3b61f8e24a`. |
+| Migrations | 39 revisions. The head is `4b8e17d2c6f9`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -714,6 +714,8 @@ The state of the last library scan. Singleton.
 | `started_at`, `finished_at` | timestamptz, null | Scan times |
 | `items_found` | integer | Number of results |
 | `last_error` | text, null | Error of the last scan |
+| `run_token` | uuid, null | The run that owns the row |
+| `heartbeat_at` | timestamptz, null | Last sign of life of the worker |
 
 ### `import_batch`
 
@@ -1506,7 +1508,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 35 | `9e3d71c4ab52` | Account security | Schema | Stops when two accounts have the same email address in different case. Adds `uq_user_email_lower` and `revoked_session`. Drops the provider token columns of `oauth_account`. |
 | 36 | `c41f0b7e93d8` | Usenet release key | Schema and data | Adds `torrent.release_key`. Deletes each `torrent_block` row and clears each `source_info_hash` that is no info-hash. |
 | 37 | `5e2a90c7d416` | Playback sample time | Schema | Adds `playback_progress.sampled_at`. |
-| 38 | `9d3b61f8e24a` | Encode source time | Schema | Adds `encode_job.source_mtime_ns`. Head. |
+| 38 | `9d3b61f8e24a` | Encode source time | Schema | Adds `encode_job.source_mtime_ns`. |
+| 39 | `4b8e17d2c6f9` | Scan ownership | Schema | Adds `scan_run.run_token` and `scan_run.heartbeat_at`. Head. |
 
 ### Downgrade
 
@@ -1623,7 +1626,6 @@ Gaps in the tests:
 | FUT-DATA-03 | Add a table `calendar_feed_tokens` for private calendar subscriptions. It stores only the hash of a secret with the prefix `mmcal_`. The user can create, rotate, and revoke a feed. | Candidate | Design 320 (local plan) |
 | FUT-DATA-04 | Add an access table that limits which users can stream or download which titles. The feature is optional and off by default. The design work did not start. Open: the unit of access, library or title, and the effect on search and lists. | Candidate | Plan 513 (local plan) |
 | FUT-DATA-05 | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. A report without secrets and a round-trip test on a disposable database support it. Media files are not included. Open: a command that wraps the steps. | Candidate | Design 321 (local plan) |
-| FUT-DATA-06 | Add run ownership to `scan_run`, for example a run token, so that a new worker can take over a scan that stopped. The change needs an operating system file lock around the file work first. The build is blocked on that safety rule. | Candidate | Design 636 (local plan) |
 | FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on an index for `last_metadata_check` and on other index changes. | Candidate | Plans 334, 335, and 489 (local plans) |
 | FUT-DATA-08 | Make the unique rule on `watchlist_item` (`watchlist_id`, `position`) deferrable. A reorder then needs one step in place of two. The expected gain is small. | Candidate | Plan 330 (local plan) |
 | FUT-DATA-09 | Correct the deletion of a user with an external identity, and add a PostgreSQL test for the deletion of a user with rows in every user table. | Proposal | Code gap in `miramedia/auth/db.py` |

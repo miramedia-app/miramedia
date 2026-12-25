@@ -36,7 +36,7 @@ from miramedia.imports.repository import (
     ScanWorkerBeginResult,
 )
 from miramedia.imports.schemas import MediaType, ScanCandidate, ScanResult
-from miramedia.imports.tasks import _scan_and_cache_body
+from miramedia.imports.tasks import _scan_and_cache
 
 _SHOW = "/libraries/Show"
 _OBSOLETE = "/libraries/Obsolete"
@@ -116,6 +116,11 @@ class _ScanState:
             return self.scan_run
         return None
 
+    async def get_one(self, model: object, ident: object, **_kw: object) -> SimpleRun:
+        row = await self.get(model, ident)
+        assert row is not None
+        return row
+
     async def scalar(self, stmt: Select) -> str | None:
         directory = stmt.compile().params["directory_1"]
         return directory if directory in self.rows else None
@@ -130,6 +135,8 @@ class _ScanState:
             )
         if isinstance(stmt, Delete):
             return self._execute_delete(stmt)
+        if isinstance(stmt, Insert) and stmt.table.name == "scan_run":
+            return _Result([])
         if isinstance(stmt, Insert):
             return self._execute_insert(stmt, params)
         if isinstance(stmt, Select):
@@ -365,6 +372,8 @@ class SimpleRun:
         self.finished_at = None
         self.items_found = 0
         self.last_error = None
+        self.run_token = None
+        self.heartbeat_at = None
 
 
 def _pending(name: str = "Show") -> dict[str, Any]:
@@ -467,7 +476,7 @@ def _async_list():
 
 async def _publish(state: _ScanState, items: list[ScanResult], pause=None) -> None:
     with _patched_scan(state, items, pause):
-        await _scan_and_cache_body()
+        await _scan_and_cache()
 
 
 def _update_for(state: _ScanState, directory: str) -> dict[str, Any] | None:
@@ -868,7 +877,7 @@ async def _auto_import(
         ),
         patch("miramedia.imports.followup.run_post_import_completion", AsyncMock()),
     ):
-        await _scan_and_cache_body()
+        await _scan_and_cache()
     assert state.scan_run.state == "done", state.scan_run.last_error
     return imported
 

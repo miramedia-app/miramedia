@@ -8,6 +8,7 @@ from pathlib import Path
 from miramedia.exceptions import BadRequestError, NotFoundError
 from miramedia.imports.repository import ImportsRepository
 from miramedia.imports.schemas import ResolveRequest
+from miramedia.imports.source_folder import existing_source_folder
 from miramedia.media_paths import (
     PathNotDirectoryError,
     PathNotFoundError,
@@ -62,7 +63,7 @@ async def validate_scan_resolve_request(
     try:
         await asyncio.to_thread(
             resolve_path_within_roots,
-            Path(cache_key),
+            existing_source_folder(Path(cache_key)),
             roots,
             require_directory=True,
         )

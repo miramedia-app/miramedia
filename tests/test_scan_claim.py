@@ -493,7 +493,10 @@ def test_stale_terminal_cas_not_logged_as_completed_import(
     asyncio.run(_run())
 
 
-def test_duplicate_scan_task_deliveries_invoke_service_once() -> None:
+@pytest.mark.parametrize(("folder_exists", "runs"), [(False, 1), (True, 2)])
+def test_second_delivery_continues_only_when_the_folder_has_no_worker(
+    tmp_path: Path, folder_exists: bool, runs: int
+) -> None:
     from contextlib import asynccontextmanager
 
     from miramedia.imports.schemas import (
@@ -503,7 +506,10 @@ def test_duplicate_scan_task_deliveries_invoke_service_once() -> None:
     )
     from miramedia.imports.tasks import resolve_import_task
 
-    body = ResolveRequest.model_validate(_scan_body())
+    folder = tmp_path / "Show"
+    if folder_exists:
+        folder.mkdir()
+    body = ResolveRequest.model_validate(_scan_body(str(folder)))
     payload = ResolveImportTaskPayload(body=body, scan_claim_token="token-a")
     service = MagicMock()
     service.resolve_manual_scan = AsyncMock(
@@ -562,7 +568,7 @@ def test_duplicate_scan_task_deliveries_invoke_service_once() -> None:
             await resolve_import_task(dumped)
             await resolve_import_task(dumped)
 
-        service.resolve_manual_scan.assert_awaited_once()
+        assert service.resolve_manual_scan.await_count == runs
         repo.fail_manual_scan_import.assert_not_awaited()
 
     asyncio.run(_run())

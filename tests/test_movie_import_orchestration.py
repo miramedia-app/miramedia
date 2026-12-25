@@ -572,6 +572,29 @@ class TestImportMovieFromDirectory:
         assert len(movie_repo.movie_files) == 1
         assert list((tmp_path / "movies").rglob("*.mkv"))
 
+    def test_only_a_successful_import_hides_the_source_folder(
+        self, tmp_path: Path
+    ) -> None:
+        movie = make_movie(name="Test Movie", year=2020)
+        repo = FakeMovieRepository()
+        repo.add_movie(movie)
+        source_dir = tmp_path / "incoming" / "Test Movie (2020)"
+        source_dir.mkdir(parents=True)
+        (source_dir / "readme.txt").write_text("no video yet")
+        svc, _, _ = build_movie_service(movie_repo=repo)
+
+        with ExitStack() as stack:
+            for p in _patch_config(tmp_path):
+                stack.enter_context(p)
+            _enter_patches(stack)
+            assert not run_async(svc.import_movie_from_directory(movie, source_dir))
+            assert source_dir.is_dir()
+            (source_dir / "Test.Movie.2020.1080p.mkv").write_bytes(b"video-bytes")
+            assert run_async(svc.import_movie_from_directory(movie, source_dir))
+
+        assert not source_dir.exists()
+        assert (source_dir.parent / ".Test Movie (2020)").is_dir()
+
     def test_directory_import_ignores_non_video_files(self, tmp_path: Path) -> None:
         movie = make_movie(name="Test Movie", year=2020)
         repo = FakeMovieRepository()

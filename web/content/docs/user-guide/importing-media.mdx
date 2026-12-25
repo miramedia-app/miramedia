@@ -50,6 +50,11 @@ matches — see [Configuration → Imports](/docs/configuration/imports).
 
 ### Excluding directories
 
+- After a successful import, MiraMedia gives the source folder a hidden name
+  (`.Folder name`), so that later scans skip it. A folder whose import failed
+  keeps its name, and you can try again.
+- If MiraMedia stops during a scan, the page shows that the scan stopped. Click
+  **Scan** to start it again.
 - Drop an empty `.mmignore` file in a directory to make the scanner skip it
   and everything under it.
 - You can also **Ignore** a row from the page; ignored paths are remembered

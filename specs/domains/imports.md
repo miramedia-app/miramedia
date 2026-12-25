@@ -134,6 +134,8 @@ The row states that a full rebuild committed. An empty queue is valid, so a row 
 | `finished_at` | timestamp with time zone | End of the last scan | Nullable |
 | `items_found` | integer | Folders that are not imported after the scan | Default 0 |
 | `last_error` | text | Text of the last failure | Nullable |
+| `run_token` | UUID | The run that owns the row | Nullable |
+| `heartbeat_at` | timestamp with time zone | Last sign of life of the worker. Empty while the scan is queued. | Nullable |
 
 | State | Meaning | Allowed next states | Who changes it |
 |---|---|---|---|
@@ -435,7 +437,7 @@ The roots are `[misc] show_directory`, `[misc] movie_directory`, and the folders
 
 The scan has these phases. It opens a short database session for each phase.
 
-1. Set `scan_run` to `running`.
+1. Take the `scan_run` row with a run token. Write a heartbeat each 30 seconds until the scan ends.
 2. Walk the roots, score the library matches, and search the providers.
 3. Read a snapshot of the scan rows and the tracked titles.
 4. Import strong matches when automatic import is on.
@@ -449,8 +451,9 @@ An error in phases 2 to 5 sets `scan_run` to `error` with the error text.
 | REQ-IMP-077 | The scan must assign a video to its nearest parent folder that is not a season or specials folder. |
 | REQ-IMP-078 | The scan must not report a library root as a media folder. |
 | REQ-IMP-079 | The scan must not list a folder when its provider ID tag matches a library title and the name of each video starts with the name of an imported library file of that title. The scan compares names, not content, so it lists a copy with another name. A folder name without the tag does not identify a known title. |
-| REQ-IMP-080 | Only one scan must run at a time in one process. |
-| REQ-IMP-081 | A manual scan request must return "scan already in progress" when `scan_run` is `running`. |
+| REQ-IMP-080 | Only one scan must run at a time. The `run_token` in `scan_run` names its owner. A scan must check the token before each automatic import and before it publishes. It must stop without a change when another run owns the row. |
+| REQ-IMP-081 | A manual scan request must return "scan already in progress" while the owner lives. A running scan lives while its heartbeat is younger than 2 minutes. A queued scan lives for 10 minutes after its start time. |
+| REQ-IMP-154 | When the owner of a running scan no longer lives, the status must be `error` with the text "The scan stopped before it was complete. Start it again.", and a new scan must take the row. |
 | REQ-IMP-082 | When the scan job cannot be queued, `scan_run` must become `error` with the reason. |
 
 ### Suggested matches
@@ -467,6 +470,8 @@ An error in phases 2 to 5 sets `scan_run` to `error` with the error text.
 | REQ-IMP-090 | When a library match and a provider match have equal confidence, automatic import must use the library match. |
 | REQ-IMP-149 | Automatic import must take the claim of REQ-IMP-099 before it changes files. It must skip a folder that a user queued, imported, or ignored after the snapshot. |
 | REQ-IMP-150 | While an automatic import runs, the row must be `queued`, and a manual import of the folder must return 409. |
+| REQ-IMP-155 | The file work of an automatic import and of a manual folder import must hold an exclusive operating system lock (`flock`) on the source folder, from before the claim starts until the file work ends. A cancelled job must keep the lock until its file threads end. An automatic import must skip a folder with a busy lock. |
+| REQ-IMP-156 | A folder import must rename the source folder to `.<name>` only after a successful import. A folder that is or contains the library folder of the title must keep its name. A failed rename must be logged and must not fail the import. |
 
 ### Publication of scan rows
 
@@ -495,7 +500,7 @@ The user picks a destination on the Imports page. The destination is a library t
 | REQ-IMP-099 | A claim must succeed only from `pending` or `failed` with an equal media type. One conditional update must do the check and the change. |
 | REQ-IMP-100 | A claim must add 1 to `import_batch.total` in the same transaction. |
 | REQ-IMP-101 | When the enqueue fails, the row must become `failed`, the total must go down by 1, and the route must return 503. |
-| REQ-IMP-102 | A job must change files only when its claim token matches and no other job started for that claim. |
+| REQ-IMP-102 | A job must change files only when its claim token matches and no other job started for that claim. Exception: a job that runs again after a crash must continue its own claim when it holds the folder lock, because a free lock proves that the first worker is gone. |
 | REQ-IMP-103 | While a row is `queued`, only the job that holds the claim must write `imported`. That job, the enqueue error path, and the reclaim can write `failed`. An automatic import holds a claim in the same way. |
 | REQ-IMP-104 | When the end of a job, a failed enqueue, or a reclaim leaves no `queued` scan row, `import_batch.total` must become 0. An ignore action and a clear of the scan cache do not reset the total. |
 | REQ-IMP-105 | A show import from a folder must skip seasons and episodes that the user marked as skipped. |
@@ -504,12 +509,12 @@ The user picks a destination on the Imports page. The destination is a library t
 
 ### Recovery of interrupted scan imports
 
-A queued row can lose its job. `reclaim_stale_queued_imports_task` returns such rows to `failed`, so that the user can start again. The new start works only while the source folder has its stored name. See the rename defect in the known gaps. It runs every 10 minutes. The same logic runs once at startup.
+A queued row can lose its job. `reclaim_stale_queued_imports_task` returns such rows to `failed`, so that the user can start again. When only the hidden name of the folder exists, the new start uses it. It runs every 10 minutes. The same logic runs once at startup.
 
 | ID | Requirement |
 |---|---|
 | REQ-IMP-108 | A queued row whose job did not start for 30 minutes must become `failed`. |
-| REQ-IMP-109 | A queued row whose job started more than 6 hours ago must become `failed`. |
+| REQ-IMP-109 | A queued row whose job started more than 10 minutes ago must become `failed` when the lock of its folder is free. When the file system has no folder locks, or the folder is missing, the row must become `failed` after 6 hours. |
 | REQ-IMP-110 | A queued row with a missing or invalid time must get a new time and must wait one full period. |
 | REQ-IMP-111 | A reclaim must change a row only when its token and time are unchanged since the read. |
 | REQ-IMP-112 | A reclaim must update rows in batches of at most 500. |
@@ -600,7 +605,6 @@ A change of one item updates only the rows of that item. It takes the same advis
 | Lock | Scope | Protects |
 |---|---|---|
 | `scheduler_task_lock` in `miramedia/scheduler_tasks/locks.py` | One process | Overlap of the same scheduled job. A job that finds the lock held skips its run. |
-| `_SCAN_LOCK` in `miramedia/imports/tasks.py` | One process | Overlap of two library scans |
 | `_rebuild_lock` in `miramedia/imports/queue/sync.py` | One process | Overlap of two queue rebuilds |
 | Advisory lock `4871260043` | All processes on one database | Writes to the queue table, except the delete in the ignore action |
 | Claim token in `scan_result_cache` | All processes on one database | One import job for each scan claim |
@@ -847,7 +851,8 @@ The topic of each file comes from its name and test names. This spec does not cl
 - RAR, 7z, FreeArc, TAR.XZ, and ZIP64 archives are not extracted.
 - Hard links work only in one file system. Other imports are copies.
 - An import starts by polling. A download client cannot notify the app.
-- The scan lock and the scheduler locks work only in one process.
+- The scheduler locks work only in one process.
+- Some network file systems do not support folder locks. There, only the database claim protects a source folder. A second worker can then start after a crash while an old file thread still runs.
 - A torrent import has no check of the show or movie title. A wrong link at download time gives a wrong import when the episode numbers match.
 - The library watcher does not react to file events.
 
@@ -858,14 +863,10 @@ The topic of each file comes from its name and test names. This spec does not cl
 - The docs say that a movie folder with several primary videos is ambiguous. The size check exists only for torrent imports. A scan import takes each selected video.
 - The docs say that absolute anime numbers match. `match_episode_file` compares only season and episode.
 - The docs name two types in the type filter. The page has four.
-- The docs do not say that a scan import renames the source folder to a hidden name.
 - The model text in `miramedia/imports/models.py` names two kinds. The code uses four.
 
 ### Defects
 
-- `miramedia/imports/service.py`: a crash can leave `scan_run` at `running`. The Scan button then refuses to start. No startup code resets the state. A rerun of the job or a scheduled scan can clear it.
-- `miramedia/imports/repository.py`: a job that runs again after a crash finds its own start time and stops as a duplicate. The row shows "Importing" for up to 6 hours.
-- A process that stops during an automatic import leaves the scan row `queued` until the reclaim after 6 hours.
 - `miramedia/imports/queue/sync.py`: a rebuild collects its items before it takes the advisory lock. An old result can replace a newer row and bring back a finished item. `miramedia/imports/queue/refresh.py` has the same order.
 - `miramedia/movies/service.py`: the movie import runs file discovery on the event loop. The show import uses a thread. The early exits of both imports, for example when no video exists, skip the history row.
 - `miramedia/torrents/service.py`: `reset_import_status` also resets imported file rows. It keeps `attempt_count`, so the next automatic delay stays long.
@@ -879,20 +880,17 @@ The topic of each file comes from its name and test names. This spec does not cl
 - `miramedia/disk_scan.py`: no code uses `DISK_SCAN_CONCURRENCY`. The variable `MIRAMEDIA_DISK_SCAN_CONCURRENCY` has no effect, although `web/content/docs/advanced-features/environment-variables.mdx` and the performance guide describe it.
 - `miramedia/imports/schemas.py`: the field `source_dir` of an imported item is never filled.
 - `miramedia/imports/router.py`: the resolve route holds business rules and creates HTTP errors itself. Other domains do this in the service.
-- `miramedia/shows/service.py` and `miramedia/movies/service.py`: a scan import renames the source folder to `.<name>` before it imports the files. A failed import does not undo the rename. The stored path then does not exist, so a new Import request returns 404, and a later scan does not find the hidden folder.
 - `miramedia/imports/files.py`: `rename_media_slot` only logs a failed rename. The import of a renamed copy still updates the file row to the new name, so the row can name a file that does not exist.
 - `miramedia/torrents/route_orchestration.py`: `map_torrent_files` does not pass the ID of the existing file row to the import. A manual map creates a new row or updates a duplicate, and the failed row of the download stays. The map writes no history row and does not update the import queue.
 
 ### Not verified
 
 - Not verified: a manual torrent retry and a sweep can import the same torrent at the same time. The retry job takes no scheduler lock and no claim, and the code has no other guard. The result of such an overlap was not tested.
-- Not verified: the result of a cancelled scan import while a file copy runs in a thread.
 
 ## Future direction
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-IMP-01 | Recover a library scan after its worker stops. An operating system file lock must cover scan imports and manual imports until the file work ends. File work must finish safely after a cancel. `scan_run` must record which run owns it. Only then can a new worker take over a stale scan. The first safety check failed, so the build is blocked. | Candidate | Design 636 (local plan) |
 | FUT-IMP-02 | Order queue writes so that an old read cannot replace newer data. The reads include slow file and client calls, so the lock cannot cover them without a new protocol. The investigation is blocked. | Candidate | Plan 593 (local plan), audit of 2026-10-02 |
 | FUT-IMP-05 | Use one pipeline for the import of a single file. The episode and movie versions are separate today, so each fix needs two changes. Tests must pin the behavior first. | Candidate | Plan 511 (local plan) |
 | FUT-IMP-06 | Move the rules of the resolve route into the service and use domain errors. | Candidate | Plan 552 (local plan) |
