@@ -10,7 +10,11 @@ from sqlalchemy import select
 from miramedia.auth.api_tokens import UserApiToken, generate_token
 from miramedia.auth.db import User
 from miramedia.auth.oauth_router import get_dynamic_oauth_router
-from miramedia.auth.runtime import auth_runtime_store, password_login_enabled
+from miramedia.auth.runtime import (
+    auth_runtime_store,
+    password_accounts_enabled,
+    password_login_enabled,
+)
 from miramedia.auth.schemas import AuthMetadata, UserRead
 from miramedia.auth.token_scopes import (
     SCOPE_DOWNLOADS_WRITE,
@@ -72,13 +76,14 @@ async def get_all_users(db: DbSessionDependency) -> list[UserRead]:
 
 @auth_metadata_router.get("/auth/metadata", status_code=status.HTTP_200_OK)
 def get_auth_metadata() -> AuthMetadata:
-    password_login = password_login_enabled()
-    allow_registration = MiraMediaConfig().auth.allow_registration and password_login
+    allow_registration = (
+        MiraMediaConfig().auth.allow_registration and password_accounts_enabled()
+    )
     generation = auth_runtime_store.get_active()
     return AuthMetadata(
         oauth_providers=[generation.provider_name] if generation.oidc_enabled else [],
         allow_registration=allow_registration,
-        password_login=password_login,
+        password_login=password_login_enabled(),
     )
 
 
@@ -248,6 +253,12 @@ async def admin_trigger_password_reset(user_id: uuid.UUID) -> None:
                         status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
                     )
                 await user_manager.forgot_password(target)
+                if not user_manager.password_reset_email_sent:
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="The password reset email was not sent. Check the SMTP "
+                        "settings and that password reset emails are enabled.",
+                    )
 
 
 # --- Admin: bulk user updates -------------------------------------------------------

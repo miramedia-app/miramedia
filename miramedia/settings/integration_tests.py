@@ -13,9 +13,11 @@ import smtplib
 import ssl
 import time
 from typing import Annotated, Any
-from urllib.parse import urljoin
 
+import httpx2
+import qbittorrentapi
 import requests
+import transmission_rpc
 from pydantic import (
     AnyHttpUrl,
     BaseModel,
@@ -25,7 +27,14 @@ from pydantic import (
     field_validator,
 )
 
+from miramedia.auth.oauth_identity import (
+    OpenIdIssuerResolutionError,
+    provider_identity_from_openid_configuration,
+)
+from miramedia.auth.oidc_client import OIDCConfigurationError, OpenID
 from miramedia.core.schemas import ResponseModel
+from miramedia.notifications.utils import open_smtp
+from miramedia.torrents.backends.sabnzbd_http import SabnzbdApiError, SabnzbdHttpClient
 
 log = logging.getLogger(__name__)
 
@@ -79,21 +88,16 @@ class SmtpTestConfig(BaseModel):
     smtp_user: str = ""
     smtp_password: str = ""
     use_tls: bool = False
+    allow_self_signed: bool = False
 
 
-class _HostPortConfig(BaseModel):
+class QbittorrentTestConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    host: HostStr = "localhost"
-    port: int = Field(ge=1, le=65535)
-    https: bool = False
-
-
-class QbittorrentTestConfig(_HostPortConfig):
+    host: str = "localhost"
     port: int = Field(default=8080, ge=1, le=65535)
     username: str = ""
     password: str = ""
-    allow_self_signed: bool = False
 
 
 class TransmissionTestConfig(BaseModel):
@@ -105,18 +109,16 @@ class TransmissionTestConfig(BaseModel):
     username: str = ""
     password: str = ""
     path: PathStr = "/transmission/rpc"
-    allow_self_signed: bool = False
 
 
 class SabnzbdTestConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    host: HostStr = "localhost"
+    host: str = "http://localhost"
     port: int = Field(default=8080, ge=1, le=65535)
-    https: bool = False
     api_key: str = ""
-    base_path: PathStr = ""
-    allow_self_signed: bool = False
+    base_path: str = "/api"
+    verify_tls: bool = True
 
 
 class ApiKeyTestConfig(BaseModel):
@@ -186,16 +188,30 @@ class OidcTestConfig(BaseModel):
         return value
 
 
-def _tls_verify(
-    cfg: QbittorrentTestConfig | TransmissionTestConfig | SabnzbdTestConfig,
-) -> bool:
-    return not cfg.allow_self_signed
-
-
 def _request_tls_error(started: float) -> IntegrationTestResult:
     return _err(
         "TLS certificate verification failed — enable 'Allow self-signed certificate' "
         "if this server uses one",
+        started,
+    )
+
+
+def _untrusted_certificate_error(service: str, started: float) -> IntegrationTestResult:
+    return _err(
+        f"TLS certificate verification failed — {service} needs a trusted certificate",
+        started,
+    )
+
+
+def _redirect_error(
+    service: str, response: requests.Response, started: float
+) -> IntegrationTestResult | None:
+    """Fail on a redirect, because the real clients do not follow one."""
+    if not 300 <= response.status_code < 400:
+        return None
+    return _err(
+        f"{service} answered with a redirect (HTTP {response.status_code}). "
+        "Set the configured address to the final address.",
         started,
     )
 
@@ -236,14 +252,13 @@ def test_smtp(cfg: SmtpTestConfig) -> IntegrationTestResult:
         return _err("smtp_host is required")
     started = time.monotonic()
     try:
-        if cfg.use_tls and cfg.smtp_port == 465:
-            client = smtplib.SMTP_SSL(
-                cfg.smtp_host, cfg.smtp_port, timeout=DEFAULT_TIMEOUT
-            )
-        else:
-            client = smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=DEFAULT_TIMEOUT)
-            if cfg.use_tls:
-                client.starttls(context=ssl.create_default_context())
+        client = open_smtp(
+            cfg.smtp_host,
+            cfg.smtp_port,
+            use_tls=cfg.use_tls,
+            allow_self_signed=cfg.allow_self_signed,
+            timeout=DEFAULT_TIMEOUT,
+        )
         try:
             if cfg.smtp_user and cfg.smtp_password:
                 client.login(cfg.smtp_user, cfg.smtp_password)
@@ -258,6 +273,8 @@ def test_smtp(cfg: SmtpTestConfig) -> IntegrationTestResult:
     except TimeoutError:
         log.debug("SMTP connection failed", exc_info=True)
         return _err("SMTP: connection failed (timeout)", started)
+    except ssl.SSLCertVerificationError:
+        return _request_tls_error(started)
     except (smtplib.SMTPException, OSError):
         log.debug("SMTP connection failed", exc_info=True)
         return _err("SMTP: connection failed", started)
@@ -265,98 +282,96 @@ def test_smtp(cfg: SmtpTestConfig) -> IntegrationTestResult:
 
 # --- Torrent clients ------------------------------------------------------------------
 def test_qbittorrent(cfg: QbittorrentTestConfig) -> IntegrationTestResult:
-    base = f"{'https' if cfg.https else 'http'}://{cfg.host}:{cfg.port}"
-    verify = _tls_verify(cfg)
+    # A module-level import would be circular through miramedia.indexers.schemas.
+    from miramedia.torrents.backends.qbittorrent import _refuse_redirect
+
     started = time.monotonic()
     try:
-        s = requests.Session()
-        login = s.post(
-            urljoin(base + "/", "api/v2/auth/login"),
-            data={"username": cfg.username, "password": cfg.password},
-            timeout=DEFAULT_TIMEOUT,
-            verify=verify,
-        )
-        if login.status_code == 200 and login.text.strip() == "Ok.":
-            ver = s.get(
-                urljoin(base + "/", "api/v2/app/version"),
-                timeout=DEFAULT_TIMEOUT,
-                verify=verify,
+        # The library makes several attempts, so keep each one short.
+        with qbittorrentapi.Client(
+            host=cfg.host,
+            port=cfg.port,
+            username=cfg.username,
+            password=cfg.password,
+            REQUESTS_ARGS={
+                "hooks": {"response": _refuse_redirect},
+                "timeout": (3, DEFAULT_TIMEOUT),
+            },
+            HTTPADAPTER_ARGS={"max_retries": 0},
+            FORCE_SCHEME_FROM_HOST=True,
+        ) as client:
+            return _ok(f"qBittorrent {client.app_version()}", started)
+    except qbittorrentapi.LoginFailed:
+        return _err("Login failed. Check the username and password.", started)
+    except qbittorrentapi.APIConnectionError as exc:
+        if exc.response is not None:
+            return _redirect_error("qBittorrent", exc.response, started) or _err(
+                f"qBittorrent returned HTTP {exc.response.status_code}", started
             )
-            return _ok(f"qBittorrent {ver.text.strip()}", started)
-        return _err(
-            f"Login failed (HTTP {login.status_code}: {login.text.strip() or 'no body'})",
-            started,
-        )
-    except requests.exceptions.SSLError:
-        return _request_tls_error(started)
-    except requests.RequestException as exc:
+        cause = exc.__context__ or exc
+        if isinstance(cause, requests.exceptions.SSLError):
+            return _untrusted_certificate_error("qBittorrent", started)
         _log_request_exception("qBittorrent", exc, secret=cfg.password)
-        return _err(_request_failure_message("qBittorrent", exc), started)
+        return _err(_request_failure_message("qBittorrent", cause), started)
 
 
 def test_transmission(cfg: TransmissionTestConfig) -> IntegrationTestResult:
-    base = (
-        f"{'https' if cfg.https_enabled else 'http'}://{cfg.host}:{cfg.port}{cfg.path}"
-    )
-    verify = _tls_verify(cfg)
     started = time.monotonic()
-    auth = (cfg.username, cfg.password) if cfg.username else None
     try:
-        r1 = requests.post(
-            base,
-            json={"method": "session-get"},
+        # The constructor reads the session, so it connects and logs in.
+        client = transmission_rpc.Client(
+            host=cfg.host,
+            port=cfg.port,
+            username=cfg.username,
+            password=cfg.password,
+            protocol="https" if cfg.https_enabled else "http",
+            path=cfg.path,
             timeout=DEFAULT_TIMEOUT,
-            auth=auth,
-            verify=verify,
         )
-        session_id = r1.headers.get("X-Transmission-Session-Id")
-        if r1.status_code == 401:
-            return _err("Authentication failed (HTTP 401)", started)
-        if not session_id and r1.status_code != 200:
-            return _err(f"Unexpected response (HTTP {r1.status_code})", started)
-        r2 = requests.post(
-            base,
-            json={"method": "session-get"},
-            headers={"X-Transmission-Session-Id": session_id} if session_id else {},
-            timeout=DEFAULT_TIMEOUT,
-            auth=auth,
-            verify=verify,
+        return _ok(f"Transmission {client.get_session().version}", started)
+    except transmission_rpc.TransmissionAuthError:
+        return _err("Authentication failed. Check the username and password.", started)
+    except transmission_rpc.TransmissionError as exc:
+        if exc.original is not None:
+            return _err(
+                f"Unexpected response (HTTP {exc.original.status_code})", started
+            )
+        if isinstance(exc.__cause__, requests.exceptions.SSLError):
+            return _untrusted_certificate_error("Transmission", started)
+        _log_request_exception("Transmission", exc, secret=cfg.password)
+        return _err(
+            _request_failure_message("Transmission", exc.__cause__ or exc), started
         )
-        if r2.status_code != 200:
-            return _err(f"Unexpected response (HTTP {r2.status_code})", started)
-        version = r2.json().get("arguments", {}).get("version", "?")
-        return _ok(f"Transmission {version}", started)
-    except requests.exceptions.SSLError:
-        return _request_tls_error(started)
-    except requests.RequestException as exc:
-        _log_request_exception("Transmission", exc)
-        return _err(_request_failure_message("Transmission", exc), started)
 
 
 def test_sabnzbd(cfg: SabnzbdTestConfig) -> IntegrationTestResult:
-    base = f"{'https' if cfg.https else 'http'}://{cfg.host}:{cfg.port}{cfg.base_path}"
-    verify = _tls_verify(cfg)
     started = time.monotonic()
     try:
-        r = requests.get(
-            urljoin(base + "/", "api"),
-            params={"mode": "version", "output": "json", "apikey": cfg.api_key},
-            timeout=DEFAULT_TIMEOUT,
-            verify=verify,
-        )
-        if r.status_code != 200:
-            return _err(f"HTTP {r.status_code}", started)
-        data = r.json()
-        if isinstance(data, dict) and "version" in data:
-            return _ok(f"SABnzbd {data['version']}", started)
-        if isinstance(data, dict) and data.get("status") is False:
-            return _err(f"SABnzbd: {data.get('error', 'unknown error')}", started)
-        return _err("Unexpected SABnzbd response", started)
-    except requests.exceptions.SSLError:
-        return _request_tls_error(started)
-    except requests.RequestException as exc:
+        with httpx2.Client(verify=cfg.verify_tls, timeout=DEFAULT_TIMEOUT) as http:
+            data = SabnzbdHttpClient(
+                host=cfg.host,
+                port=cfg.port,
+                api_key=cfg.api_key,
+                base_path=cfg.base_path,
+                http_client=http,
+            ).version()
+    except (ValueError, SabnzbdApiError) as exc:
+        return _err(_scrub_secret(str(exc), cfg.api_key), started)
+    except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            return _err(
+                "TLS certificate verification failed — set 'verify_tls = false' in "
+                "[torrents.sabnzbd] if this server uses a self-signed certificate",
+                started,
+            )
         _log_request_exception("SABnzbd", exc, secret=cfg.api_key)
-        return _err(_request_failure_message("SABnzbd", exc), started)
+        return _err(
+            "SABnzbd: connection failed (timeout, unreachable host, or invalid address)",
+            started,
+        )
+    if isinstance(data, dict) and "version" in data:
+        return _ok(f"SABnzbd {data['version']}", started)
+    return _err("Unexpected SABnzbd response", started)
 
 
 # --- Metadata providers ---------------------------------------------------------------
@@ -405,7 +420,11 @@ def test_gotify(cfg: UrlTestConfig) -> IntegrationTestResult:
         return _err("url is required")
     started = time.monotonic()
     try:
-        r = requests.get(f"{url}/version", timeout=DEFAULT_TIMEOUT)
+        r = requests.get(
+            f"{url}/version", timeout=DEFAULT_TIMEOUT, allow_redirects=False
+        )
+        if redirect := _redirect_error("Gotify", r, started):
+            return redirect
         if r.status_code == 200:
             try:
                 version = r.json().get("version", "?")
@@ -419,12 +438,15 @@ def test_gotify(cfg: UrlTestConfig) -> IntegrationTestResult:
 
 
 def test_ntfy(cfg: UrlTestConfig) -> IntegrationTestResult:
-    url = str(cfg.url).rstrip("/")
-    if not url or url == "http://localhost":
+    # Delivery posts to the exact URL, so a trailing slash must stay.
+    url = str(cfg.url)
+    if url == "http://localhost/":
         return _err("url is required")
     started = time.monotonic()
     try:
-        r = requests.head(url, timeout=DEFAULT_TIMEOUT, allow_redirects=True)
+        r = requests.head(url, timeout=DEFAULT_TIMEOUT, allow_redirects=False)
+        if redirect := _redirect_error("ntfy", r, started):
+            return redirect
         if r.status_code in (200, 405):
             return _ok("Reachable", started)
         return _err(f"ntfy returned HTTP {r.status_code}", started)
@@ -468,7 +490,10 @@ def test_bazarr(cfg: BazarrTestConfig) -> IntegrationTestResult:
             f"{url}/api/system/status",
             headers={"X-API-KEY": cfg.api_key} if cfg.api_key else {},
             timeout=DEFAULT_TIMEOUT,
+            allow_redirects=False,
         )
+        if redirect := _redirect_error("Bazarr", r, started):
+            return redirect
         if r.status_code == 200:
             return _ok("Bazarr reachable", started)
         if r.status_code == 401:
@@ -489,7 +514,10 @@ def test_seerr(cfg: SeerrTestConfig) -> IntegrationTestResult:
             f"{url}/api/v1/status",
             headers={"X-Api-Key": cfg.api_key} if cfg.api_key else {},
             timeout=DEFAULT_TIMEOUT,
+            allow_redirects=False,
         )
+        if redirect := _redirect_error("Seerr", r, started):
+            return redirect
         if r.status_code == 200:
             try:
                 version = r.json().get("version", "?")
@@ -510,19 +538,20 @@ def test_oidc(cfg: OidcTestConfig) -> IntegrationTestResult:
         return _err("configuration_endpoint is required")
     started = time.monotonic()
     try:
-        r = requests.get(endpoint, timeout=DEFAULT_TIMEOUT)
-        if r.status_code != 200:
-            return _err(f"Discovery returned HTTP {r.status_code}", started)
-        data = r.json()
-        if "authorization_endpoint" in data and "token_endpoint" in data:
-            return _ok(f"OIDC issuer: {data.get('issuer', endpoint)}", started)
-        return _err("Discovery document missing required endpoints", started)
-    except requests.RequestException as exc:
-        _log_request_exception("OIDC", exc)
-        return _err(_request_failure_message("OIDC", exc), started)
-    except ValueError:
-        log.debug("OIDC discovery JSON invalid", exc_info=True)
-        return _err("OIDC discovery JSON invalid", started)
+        # The save builds the same client and derives the same identity.
+        client = OpenID(
+            client_id="", client_secret="", openid_configuration_endpoint=endpoint
+        )
+        issuer, _key = provider_identity_from_openid_configuration(
+            client.openid_configuration
+        )
+    except (OIDCConfigurationError, OpenIdIssuerResolutionError) as exc:
+        log.debug("OIDC discovery failed", exc_info=True)
+        if isinstance(exc.__cause__, httpx2.HTTPStatusError):
+            status = exc.__cause__.response.status_code
+            return _err(f"Discovery returned HTTP {status}", started)
+        return _err(str(exc), started)
+    return _ok(f"OIDC issuer: {issuer}", started)
 
 
 INTEGRATION_EFFECTIVE_PATHS: dict[str, tuple[str, ...]] = {

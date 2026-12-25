@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String, select, text
+from sqlalchemy import DateTime, String, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -37,11 +37,6 @@ async def is_admin_emails_promotion_complete(db: AsyncSession) -> bool:
     return row is not None
 
 
-async def should_grant_admin_emails_superuser(db: AsyncSession) -> bool:
-    """Return whether deprecated ``admin_emails`` may still grant superuser."""
-    return not await is_admin_emails_promotion_complete(db)
-
-
 def log_stale_admin_emails_warning() -> None:
     log.warning(
         "auth.admin_emails is deprecated and no longer grants superuser on startup "
@@ -50,11 +45,18 @@ def log_stale_admin_emails_warning() -> None:
     )
 
 
-def log_admin_emails_deprecation_warning() -> None:
+def log_admin_emails_deprecation_warning(*, matched: bool) -> None:
+    outcome = (
+        "Existing verified users matching this list have been promoted to superuser."
+        if matched
+        else "No existing verified user matches this list, and it gives no rights to "
+        "new accounts."
+    )
     log.warning(
-        "auth.admin_emails is deprecated. Existing users matching this list have been "
-        "promoted to superuser. Manage superuser status from the Users page going "
-        "forward; remove admin_emails from your config to silence this warning."
+        "auth.admin_emails is deprecated. %s Manage superuser status from the Users "
+        "page going forward; remove admin_emails from your config to silence this "
+        "warning.",
+        outcome,
     )
 
 
@@ -85,7 +87,11 @@ async def promote_users_for_admin_emails(
 ) -> AdminEmailPromotionResult:
     from sqlalchemy import update as sa_update
 
-    stmt = select(User.id, User.email, User.is_superuser).where(User.email.in_(emails))
+    # ``emails`` is lowercase; stored addresses keep the case the user typed.
+    # An unverified address can belong to a stranger who signed up with it.
+    stmt = select(User.id, User.email, User.is_superuser).where(
+        func.lower(User.email).in_(emails), User.is_verified
+    )
     rows = (await db.execute(stmt)).all()
     matched_emails = [row.email for row in rows]
     promoted = [row.email for row in rows if not row.is_superuser]

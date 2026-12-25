@@ -8,7 +8,8 @@ State machine (per worker):
    prior overrides/runtime; only release on CAS conflict to cross-process N+1.
 
 Never bind rollback runtime to the process-active generation; always use the runtime
-staged from the exact DB-prior overrides read under the coordinator.
+staged from the exact DB-prior overrides read under the coordinator. Exception: when
+the prior provider does not load now, the active one stays if its settings are equal.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from miramedia.auth.runtime import (
     AuthRuntimeGeneration,
     prepare_auth_runtime_for_overrides,
+    prepare_auth_runtime_for_unloadable_provider,
 )
 from miramedia.settings.coordinator import get_settings_coordinator_lock
 from miramedia.settings.reload import (
@@ -34,7 +36,10 @@ from miramedia.settings.reload import (
     set_local_committed_revision,
 )
 from miramedia.settings.repository import SettingsRevisionConflictError
-from miramedia.settings.service import apply_live_config_from_overrides
+from miramedia.settings.service import (
+    apply_live_config_from_overrides,
+    build_isolated_config,
+)
 from miramedia.settings.validation import sanitize_persisted_overrides
 
 log = logging.getLogger(__name__)
@@ -69,6 +74,26 @@ class SettingsMutationSnapshot:
 
 def _raise_superseded_mutation() -> None:
     raise SettingsMutationSupersededError(SETTINGS_MUTATION_SUPERSEDED_DETAIL)
+
+
+def _same_provider(overrides: dict, other: dict) -> bool:
+    return (
+        build_isolated_config(overrides).auth.openid_connect
+        == build_isolated_config(other).auth.openid_connect
+    )
+
+
+async def _stage_stored_provider(
+    overrides: dict,
+    stage_auth_runtime: Callable[[dict], Awaitable[AuthRuntimeGeneration]],
+) -> AuthRuntimeGeneration:
+    """Stage a provider that is stored already, also when it does not load now."""
+    try:
+        return await stage_auth_runtime(overrides)
+    except Exception:
+        # This validates the settings again, so only a provider failure passes.
+        log.warning("The stored OpenID Connect provider does not load")
+        return await prepare_auth_runtime_for_unloadable_provider(overrides)
 
 
 def _apply_live_mutation_critical_section(
@@ -163,8 +188,13 @@ async def execute_settings_mutation(
 
         await release_session_before_external_io(db_session)
 
-    prospective = await stage_auth_runtime(sanitized)
-    prior_runtime = await stage_auth_runtime(prior_for_stage)
+    # Only a changed provider must load. A stored one can be down, and the
+    # administrator must still be able to save other settings or turn it off.
+    if _same_provider(sanitized, prior_for_stage):
+        prospective = await _stage_stored_provider(sanitized, stage_auth_runtime)
+    else:
+        prospective = await stage_auth_runtime(sanitized)
+    prior_runtime = await _stage_stored_provider(prior_for_stage, stage_auth_runtime)
     snapshot = SettingsMutationSnapshot(
         overrides=copy.deepcopy(prior_overrides),
         revision=expected_revision,

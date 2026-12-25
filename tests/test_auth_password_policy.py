@@ -9,8 +9,9 @@ import uuid
 import pytest
 
 from miramedia.auth.exceptions import InvalidPasswordError
-from miramedia.auth.schemas import UserCreate
+from miramedia.auth.schemas import UserCreate, UserUpdate
 from miramedia.auth.users import UserManager
+from tests.fakes.auth import STORED_LOCAL_HASH, MemoryUserDatabase
 
 
 def _make_user_manager() -> UserManager:
@@ -72,3 +73,19 @@ def test_validate_password_accepts_valid_user_create() -> None:
     )
 
     asyncio.run(manager.validate_password("long-enough-password", user_create))
+
+
+def test_update_rejects_new_email_as_password() -> None:
+    user_db = MemoryUserDatabase()
+    user = user_db.add_local_user(email="old@example.com")
+
+    with pytest.raises(InvalidPasswordError):
+        asyncio.run(
+            UserManager(user_db).update(
+                UserUpdate(email="new@example.com", password="New@Example.com"),
+                user,
+                safe=True,
+            )
+        )
+    assert user.email == "old@example.com"
+    assert user.hashed_password == STORED_LOCAL_HASH

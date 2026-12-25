@@ -8,7 +8,15 @@ docstrings on purpose: FastAPI would publish them as OpenAPI descriptions.
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    HTTPException,
+    Response,
+    status,
+)
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import EmailStr
 
@@ -19,12 +27,21 @@ from miramedia.auth.exceptions import (
     InvalidResetPasswordTokenError,
     InvalidUserIdError,
     InvalidVerifyTokenError,
+    SetupCompleteError,
+    SetupRequiredError,
     UserAlreadyExistsError,
     UserAlreadyVerifiedError,
     UserInactiveError,
     UserNotFoundError,
 )
-from miramedia.auth.schemas import UserCreate, UserRead, UserUpdate
+from miramedia.auth.runtime import auth_runtime_store, password_accounts_enabled
+from miramedia.auth.schemas import (
+    SetupRequest,
+    SetupStatus,
+    UserCreate,
+    UserRead,
+    UserUpdate,
+)
 from miramedia.auth.transports import AuthenticationBackend, OpenAPIResponses
 from miramedia.auth.users import (
     CachedJWTStrategy,
@@ -124,6 +141,70 @@ def get_auth_router(backend: AuthenticationBackend) -> APIRouter:
     return router
 
 
+def get_setup_router() -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/setup", name="setup:status")
+    async def get_setup_status(user_manager: UserManagerDep) -> SetupStatus:
+        # Only while someone can do it: with the form, or with a provider login.
+        possible = (
+            password_accounts_enabled() or auth_runtime_store.get_active().oidc_enabled
+        )
+        return SetupStatus(
+            setup_required=possible and await user_manager.user_db.is_empty()
+        )
+
+    @router.post(
+        "/setup",
+        status_code=status.HTTP_201_CREATED,
+        name="setup:create_admin",
+        responses={
+            **_bad_request(
+                {
+                    ErrorCode.SETUP_INVALID_PASSWORD: _invalid_password_example(
+                        ErrorCode.SETUP_INVALID_PASSWORD,
+                        "Password must be at least 8 characters",
+                    ),
+                }
+            ),
+            status.HTTP_403_FORBIDDEN: {
+                "model": ErrorModel,
+                "description": "Password login is disabled.",
+            },
+            status.HTTP_409_CONFLICT: {
+                "model": ErrorModel,
+                "description": "The setup is already complete.",
+                "content": {
+                    "application/json": {
+                        "example": {"detail": ErrorCode.SETUP_ALREADY_COMPLETE}
+                    }
+                },
+            },
+        },
+    )
+    async def create_setup_admin(
+        setup: SetupRequest, user_manager: UserManagerDep
+    ) -> UserRead:
+        try:
+            user = await user_manager.create_first_admin(setup.email, setup.password)
+        except SetupCompleteError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=ErrorCode.SETUP_ALREADY_COMPLETE,
+            ) from exc
+        except InvalidPasswordError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "code": ErrorCode.SETUP_INVALID_PASSWORD,
+                    "reason": exc.reason,
+                },
+            ) from exc
+        return UserRead.model_validate(user)
+
+    return router
+
+
 def get_register_router() -> APIRouter:
     router = APIRouter()
 
@@ -149,6 +230,11 @@ def get_register_router() -> APIRouter:
     ) -> UserRead:
         try:
             created_user = await user_manager.create(user_create, safe=True)
+        except SetupRequiredError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=ErrorCode.SETUP_REQUIRED,
+            ) from exc
         except UserAlreadyExistsError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -178,13 +264,16 @@ def get_reset_password_router() -> APIRouter:
     async def forgot_password(
         email: Annotated[EmailStr, Body(embed=True)],
         user_manager: UserManagerDep,
+        background_tasks: BackgroundTasks,
     ) -> None:
         # Same response for unknown and inactive users: no account enumeration.
         try:
             user = await user_manager.get_by_email(email)
-            await user_manager.forgot_password(user)
-        except (UserNotFoundError, UserInactiveError):
-            pass
+        except UserNotFoundError:
+            return
+        if user.is_active:
+            # Hash and send after the answer, so its time does not reveal accounts.
+            background_tasks.add_task(user_manager.forgot_password, user)
 
     @router.post(
         "/reset-password",

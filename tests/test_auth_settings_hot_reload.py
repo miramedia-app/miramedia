@@ -745,3 +745,156 @@ def test_authorize_uses_request_generation_under_concurrent_swap(
         assert response.json()["authorization_url"] == "https://idp.example/client-a"
         assert created[0].client_id == "client-a"
         assert client.get(METADATA_PATH).json()["oauth_providers"] == ["GenB"]
+
+
+# --- Provider that does not load ----------------------------------------------
+
+BROKEN_ENDPOINT = "https://broken.example/.well-known/openid-configuration"
+
+
+@pytest.fixture
+def unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_openid: list[MagicMock],  # noqa: ARG001 -- this factory must replace that one
+) -> set[str]:
+    """Discovery URLs that do not load. A test can add and remove entries."""
+    endpoints = {BROKEN_ENDPOINT}
+
+    def _factory(**kwargs: Any) -> MagicMock:
+        endpoint = kwargs["openid_configuration_endpoint"]
+        if endpoint in endpoints:
+            msg = "discovery failed"
+            raise RuntimeError(msg)
+        return build_openid_client_mock(
+            endpoint=endpoint,
+            name=kwargs["name"],
+            client_id=kwargs["client_id"],
+            client_secret=kwargs["client_secret"],
+        )
+
+    monkeypatch.setattr("miramedia.auth.runtime.OpenID", _factory)
+    return endpoints
+
+
+def _provider(endpoint: str, *, enabled: bool = True) -> dict[str, Any]:
+    payload = _oidc_payload(enabled=enabled, name="Stored")
+    payload["auth"]["openid_connect"]["configuration_endpoint"] = endpoint
+    return payload
+
+
+def _started_with(overrides: dict[str, Any]) -> FakeSettingsRepository:
+    """Stored settings, applied as at startup."""
+    from miramedia.auth.runtime import initialize_auth_runtime
+    from miramedia.settings.reload import set_local_committed_revision
+    from miramedia.settings.service import apply_live_config_from_overrides
+
+    repo = FakeSettingsRepository(overrides=overrides)
+    apply_live_config_from_overrides(overrides)
+    asyncio.run(initialize_auth_runtime())
+    set_local_committed_revision(repo.revision)
+    return repo
+
+
+def _login_is_offered(client: TestClient) -> bool:
+    offered = client.get(METADATA_PATH).json()["oauth_providers"] != []
+    authorize = client.get(OIDC_AUTHORIZE_PATH).status_code
+    assert authorize == (200 if offered else 503)
+    return offered
+
+
+@pytest.mark.usefixtures("unreachable")
+@pytest.mark.parametrize(
+    ("patch_body", "works_after"),
+    [
+        pytest.param(_provider(BROKEN_ENDPOINT, enabled=False), False, id="turn-off"),
+        pytest.param(_provider(ENDPOINT_DEFAULT), True, id="correct"),
+        pytest.param({"misc": {"development": True}}, False, id="unrelated"),
+        pytest.param(None, False, id="reset"),
+    ],
+)
+def test_settings_can_change_while_the_stored_provider_does_not_load(
+    patch_body: dict[str, Any] | None, works_after: bool
+) -> None:
+    repo = _started_with(_provider(BROKEN_ENDPOINT))
+    with settings_client(repo=repo) as (client, _repo):
+        assert _login_is_offered(client) is False
+        if patch_body is None:
+            assert client.delete(SETTINGS_PREFIX).status_code == 204
+            assert repo.overrides == {}
+        else:
+            response = client.put(SETTINGS_PREFIX, json=patch_body)
+            assert response.status_code == 200, response.text
+            for section, values in patch_body.items():
+                assert section in repo.overrides, values
+        assert _login_is_offered(client) is works_after
+
+
+@pytest.mark.usefixtures("unreachable")
+@pytest.mark.parametrize("stored", [ENDPOINT_DEFAULT, BROKEN_ENDPOINT])
+def test_a_new_provider_that_does_not_load_is_refused(stored: str) -> None:
+    repo = _started_with(_provider(stored))
+    before = copy.deepcopy(repo.overrides)
+    patch_body = _provider(BROKEN_ENDPOINT)
+    patch_body["auth"]["openid_connect"]["client_id"] = "client-b"
+    with settings_client(repo=repo) as (client, _repo):
+        response = client.put(SETTINGS_PREFIX, json=patch_body)
+        assert response.status_code == 400
+        assert response.json()["detail"] == OIDC_CONFIG_INVALID_DETAIL
+        assert repo.overrides == before
+        assert _login_is_offered(client) is (stored == ENDPOINT_DEFAULT)
+
+
+def test_unrelated_save_keeps_a_working_provider_during_an_outage(
+    unreachable: set[str],
+) -> None:
+    repo = _started_with(_provider(ENDPOINT_DEFAULT))
+    unreachable.add(ENDPOINT_DEFAULT)
+    with settings_client(repo=repo) as (client, _repo):
+        response = client.put(
+            SETTINGS_PREFIX, json={"misc": {"frontend_url": "https://new.example/"}}
+        )
+        assert response.status_code == 200, response.text
+        assert _login_is_offered(client) is True
+        url = client.get(OIDC_AUTHORIZE_PATH).json()["authorization_url"]
+        assert "redirect_uri=https://new.example/api/v1/auth/oauth/callback" in url
+
+
+@pytest.mark.parametrize("stored", [ENDPOINT_DEFAULT, BROKEN_ENDPOINT])
+def test_rollback_restores_the_old_provider_state_during_an_outage(
+    monkeypatch: pytest.MonkeyPatch, unreachable: set[str], stored: str
+) -> None:
+    from miramedia.auth.runtime import (
+        commit_auth_runtime_generation,
+        password_login_enabled,
+    )
+
+    overrides = _provider(stored)
+    overrides["auth"]["openid_connect"]["disable_password_login"] = True
+    repo = _started_with(overrides)
+    unreachable.add(ENDPOINT_DEFAULT)
+    corrected = "https://corrected.example/.well-known/openid-configuration"
+    commits = 0
+
+    def _fail_after_first_commit(prospective: Any) -> Any:
+        nonlocal commits
+        commits += 1
+        active = commit_auth_runtime_generation(prospective)
+        if commits == 1:
+            msg = "apply failed"
+            raise RuntimeError(msg)
+        return active
+
+    monkeypatch.setattr(
+        "miramedia.auth.runtime.commit_auth_runtime_generation",
+        _fail_after_first_commit,
+    )
+    with settings_client(repo=repo) as (client, _repo):
+        response = client.put(SETTINGS_PREFIX, json=_provider(corrected))
+        assert response.status_code == 500
+        endpoint = repo.overrides["auth"]["openid_connect"]["configuration_endpoint"]
+        assert endpoint == stored
+        worked_before = stored == ENDPOINT_DEFAULT
+        assert _login_is_offered(client) is worked_before
+        active = auth_runtime_store.get_active()
+        assert active.configuration_endpoint == (stored if worked_before else "")
+        assert password_login_enabled() is not worked_before

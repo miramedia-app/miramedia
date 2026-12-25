@@ -131,6 +131,7 @@ class SmtpSettingsSchema(SettingsSectionSchema):
     smtp_password: str | None = None
     from_email: str | None = None
     use_tls: bool | None = None
+    allow_self_signed: bool | None = None
 
 
 class EmailNotificationsSettingsSchema(SettingsSectionSchema):

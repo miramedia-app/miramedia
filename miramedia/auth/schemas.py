@@ -53,6 +53,15 @@ class UserUpdate(_CreateUpdateDictModel):
     is_verified: bool | None = None
 
 
+class SetupStatus(ResponseModel):
+    setup_required: bool
+
+
+class SetupRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
 class AuthMetadata(ResponseModel):
     oauth_providers: list[str]
     allow_registration: bool = False

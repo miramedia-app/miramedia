@@ -12,6 +12,8 @@ from starlette.middleware.cors import CORSMiddleware
 from miramedia.core.security_headers import SecurityHeadersMiddleware
 from miramedia.settings.service import apply_live_config_from_overrides
 
+pytestmark = pytest.mark.usefixtures("health_engine")
+
 _BASELINE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -193,6 +195,30 @@ def test_preflight_gets_security_headers() -> None:
         assert response.headers.get("X-Content-Type-Options") == "nosniff"
     finally:
         _clear_overrides()
+
+
+def test_unhandled_error_gets_security_headers(override_dependency: Any) -> None:
+    from miramedia.auth.users import current_superuser
+    from miramedia.main import app
+
+    async def _broken_dependency() -> None:
+        msg = "private failure detail"
+        raise RuntimeError(msg)
+
+    apply_live_config_from_overrides(
+        {"misc": {"frontend_url": "https://media.example.com/"}}
+    )
+    override_dependency(current_superuser, _broken_dependency)
+
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.get("/api/v1/health/details")
+
+    assert response.status_code == 500
+    assert response.text == "Internal Server Error"
+    for name, value in _BASELINE_HEADERS.items():
+        assert response.headers.get(name) == value
+    assert response.headers.get(_HSTS_HEADER) == _HSTS_VALUE
+    assert response.headers[_CSP_REPORT_ONLY_HEADER].startswith(_CSP_PREFIX)
 
 
 def test_security_headers_middleware_is_pure_asgi() -> None:

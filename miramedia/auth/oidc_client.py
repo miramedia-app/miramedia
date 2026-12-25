@@ -7,7 +7,9 @@ signature (asymmetric algorithms only), ``iss``, ``aud``/``azp``, ``exp``,
 ``iat`` and ``nonce``.
 """
 
+import asyncio
 import base64
+import contextlib
 import hashlib
 import secrets
 import time
@@ -38,7 +40,15 @@ _JWKS_MAX_AGE_SECONDS = 3600
 # A failed signature check refetches the keys at most this often.
 _JWKS_MIN_REFRESH_SECONDS = 60
 _HTTP_TIMEOUT_SECONDS = 10.0
+# The timeout above applies to each read. This one limits the complete discovery.
+_DISCOVERY_DEADLINE_SECONDS = 10.0
 _DEFAULT_SCOPES = ["openid", "email"]
+_ENDPOINT_KEYS = (
+    "authorization_endpoint",
+    "token_endpoint",
+    "userinfo_endpoint",
+    "jwks_uri",
+)
 _CLIENT_AUTH_METHODS = ("client_secret_basic", "client_secret_post")
 
 ClientAuthMethod = Literal["client_secret_basic", "client_secret_post"]
@@ -76,6 +86,14 @@ def generate_nonce() -> str:
     return secrets.token_urlsafe(32)
 
 
+async def _fetch_discovery(url: str) -> httpx2.Response:
+    async with (
+        asyncio.timeout(_DISCOVERY_DEADLINE_SECONDS),
+        httpx2.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client,
+    ):
+        return await client.get(url)
+
+
 class OpenID:
     """Client for one OpenID Connect provider, built from its discovery URL.
 
@@ -96,18 +114,29 @@ class OpenID:
         self.name = name
         self.base_scopes = base_scopes or list(_DEFAULT_SCOPES)
         try:
-            response = httpx2.get(
-                openid_configuration_endpoint, timeout=_HTTP_TIMEOUT_SECONDS
-            )
+            # Not asyncio.run: it would also wait for a name lookup that hangs.
+            with contextlib.closing(asyncio.new_event_loop()) as loop:
+                response = loop.run_until_complete(
+                    _fetch_discovery(openid_configuration_endpoint)
+                )
             response.raise_for_status()
             self.openid_configuration: dict[str, Any] = response.json()
-        except (httpx2.HTTPError, ValueError) as exc:
+        except (httpx2.HTTPError, TimeoutError, ValueError) as exc:
             msg = "OpenID discovery document could not be loaded"
             raise OIDCConfigurationError(msg) from exc
         for key in ("issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"):
             if not isinstance(self.openid_configuration.get(key), str):
                 msg = f"OpenID discovery document has no {key}"
                 raise OIDCConfigurationError(msg)
+        # An http discovery URL is the operator's choice, for example on localhost.
+        if response.url.scheme == "https":
+            for key in _ENDPOINT_KEYS:
+                endpoint = self.openid_configuration.get(key)
+                if isinstance(endpoint, str) and not endpoint.lower().startswith(
+                    "https://"
+                ):
+                    msg = f"OpenID discovery document has no https address for {key}"
+                    raise OIDCConfigurationError(msg)
         supported = self.openid_configuration.get(
             "token_endpoint_auth_methods_supported", ["client_secret_basic"]
         )

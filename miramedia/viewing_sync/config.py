@@ -1,12 +1,14 @@
+# ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
 from __future__ import annotations
 
 from uuid import UUID
 
 from pydantic import model_validator
-from pydantic_settings import BaseSettings
+
+from miramedia.settings_base import SettingsSection
 
 
-class JellyfinViewingSyncConfig(BaseSettings):
+class JellyfinViewingSyncConfig(SettingsSection):
     url: str = ""
     api_key: str = ""
     allow_private_network: bool = True
@@ -16,7 +18,7 @@ class JellyfinViewingSyncConfig(BaseSettings):
     user_map: dict[str, str] = {}
 
 
-class ViewingSyncConfig(BaseSettings):
+class ViewingSyncConfig(SettingsSection):
     """Connector-neutral viewing-state dry-run settings (design 386 Slice A)."""
 
     enabled: bool = False

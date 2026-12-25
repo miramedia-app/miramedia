@@ -1,17 +1,19 @@
+# ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
 from typing import Any
 
 from pydantic import model_validator
-from pydantic_settings import BaseSettings
+
+from miramedia.settings_base import SettingsSection
 
 
-class ProviderConfig(BaseSettings):
+class ProviderConfig(SettingsSection):
     enabled: bool = False
     username: str = ""
     password: str = ""
     api_key: str = ""
 
 
-class NativeSubtitleConfig(BaseSettings):
+class NativeSubtitleConfig(SettingsSection):
     enabled: bool = True
     scan_interval_hours: int = 6
 
@@ -56,14 +58,14 @@ class NativeSubtitleConfig(BaseSettings):
         return data
 
 
-class BazarrConfig(BaseSettings):
+class BazarrConfig(SettingsSection):
     enabled: bool = False
     url: str = ""  # Bazarr's own base URL (outbound, plan 136)
     api_key: str = ""  # Bazarr's API key (outbound, plan 136)
     shim_api_key: str = ""  # key Bazarr uses to call our Sonarr/Radarr shim
 
 
-class SubtitleConfig(BaseSettings):
+class SubtitleConfig(SettingsSection):
     desired_languages: list[str] = ["en"]
     native: NativeSubtitleConfig = NativeSubtitleConfig()
     bazarr: BazarrConfig = BazarrConfig()

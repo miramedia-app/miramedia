@@ -1,9 +1,11 @@
+# ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
 import logging
 import os
 import secrets
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings
+
+from miramedia.settings_base import SettingsSection
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +39,7 @@ def _clean_names(values: list[str]) -> list[str]:
     return [v.strip() for v in values if v and v.strip()]
 
 
-class OpenIdConfig(BaseSettings):
+class OpenIdConfig(SettingsSection):
     client_id: str = ""
     client_secret: str = ""
     configuration_endpoint: str = ""
@@ -74,7 +76,7 @@ class OpenIdConfig(BaseSettings):
         return value.strip() or "groups"
 
 
-class AuthConfig(BaseSettings):
+class AuthConfig(SettingsSection):
     # to get a signing key run:
     # openssl rand -hex 32
     token_secret: str = Field(default_factory=_ephemeral_token_secret)

@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import smtplib
 import threading
 import types
 import uuid
 from collections.abc import Mapping, Sequence
+from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import AnyHttpUrl
 
 
 def _make_user_manager():
@@ -237,34 +242,116 @@ def test_password_reset_email_disabled_does_not_start_delivery(monkeypatch, capl
     )
 
 
-def test_password_reset_email_failure_propagates(monkeypatch, caplog):
-    """Sender failures must propagate and must not log success."""
+def _refuse_recipient(*, addressee: str, **_kwargs: object) -> None:
+    # smtplib puts the address in the text of this error.
+    raise smtplib.SMTPRecipientsRefused({addressee: (550, b"no such mailbox")})
+
+
+def test_password_reset_email_failure_is_logged_without_address(monkeypatch, caplog):
     from miramedia.config import MiraMediaConfig
 
     monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
-
-    def failing_send_email(**_kwargs: object) -> None:
-        msg = "smtp delivery failed"
-        raise RuntimeError(msg)
-
     monkeypatch.setattr(
         "miramedia.notifications.utils.send_email",
-        failing_send_email,
+        _refuse_recipient,
     )
 
     manager = _make_user_manager()
     user = _make_stub_user()
-    token = "failure-propagation-token-not-in-logs"
+    token = "failure-token-not-in-logs"
 
     with caplog.at_level(logging.DEBUG, logger="miramedia.auth.users"):
-        with pytest.raises(RuntimeError, match="smtp delivery failed"):
-            asyncio.run(manager.on_after_forgot_password(user, token))
+        asyncio.run(manager.on_after_forgot_password(user, token))
 
+    assert manager.password_reset_email_sent is False
     for record in caplog.records:
         _assert_no_secret_in_log_record(record, token)
-    assert not any(
-        "sent password reset email" in r.getMessage().lower() for r in caplog.records
+    assert user.email not in caplog.text
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert str(user.id) in errors[0]
+
+
+def test_password_reset_email_success_log_has_no_address(monkeypatch, caplog):
+    from miramedia.config import MiraMediaConfig
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        lambda **_kwargs: None,
     )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    with caplog.at_level(logging.DEBUG, logger="miramedia.auth.users"):
+        asyncio.run(manager.on_after_forgot_password(user, "success-token"))
+
+    assert manager.password_reset_email_sent is True
+    assert user.email not in caplog.text
+    assert str(user.id) in caplog.text
+
+
+def test_forgot_password_answer_is_the_same_when_delivery_fails(monkeypatch):
+    from miramedia.auth.account_routes import get_reset_password_router
+    from miramedia.auth.users import UserManager, get_user_manager
+    from miramedia.config import MiraMediaConfig
+    from tests.fakes.auth import MemoryUserDatabase
+
+    attempts: list[str] = []
+
+    def failing_send(*, addressee: str, **kwargs: object) -> None:
+        attempts.append(addressee)
+        _refuse_recipient(addressee=addressee, **kwargs)
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+    monkeypatch.setattr("miramedia.notifications.utils.send_email", failing_send)
+    user_db = MemoryUserDatabase()
+    user_db.session = AsyncMock()
+    user_db.add_local_user(email="known@example.com")
+    app = FastAPI()
+    app.include_router(get_reset_password_router())
+    app.dependency_overrides[get_user_manager] = lambda: UserManager(user_db)
+    client = TestClient(app, raise_server_exceptions=False)
+
+    known, unknown = (
+        client.post("/forgot-password", json={"email": email})
+        for email in ("known@example.com", "unknown@example.com")
+    )
+
+    assert attempts == ["known@example.com"]
+    assert known.status_code == unknown.status_code == 202
+    assert known.content == unknown.content
+
+
+@pytest.mark.parametrize(
+    "frontend_url",
+    ["https://example.com/media", "https://example.com/media/"],
+)
+def test_password_reset_email_link_and_content(monkeypatch, frontend_url):
+    from miramedia.config import MiraMediaConfig
+
+    sent: list[dict[str, str]] = []
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+    monkeypatch.setattr(
+        MiraMediaConfig().misc, "frontend_url", AnyHttpUrl(frontend_url)
+    )
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        lambda **kwargs: sent.append(kwargs),
+    )
+
+    manager = _make_user_manager()
+    user = _make_stub_user()
+    user.email = "<b>x</b>&y@example.com"
+    asyncio.run(manager.on_after_forgot_password(user, "link-token"))
+
+    (mail,) = sent
+    link = "https://example.com/media/web/login/reset-password?token=link-token"
+    assert f'href="{link}"' in mail["html"]
+    assert mail["html"].count(link) == 2
+    assert "<b>" not in mail["html"]
+    assert "&lt;b&gt;x&lt;/b&gt;&amp;y@example.com" in mail["html"]
+    assert mail["addressee"] == user.email
 
 
 def test_password_reset_email_sent_false_when_disabled(monkeypatch):
@@ -313,8 +400,7 @@ def test_password_reset_email_sent_false_when_send_raises(monkeypatch):
 
     manager = _make_user_manager()
     user = _make_stub_user()
-    with pytest.raises(RuntimeError, match="smtp delivery failed"):
-        asyncio.run(manager.on_after_forgot_password(user, "outcome-token-failure"))
+    asyncio.run(manager.on_after_forgot_password(user, "outcome-token-failure"))
     assert manager.password_reset_email_sent is False
 
 
@@ -359,6 +445,5 @@ def test_password_reset_email_sent_clears_after_success_then_failure(monkeypatch
         "miramedia.notifications.utils.send_email",
         failing_send,
     )
-    with pytest.raises(RuntimeError, match="smtp delivery failed"):
-        asyncio.run(manager.on_after_forgot_password(user, "outcome-token-second"))
+    asyncio.run(manager.on_after_forgot_password(user, "outcome-token-second"))
     assert manager.password_reset_email_sent is False

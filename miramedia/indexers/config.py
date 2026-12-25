@@ -1,10 +1,11 @@
+# ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
 import logging
 from typing import Any, Self
 
 from pydantic import model_validator
-from pydantic_settings import BaseSettings
 
 from miramedia.settings.normalize import migrate_indexer_scoring_rules
+from miramedia.settings_base import SettingsSection
 
 log = logging.getLogger(__name__)
 
@@ -14,20 +15,20 @@ _REJECT_JUNK_RULE = "Reject cam/workprint"
 _REJECT_EXECUTABLE_RULE = "Reject executable payloads"
 
 
-class ProwlarrConfig(BaseSettings):
+class ProwlarrConfig(SettingsSection):
     enabled: bool = False
     api_key: str = ""
     url: str = "http://localhost:9696"
 
 
-class JackettConfig(BaseSettings):
+class JackettConfig(SettingsSection):
     enabled: bool = False
     api_key: str = ""
     url: str = "http://localhost:9696"
     indexers: list[str] = ["all"]
 
 
-class ScoringRule(BaseSettings):
+class ScoringRule(SettingsSection):
     name: str
     score_modifier: int = 0
     enabled: bool = True
@@ -41,7 +42,7 @@ class IndexerFlagScoringRule(ScoringRule):
     flags: list[str]
 
 
-class QualityOption(BaseSettings):
+class QualityOption(SettingsSection):
     """Allowed quality option.
 
     List order in `IndexerConfig.quality_options` controls:
@@ -61,20 +62,20 @@ class QualityOption(BaseSettings):
     enabled: bool = True
 
 
-class CodecOption(BaseSettings):
+class CodecOption(SettingsSection):
     name: str
     keywords: list[str]
     score_modifier: int = 0
     enabled: bool = True
 
 
-class ScoringRuleSet(BaseSettings):
+class ScoringRuleSet(SettingsSection):
     name: str
     libraries: list[str] = []
     rule_names: list[str] = []
 
 
-class TorznabSiteConfig(BaseSettings):
+class TorznabSiteConfig(SettingsSection):
     name: str = ""
     url: str = ""
     api_key: str = ""
@@ -85,14 +86,14 @@ class TorznabSiteConfig(BaseSettings):
     cloudflare_protected: bool = False
 
 
-class NativeIndexerConfig(BaseSettings):
+class NativeIndexerConfig(SettingsSection):
     enabled: bool = False
     max_concurrent_searches: int = 5
     custom_torznab_sites: list[TorznabSiteConfig] = []
     disabled_sites: list[str] = []  # names of preloaded sites to skip
 
 
-class IndexerConfig(BaseSettings):
+class IndexerConfig(SettingsSection):
     timeout_seconds: int = 60  # shared HTTP timeout for all indexer providers
     prowlarr: ProwlarrConfig = ProwlarrConfig()
     jackett: JackettConfig = JackettConfig()

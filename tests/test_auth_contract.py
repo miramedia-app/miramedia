@@ -566,6 +566,56 @@ def test_forgot_password_does_not_reveal_unknown_email() -> None:
     assert response.status_code == 202
 
 
+@pytest.mark.parametrize(
+    ("email", "work"),
+    [
+        ("active@example.com", ["session released", "hash", "mail"]),
+        ("inactive@example.com", []),
+        ("nobody@example.com", []),
+    ],
+)
+def test_forgot_password_answers_before_the_slow_work(
+    route_db: _ContractUserDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    email: str,
+    work: list[str],
+) -> None:
+    from miramedia.config import MiraMediaConfig
+    from miramedia.main import app
+
+    events: list[str] = []
+
+    def record_hash(_hasher: PasswordHasher, _password: str) -> str:
+        events.append("hash")
+        return "fingerprint"
+
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", True)
+    monkeypatch.setattr(PasswordHasher, "hash", record_hash)
+    monkeypatch.setattr(
+        "miramedia.notifications.utils.send_email",
+        lambda **_kwargs: events.append("mail"),
+    )
+    session = AsyncMock()
+    session.close.side_effect = lambda: events.append("session released")
+    route_db.session = session
+
+    async def recording_app(scope: Any, receive: Any, send: Any) -> None:
+        async def record_send(message: Any) -> None:
+            await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                events.append("answer")
+
+        await app(scope, receive, record_send)
+
+    response = TestClient(recording_app).post(
+        "/api/v1/auth/forgot-password", json={"email": email}
+    )
+
+    assert response.status_code == 202
+    assert response.json() is None
+    assert events == ["answer", *work]
+
+
 @pytest.mark.usefixtures("route_db")
 def test_reset_password_bad_token() -> None:
     response = _client().post(

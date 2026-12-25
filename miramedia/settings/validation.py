@@ -9,10 +9,11 @@ from pydantic import BaseModel, ValidationError
 
 from miramedia.config import MiraMediaConfig
 from miramedia.settings.composition import SETTINGS_SECTIONS, deep_merge
+from miramedia.settings.integration_tests import HANDLERS, INTEGRATION_EFFECTIVE_PATHS
 from miramedia.settings.schemas import SystemSettingsUpdate
 
 RESTART_ONLY_OVERRIDE_PATHS: frozenset[tuple[str, ...]] = frozenset(
-    {("auth", "token_secret")}
+    {("auth", "token_secret"), ("auth", "admin_emails")}
 )
 
 SECRET_MASK = "********"  # noqa: S105 — mask sentinel, not a credential
@@ -28,6 +29,12 @@ CREDENTIAL_FIELD_NAMES: frozenset[str] = frozenset(
         "smtp_password",
         "shim_api_key",
     }
+)
+
+CLOUDFLARE_PROXY_PATH = ("cloudflare", "proxy")
+# Credentials whose field name is not secret in other sections.
+EXTRA_SECRET_OVERRIDE_PATHS: frozenset[tuple[str, ...]] = frozenset(
+    {("notifications", "pushover", "user"), CLOUDFLARE_PROXY_PATH}
 )
 
 EXCLUDED_SECRET_OVERRIDE_PATHS: frozenset[tuple[str, ...]] = frozenset(
@@ -101,7 +108,7 @@ def _derive_secret_override_paths() -> frozenset[tuple[str, ...]]:
             elif (
                 name in CREDENTIAL_FIELD_NAMES
                 and path not in EXCLUDED_SECRET_OVERRIDE_PATHS
-            ):
+            ) or path in EXTRA_SECRET_OVERRIDE_PATHS:
                 paths.add(path)
 
     for section in SETTINGS_SECTIONS:
@@ -114,8 +121,23 @@ def _derive_secret_override_paths() -> frozenset[tuple[str, ...]]:
 SECRET_OVERRIDE_PATHS: frozenset[tuple[str, ...]] = _derive_secret_override_paths()
 
 CONNECTION_IDENTITY_FIELDS: frozenset[str] = frozenset(
-    {"host", "port", "url", "base_path", "https"}
+    {
+        "host",
+        "port",
+        "smtp_host",
+        "smtp_port",
+        "url",
+        "base_path",
+        "path",
+        "https_enabled",
+    }
 )
+# Options that protect a credential in transit, with their safe value.
+TRANSPORT_SAFE_VALUES: dict[str, bool] = {
+    "use_tls": True,
+    "verify_tls": True,
+    "allow_self_signed": False,
+}
 
 
 def _bool_expected(annotation: Any) -> bool:  # noqa: ANN401
@@ -194,15 +216,30 @@ def _iter_secret_leaf_targets(
     return targets
 
 
+def _holds_credential(path: tuple[str, ...], value: Any) -> bool:  # noqa: ANN401
+    if not isinstance(value, str) or not value:
+        return False
+    # A proxy address is secret only with a user part.
+    return path != CLOUDFLARE_PROXY_PATH or "@" in value
+
+
 def mask_secret_values(tree: dict) -> dict:
     """Deep-copy *tree* and replace stored credential leaves with ``SECRET_MASK``."""
     result = copy.deepcopy(tree)
     for path in SECRET_OVERRIDE_PATHS:
         for parent, key in _iter_secret_leaf_targets(result, path):
-            value = parent[key]
-            if isinstance(value, str) and value:
+            if _holds_credential(path, parent[key]):
                 parent[key] = SECRET_MASK
     return result
+
+
+def _connection_target(model: type[BaseModel], section: dict) -> dict[str, Any]:
+    """Return the target that the connection test uses for *section*."""
+    fields = (CONNECTION_IDENTITY_FIELDS | TRANSPORT_SAFE_VALUES.keys()) & (
+        model.model_fields.keys()
+    )
+    target = model.model_validate({k: section[k] for k in fields if k in section})
+    return target.model_dump(include=set(fields))
 
 
 def masked_credential_with_changed_target(
@@ -210,21 +247,43 @@ def masked_credential_with_changed_target(
     effective_section: dict,
     section_path: tuple[str, ...],
 ) -> bool:
-    """True when a masked credential is present but connection identity fields differ."""
+    """True when a masked credential would go to another or less protected target."""
+    model = next(
+        HANDLERS[name][0]
+        for name, path in INTEGRATION_EFFECTIVE_PATHS.items()
+        if path == section_path
+    )
+    # Only a credential that the test sends can reach another target.
     credential_keys = {
         path[-1]
         for path in SECRET_OVERRIDE_PATHS
-        if len(path) > len(section_path) and path[: len(section_path)] == section_path
+        if path[:-1] == section_path and path[-1] in model.model_fields
     }
     has_masked_credential = any(
         config.get(key) == SECRET_MASK for key in credential_keys if key in config
     )
     if not has_masked_credential:
         return False
-    for field in CONNECTION_IDENTITY_FIELDS:
-        if field in config and config[field] != effective_section.get(field):
-            return True
-    return False
+    # Compare parsed targets, because the test fills an omitted field with a default.
+    try:
+        requested = _connection_target(model, config)
+    except ValidationError:
+        return False  # The test refuses this config before it connects.
+    try:
+        stored = _connection_target(model, effective_section)
+    except ValidationError:
+        return True
+    if any(
+        requested[field] != stored[field]
+        for field in CONNECTION_IDENTITY_FIELDS & stored.keys()
+    ):
+        return True
+    # A check that the settings do not store counts as on.
+    return any(
+        effective_section.get(field, safe) is safe
+        and requested.get(field, config.get(field, safe)) is not safe
+        for field, safe in TRANSPORT_SAFE_VALUES.items()
+    )
 
 
 def resolve_masked_config(
@@ -447,7 +506,7 @@ def carry_forward_secrets(existing: dict, merged: dict) -> dict:
             _carry_forward_list_secrets(existing, result, path)
             continue
         existing_value = _get_path(existing, path)
-        if not existing_value:
+        if not _holds_credential(path, existing_value):
             continue
         if _get_path(result, path) is None:
             _set_path(result, path, existing_value)
@@ -525,5 +584,9 @@ def sanitize_persisted_overrides(overrides: dict) -> dict:
 def sanitize_export_overrides(overrides: dict) -> dict:
     result = strip_restart_only_overrides(overrides)
     for path in SECRET_OVERRIDE_PATHS:
+        if path == CLOUDFLARE_PROXY_PATH and not _holds_credential(
+            path, _get_path(result, path)
+        ):
+            continue
         _delete_path(result, path)
     return result

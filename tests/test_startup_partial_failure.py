@@ -3,18 +3,32 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx2
 import pytest
+from fastapi.testclient import TestClient
 
+import miramedia.auth.runtime as auth_runtime
 import miramedia.settings.reload as settings_reload
+from miramedia.auth import oidc_client
+from miramedia.auth.passwords import PasswordHasher
+from miramedia.auth.users import UserManager, get_user_manager
 from miramedia.settings.reload import (
     _subscriber_sub_id,
     _subscriber_task,
     reset_settings_reload_state_for_tests,
     reset_settings_subscriber_for_tests,
+)
+from miramedia.settings.service import apply_live_config_from_overrides
+from tests.fakes.auth import MemoryUserDatabase
+from tests.oauth_test_helpers import (
+    ENDPOINT_DEFAULT,
+    discovery_configuration_for_endpoint,
 )
 
 
@@ -28,14 +42,15 @@ def _mock_db_session() -> MagicMock:
 
 @asynccontextmanager
 async def _patched_persistence(*, fail_after_subscriber: bool) -> Any:
-    """Run start_persistence with DB/admin steps mocked for unit isolation."""
+    """Run start_persistence with DB steps mocked for unit isolation."""
     reset_settings_reload_state_for_tests()
     reset_settings_subscriber_for_tests()
 
     session = _mock_db_session()
     with (
-        patch("miramedia.database.init_engine"),
-        patch("miramedia.logging.attach_db_handler"),
+        patch("miramedia.startup.init_engine"),
+        patch("miramedia.startup.attach_db_handler"),
+        patch.dict("os.environ", {"MIRAMEDIA_EVENT_BRIDGE_DISABLED": "true"}),
         patch("miramedia.database.SessionLocalBackground", return_value=session),
         patch("miramedia.database.get_engine") as mock_engine,
         patch("miramedia.indexers.seed.seed_preloaded_sites", new_callable=AsyncMock),
@@ -54,11 +69,9 @@ async def _patched_persistence(*, fail_after_subscriber: bool) -> Any:
             "miramedia.auth.users.migrate_admin_emails_to_superuser_flag",
             new_callable=AsyncMock,
         ),
-        patch("miramedia.logging.apply_development_log_level"),
         patch(
-            "miramedia.auth.users.create_default_admin_user",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("admin bootstrap failed")
+            "miramedia.logging.apply_development_log_level",
+            side_effect=RuntimeError("late startup step failed")
             if fail_after_subscriber
             else None,
         ),
@@ -99,7 +112,7 @@ def test_lifespan_shutdown_runs_when_persistence_fails_after_subscriber() -> Non
         ):
             async with _patched_persistence(fail_after_subscriber=True):
                 gen = lifespan(app)
-                with pytest.raises(RuntimeError, match="admin bootstrap failed"):
+                with pytest.raises(RuntimeError, match="late startup step failed"):
                     await gen.__aenter__()
                 await gen.__aexit__(None, None, None)
 
@@ -189,7 +202,7 @@ def test_lifespan_shutdown_stops_event_bridge_when_persistence_raises() -> None:
             ):
                 async with _patched_persistence(fail_after_subscriber=True):
                     gen = lifespan(app)
-                    with pytest.raises(RuntimeError, match="admin bootstrap failed"):
+                    with pytest.raises(RuntimeError, match="late startup step failed"):
                         await gen.__aenter__()
                     await gen.__aexit__(None, None, None)
 
@@ -224,7 +237,7 @@ def test_each_lifespan_owns_and_closes_one_delivery_health_mailbox() -> None:
             for _ in range(2):
                 async with _patched_persistence(fail_after_subscriber=True):
                     gen = lifespan(app)
-                    with pytest.raises(RuntimeError, match="admin bootstrap failed"):
+                    with pytest.raises(RuntimeError, match="late startup step failed"):
                         await gen.__aenter__()
                     assert capture_provider_build().attempt_revision == 0
                     await gen.__aexit__(None, None, None)
@@ -269,3 +282,107 @@ def test_lifespan_initial_publication_failure_still_closes_mailbox() -> None:
     asyncio.run(run())
     assert persistence_started is False
     assert delivery_health._mailbox is None
+
+
+_DISCOVERY = discovery_configuration_for_endpoint(ENDPOINT_DEFAULT) | {
+    "jwks_uri": "https://idp.example/jwks"
+}
+
+
+@pytest.mark.parametrize(
+    ("discovery", "reason"),
+    [
+        pytest.param(
+            _DISCOVERY | {"token_endpoint": None}, "token_endpoint", id="incomplete"
+        ),
+        pytest.param(
+            _DISCOVERY | {"token_endpoint": "http://idp.example/token"},
+            "token_endpoint",
+            id="http-endpoint",
+        ),
+        pytest.param(None, "could not be loaded", id="unreachable"),
+    ],
+)
+def test_broken_provider_does_not_stop_startup_and_password_login_works(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    override_dependency: Callable[..., None],
+    discovery: dict[str, Any] | None,
+    reason: str,
+) -> None:
+    from miramedia.main import app, lifespan
+
+    def _answer(request: httpx2.Request) -> httpx2.Response:
+        if discovery is None:
+            msg = f"cannot reach {request.url!r} {configuration_endpoint}"
+            raise httpx2.ConnectError(msg, request=request)
+        return httpx2.Response(200, json=discovery)
+
+    real_async_client = httpx2.AsyncClient
+
+    def _async_client(**kwargs: Any) -> httpx2.AsyncClient:
+        return real_async_client(transport=httpx2.MockTransport(_answer), **kwargs)
+
+    configuration_endpoint = ENDPOINT_DEFAULT.replace(
+        "https://", "https://operator:url-secret-value@"
+    )
+    monkeypatch.setattr(oidc_client.httpx2, "AsyncClient", _async_client)
+    # conftest.py replaces the client with a mock; this test needs the real one.
+    monkeypatch.setattr(auth_runtime, "OpenID", oidc_client.OpenID)
+    monkeypatch.delenv(auth_runtime.FORCE_PASSWORD_LOGIN_ENV, raising=False)
+    monkeypatch.setenv("MIRAMEDIA_SCHEDULER_DISABLED", "true")
+    monkeypatch.setenv("MIRAMEDIA_EVENT_BRIDGE_DISABLED", "true")
+    apply_live_config_from_overrides(
+        {
+            "auth": {
+                "openid_connect": {
+                    "enabled": True,
+                    "name": "BrokenProvider",
+                    "client_id": "client-a",
+                    "client_secret": "client-secret-value",
+                    "configuration_endpoint": configuration_endpoint,
+                    "disable_password_login": True,
+                }
+            }
+        }
+    )
+    real_initialize = auth_runtime.initialize_auth_runtime
+
+    async def run() -> None:
+        async with _patched_persistence(fail_after_subscriber=False):
+            with patch.object(auth_runtime, "initialize_auth_runtime", real_initialize):
+                async with lifespan(app):
+                    pass
+
+    asyncio.run(run())
+
+    errors = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.ERROR and record.name == auth_runtime.__name__
+    ]
+    assert len(errors) == 1
+    assert reason in errors[0]
+    assert "client-secret-value" not in caplog.text
+    assert "url-secret-value" not in caplog.text
+
+    user_db = MemoryUserDatabase()
+    asyncio.run(
+        user_db.create(
+            {
+                "email": "admin@example.com",
+                "hashed_password": PasswordHasher().hash("correct-password"),
+            }
+        )
+    )
+    override_dependency(get_user_manager, lambda: UserManager(user_db))
+    client = TestClient(app)
+    metadata = client.get("/api/v1/auth/metadata").json()
+    assert metadata["oauth_providers"] == []
+    assert metadata["password_login"] is True
+    login = client.post(
+        "/api/v1/auth/cookie/login",
+        data={"username": "admin@example.com", "password": "correct-password"},
+    )
+    assert login.status_code == 204
+    assert client.get("/api/v1/auth/oauth/authorize").status_code == 503

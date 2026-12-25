@@ -157,25 +157,6 @@ def test_admin_created_account_sends_nothing(sent: list[dict[str, Any]]) -> None
     assert sent == []
 
 
-def test_signup_promoted_by_admin_emails_sends_nothing(
-    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        users_module,
-        "get_live_auth_config",
-        lambda: SimpleNamespace(admin_emails=["boss@example.com"]),
-    )
-
-    async def grant(_session: object) -> bool:
-        return True
-
-    monkeypatch.setattr(users_module, "should_grant_admin_emails_superuser", grant)
-    manager, _ = _manager_with(("admin@example.com", True, True))
-    user = _signup(manager, "boss@example.com")
-    assert user.is_verified
-    assert sent == []
-
-
 @pytest.mark.parametrize(("verified", "emails"), [(False, 1), (True, 0)])
 def test_new_oidc_account_asks_only_when_unverified(
     sent: list[dict[str, Any]], verified: bool, emails: int

@@ -7,7 +7,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -250,3 +250,54 @@ def test_admin_invite_route_successful_delivery_json(
     _assert_response_has_no_credentials(body)
     serialized = json.dumps(body)
     assert "invite-stub-password" not in serialized
+
+
+def _refuse_delivery(**_kwargs: object) -> None:
+    msg = "smtp delivery failed for invitee@example.com"
+    raise RuntimeError(msg)
+
+
+@pytest.mark.parametrize(
+    ("resets_enabled", "send_email", "expected_status"),
+    [
+        (True, lambda **_kwargs: None, 204),
+        (True, _refuse_delivery, 503),
+        (False, lambda **_kwargs: None, 503),
+    ],
+    ids=["sent", "delivery-failed", "resets-disabled"],
+)
+def test_admin_password_reset_route_reports_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+    override_dependency: Callable[[Callable, object], None],
+    resets_enabled: bool,
+    send_email: Callable[..., None],
+    expected_status: int,
+) -> None:
+    from miramedia.auth.users import current_superuser
+    from miramedia.config import MiraMediaConfig
+    from miramedia.main import app
+
+    target = _make_created_user()
+    user_db = MagicMock(get=AsyncMock(return_value=target), session=AsyncMock())
+    manager = _make_user_manager(target)
+    manager.user_db = user_db
+    monkeypatch.setattr(MiraMediaConfig().auth, "email_password_resets", resets_enabled)
+    monkeypatch.setattr("miramedia.notifications.utils.send_email", send_email)
+    override_dependency(current_superuser, lambda: MagicMock(is_superuser=True))
+
+    @asynccontextmanager
+    async def _target_db_ctx(_session: object) -> AsyncIterator[MagicMock]:
+        yield user_db
+
+    with (
+        _patched_invite_contexts(manager),
+        patch("miramedia.auth.users.get_user_db_context", _target_db_ctx),
+    ):
+        response = TestClient(app).post(f"/api/v1/users/{target.id}/password-reset")
+
+    assert response.status_code == expected_status
+    if expected_status == 204:
+        assert response.content == b""
+    else:
+        assert "was not sent" in response.json()["detail"]
+        assert target.email not in response.text

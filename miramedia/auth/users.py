@@ -6,6 +6,7 @@ import os
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from datetime import UTC, datetime
 from html import escape as html_escape
 from typing import Annotated, Any, Protocol
 
@@ -14,8 +15,8 @@ from cachetools import TTLCache
 from fastapi import Depends, HTTPException
 from fastapi.responses import RedirectResponse, Response
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import func, select
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import update as sa_update
 from sqlalchemy.orm import make_transient
 from starlette import status
 
@@ -26,6 +27,8 @@ from miramedia.auth.exceptions import (
     InvalidResetPasswordTokenError,
     InvalidUserIdError,
     InvalidVerifyTokenError,
+    SetupCompleteError,
+    SetupRequiredError,
     UserAlreadyExistsError,
     UserAlreadyVerifiedError,
     UserInactiveError,
@@ -43,7 +46,6 @@ from miramedia.auth.runtime import (
     join_frontend_path,
 )
 from miramedia.auth.schemas import UserCreate, UserUpdate
-from miramedia.auth.startup_migrations import should_grant_admin_emails_superuser
 from miramedia.auth.tokens import (
     RESET_PASSWORD_TOKEN_AUDIENCE,
     SESSION_AUDIENCE,
@@ -57,7 +59,7 @@ from miramedia.auth.transports import (
     CookieTransport,
 )
 from miramedia.config import MiraMediaConfig
-from miramedia.database import get_session
+from miramedia.database import get_session, release_session_before_external_io
 
 log = logging.getLogger(__name__)
 
@@ -134,6 +136,8 @@ class UserManager:
         safe: bool = False,
     ) -> User:
         """Create a user. ``safe`` drops privileged fields (self-registration)."""
+        if safe and await self.user_db.is_empty():
+            raise SetupRequiredError
         await self.validate_password(user_create.password, user_create)
         if await self.user_db.get_by_email(user_create.email) is not None:
             raise UserAlreadyExistsError
@@ -151,6 +155,38 @@ class UserManager:
         await self.on_after_register(created_user, self_service=safe)
         return created_user
 
+    async def create_first_admin(self, email: str, password: str) -> User:
+        """Create the administrator of a new install (the first-visit setup)."""
+        # Answer before the hash work; the create below decides.
+        if not await self.user_db.is_empty():
+            raise SetupCompleteError
+        await self.validate_password(
+            password, UserCreate(email=email, password=password)
+        )
+        user = await self._create_first_admin(email, password)
+        if user is None:
+            raise SetupCompleteError
+        return user
+
+    async def _create_first_admin(
+        self, email: str, password: str, **columns: object
+    ) -> User | None:
+        await release_session_before_external_io(self.user_db.session)
+        hashed_password = await hash_password(self.password_helper, password)
+        user = await self.user_db.create_first(
+            {
+                "email": email,
+                "hashed_password": hashed_password,
+                "is_active": True,
+                "is_superuser": True,
+                "is_verified": True,
+                **columns,
+            }
+        )
+        if user is not None:
+            await self.on_after_register(user)
+        return user
+
     async def oauth_callback(
         self,
         oauth_name: str,
@@ -162,11 +198,16 @@ class UserManager:
         *,
         associate_by_email: bool = False,
         is_verified_by_default: bool = False,
+        is_admin: bool = False,
     ) -> User:
         """Return the user for a provider account; link or create it if new.
 
         A new provider account whose email matches a local user raises
         ``UserAlreadyExistsError`` unless ``associate_by_email`` is set.
+
+        While no user exists, only a member of an admin group (``is_admin``)
+        gets an account, as the administrator. Another account would end the
+        first-visit setup and leave the install without an administrator.
         """
         oauth_account_dict = {
             "oauth_name": oauth_name,
@@ -187,6 +228,17 @@ class UserManager:
                         user, existing, oauth_account_dict
                     )
             return user
+        if await self.user_db.is_empty():
+            if not is_admin:
+                raise SetupRequiredError
+            user = await self._create_first_admin(
+                account_email,
+                self.password_helper.generate(),
+                oauth_accounts=[OAuthAccount(**oauth_account_dict)],
+            )
+            if user is not None:
+                return user
+            # Another request created the first account: continue as usual.
         user = await self.user_db.get_by_email(account_email)
         if user is not None:
             if not associate_by_email:
@@ -236,13 +288,21 @@ class UserManager:
                 # A new address is not proven yet.
                 validated["is_verified"] = False
             elif field == "password" and value is not None:
-                await self.validate_password(value, user)
-                validated["hashed_password"] = await hash_password(
-                    self.password_helper, value
-                )
+                email = update_dict.get("email") or user.email
+                validated |= await self._new_password_columns(value, user, email)
             else:
                 validated[field] = value
         return await self.user_db.update(user, validated)
+
+    async def _new_password_columns(
+        self, password: str, user: User, email: str
+    ) -> dict[str, Any]:
+        """Validate and hash ``password``; stamp the change that ends old sessions."""
+        await self.validate_password(password, user, email=email)
+        return {
+            "hashed_password": await hash_password(self.password_helper, password),
+            "credentials_changed_at": datetime.now(UTC),
+        }
 
     # --- Credentials ------------------------------------------------------
 
@@ -267,6 +327,7 @@ class UserManager:
     async def forgot_password(self, user: User) -> None:
         if not user.is_active:
             raise UserInactiveError
+        await release_session_before_external_io(self.user_db.session)
         claims = {
             "sub": str(user.id),
             # Binds the token to the current hash, so it works only once.
@@ -294,16 +355,28 @@ class UserManager:
         except (jwt.PyJWTError, KeyError, InvalidUserIdError) as exc:
             raise InvalidResetPasswordTokenError from exc
         user = await self.get(user_id)
+        old_hash = user.hashed_password
         valid, _ = await verify_and_update_password(
             self.password_helper,
-            user.hashed_password,
+            old_hash,
             fingerprint,
         )
         if not valid:
             raise InvalidResetPasswordTokenError
         if not user.is_active:
             raise UserInactiveError
-        updated_user = await self._update(user, {"password": password})
+        columns = await self._new_password_columns(password, user, user.email)
+        # Two requests can pass the check above with one token; only the first
+        # still finds the old hash.
+        claimed_id = await self.user_db.session.scalar(
+            sa_update(User)
+            .where(User.id == user.id, User.hashed_password == old_hash)
+            .values(**columns)
+            .returning(User.id)
+        )
+        if claimed_id is None:
+            raise InvalidResetPasswordTokenError
+        updated_user = await self.user_db.update(user, columns)  # commits
         await self.on_after_reset_password(user)
         return updated_user
 
@@ -347,10 +420,13 @@ class UserManager:
 
     # --- Hooks ------------------------------------------------------------
 
-    async def validate_password(self, password: str, user: User | UserCreate) -> None:
+    async def validate_password(
+        self, password: str, user: User | UserCreate, *, email: str | None = None
+    ) -> None:
+        """Check the password rules; ``email`` replaces the current ``user.email``."""
         if len(password) < 8:
             raise InvalidPasswordError(reason="Password must be at least 8 characters")
-        email = getattr(user, "email", None)
+        email = email or getattr(user, "email", None)
         if email and password.lower() == str(email).lower():
             raise InvalidPasswordError(
                 reason="Password must not be the same as the email address"
@@ -367,28 +443,21 @@ class UserManager:
         # Drop cached auth state so role/active/email changes take effect on the
         # next request instead of waiting out the TTL window.
         invalidate_auth_cache(user.id)
-        if "password" in update_dict:
-            await self._revoke_credentials(user, reason="has changed their password")
+        if update_dict.get("password") is not None:
+            await self._revoke_api_tokens(user, reason="has changed their password")
         # An email edit is not proof of ownership. _update clears is_verified
         # when the address changes. Only a privileged update may set it.
 
-    async def _revoke_credentials(self, user: User, *, reason: str) -> None:
-        """Stamp ``credentials_changed_at`` and delete all personal API tokens.
+    async def _revoke_api_tokens(self, user: User, *, reason: str) -> None:
+        """Delete all personal API tokens after a password change or reset.
 
-        Invalidates every JWT minted more than ``_IAT_LEEWAY_S`` before now
-        (via ``_issued_before_credentials_change``) — including the user's own
-        current session, which is intentional: after a password change/reset
-        the user must log in again.
+        ``credentials_changed_at``, written with the password, already ends every
+        session, including the user's own: the user must log in again.
         """
-        from datetime import UTC
-        from datetime import datetime as _dt
-
         from sqlalchemy import delete as sa_delete
 
         from miramedia.auth.api_tokens import UserApiToken
 
-        now = _dt.now(UTC)
-        await self.user_db.update(user, {"credentials_changed_at": now})
         session = self.user_db.session
         await session.execute(
             sa_delete(UserApiToken).where(UserApiToken.user_id == user.id)
@@ -400,29 +469,17 @@ class UserManager:
     async def on_after_register(
         self, user: User, *, self_service: bool = False
     ) -> None:
-        """Promote configured admin emails; ask the admins to approve a self-signup.
+        """Ask the admins to approve a self-signup.
 
         ``self_service`` is true for the signup form and new OIDC accounts, not
         for users an administrator created or invited.
         """
         log.info("User %s has registered.", user.id)
-        cfg = get_live_auth_config()
-        admin_emails = [
-            e.strip().lower() for e in (cfg.admin_emails or []) if e and e.strip()
-        ]
-        if (
-            admin_emails
-            and user.email.strip().lower() in admin_emails
-            and await should_grant_admin_emails_superuser(self.user_db.session)
-        ):
-            updated_user = UserUpdate(is_superuser=True, is_verified=True)
-            user = await self.update(user=user, user_update=updated_user)
         if self_service and not user.is_verified:
             await self._ask_admins_to_approve(user)
 
     async def on_after_forgot_password(self, user: User, token: str) -> None:
         self.password_reset_email_sent = False
-        link = f"{MiraMediaConfig().misc.frontend_url}web/login/reset-password?token={token}"
         log.info("User %s requested a password reset.", user.id)
 
         if not get_live_auth_config().email_password_resets:
@@ -432,11 +489,17 @@ class UserManager:
             )
             return
 
+        link = html_escape(
+            join_frontend_path(
+                str(MiraMediaConfig().misc.frontend_url),
+                f"web/login/reset-password?token={token}",
+            )
+        )
         subject = "MiraMedia - Password Reset Request"
         html = f"""\
         <html>
           <body>
-            <p>Hi {user.email},
+            <p>Hi {html_escape(user.email)},
             <br>
             <br>
             if you forgot your password, <a href=\"{link}\">reset your password here</a>.<br>
@@ -447,18 +510,27 @@ class UserManager:
           </body>
         </html>
         """
-        addressee = user.email
-        await asyncio.to_thread(
-            miramedia.notifications.utils.send_email,
-            subject=subject,
-            html=html,
-            addressee=addressee,
-        )
+        try:
+            await asyncio.to_thread(
+                miramedia.notifications.utils.send_email,
+                subject=subject,
+                html=html,
+                addressee=user.email,
+            )
+        except Exception as exc:
+            # Callers read password_reset_email_sent. SMTP errors quote the
+            # address, so log the type only.
+            log.error(  # noqa: TRY400
+                "Could not send the password reset email for user %s: %s",
+                user.id,
+                type(exc).__name__,
+            )
+            return
         self.password_reset_email_sent = True
-        log.info("Sent password reset email to %s", addressee)
+        log.info("Sent the password reset email for user %s", user.id)
 
     async def on_after_reset_password(self, user: User) -> None:
-        await self._revoke_credentials(user, reason="has reset their password")
+        await self._revoke_api_tokens(user, reason="has reset their password")
 
     async def on_after_request_verify(
         self,
@@ -524,11 +596,8 @@ class UserManager:
         log.info("User %s has been verified", user.id)
 
     async def on_after_login(self, user: User) -> None:
-        from datetime import UTC
-        from datetime import datetime as _dt
-
         try:
-            await self.user_db.update(user, {"last_login_at": _dt.now(UTC)})
+            await self.user_db.update(user, {"last_login_at": datetime.now(UTC)})
         except Exception:
             log.exception("Failed to update last_login_at for user %s", user.id)
 
@@ -549,9 +618,9 @@ async def migrate_admin_emails_to_superuser_flag() -> None:
 
     ``admin_emails`` is deprecated as a long-lived superuser source; the canonical
     superuser flag lives on the user row. The first startup with a non-empty list
-    promotes matching users and records a durable completion marker. Later startups
-    warn about stale configuration without re-granting privileges, so deliberate
-    demotions survive restart.
+    promotes matching verified users and records a durable completion marker, also
+    when no user matches. Later startups warn about stale configuration without granting
+    privileges, so demotions survive restart and new accounts get no rights.
     """
     from miramedia.auth.startup_migrations import (
         acquire_admin_emails_promotion_lock,
@@ -566,9 +635,6 @@ async def migrate_admin_emails_to_superuser_flag() -> None:
 
     cfg = MiraMediaConfig().auth
     emails = normalized_admin_emails(cfg.admin_emails)
-
-    promoted: list[str] = []
-    recorded_completion = False
 
     if SessionLocal is None:
         msg = "Session factory not initialized. Call init_engine(...) first."
@@ -587,81 +653,15 @@ async def migrate_admin_emails_to_superuser_flag() -> None:
 
             result = await promote_users_for_admin_emails(db, emails)
             promoted = result.promoted
-            if result.matched_emails:
-                await record_admin_emails_promotion_complete(db)
-                recorded_completion = True
-            else:
-                log.info(
-                    "No registered users match auth.admin_emails; one-shot promotion "
-                    "is deferred until a matching user registers."
-                )
+            await record_admin_emails_promotion_complete(db)
 
         if promoted:
             log.info(
-                "Promoted %d user(s) to superuser via deprecated admin_emails: %s",
+                "Promoted %d user(s) to superuser via deprecated admin_emails",
                 len(promoted),
-                ", ".join(promoted),
             )
 
-    if recorded_completion:
-        log_admin_emails_deprecation_warning()
-
-
-# First-login password of the bootstrap admin. It must pass validate_password
-# (8+ characters); "admin" did not, so fresh installs got no admin.
-DEFAULT_ADMIN_PASSWORD = "miramedia"  # noqa: S105
-
-
-async def create_default_admin_user() -> None:
-    """Create a default admin user if no users exist in the database"""
-    try:
-        async with get_async_session_context() as session:
-            async with get_user_db_context(session) as user_db:
-                async with get_user_manager_context(user_db) as user_manager:
-                    # Check if any users exist
-                    stmt = select(func.count(User.id))
-                    result = await session.execute(stmt)
-                    user_count = result.scalar()
-                    config = MiraMediaConfig()
-                    if user_count == 0:
-                        log.info(
-                            "No users found in database. Creating default admin user..."
-                        )
-
-                        # Use the first admin email from config, or default
-                        admin_email = (
-                            config.auth.admin_emails[0]
-                            if config.auth.admin_emails
-                            else "admin@example.com"
-                        )
-                        default_password = DEFAULT_ADMIN_PASSWORD
-
-                        user_create = UserCreate(
-                            email=admin_email,
-                            password=default_password,
-                            is_superuser=True,
-                            is_verified=True,
-                        )
-
-                        user = await user_manager.create(user_create)
-                        log.info("=" * 60)
-                        log.info("DEFAULT ADMIN USER CREATED!")
-                        log.info("    Email: %s", admin_email)
-                        log.info("    Password: %s", default_password)
-                        log.info("    User ID: %s", user.id)
-                        log.info("IMPORTANT: Change this password after login.")
-                        log.info("=" * 60)
-
-                    else:
-                        log.info(
-                            "Found %s existing users. Skipping default user creation.",
-                            user_count,
-                        )
-    except Exception:
-        log.exception("Failed to create default admin user")
-        log.info(
-            "You can create an admin user manually by registering with an email from the admin_emails list in your config."
-        )
+    log_admin_emails_deprecation_warning(matched=bool(result.matched_emails))
 
 
 # ---------------------------------------------------------------------------
@@ -682,7 +682,6 @@ async def create_default_admin_user() -> None:
 # ---------------------------------------------------------------------------
 _AUTH_CACHE_TTL_S = int(os.getenv("MIRAMEDIA_AUTH_CACHE_TTL_SECONDS", "30"))
 _AUTH_CACHE_MAX = int(os.getenv("MIRAMEDIA_AUTH_CACHE_MAXSIZE", "2048"))
-_IAT_LEEWAY_S = 60
 _AuthCacheEntry = tuple[User, float | None, float | None]
 _user_cache: TTLCache[bytes, _AuthCacheEntry] = TTLCache(
     maxsize=_AUTH_CACHE_MAX, ttl=_AUTH_CACHE_TTL_S
@@ -732,10 +731,10 @@ def _issued_before_credentials_change(iat_epoch: float | None, user: User) -> bo
     changed_at = getattr(user, "credentials_changed_at", None)
     if changed_at is None:
         return False
-    threshold = changed_at.timestamp() - _IAT_LEEWAY_S
     if iat_epoch is None:
         return True
-    return iat_epoch < threshold
+    # ``iat`` has whole seconds, so compare with the second of the change.
+    return iat_epoch < int(changed_at.timestamp())
 
 
 def _detached_user_copy(user: User) -> User:

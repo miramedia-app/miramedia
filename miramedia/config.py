@@ -1,3 +1,4 @@
+# ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
 from __future__ import annotations
 
 import logging
@@ -32,6 +33,7 @@ from miramedia.notifications.config import NotificationConfig
 from miramedia.playback.config import PlaybackConfig
 from miramedia.prune.config import PruneConfig
 from miramedia.requests.config import RequestsConfig
+from miramedia.settings_base import SettingsSection
 from miramedia.streams.config import StreamsConfig
 from miramedia.subtitles.config import SubtitleConfig
 from miramedia.torrents.config import TorrentConfig
@@ -59,12 +61,12 @@ else:
 log.info("Using config file %s", config_path)
 
 
-class LibraryItem(BaseSettings):
+class LibraryItem(SettingsSection):
     name: str
     path: str
 
 
-class NamingConfig(BaseSettings):
+class NamingConfig(SettingsSection):
     movie_folder_format: str = DEFAULT_MOVIE_FOLDER_FORMAT
     show_folder_format: str = DEFAULT_SHOW_FOLDER_FORMAT
     season_folder_format: str = DEFAULT_SEASON_FOLDER_FORMAT
@@ -72,7 +74,7 @@ class NamingConfig(BaseSettings):
     episode_file_format: str = DEFAULT_EPISODE_FILE_FORMAT
 
 
-class BasicConfig(BaseSettings):
+class BasicConfig(SettingsSection):
     image_directory: Path = Path(__file__).parent.parent / "images"
     show_directory: Path = Path(__file__).parent.parent / "data" / "shows"
     movie_directory: Path = Path(__file__).parent.parent / "data" / "movies"
@@ -164,7 +166,7 @@ class BasicConfig(BaseSettings):
         return Path(completed) if completed else self.torrent_directory
 
 
-class ImportsConfig(BaseSettings):
+class ImportsConfig(SettingsSection):
     """Library-scan / imports behaviour."""
 
     # When a scanned directory has no strong existing-library match, query the

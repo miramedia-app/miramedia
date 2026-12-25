@@ -1,10 +1,11 @@
 from typing import Literal
 
 from pydantic import Field, model_validator
-from pydantic_settings import BaseSettings
+
+from miramedia.settings_base import SettingsSection
 
 
-class PruneConfig(BaseSettings):
+class PruneConfig(SettingsSection):
     enabled: bool = False
     apply: bool = False
     include_movies: bool = True

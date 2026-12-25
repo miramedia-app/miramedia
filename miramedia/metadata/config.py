@@ -1,16 +1,18 @@
+# ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
 from pydantic import model_validator
-from pydantic_settings import BaseSettings
+
+from miramedia.settings_base import SettingsSection
 
 
-class TvmazeConfig(BaseSettings):
+class TvmazeConfig(SettingsSection):
     enabled: bool = True
 
 
-class CinemetaConfig(BaseSettings):
+class CinemetaConfig(SettingsSection):
     enabled: bool = True
 
 
-class NativeMetadataConfig(BaseSettings):
+class NativeMetadataConfig(SettingsSection):
     tvmaze: TvmazeConfig = TvmazeConfig()
     cinemeta: CinemetaConfig = CinemetaConfig()
 
@@ -32,19 +34,19 @@ class NativeMetadataConfig(BaseSettings):
         return self.tvmaze.enabled or self.cinemeta.enabled
 
 
-class TmdbConfig(BaseSettings):
+class TmdbConfig(SettingsSection):
     enabled: bool = False
     api_key: str = ""
     primary_languages: list[str] = []  # ISO 639-1 language codes
     default_language: str = "en"  # ISO 639-1 language codes
 
 
-class TvdbConfig(BaseSettings):
+class TvdbConfig(SettingsSection):
     enabled: bool = False
     api_key: str = ""
 
 
-class MetadataProviderConfig(BaseSettings):
+class MetadataProviderConfig(SettingsSection):
     desired_languages: list[str] = ["en"]  # ISO 639-1 language codes
     check_interval_hours: int = 24
     # Transient provider/DNS failures are stamped and skipped for this long so

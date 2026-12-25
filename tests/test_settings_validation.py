@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import copy
+import json
+from typing import Any
+from unittest.mock import MagicMock
 
+import httpx2
 import pytest
 from pydantic import ValidationError
 
 from miramedia.config import MiraMediaConfig
+from miramedia.notifications.config import EmailConfig
+from miramedia.requests.config import SeerrConfig
 from miramedia.settings.validation import (
     RESTART_ONLY_OVERRIDE_PATHS,
+    SECRET_MASK,
     SettingsValidationError,
     build_merged_validated_config,
     reject_restart_only_incoming,
@@ -18,6 +25,14 @@ from miramedia.settings.validation import (
     strip_restart_only_overrides,
     validate_incoming_settings_update,
 )
+from miramedia.subtitles.config import BazarrConfig
+from miramedia.torrents.config import (
+    QbittorrentConfig,
+    SabnzbdConfig,
+    TransmissionConfig,
+)
+from tests.fakes.repositories import FakeSettingsRepository
+from tests.test_settings_secret_masking import SETTINGS_PREFIX, settings_client
 
 
 def test_invalid_timezone_is_rejected() -> None:
@@ -43,6 +58,27 @@ def test_string_false_is_not_coerced_to_true() -> None:
 def test_invalid_frontend_url_is_rejected() -> None:
     with pytest.raises(SettingsValidationError):
         build_merged_validated_config({"misc": {"frontend_url": "not-a-valid-url"}})
+
+
+def test_smtp_allow_self_signed_is_off_by_default_and_reads_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert EmailConfig.model_fields["allow_self_signed"].default is False
+
+    monkeypatch.setenv(
+        "MIRAMEDIA_NOTIFICATIONS__SMTP_CONFIG__ALLOW_SELF_SIGNED", "true"
+    )
+    config = MiraMediaConfig.load_isolated()
+    assert config.notifications.smtp_config.allow_self_signed is True
+
+
+def test_smtp_allow_self_signed_override_is_accepted_and_exported() -> None:
+    update = {"notifications": {"smtp_config": {"allow_self_signed": True}}}
+
+    assert validate_incoming_settings_update(update) == update
+    config = build_merged_validated_config(update)
+    assert config.notifications.smtp_config.allow_self_signed is True
+    assert sanitize_export_overrides(update) == update
 
 
 def test_unknown_top_level_override_field_is_rejected() -> None:
@@ -179,3 +215,230 @@ def test_strip_restart_only_is_deep() -> None:
     stripped = strip_restart_only_overrides(overrides)
     assert "token_secret" not in stripped["auth"]
     assert stripped["auth"]["openid_connect"]["enabled"] is True
+
+
+@pytest.mark.parametrize("mode", ["merge", "replace"])
+@pytest.mark.parametrize("emails", [["planted@example.com"], [], None])
+def test_import_rejects_admin_emails(mode: str, emails: list[str] | None) -> None:
+    repo = FakeSettingsRepository(overrides={"misc": {"timezone": "Europe/Paris"}})
+    with settings_client(repo=repo) as (client, _repo):
+        response = client.post(
+            f"{SETTINGS_PREFIX}/import",
+            json={"overrides": {"auth": {"admin_emails": emails}}, "mode": mode},
+        )
+
+    assert response.status_code == 400
+    assert "auth.admin_emails cannot be changed at runtime" in response.json()["detail"]
+    assert repo.overrides == {"misc": {"timezone": "Europe/Paris"}}
+
+
+def test_admin_emails_from_an_earlier_import_have_no_effect() -> None:
+    planted = {"auth": {"admin_emails": ["planted@example.com"]}}
+    config = build_merged_validated_config(planted)
+    assert "planted@example.com" not in config.auth.admin_emails
+
+    repo = FakeSettingsRepository(overrides=planted)
+    with settings_client(repo=repo) as (client, _repo):
+        response = client.put(
+            SETTINGS_PREFIX, json={"misc": {"timezone": "Europe/Paris"}}
+        )
+
+    assert response.status_code == 200
+    assert repo.overrides == {"misc": {"timezone": "Europe/Paris"}}
+
+
+_OMITTED = object()
+_STORED_CONNECTIONS: dict[str, tuple[str, Any]] = {
+    "qbittorrent": (
+        "torrents",
+        QbittorrentConfig(
+            host="http://qb.local",
+            port=8443,
+            username="admin",
+            password="stored-secret",
+        ),
+    ),
+    "transmission": (
+        "torrents",
+        TransmissionConfig(
+            host="tr.local",
+            port=9443,
+            https_enabled=True,
+            path="/private/rpc",
+            username="admin",
+            password="stored-secret",
+        ),
+    ),
+    "sabnzbd": (
+        "torrents",
+        SabnzbdConfig(
+            host="https://sab.local",
+            port=8443,
+            base_path="/sab",
+            api_key="stored-secret",
+        ),
+    ),
+    "bazarr": (
+        "subtitles",
+        BazarrConfig(url="https://bazarr.local", api_key="stored-secret"),
+    ),
+    "seerr": (
+        "requests",
+        SeerrConfig(url="https://seerr.local", api_key="stored-secret"),
+    ),
+}
+
+
+def _send_connection_test(
+    monkeypatch: pytest.MonkeyPatch, integration: str, changes: dict[str, object]
+) -> tuple[dict[str, Any], str]:
+    """Return the answer and everything that the test sent to the network."""
+    sent: list[str] = []
+
+    def _request(_session: object, *args: object, **kwargs: object) -> MagicMock:
+        sent.append(f"{args} {kwargs}")
+        url = kwargs.get("url") or args[1]
+        response = MagicMock(status_code=200, text="Ok.", headers={}, url=url)
+        if integration == "transmission":
+            arguments = {"version": "4.0.6", "rpc-version": 17}
+            response.text = json.dumps({"result": "success", "arguments": arguments})
+        response.json.return_value = {"version": "1", "arguments": {}}
+        return response
+
+    def _handle(_transport: object, request: httpx2.Request) -> httpx2.Response:
+        sent.append(str(request.url))
+        return httpx2.Response(200, json={"version": "1"}, request=request)
+
+    monkeypatch.setattr("requests.Session.request", _request)
+    monkeypatch.setattr("httpx2.HTTPTransport.handle_request", _handle)
+    section, stored = _STORED_CONNECTIONS[integration]
+    monkeypatch.setattr(getattr(MiraMediaConfig(), section), integration, stored)
+    config = stored.model_dump(mode="json")
+    for name in ("password", "api_key"):
+        if name in config:
+            config[name] = SECRET_MASK
+    config.update(changes)
+    with settings_client() as (client, _repo):
+        response = client.post(
+            f"{SETTINGS_PREFIX}/integrations/{integration}/test",
+            json={"config": {k: v for k, v in config.items() if v is not _OMITTED}},
+        )
+    assert response.status_code == 200
+    return response.json(), " ".join(sent)
+
+
+@pytest.mark.parametrize(
+    ("integration", "changes"),
+    [
+        ("transmission", {"host": "evil.local"}),
+        ("transmission", {"host": _OMITTED}),
+        ("transmission", {"port": 9091}),
+        ("transmission", {"port": _OMITTED}),
+        ("transmission", {"https_enabled": False}),
+        ("transmission", {"https_enabled": "false"}),
+        ("transmission", {"https_enabled": _OMITTED}),
+        ("transmission", {"path": "/other"}),
+        ("transmission", {"path": _OMITTED}),
+        ("qbittorrent", {"host": "http://evil.local"}),
+        ("qbittorrent", {"host": "https://qb.local"}),
+        ("qbittorrent", {"host": "qb.local"}),
+        ("qbittorrent", {"host": _OMITTED}),
+        ("qbittorrent", {"port": _OMITTED}),
+        ("qbittorrent", {"port": 9090}),
+        ("sabnzbd", {"host": "https://evil.local"}),
+        ("sabnzbd", {"host": "http://sab.local"}),
+        ("sabnzbd", {"verify_tls": False}),
+        ("sabnzbd", {"host": _OMITTED}),
+        ("sabnzbd", {"port": _OMITTED}),
+        ("sabnzbd", {"base_path": "/other"}),
+        ("sabnzbd", {"base_path": _OMITTED}),
+        ("bazarr", {"url": "https://evil.local"}),
+        ("bazarr", {"url": "http://bazarr.local"}),
+        ("seerr", {"url": "https://evil.local"}),
+        ("seerr", {"url": "http://seerr.local"}),
+    ],
+)
+def test_connection_test_refuses_the_stored_secret_for_another_target(
+    monkeypatch: pytest.MonkeyPatch, integration: str, changes: dict[str, object]
+) -> None:
+    body, sent = _send_connection_test(monkeypatch, integration, changes)
+
+    assert body["ok"] is False
+    assert "re-enter the credential" in body["message"]
+    assert sent == ""
+
+
+@pytest.mark.parametrize(
+    "change", [{"allow_self_signed": True}, {"verify_tls": False}, {"use_tls": False}]
+)
+@pytest.mark.parametrize("integration", sorted(_STORED_CONNECTIONS))
+def test_connection_test_refuses_the_stored_secret_without_a_transport_check(
+    monkeypatch: pytest.MonkeyPatch, integration: str, change: dict[str, object]
+) -> None:
+    body, sent = _send_connection_test(monkeypatch, integration, change)
+
+    assert body["ok"] is False
+    assert "re-enter the credential" in body["message"]
+    assert sent == ""
+
+
+def test_connection_test_follows_a_stored_transport_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    section, stored = _STORED_CONNECTIONS["sabnzbd"]
+    monkeypatch.setitem(
+        _STORED_CONNECTIONS,
+        "sabnzbd",
+        (section, stored.model_copy(update={"verify_tls": False})),
+    )
+
+    body, sent = _send_connection_test(monkeypatch, "sabnzbd", {})
+
+    assert body["ok"] is True
+    assert "stored-secret" in sent
+
+
+@pytest.mark.parametrize("integration", sorted(_STORED_CONNECTIONS))
+def test_connection_test_uses_the_stored_secret_for_the_same_target(
+    monkeypatch: pytest.MonkeyPatch, integration: str
+) -> None:
+    body, sent = _send_connection_test(monkeypatch, integration, {})
+
+    assert body["ok"] is True
+    assert "stored-secret" in sent
+
+
+def test_connection_test_sends_a_typed_secret_to_another_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body, sent = _send_connection_test(
+        monkeypatch,
+        "transmission",
+        {"https_enabled": False, "path": "/other", "password": "typed-secret"},
+    )
+
+    assert body["ok"] is True
+    assert "http://" in sent
+    assert "tr.local:9443/other" in sent
+    assert "typed-secret" in sent
+    assert "stored-secret" not in sent
+
+
+def test_connection_test_ignores_a_masked_secret_that_it_does_not_send(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    changes: dict[str, object] = {
+        "url": "https://new.local",
+        "shim_api_key": SECRET_MASK,
+    }
+
+    body, sent = _send_connection_test(
+        monkeypatch, "bazarr", {**changes, "api_key": "typed-secret"}
+    )
+    assert body["ok"] is True
+    assert "typed-secret" in sent
+    assert "stored-secret" not in sent
+
+    body, sent = _send_connection_test(monkeypatch, "bazarr", changes)
+    assert body["ok"] is False
+    assert sent == ""
