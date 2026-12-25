@@ -1,18 +1,27 @@
 from __future__ import annotations
 
-import uuid
-from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
-
 from miramedia.core.schemas import ResponseModel
+from miramedia.subtitles.file_names import SubtitleName
 
 
 class SubtitleFile(ResponseModel):
     language: str
+    """Short code, with the region when the name has one: ``en`` or ``pt-BR``."""
     file_name: str
+    forced: bool = False
+    hearing_impaired: bool = False
+
+    @classmethod
+    def from_name(cls, name: SubtitleName) -> SubtitleFile:
+        return cls(
+            language=name.language,
+            file_name=name.file_name,
+            forced=name.forced,
+            hearing_impaired=name.hearing_impaired,
+        )
 
 
 class SubtitleStatus(ResponseModel):
@@ -39,29 +48,10 @@ class ShowSubtitleStatus(ResponseModel):
     episodes: list[EpisodeSubtitleStatus]
 
 
-class SubtitleSearchResult(BaseModel):
-    provider: str
-    language: str
-    subtitle_id: str
-    release_name: str | None = None
-    score: int = 0
-
-
 class SubtitleSearchResponse(ResponseModel):
     downloaded: list[str]
     count: int
 
 
 class SubtitleScanResult(ResponseModel):
-    status: Literal["scan complete"] = "scan complete"
-
-
-class SubtitleRecord(BaseModel):
-    id: UUID = Field(default_factory=uuid.uuid4)
-    media_type: str
-    episode_id: UUID | None = None
-    movie_id: UUID | None = None
-    language: str
-    source: str
-    provider: str | None = None
-    downloaded_at: datetime | None = None
+    status: Literal["scan queued"] = "scan queued"

@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 
 from miramedia.config import MiraMediaConfig
@@ -30,7 +30,6 @@ from tests.fakes.repositories import (
 PREFIX = "/api/v1/streams"
 NOT_FOUND_EPISODE = "Episode file not found"
 NOT_FOUND_MOVIE = "Movie file not found"
-SAFE_NOT_FOUND = "Not Found"
 
 
 def _run(coro: Any) -> Any:
@@ -63,7 +62,7 @@ def stream_resolution_spies(
             new_callable=AsyncMock,
         ) as movie_video,
         patch(
-            "miramedia.streams.router._resolve_subtitle_file",
+            "miramedia.streams.router._serve_subtitle",
             new_callable=AsyncMock,
         ) as subtitle,
         patch(
@@ -76,11 +75,9 @@ def stream_resolution_spies(
         if tmp_path is not None:
             video_file = tmp_path / "media.mkv"
             video_file.write_bytes(b"video")
-            subtitle_file = tmp_path / "sub.en.vtt"
-            subtitle_file.write_text("WEBVTT\n", encoding="utf-8")
             episode_video.return_value = video_file
             movie_video.return_value = video_file
-            subtitle.return_value = subtitle_file
+            subtitle.return_value = Response("WEBVTT\n", media_type="text/vtt")
             serve_file.side_effect = real_serve_file
         yield StreamResolutionSpies(
             episode_video=episode_video,
@@ -383,17 +380,19 @@ def test_routes_reject_mismatched_file_id_before_resolution(
         show_repo = _seed_episode_repo(episode_id, other_episode_id, media_file)
         routes = _episode_mismatch_routes(other_episode_id, media_file.id)
         client_ctx = stream_client(show_repo=show_repo)
+        not_found = NOT_FOUND_EPISODE
     else:
         movie_id, other_movie_id, media_file = movie_binding
         movie_repo = _seed_movie_repo(movie_id, other_movie_id, media_file)
         routes = _movie_mismatch_routes(other_movie_id, media_file.id)
         client_ctx = stream_client(movie_repo=movie_repo)
+        not_found = NOT_FOUND_MOVIE
 
     with client_ctx as client, stream_resolution_spies() as spies:
         for route in routes:
             response = client.get(route)
             assert response.status_code == 404, route
-            assert response.text == SAFE_NOT_FOUND
+            assert response.json() == {"detail": not_found}
         _assert_no_downstream_resolution(spies)
 
 
@@ -416,19 +415,21 @@ def test_routes_missing_and_mismatched_file_share_safe_404(
         probe_route = _episode_mismatch_routes(other_episode_id, ep_file.id)[2]
         missing_route = _episode_mismatch_routes(other_episode_id, missing_file_id)[2]
         client_ctx = stream_client(show_repo=show_repo)
+        not_found = NOT_FOUND_EPISODE
     else:
         movie_id, other_movie_id, mov_file = movie_binding
         movie_repo = _seed_movie_repo(movie_id, other_movie_id, mov_file)
         probe_route = _movie_mismatch_routes(other_movie_id, mov_file.id)[2]
         missing_route = _movie_mismatch_routes(other_movie_id, missing_file_id)[2]
         client_ctx = stream_client(movie_repo=movie_repo)
+        not_found = NOT_FOUND_MOVIE
 
     with client_ctx as client, stream_resolution_spies() as spies:
         missing = client.get(missing_route)
         mismatch = client.get(probe_route)
 
     assert missing.status_code == mismatch.status_code == 404
-    assert missing.text == mismatch.text == SAFE_NOT_FOUND
+    assert missing.json() == mismatch.json() == {"detail": not_found}
     _assert_no_downstream_resolution(spies)
 
 
@@ -461,7 +462,8 @@ def test_cross_media_type_file_id_is_not_found(
         )
 
     assert movie_response.status_code == episode_response.status_code == 404
-    assert movie_response.text == episode_response.text == SAFE_NOT_FOUND
+    assert movie_response.json() == {"detail": NOT_FOUND_MOVIE}
+    assert episode_response.json() == {"detail": NOT_FOUND_EPISODE}
     _assert_no_downstream_resolution(spies)
 
 

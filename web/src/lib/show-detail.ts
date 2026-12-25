@@ -1,3 +1,4 @@
+import { languageName } from "@/lib/languages";
 import type { PublicEpisodeFile, PublicSeason, SubtitleFile } from "@/lib/api/gen/models";
 
 export type { RichTorrent, SubtitleFile } from "@/lib/api/gen/models";
@@ -122,6 +123,13 @@ export function withoutFileInSeasonResults(
 
 export function subKey(episodeId: string, fileName: string) {
   return `${episodeId}:sub:${fileName}`;
+}
+
+/** Language of a subtitle file with its flags, for example "English, SDH". */
+export function subtitleFileLabel(file: SubtitleFile): string {
+  return [languageName(file.language), file.forced && "forced", file.hearing_impaired && "SDH"]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** Unique, sorted subtitle languages keyed by episode id. */

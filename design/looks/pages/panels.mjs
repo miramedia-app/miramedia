@@ -46,7 +46,7 @@ const diag = () => dialog({ title: 'Diagnose', desc: 'This report is this reques
 ] });
 
 const EPS = [['S01E01', 'The Clutching Hand', 1], ['S01E02', 'The Twilight Sleep', 1], ['S01E03', 'The Vanishing Jewels', 1], ['S01E04', 'The Frozen Safe', 0], ['S01E05', 'The Poisoned Room', 0], ['S01E06', 'The Vampire', 0]];
-const subtitles = () => dialog({ title: 'Subtitles — The Exploits of Elaine', desc: 'Manage subtitles for all downloaded episodes.', w: 520, foot: btn('Search All Missing'), body: [`<div class="ep-rows">${EPS.map(([e, t, ok]) => `<div class="ep-row"><span class="mono">${e}</span><span>${t}</span>${ok ? `<span class="tone-ok">${icon('captions')}</span>${badge('EN')}` : icon('captions-off')}</div>`).join('')}</div>`] });
+const subtitles = () => dialog({ title: 'Subtitles — The Exploits of Elaine', desc: 'Manage subtitles for all downloaded episodes.', w: 520, foot: btn('Search All Missing'), body: [`<div class="ep-rows">${EPS.map(([e, t, ok]) => `<div class="ep-row"><span class="mono">${e}</span><span>${t}</span>${ok ? `<span class="tone-ok">${icon('captions')}</span>${badge('English')}` : icon('captions-off')}</div>`).join('')}</div>`] });
 
 const deleteIt = () => dialog({ title: 'Delete episode files?', desc: 'This will delete all files for this episode from disk and mark it as skipped. This cannot be undone.', w: 448, foot: [btn('Cancel', { v: 'outline' }), btn('Delete', { v: 'danger' })], body: [
   `<label class="pick">${check('Add source torrent to deny list')}Add source torrent to deny list</label>`,

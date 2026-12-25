@@ -8,4 +8,6 @@
 export interface SubtitleFile {
   language: string;
   file_name: string;
+  forced: boolean;
+  hearing_impaired: boolean;
 }

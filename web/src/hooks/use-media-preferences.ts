@@ -351,7 +351,11 @@ export function useMediaPreferences(media: MediaInput, kind: MediaKind) {
     same: listsEqual,
     isDraft: neverDraft,
     write: writeSubtitles,
-    invalidate: invalidateTitle,
+    invalidate: (titleId) =>
+      Promise.all([
+        invalidateTitle(titleId),
+        queryClient.invalidateQueries({ queryKey: ["subtitles"] }),
+      ]),
     errorText: "Failed to update subtitle languages",
     successText: "Subtitle languages updated",
   });

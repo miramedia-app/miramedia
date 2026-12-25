@@ -234,3 +234,20 @@ def test_api_key_providers_reject_empty_key() -> None:
         SubDLProvider(api_key="")
     with pytest.raises(ConfigurationError):
         SubsourceProvider(api_key="")
+
+
+def test_subsource_scores_the_release_group_only_when_it_is_the_same() -> None:
+    from babelfish import Language
+    from subliminal.video import Movie
+
+    from miramedia.subtitles.providers.subsource import SubsourceSubtitle
+
+    video = Movie.fromname("Movie.2020.1080p.BluRay.x264-GROUP.mkv")
+
+    def matches(release: str) -> set[str]:
+        return SubsourceSubtitle(
+            Language("eng"), 1, release_info=[release], page_link=""
+        ).get_matches(video)
+
+    assert "release_group" in matches("Movie.2020.1080p.BluRay.x264-GROUP")
+    assert "release_group" not in matches("Movie.2020.720p.WEB.x264-OTHER")

@@ -105,12 +105,6 @@ def _enter_subtitle_patches(stack: ExitStack) -> tuple[MagicMock, MagicMock]:
     stack.enter_context(
         patch("miramedia.subtitles.service.SubtitleService", subtitle_cls)
     )
-    stack.enter_context(
-        patch(
-            "miramedia.subtitles.repository.SubtitleRepository",
-            return_value=MagicMock(),
-        )
-    )
     return subtitle_cls, subtitle_instance
 
 

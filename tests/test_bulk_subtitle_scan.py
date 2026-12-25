@@ -173,7 +173,7 @@ class TestScanAllMissingSubtitles:
 
     @pytest.mark.anyio
     async def test_skips_when_native_disabled(self, tmp_path: Path) -> None:
-        service = SubtitleService(subtitle_repository=MagicMock())
+        service = SubtitleService()
         cfg = self._config(tmp_path)
         cfg.subtitles.native.enabled = False
 
@@ -191,7 +191,7 @@ class TestScanAllMissingSubtitles:
     async def test_error_isolation_continues_other_targets(
         self, tmp_path: Path
     ) -> None:
-        service = SubtitleService(subtitle_repository=MagicMock())
+        service = SubtitleService()
         cfg = self._config(tmp_path)
         good_episode = EpisodeId(uuid.uuid4())
         bad_episode = EpisodeId(uuid.uuid4())
@@ -240,7 +240,7 @@ class TestScanAllMissingSubtitles:
 
     @pytest.mark.anyio
     async def test_peak_concurrency_respects_cap(self, tmp_path: Path) -> None:
-        service = SubtitleService(subtitle_repository=MagicMock())
+        service = SubtitleService()
         cfg = self._config(tmp_path)
         episode_ids = [EpisodeId(uuid.uuid4()) for _ in range(4)]
 

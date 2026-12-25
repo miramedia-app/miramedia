@@ -12,7 +12,7 @@ import {
   ComboboxList,
   ComboboxValue,
 } from "@/components/ui/combobox";
-import { LANGUAGES, getLanguage, getLanguageLabel } from "@/lib/languages";
+import { LANGUAGES, SUBTITLE_LANGUAGES, getLanguage, getLanguageLabel } from "@/lib/languages";
 
 type Props = {
   value: string[];
@@ -20,9 +20,12 @@ type Props = {
   placeholder?: string;
   id?: string;
   disabled?: boolean;
+  /** Also offer regional versions, such as Portuguese (Brazil). */
+  forSubtitles?: boolean;
 };
 
 const ALL_CODES: string[] = LANGUAGES.map((l) => l.code);
+const SUBTITLE_CODES: string[] = SUBTITLE_LANGUAGES.map((l) => l.code);
 
 export function LanguageMultiCombobox({
   value,
@@ -30,12 +33,13 @@ export function LanguageMultiCombobox({
   placeholder = "Add a language",
   id,
   disabled,
+  forSubtitles = false,
 }: Props) {
-  const normalized = React.useMemo(() => value.map((c) => c.toLowerCase()), [value]);
+  const normalized = React.useMemo(() => value.map((c) => getLanguage(c)?.code ?? c), [value]);
 
   return (
     <Combobox
-      items={ALL_CODES}
+      items={forSubtitles ? SUBTITLE_CODES : ALL_CODES}
       multiple
       value={normalized}
       onValueChange={(next) => onChange(next as string[])}

@@ -81,6 +81,7 @@ const VideoPlayerDialog = dynamic(
   { ssr: false },
 );
 import { languageName } from "@/lib/languages";
+import { subtitleFileLabel } from "@/lib/show-detail";
 import type { PublicMovieFile, RichTorrent, SubtitleFile } from "@/lib/api/gen/models";
 import { importedFileRowActions } from "@/lib/media-download";
 import { watchlistOverflowActionsEnabled } from "@/lib/watchlists";
@@ -530,7 +531,8 @@ export default function MovieDetailClientPage() {
         width: "120px",
         mobile: { role: "meta", order: 3 },
         render: (r) => {
-          const lang = r.kind === "subtitle" ? r.data.language : (movie?.original_language ?? null);
+          if (r.kind === "subtitle") return <MetaPill>{subtitleFileLabel(r.data)}</MetaPill>;
+          const lang = movie?.original_language;
           return lang ? <MetaPill>{languageName(lang)}</MetaPill> : null;
         },
       },

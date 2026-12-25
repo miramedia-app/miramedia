@@ -162,10 +162,11 @@ async def search_movie_subtitles(
 @router.post(
     "/scan",
     dependencies=[Depends(current_superuser)],
+    status_code=status.HTTP_202_ACCEPTED,
 )
-async def scan_all_subtitles(
-    subtitle_service: subtitle_service_dep,
-) -> SubtitleScanResult:
-    """Trigger a full scan for all missing subtitles."""
-    await subtitle_service.scan_all_missing_subtitles()
+async def scan_all_subtitles() -> SubtitleScanResult:
+    """Queue the scan for missing subtitles. It is the same job as the scheduled scan."""
+    from miramedia.scheduler import scan_missing_subtitles_task
+
+    await scan_missing_subtitles_task.enqueue()
     return SubtitleScanResult()

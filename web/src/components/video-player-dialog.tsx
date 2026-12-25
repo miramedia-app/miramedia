@@ -15,6 +15,7 @@ import {
 import { useFeatures } from "@/components/providers/features-provider";
 import { usePlaybackProgress } from "@/hooks/use-playback-progress";
 import type { MediaStreamSource, StreamingPlayer } from "@/lib/mediabunny";
+import { languageName } from "@/lib/languages";
 import { loadSubtitlesIfCurrent, runPlaybackLoad } from "@/lib/video-player-subtitles";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -494,7 +495,7 @@ export function VideoPlayerDialog({
                       kind="subtitles"
                       src={sub.url}
                       srcLang={sub.lang}
-                      label={sub.lang.toUpperCase()}
+                      label={languageName(sub.lang)}
                     />
                   ))}
                 </video>

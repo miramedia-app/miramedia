@@ -32,6 +32,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { languageName } from "@/lib/languages";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -187,9 +188,7 @@ export function SubtitleSearchDialog(props: Props) {
         return;
       }
       if (result.count > 0) {
-        toast.success(
-          `Downloaded subtitles: ${result.downloaded.map((l) => l.toUpperCase()).join(", ")}`,
-        );
+        toast.success(`Downloaded subtitles: ${result.downloaded.map(languageName).join(", ")}`);
       } else {
         toast.info("No subtitles found. Check system logs for details.");
       }
@@ -315,7 +314,7 @@ export function SubtitleSearchDialog(props: Props) {
                     <div className="flex flex-wrap gap-1.5">
                       {status.available_languages.map((lang) => (
                         <Badge key={lang} variant="secondary">
-                          {lang.toUpperCase()}
+                          {languageName(lang)}
                         </Badge>
                       ))}
                     </div>
@@ -327,7 +326,7 @@ export function SubtitleSearchDialog(props: Props) {
                     <div className="flex flex-wrap gap-1.5">
                       {status.missing_languages.map((lang) => (
                         <Badge key={lang} variant="outline">
-                          {lang.toUpperCase()}
+                          {languageName(lang)}
                         </Badge>
                       ))}
                     </div>

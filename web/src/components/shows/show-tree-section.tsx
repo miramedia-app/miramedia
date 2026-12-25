@@ -26,6 +26,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { formatFileSuffix, getTorrentQualityString } from "@/lib/utils";
 import { watchlistOverflowActionsEnabled } from "@/lib/watchlists";
 import { languageName } from "@/lib/languages";
+import { subtitleFileLabel } from "@/lib/show-detail";
 import { importedFileRowActions } from "@/lib/media-download";
 import type { DeleteTarget, EpisodeFile, Season, TreeRow } from "@/lib/show-detail";
 import type { ShowDetail } from "@/hooks/use-show-detail";
@@ -63,6 +64,12 @@ export interface ShowTreeSectionProps {
   openDeleteModal: (target: DeleteTarget) => void;
 }
 
+/** Language text of a file row, or null for a season or an episode. */
+function fileLanguage(row: TreeRow, original: string | null | undefined): string | null {
+  if (row.kind === "subtitle") return subtitleFileLabel(row.data);
+  return row.kind === "file" && original ? languageName(original) : null;
+}
+
 /** Seasons → episodes → files/subtitles tree table with per-row actions. */
 export function ShowTreeSection({
   show,
@@ -83,7 +90,9 @@ export function ShowTreeSection({
   openDeleteModal,
 }: ShowTreeSectionProps) {
   const [watchlistEpisodeId, setWatchlistEpisodeId] = React.useState<string | null>(null);
-  const { watchlists, custom_lists, streaming, downloads } = useFeatures();
+  const { watchlists, custom_lists, streaming, downloads, subtitles } = useFeatures();
+  // The search needs a superuser on the server.
+  const canSearchSubtitles = isSuperuser && subtitles;
   const { markWatched } = watchlistOverflowActionsEnabled({ watchlists, custom_lists });
   const showOverflowMenu = markWatched || isSuperuser;
   const isMobile = useIsMobile();
@@ -260,24 +269,11 @@ export function ShowTreeSection({
         mobile: {
           role: "meta",
           order: 3,
-          render: (r) => {
-            const lang =
-              r.kind === "subtitle"
-                ? r.data.language
-                : r.kind === "file"
-                  ? (show?.original_language ?? null)
-                  : null;
-            return lang ? languageName(lang) : null;
-          },
+          render: (r) => fileLanguage(r, show?.original_language),
         },
         render: (r) => {
-          const lang =
-            r.kind === "subtitle"
-              ? r.data.language
-              : r.kind === "file"
-                ? (show?.original_language ?? null)
-                : null;
-          return lang ? <MetaPill>{languageName(lang)}</MetaPill> : null;
+          const label = fileLanguage(r, show?.original_language);
+          return label ? <MetaPill>{label}</MetaPill> : null;
         },
       },
       {
@@ -373,14 +369,16 @@ export function ShowTreeSection({
                 {isSuperuser && (
                   <SearchTorrentButton show={show} seasonNumber={r.data.number} iconOnly />
                 )}
-                <SubtitleSearchDialog
-                  mode="show"
-                  showId={show.id ?? ""}
-                  showName={show.name}
-                  seasonNumber={r.data.number}
-                  hasAllSubtitles={seasonHasAllSubtitles(r.data)}
-                  onUpdate={() => void loadSubtitles()}
-                />
+                {canSearchSubtitles && (
+                  <SubtitleSearchDialog
+                    mode="show"
+                    showId={show.id ?? ""}
+                    showName={show.name}
+                    seasonNumber={r.data.number}
+                    hasAllSubtitles={seasonHasAllSubtitles(r.data)}
+                    onUpdate={() => void loadSubtitles()}
+                  />
+                )}
                 {showOverflowMenu ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger
@@ -449,13 +447,15 @@ export function ShowTreeSection({
                     iconOnly
                   />
                 )}
-                <SubtitleSearchDialog
-                  mode="episode"
-                  episodeId={r.data.id ?? ""}
-                  label={`S${String(r.seasonNumber).padStart(2, "0")}E${String(r.data.number).padStart(2, "0")} ${r.data.title ?? ""}`}
-                  hasSubtitles={(subtitlesByEpisode[r.data.id ?? ""] ?? []).length > 0}
-                  onUpdate={() => void loadSubtitles()}
-                />
+                {canSearchSubtitles && (
+                  <SubtitleSearchDialog
+                    mode="episode"
+                    episodeId={r.data.id ?? ""}
+                    label={`S${String(r.seasonNumber).padStart(2, "0")}E${String(r.data.number).padStart(2, "0")} ${r.data.title ?? ""}`}
+                    hasSubtitles={(subtitlesByEpisode[r.data.id ?? ""] ?? []).length > 0}
+                    onUpdate={() => void loadSubtitles()}
+                  />
+                )}
                 {showOverflowMenu ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger

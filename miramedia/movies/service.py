@@ -1218,14 +1218,7 @@ class MovieService(MediaService[Movie, MovieId]):
                 return sub_info
 
             def _movie_subtitle_target(sub_info: SubtitleInfo, n: int) -> Path:
-                flag_part = (
-                    ".forced" if sub_info.forced else (".sdh" if sub_info.sdh else "")
-                )
-                ordinal = "" if n == 1 else f".{n}"
-                return (
-                    root
-                    / f"{stem}.{sub_info.language}{flag_part}{ordinal}.{sub_info.container}"
-                )
+                return root / f"{stem}{sub_info.suffix(n)}"
 
             await release_session_before_external_io(self.movie_repository.db)
             await asyncio.to_thread(
@@ -1288,11 +1281,9 @@ class MovieService(MediaService[Movie, MovieId]):
         if not (config.subtitles.enabled and config.subtitles.native.enabled):
             return
         try:
-            from miramedia.subtitles.repository import SubtitleRepository
             from miramedia.subtitles.service import SubtitleService
 
             subtitle_service = SubtitleService(
-                subtitle_repository=SubtitleRepository(self.movie_repository.db),
                 movie_service=self,
             )
             downloaded = await subtitle_service.search_movie_subtitles(movie_id)
@@ -1313,11 +1304,9 @@ class MovieService(MediaService[Movie, MovieId]):
         No-op unless Bazarr is enabled. Never raises into the import flow.
         """
         try:
-            from miramedia.subtitles.repository import SubtitleRepository
             from miramedia.subtitles.service import SubtitleService
 
             subtitle_service = SubtitleService(
-                subtitle_repository=SubtitleRepository(self.movie_repository.db),
                 movie_service=self,
             )
             await subtitle_service.notify_bazarr_movie_imported(

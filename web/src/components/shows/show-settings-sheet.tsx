@@ -87,6 +87,7 @@ function ShowSettingsBody({ show }: { show: Show }) {
         <div className="flex flex-col gap-2">
           <Label>Subtitle Languages</Label>
           <LanguageMultiCombobox
+            forSubtitles
             value={prefs.subtitleLanguages}
             onChange={prefs.saveSubtitleLanguages}
             placeholder="Add a language"

@@ -39,10 +39,8 @@ def _bazarr_enabled_config() -> MagicMock:
     return cfg
 
 
-def _subtitle_service(db: object | None = None) -> SubtitleService:
-    repo = MagicMock()
-    repo.db = db or MagicMock()
-    return SubtitleService(subtitle_repository=repo)
+def _subtitle_service() -> SubtitleService:
+    return SubtitleService()
 
 
 @pytest.mark.anyio
@@ -66,7 +64,7 @@ async def test_notify_episode_disabled_makes_no_http() -> None:
         ) as resolve,
     ):
         await service.notify_bazarr_episode_imported(
-            service.subtitle_repository.db,
+            MagicMock(),
             uuid.uuid4(),
             EpisodeId(uuid.uuid4()),
         )
@@ -117,7 +115,7 @@ async def test_notify_episode_releases_session_before_http() -> None:
     ):
         to_thread.side_effect = lambda fn, *args: fn(*args)
         await service.notify_bazarr_episode_imported(
-            service.subtitle_repository.db, episode_file_id, episode_id
+            MagicMock(), episode_file_id, episode_id
         )
 
     assert call_order == ["release", "http"]
@@ -160,7 +158,7 @@ async def test_notify_episode_http_failure_does_not_raise() -> None:
     ):
         to_thread.side_effect = lambda fn, *args: fn(*args)
         await service.notify_bazarr_episode_imported(
-            service.subtitle_repository.db, episode_file_id, episode_id
+            MagicMock(), episode_file_id, episode_id
         )
 
 
@@ -195,9 +193,7 @@ async def test_notify_movie_resolves_arr_ids() -> None:
         ) as to_thread,
     ):
         to_thread.side_effect = lambda fn, *args: fn(*args)
-        await service.notify_bazarr_movie_imported(
-            service.subtitle_repository.db, movie_file_id, movie_id
-        )
+        await service.notify_bazarr_movie_imported(MagicMock(), movie_file_id, movie_id)
 
     mock_client.notify_movie_file_imported.assert_called_once_with(55, 66)
 
@@ -323,9 +319,7 @@ async def test_notify_episodes_batch_sends_one_webhook() -> None:
         ) as to_thread,
     ):
         to_thread.side_effect = lambda fn, *args: fn(*args)
-        await service.notify_bazarr_episodes_imported(
-            service.subtitle_repository.db, pairs
-        )
+        await service.notify_bazarr_episodes_imported(MagicMock(), pairs)
 
     mock_client.notify_episode_files_imported.assert_called_once_with(
         [100, 101, 102], [200, 201, 202]
@@ -343,9 +337,7 @@ async def test_notify_episodes_empty_batch_makes_no_http() -> None:
         ),
         patch("miramedia.subtitles.service.BazarrClient") as client_cls,
     ):
-        await service.notify_bazarr_episodes_imported(
-            service.subtitle_repository.db, []
-        )
+        await service.notify_bazarr_episodes_imported(MagicMock(), [])
 
     client_cls.assert_not_called()
 
@@ -382,7 +374,7 @@ async def test_notify_episode_closes_bazarr_session() -> None:
     ):
         to_thread.side_effect = lambda fn, *args: fn(*args)
         await service.notify_bazarr_episode_imported(
-            service.subtitle_repository.db, episode_file_id, episode_id
+            MagicMock(), episode_file_id, episode_id
         )
 
     session.close.assert_called_once()

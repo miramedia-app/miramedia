@@ -301,7 +301,7 @@ export const getStreamMovieSubtitleUrl = (movieId: string,
 }
 
 /**
- * Stream a subtitle file for a movie.
+ * Give the subtitle of a movie file as WebVTT.
  * @summary Stream Movie Subtitle
  */
 export const streamMovieSubtitle = async (movieId: string,
@@ -336,7 +336,7 @@ export const getStreamEpisodeSubtitleUrl = (episodeId: string,
 }
 
 /**
- * Stream a subtitle file for an episode.
+ * Give the subtitle of an episode file as WebVTT.
  * @summary Stream Episode Subtitle
  */
 export const streamEpisodeSubtitle = async (episodeId: string,

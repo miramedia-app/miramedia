@@ -136,6 +136,7 @@ export function SubtitlesTab({
               <OverrideMarker path={["subtitles", "desired_languages"]} />
             </Label>
             <LanguageMultiCombobox
+              forSubtitles
               value={
                 Array.isArray(sub.desired_languages) ? (sub.desired_languages as string[]) : []
               }

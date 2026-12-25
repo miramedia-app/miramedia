@@ -21,7 +21,9 @@ from typing import Any, ClassVar
 from babelfish import Language
 from curl_cffi.requests.exceptions import ConnectionError as CurlConnectionError
 from curl_cffi.requests.exceptions import Timeout
+from guessit import guessit
 from subliminal.exceptions import ConfigurationError
+from subliminal.matches import guess_matches
 from subliminal.providers import Provider
 from subliminal.subtitle import Subtitle, fix_line_ending
 from subliminal.video import Episode, Movie, Video
@@ -143,9 +145,11 @@ class SubsourceSubtitle(Subtitle):
                 matches.add("episode")
         elif isinstance(video, Movie):
             matches.add("title")
-        # Release-info matches let subliminal score resolution / source / group
-        if self.release_info:
-            matches.add("release_group")
+        # Compare the names of the releases, so the score has the real source,
+        # resolution, and group.
+        kind = "episode" if isinstance(video, Episode) else "movie"
+        for release in self.release_info:
+            matches |= guess_matches(video, guessit(release, {"type": kind}))
         return matches
 
 

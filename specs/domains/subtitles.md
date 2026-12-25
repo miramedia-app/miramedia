@@ -28,7 +28,7 @@ This domain owns:
 This domain does not own:
 
 - Subtitle files that arrive inside a release. The importer links them. See [imports](imports.md) and [library](library.md).
-- Subtitle delivery to the player and the SRT to WebVTT conversion. See [streaming and playback](streaming-and-playback.md).
+- Subtitle delivery to the player. This domain has the conversion to WebVTT (`miramedia/subtitles/convert.py`). See [streaming and playback](streaming-and-playback.md).
 - The per-title `subtitle_languages` columns and the routes that set them. See [library](library.md).
 - Embedded subtitle tracks during an encode. See [encode](encode.md).
 - The Cloudflare bypass that the `subsource` provider uses. See [indexers](indexers.md).
@@ -39,8 +39,8 @@ This domain does not own:
 | Term | Meaning |
 |---|---|
 | Subtitle file | A file with the extension `.srt`, `.vtt`, `.ass`, `.ssa`, or `.sub` in the media directory. |
-| Desired languages | The language codes in `[subtitles] desired_languages`. |
-| Available languages | The language codes that the file names on disk show. |
+| Desired languages | The language codes of the title, or of `[subtitles] desired_languages` when the title has none. |
+| Available languages | The language codes that the file names on disk show, without the forced files. |
 | Missing languages | The desired languages that are not in the available languages. |
 | Native search | A search through subliminal and the enabled providers. |
 | Provider | One subtitle source. Each provider has a config section under `[subtitles.native]`. |
@@ -52,7 +52,7 @@ This domain does not own:
 | Arr ID | The integer that the shim gives to a MiraMedia UUID. |
 | File stem candidates | The file name stems that the naming rules can produce for one title. The current template gives the first stem. The built-in default gives the second stem. |
 
-The files on disk are the only source for the subtitle status. The database records do not affect the status.
+The files on disk are the only source for the subtitle status.
 
 ### Provider list
 
@@ -78,31 +78,6 @@ The files on disk are the only source for the subtitle status. The database reco
 
 ## Data model
 
-### `subtitle_record`
-
-`miramedia/subtitles/models.py` (`SubtitleRecord`). One row records one language that native search downloaded for one item.
-
-| Column | Type | Meaning | Constraints |
-|---|---|---|---|
-| `id` | UUID | Primary key. The service creates a random UUID. | Primary key |
-| `media_type` | string | `movie` or `episode`. | Not null |
-| `episode_id` | UUID | The episode. | Foreign key to `episode.id`, delete cascade, nullable |
-| `movie_id` | UUID | The movie. | Foreign key to `movie.id`, delete cascade, nullable |
-| `language` | string | The language code. | Not null |
-| `source` | string | The origin of the file. | Not null |
-| `provider` | string | The provider name. | Nullable |
-| `downloaded_at` | timestamp with time zone | The download time. | Not null, default `now()` |
-
-The check constraint `subtitle_record_episode_xor_movie` requires exactly one of `episode_id` and `movie_id`. Four indexes exist: `ix_subtitle_record_episode_id`, `ix_subtitle_record_movie_id`, `ix_subtitle_record_episode_language`, and `ix_subtitle_record_movie_language`. No unique constraint exists for one item and one language.
-
-A record has no state column and no state changes.
-
-| State | Meaning | Allowed next states | Who changes it |
-|---|---|---|---|
-| Row exists | Native search reported a download of this language. | Row removed | `SubtitleService.search_episode_subtitles` and `SubtitleService.search_movie_subtitles` insert the row. The delete cascade of the episode or movie removes it. |
-
-The model comment names four `source` values: `native`, `bazarr`, `torrent_import`, and `manual`. The code writes only `native`. The code never sets `provider`.
-
 ### `arr_id_map`
 
 `miramedia/subtitles/arr_ids.py` (`ArrIdMap`). One row gives one MiraMedia entity a stable integer for Bazarr.
@@ -117,7 +92,7 @@ The unique constraint `uq_arr_id_map_entity` covers `entity_type` and `entity_uu
 
 ### Related tables
 
-- `media_file_inventory` caches the path of a subtitle file with the kind `subtitle`. The streaming routes write these rows. The shim reads video sizes from it. See [streaming and playback](streaming-and-playback.md).
+- `media_file_inventory` has the paths of the video files. The shim reads video sizes from it. See [streaming and playback](streaming-and-playback.md).
 - The `show` and `movie` tables hold `subtitle_languages`. See [library](library.md).
 
 The full schema is in the [data model](../data-model.md).
@@ -131,23 +106,24 @@ The full schema is in the [data model](../data-model.md).
 1. The service loads the item and its directory. For an episode, this is the season directory.
 2. The service makes the file stem candidates with an unknown quality and empty name parts.
 3. The service scans the directory in a worker thread.
-4. A file matches when its name starts with a stem and ends with `.<two or three letters>.<extension>`. The match ignores case.
-5. The service returns the letters in lower case as the language.
+4. A file matches when its name starts with a stem and has a language in the name. The match ignores case.
+5. The service returns the language, the flags, and the file name.
 
 The show routes scan each season directory once and run the scans in parallel. The show status also states whether each episode has a video file on disk.
 
 | ID | Requirement |
 |---|---|
 | REQ-SUB-001 | The service must accept only the extensions `.srt`, `.vtt`, `.ass`, `.ssa`, and `.sub` as subtitle files. |
-| REQ-SUB-002 | The service must take the language from the last dot-separated segment before the extension, and that segment must have two or three letters. |
+| REQ-SUB-002 | One parser, `miramedia/subtitles/file_names.py`, must read each subtitle name in the form `<video name>.<language>[.<flag>][.<number>].<extension>`. The importer, the lists, and the player use it. |
+| REQ-SUB-148 | The parser must accept a language of two or three letters with an optional region or script. It must give the short form, so `eng` is `en`. |
+| REQ-SUB-149 | The parser must read `forced`, `foreign`, `sdh`, `cc`, and `default` as flags. It must read `hi` as a flag only after a language. |
 | REQ-SUB-003 | The service must match files against the stems of the current naming template and of the built-in default template. |
 | REQ-SUB-004 | The service must list a file one time when more than one stem matches it. |
-| REQ-SUB-005 | The missing languages must be the desired languages, in configured order, without the languages on disk. The comparison uses the exact code, so a file with `eng` does not supply `en`. |
-| REQ-SUB-006 | The status must use the global `[subtitles] desired_languages` list for every title. |
+| REQ-SUB-005 | The missing languages must be the desired languages, in configured order, without the languages on disk. A file with a region covers the plain language, but not the opposite. A forced file covers no language. |
+| REQ-SUB-006 | The status, the search, and the scan must use the `subtitle_languages` of the title. When that list is empty, they must use the global `[subtitles] desired_languages` list. |
 | REQ-SUB-007 | The show status must accept the optional filters `season_number` and `episode_number`. |
 | REQ-SUB-008 | The show file list must omit episodes that have no subtitle file. |
-| REQ-SUB-009 | An episode or movie status request for an unknown ID must return HTTP 200 with no available languages and all desired languages as missing. |
-| REQ-SUB-010 | A file list request for an unknown ID must return HTTP 200 with an empty result. |
+| REQ-SUB-009 | A request for an unknown show, episode, or movie must return HTTP 404. |
 
 ### Search for one item
 
@@ -158,10 +134,9 @@ A search request runs in the HTTP request. The response comes after the provider
 3. The service selects one video file.
    - For an episode, it uses the first imported `episode_file` row that resolves to a file. If none resolves, it looks for a file by stem.
    - For a movie, it looks for a file by stem in the movie directory.
-4. The service commits and releases the database session.
+4. The service commits and releases the database sessions.
 5. A worker thread runs the subliminal search and saves the files.
-6. The service inserts one `subtitle_record` row for each downloaded language.
-7. The route returns `downloaded` (a list of language codes) and `count`.
+6. The route returns `downloaded` (a list of language codes) and `count`.
 
 The search chooses a provider file automatically. No route lists candidates, and no route lets a user choose one.
 
@@ -170,10 +145,10 @@ The search chooses a provider file automatically. No route lists candidates, and
 | REQ-SUB-020 | A search must do nothing and return an empty list when native search is disabled. |
 | REQ-SUB-021 | A search must request only the missing languages. |
 | REQ-SUB-022 | An episode search must prefer the path of an imported file row over a match by stem. |
-| REQ-SUB-023 | A search must release the database session of the subtitle service before it contacts a provider. In the auto-import follow-up, the separate session of the show service or the movie service stays open. See [Known gaps](#known-gaps). |
+| REQ-SUB-023 | A search must release each database session of its services before it contacts a provider. |
 | REQ-SUB-024 | A search must return an empty list when no video file exists. |
-| REQ-SUB-025 | A search must accept video files with the extensions `.mp4`, `.mkv`, `.avi`, `.webm`, `.mov`, `.m4v`, `.ts`, and `.wmv` when it matches by stem. |
-| REQ-SUB-026 | A search must save one record with `source` set to `native` for each language that it reports as downloaded. |
+| REQ-SUB-025 | A search by stem must accept each file with a video extension of the importer. It must prefer the exact stem. |
+| REQ-SUB-026 | A search must save a text subtitle as UTF-8. |
 
 ### Provider selection and scoring
 
@@ -213,7 +188,7 @@ The search chooses a provider file automatically. No route lists candidates, and
 |---|---|
 | REQ-SUB-040 | `subdl` and `subsource` must raise a configuration error when the key is empty. |
 | REQ-SUB-041 | `subdl` must not log a request URL or an exception text that can contain the key. |
-| REQ-SUB-042 | `subsource` must accept an episode result only when a release name contains the `SxxExx` tag of the episode. |
+| REQ-SUB-042 | `subsource` must accept an episode result only when a release name contains the `SxxExx` tag of the episode. It must compare the release names with the video for the score. |
 | REQ-SUB-043 | `yifysubtitles` must return no results for a movie without an IMDb ID. |
 | REQ-SUB-044 | A first-party provider must return no results for a network error or an HTTP error. `subdl` and `subsource` must do the same for a response that is not JSON. When the list request of `subsource` fails for one language, the results of the other languages remain. |
 | REQ-SUB-144 | A request of a first-party provider must go only to the domain of the provider or a subdomain, with HTTPS on port 443. Each redirect must follow the same rule, and at most 5 redirects are allowed. |
@@ -247,7 +222,7 @@ The adapter chooses an archive member in this order:
 | ID | Requirement |
 |---|---|
 | REQ-SUB-050 | A vendored plugin file must be identical to its upstream file at the commit in `UPSTREAM_COMMIT`. Behavior changes go in the adapter. |
-| REQ-SUB-051 | The adapter must limit each response body that a plugin receives to 10 MiB. |
+| REQ-SUB-051 | The adapter must limit each response body that a plugin receives to 10 MiB. It must follow a redirect without a read of its body. |
 | REQ-SUB-052 | The adapter must refuse to start a network plugin when it finds no HTTP function that it can limit. The offline plugin `embeddedsubtitles` is exempt. |
 | REQ-SUB-053 | The read limit must apply only to plugin modules. It must not change the process-wide `urlopen`. |
 | REQ-SUB-054 | The adapter must refuse an archive when `archive_sha256` is missing or does not match. |
@@ -279,7 +254,7 @@ The adapter drops the country from the result. A Brazilian Portuguese track that
 
 Native search uses the subliminal defaults. The file name is the video file name without its extension, then the language, then the extension of the subtitle format. For example, `Movie (2020) - 1080P.en.srt`.
 
-The language is the ISO 639-1 code. When babelfish has no two-letter code for the language, the response and the record use the three-letter code. subliminal changes CRLF line endings to LF and writes the other bytes unchanged. It does not convert the format or the encoding. It does not add a mark for hearing-impaired subtitles.
+The language is the ISO 639-1 code. When babelfish has no two-letter code for the language, the response uses the three-letter code. subliminal changes CRLF line endings to LF and writes the other bytes unchanged. It does not convert the format or the encoding. It does not add a mark for hearing-impaired subtitles.
 
 The importer uses its own names for subtitles from a release: the video stem, the language, an optional `.forced` or `.sdh` flag, an optional number, and the extension. See [library](library.md).
 
@@ -341,8 +316,8 @@ The season dialog does a batch search in the browser. No batch route exists.
 | REQ-SUB-090 | The scan must run at most 4 item searches at the same time. `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY` changes the number. |
 | REQ-SUB-091 | An invalid value for `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY` must fall back to 4. A value below 1 must become 1. |
 | REQ-SUB-092 | A failure for one item must be logged and must not stop the scan. |
-| REQ-SUB-093 | A scheduled run must be skipped when another scheduled run holds the `scan_subtitles` lock in the same process. |
-| REQ-SUB-094 | The manual scan route must wait for the scan and then return `scan complete`. It returns the same result when native search is disabled or when the scan cannot list the items. |
+| REQ-SUB-093 | A run must be skipped when another run holds the `scan_subtitles` lock. |
+| REQ-SUB-094 | The manual scan route must queue the task of the scheduled scan and return HTTP 202 with `scan queued`. |
 
 ### Search after an import
 
@@ -355,23 +330,20 @@ The importer starts a search after it imports an episode file or a movie file. T
 
 ### Delete one subtitle file
 
-A superuser deletes one file with its `file_name`. The delete removes the file from disk. It does not remove the `subtitle_record` row.
+A superuser deletes one file with its `file_name`. The delete removes the file from disk.
 
 | ID | Requirement |
 |---|---|
-| REQ-SUB-110 | The delete must refuse a `file_name` that is not a plain file name. This includes an empty name, `.`, `..`, and a name with a directory part. |
-| REQ-SUB-111 | The delete must refuse a file without a subtitle extension. |
-| REQ-SUB-112 | The delete must refuse a file that the file list of the item does not contain. |
+| REQ-SUB-110 | The delete must accept only a name that the file list of the item contains. A name with a directory part is never in the list. |
 | REQ-SUB-113 | The delete must refuse a symbolic link and any target that is not a regular file. |
 | REQ-SUB-114 | The delete must release the database session before it changes the disk. |
-| REQ-SUB-115 | A second delete of the same file must succeed and do nothing. |
-| REQ-SUB-116 | A refused delete must log a warning and return HTTP 204. |
+| REQ-SUB-116 | A refused delete must log a warning and return HTTP 404. This includes a second delete of the same file. |
 
 No upload route exists.
 
 ### Playback of subtitles
 
-[Streaming and playback](streaming-and-playback.md) owns the two subtitle stream routes: `/api/v1/streams/subtitles/movies/{movie_id}/{language}` and `/api/v1/streams/subtitles/episodes/{episode_id}/{language}`. The routes convert `.srt` to WebVTT and send other formats unchanged. The conversion rejects a file above 5 MiB with HTTP 413.
+[Streaming and playback](streaming-and-playback.md) owns the two subtitle stream routes: `/api/v1/streams/subtitles/movies/{movie_id}/{language}` and `/api/v1/streams/subtitles/episodes/{episode_id}/{language}`. The routes send each text format as WebVTT. They select the file by the name of the video, and prefer a full file over a forced one. A file above 5 MiB gives HTTP 413. A picture subtitle gives HTTP 422.
 
 The stream routes use a stricter file match than the file list. The name must be exactly the stem of the selected video file, the language, and the extension.
 
@@ -447,7 +419,7 @@ All routes in this table are in `miramedia/subtitles/router.py`. "User" is `curr
 | GET | `/api/v1/subtitles/movies/{movie_id}/files` | User | Subtitle files of one movie. |
 | DELETE | `/api/v1/subtitles/movies/{movie_id}/files` | Superuser | Delete one file. Required query: `file_name`. Returns 204. |
 | POST | `/api/v1/subtitles/movies/{movie_id}/search` | Superuser | Search and download the missing languages. |
-| POST | `/api/v1/subtitles/scan` | Superuser | Run the missing-subtitle scan and wait for the end. |
+| POST | `/api/v1/subtitles/scan` | Superuser | Queue the missing-subtitle scan. Returns 202. |
 
 ### Arr shim routes
 
@@ -516,7 +488,7 @@ To update a plugin:
 
 | Key | Default | Effect |
 |---|---|---|
-| `[subtitles] desired_languages` | `["en"]` | The languages to find, as ISO 639-1 codes. |
+| `[subtitles] desired_languages` | `["en"]` | The languages to find, as ISO 639-1 codes with an optional region. |
 | `[subtitles.native] enabled` | `true` | Turns native search on. |
 | `[subtitles.native] scan_interval_hours` | `6` | The interval of the missing-subtitle scan. |
 | `[subtitles.native.gestdown] enabled` | `true` | Turns the provider on. |
@@ -558,9 +530,9 @@ The subtitles feature is on when native search or Bazarr is on. No separate mast
 | Place | Component | What the user can do |
 |---|---|---|
 | Movie page and show page, header | `web/src/components/media-actions-menu.tsx` | A superuser opens the subtitle dialog for the title. The button shows only when the subtitles feature is on. |
-| Show page, season and episode rows | `web/src/components/shows/show-tree-section.tsx` | Open the subtitle dialog for one season or one episode. |
+| Show page, season and episode rows | `web/src/components/shows/show-tree-section.tsx` | A superuser opens the subtitle dialog for one season or one episode, when the subtitles feature is on. |
 | Subtitle dialog | `web/src/components/subtitle-search-dialog.tsx` | See the available and missing languages. Select **Search & Download** for one item, or **Search All Missing** for a season or show. |
-| Movie page and show page, file rows | `web/src/components/shows/show-tree-section.tsx`, `web/src/app/(dashboard)/dashboard/movies/[movieId]/client-page.tsx` | See each subtitle file and its language. A superuser can delete a file after a confirmation. |
+| Movie page and show page, file rows | `web/src/components/shows/show-tree-section.tsx`, `web/src/app/(dashboard)/dashboard/movies/[movieId]/client-page.tsx` | See each subtitle file, its language, and its flags. A superuser can delete a file after a confirmation. |
 | Video player | `web/src/components/video-player-dialog.tsx`, `web/src/lib/video-player-subtitles.ts` | Select a subtitle track. |
 | Settings, **Subtitles** tab | `web/src/app/(dashboard)/dashboard/system/settings/tabs/subtitles-tab.tsx` | Set the languages, the scan interval, the providers, and the Bazarr connection. Generate a shim key. Copy the shim URLs. Test the Bazarr connection. |
 
@@ -577,7 +549,7 @@ No screen calls `/api/v1/subtitles/scan`.
 These statements must stay true:
 
 - The files on disk decide which languages are available.
-- The subtitle service releases its own database session before a provider search or a webhook. The auto-import follow-up breaks this rule for a second session. See the defects below.
+- The subtitle service holds no database session during a provider search or a webhook.
 - A subtitle failure never fails an import.
 - The shim never changes the library. It can insert rows in `arr_id_map`.
 - An arr client never receives HTML from a path below `/sonarr/api/` or `/radarr/api/`.
@@ -587,7 +559,6 @@ These statements must stay true:
 | A provider times out or returns an error | The other providers continue. The failure is in the log. |
 | All providers fail | The route returns HTTP 200 with `count` set to 0. The response does not separate a failure from an empty result. |
 | The process stops during a scan | The task runtime runs the task again. Finished languages are on disk, so the scan skips them. |
-| The process stops after the file save and before the record insert | The file stays. The record is missing. The status is correct. |
 | The disk write fails | The search logs the error and returns an empty list. |
 | The operating system refuses a delete | The error reaches the route. The request fails. |
 | Bazarr is not available | MiraMedia logs a warning and drops the webhook. The periodic sync of Bazarr finds the import later. |
@@ -630,42 +601,15 @@ The cross-domain rules are in [security](../security.md).
 Test gaps:
 
 - No test covers the full provider selection in `_download_subtitles_subliminal`, including the retry without the year.
-- No test covers the sessions that the auto-import follow-up holds during a search.
-- No test in the list covers a language segment such as `sdh` or `hi` in a file name.
 
 ## Known gaps
 
-### Defects
-
-- **Per-title languages have no effect.** `miramedia/subtitles/service.py` never reads `subtitle_languages` of a show or a movie. The settings sheets save the value, but status, search, and scan use the global list.
-- **Flags become languages.** The file name pattern in `miramedia/subtitles/service.py` reads `Movie.en.sdh.srt` as the language `sdh` and `Movie.en.hi.srt` as `hi`. It does not match `Movie.en.forced.srt`, `Movie.en.2.srt`, or `Movie.pt-BR.srt`. The importer itself writes the `.sdh` and `.forced` names. The affected language stays missing, so the scan searches for it again.
-- **Non-UTF-8 subtitles show wrong characters.** Native search keeps the original encoding. `_convert_srt_to_vtt` in `miramedia/streams/router.py` reads each file as UTF-8 and replaces invalid bytes.
-- **The auto-import follow-up holds a connection.** `miramedia/imports/tasks.py` opens separate sessions for the subtitle records, the show service, and the movie service. The search in `miramedia/subtitles/service.py` releases only the first one. The session that read the episode or movie stays open during the provider search.
-- **Some movies are not scanned.** The scan in `miramedia/subtitles/service.py` counts only `.mkv`, `.mp4`, `.avi`, and `.mov` movies as downloaded. The search itself accepts eight extensions.
-- **The manual scan can overlap.** `/api/v1/subtitles/scan` does not use the `scan_subtitles` lock. It can run at the same time as the scheduled scan. The request also stays open for the whole scan.
-- **The Sonarr shim reads the disk on the event loop.** `miramedia/subtitles/arr_shim/sonarr_service.py` resolves file paths in `_resolve_show_context` without a worker thread and before it releases the database session. `miramedia/subtitles/arr_shim/radarr_service.py` does the same for one movie. The movie list uses a worker thread.
-- **Subsource scores too high.** `miramedia/subtitles/providers/subsource.py` reports a release group match for each result with a release name. It does not compare the group.
-- **The episode dialog shows for all users.** `web/src/components/shows/show-tree-section.tsx` shows the subtitle button to users who are not superusers, and also when the feature is off. Their search gets HTTP 403, and the dialog shows a general error.
-- **A refused delete looks successful.** The delete route returns HTTP 204 when it refuses a file. The page then shows "Subtitle deleted".
-- **Records have no reader.** `subtitle_record` rows are written and never read by the application. A delete of the file keeps the row. A new download adds a second row. The `provider` column is always empty.
-- **The shim 404 message is lost.** `miramedia/subtitles/arr_shim/fallback.py` sets a message that names the shim. The 404 handler in `miramedia/main.py` replaces it with "Not Found".
-
 ### Limits
 
-- The status route hides a wrong ID and a database error. Both look like an item without subtitles.
 - A movie with several video files gets subtitles for only one file. The status covers all files of the movie together.
 - `arr_id_map` rows of deleted items stay in the table.
 - The JSON 404 for a path below `/sonarr/` or `/radarr/` but outside the two API prefixes needs a frontend export without the static 404 page. The `Dockerfile` removes that page. With the page present, such a path returns it as HTML with HTTP 404.
 - The search routes have no total time limit.
-- `config.example.toml` has no sections for `opensubtitlescom`, `addic7ed`, `subdl`, `napiprojekt`, `subtis`, and `subtitulamos`.
-- No document names `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY`.
-
-### Conflicts between the docs and the code
-
-- `web/content/docs/user-guide/managing-a-show.mdx` says that **Subtitle Languages** overrides the global list for a title. The code ignores the value.
-- `web/content/docs/configuration/subtitles.mdx` shows an `api_key` for `opensubtitlescom`. The code ignores it and needs `username` and `password`.
-- `web/content/docs/configuration/subtitles.mdx` tells the operator to enable `[subtitles.bazarr]` for the shim. The shim needs only `shim_api_key`. The `enabled` key controls the webhook.
-- `web/content/docs/user-guide/playing-media.mdx` says that each fetched language appears as a track. A file with another stem, a flag, or a format that the browser cannot read does not work as a track.
 
 ### Not verified
 
@@ -681,8 +625,6 @@ Test gaps:
 | FUT-SUB-03 | Test and document one more read-only client for the shim. The work starts only after one user request and one compatibility report for a current client version. FUT-SUB-02 must be complete first. | Candidate | Design 568 (local plan) |
 | FUT-SUB-04 | Add the queue, wanted, and calendar endpoints to the shim when a tested client needs them. Each endpoint must be read-only and must show real local data. The shim must not get write endpoints. | Candidate | Design 568 (local plan) |
 | FUT-SUB-05 | Apply an optional access rule for library titles to the subtitle routes. The default stays shared access for the household. The rule must cover direct access by ID and must not break the shim. The plan asks for a design first. | Candidate | Plan 513 (local plan) |
-| FUT-SUB-06 | Use the per-title `subtitle_languages` value in status, search, and scan. Fall back to the global list when the value is empty. | Proposal | Gap in `miramedia/subtitles/service.py` |
-| FUT-SUB-07 | Use one parser for subtitle file names in the file list, the importer, and the stream routes. It must separate the language, the region, the flag, and the number. | Proposal | Gap in `miramedia/subtitles/service.py` |
 
 Design 568 fixes these limits for all shim work:
 
@@ -694,5 +636,3 @@ Design 568 fixes these limits for all shim work:
 
 - Which client is the first candidate after Bazarr? The design names no choice.
 - Is an unpaged list of the full library acceptable for a client that polls often? The design recommends a measurement first.
-- Must `subtitle_record` stay? The application writes it and does not read it.
-- Must the shim depend on `[subtitles.bazarr] enabled`, as the docs suggest?
