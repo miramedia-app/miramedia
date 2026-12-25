@@ -132,6 +132,7 @@ export function ScoresTab({
                     <OverrideMarker path={["indexers", "preferred_languages"]} />
                   </Label>
                   <Input
+                    aria-label="Preferred Languages"
                     value={
                       Array.isArray(ind.preferred_languages)
                         ? (ind.preferred_languages as string[]).join(", ")
@@ -152,6 +153,7 @@ export function ScoresTab({
                     <OverrideMarker path={["indexers", "rejected_languages"]} />
                   </Label>
                   <Input
+                    aria-label="Rejected Languages"
                     value={
                       Array.isArray(ind.rejected_languages)
                         ? (ind.rejected_languages as string[]).join(", ")
@@ -275,6 +277,7 @@ export function ScoresTab({
                         <div className="flex flex-col gap-1 lg:max-w-[180px] lg:flex-none">
                           <span className="text-xs text-muted-foreground lg:hidden">Name</span>
                           <Input
+                            aria-label="Option name"
                             value={opt.name ?? ""}
                             onChange={(e) => {
                               const next = [...options];
@@ -287,6 +290,7 @@ export function ScoresTab({
                         <div className="flex flex-col gap-1 lg:flex-1">
                           <span className="text-xs text-muted-foreground lg:hidden">Keywords</span>
                           <Input
+                            aria-label="Keywords"
                             value={Array.isArray(opt.keywords) ? opt.keywords.join(", ") : ""}
                             onChange={(e) => {
                               const next = [...options];
@@ -300,6 +304,7 @@ export function ScoresTab({
                           <div className="flex flex-col gap-1 lg:max-w-[100px] lg:flex-none">
                             <span className="text-xs text-muted-foreground lg:hidden">Score</span>
                             <Input
+                              aria-label="Score"
                               type="number"
                               value={Number(opt.score_modifier ?? 0)}
                               onChange={(e) => {
@@ -317,6 +322,7 @@ export function ScoresTab({
                           </div>
                           <div className="flex h-9 items-center gap-1.5">
                             <Switch
+                              aria-label={`Use ${opt.name || "option"}`}
                               checked={opt.enabled !== false}
                               disabled={isLastEnabled}
                               onCheckedChange={(v) => {
@@ -396,6 +402,7 @@ export function ScoresTab({
                         <div className="flex flex-col gap-1 lg:max-w-[150px] lg:flex-none">
                           <span className="text-xs text-muted-foreground lg:hidden">Name</span>
                           <Input
+                            aria-label="Rule name"
                             value={rule.name ?? ""}
                             onChange={(e) => {
                               const oldName = rule.name ?? "";
@@ -425,6 +432,7 @@ export function ScoresTab({
                         <div className="flex flex-col gap-1 lg:flex-1">
                           <span className="text-xs text-muted-foreground lg:hidden">Keywords</span>
                           <Input
+                            aria-label="Keywords"
                             value={
                               Array.isArray((rule as AnyObj)[keywordsField])
                                 ? ((rule as AnyObj)[keywordsField] as string[]).join(", ")
@@ -445,6 +453,7 @@ export function ScoresTab({
                           <div className="flex flex-col gap-1 lg:max-w-[100px] lg:flex-none">
                             <span className="text-xs text-muted-foreground lg:hidden">Score</span>
                             <Input
+                              aria-label="Score"
                               type="number"
                               value={Number(rule.score_modifier ?? 0)}
                               onChange={(e) => {
@@ -461,6 +470,7 @@ export function ScoresTab({
                           </div>
                           <div className="flex h-9 items-center gap-1.5">
                             <Switch
+                              aria-label={`Use ${rule.name || "rule"}`}
                               checked={rule.enabled !== false}
                               onCheckedChange={(v) => {
                                 const next = [...rules];
@@ -535,6 +545,8 @@ export function ScoresTab({
                     <Button
                       variant="ghost"
                       size="icon"
+                      title="Delete"
+                      aria-label={`Delete ruleset ${rs.name || i + 1}`}
                       onClick={() =>
                         setIndexersPath(
                           ["scoring_rule_sets"],
@@ -551,6 +563,7 @@ export function ScoresTab({
                       <OverrideMarker path={["indexers", "scoring_rule_sets"]} />
                     </Label>
                     <Input
+                      aria-label="Libraries (comma-separated: ALL_TV, ALL_MOVIES, or library names)"
                       value={Array.isArray(rs.libraries) ? rs.libraries.join(", ") : ""}
                       onChange={(e) => {
                         const next = [...all];

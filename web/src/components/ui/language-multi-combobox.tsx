@@ -55,7 +55,7 @@ export function LanguageMultiCombobox({
           {(selected: string[]) => (
             <>
               {selected.map((code) => (
-                <ComboboxChip key={code}>
+                <ComboboxChip key={code} removeLabel={`Remove ${getLanguage(code)?.name ?? code}`}>
                   {getLanguage(code)?.name ?? code}
                   <span className="ml-1 text-muted-foreground uppercase">{code}</span>
                 </ComboboxChip>

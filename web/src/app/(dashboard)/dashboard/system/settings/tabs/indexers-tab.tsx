@@ -135,6 +135,7 @@ export function IndexersTab({
                 <OverrideMarker path={["indexers", "native", "enabled"]} />
               </CardTitle>
               <Switch
+                aria-label="Native Indexers"
                 checked={Boolean(native.enabled)}
                 onCheckedChange={(v) => setIndexersPath(["native", "enabled"], v)}
               />
@@ -172,6 +173,7 @@ export function IndexersTab({
                     <OverrideMarker path={["indexers", provider, "enabled"]} />
                   </CardTitle>
                   <Switch
+                    aria-label={name}
                     checked={Boolean(cfg.enabled)}
                     onCheckedChange={(v) => setIndexersPath([provider, "enabled"], v)}
                   />
@@ -185,6 +187,7 @@ export function IndexersTab({
                       <OverrideMarker path={["indexers", provider, "url"]} />
                     </Label>
                     <Input
+                      aria-label="URL"
                       value={String(cfg.url ?? "")}
                       onChange={(e) => setIndexersPath([provider, "url"], e.target.value)}
                     />
@@ -195,6 +198,7 @@ export function IndexersTab({
                       <OverrideMarker path={["indexers", provider, "api_key"]} />
                     </Label>
                     <SecretInput
+                      aria-label="API Key"
                       value={String(cfg.api_key ?? "")}
                       onValueChange={(v) => setIndexersPath([provider, "api_key"], v)}
                     />

@@ -190,28 +190,23 @@ export function DataListSearchFilter<T>({
       <PopoverPrimitive.Root
         open={popupOpen}
         onOpenChange={(o, details) => {
-          // Ignore close events triggered by clicking the field itself —
-          // we want the popover to stay open while interacting with chips/input.
-          if (!o && details.reason === "trigger-press") return;
+          // The popover stays open while the user works in the field itself.
+          const { event } = details;
+          const target = event instanceof FocusEvent ? event.relatedTarget : event.target;
+          const inField = target instanceof Node && containerRef.current?.contains(target);
+          if (!o && details.reason !== "escape-key" && inField) return;
           setOpen(o);
           if (!o) setEditingFacetId(null);
         }}
       >
-        <PopoverPrimitive.Trigger
-          nativeButton={false}
-          render={
-            <div
-              ref={containerRef}
-              className={cn(
-                "flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-sm shadow-xs transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50 coarse:min-h-11",
-                className,
-              )}
-              onMouseDown={handleContainerMouseDown}
-              onClick={(e) => {
-                if (e.target === e.currentTarget) ref.current?.focus();
-              }}
-            />
-          }
+        {/* Not a Popover trigger: that is a button, and a button must not contain an input. */}
+        <div
+          ref={containerRef}
+          className={cn(
+            "flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-sm shadow-xs transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50 coarse:min-h-11",
+            className,
+          )}
+          onMouseDown={handleContainerMouseDown}
         >
           <SearchIcon
             className="h-3.5 w-3.5 shrink-0 cursor-text text-muted-foreground"
@@ -279,6 +274,7 @@ export function DataListSearchFilter<T>({
               openPopover();
             }}
             onKeyDown={handleKeyDown}
+            aria-label={placeholder}
             placeholder={filters.length === 0 ? placeholder : ""}
             className="min-w-[80px] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground coarse:text-base"
           />
@@ -297,10 +293,11 @@ export function DataListSearchFilter<T>({
               <XIcon className="h-3.5 w-3.5" />
             </button>
           )}
-        </PopoverPrimitive.Trigger>
+        </div>
 
         <PopoverPrimitive.Portal>
           <PopoverPrimitive.Positioner
+            anchor={containerRef}
             side="bottom"
             align="start"
             sideOffset={6}

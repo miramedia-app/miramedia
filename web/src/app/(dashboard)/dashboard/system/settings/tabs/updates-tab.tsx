@@ -163,6 +163,7 @@ export function UpdatesTab({
               </p>
             </div>
             <Switch
+              aria-label="Check for updates"
               checked={Boolean(upd.enabled ?? true)}
               onCheckedChange={(v) => setUpdatesPath(["enabled"], v)}
             />
@@ -175,6 +176,7 @@ export function UpdatesTab({
                 <OverrideMarker path={["updates", "repo"]} />
               </Label>
               <Input
+                aria-label="GitHub repo"
                 value={String(upd.repo ?? "")}
                 onChange={(e) => setUpdatesPath(["repo"], e.target.value)}
                 placeholder="owner/name"
@@ -208,6 +210,7 @@ export function UpdatesTab({
               </p>
             </div>
             <Switch
+              aria-label="Include pre-releases"
               checked={Boolean(upd.include_prereleases)}
               onCheckedChange={(v) => setUpdatesPath(["include_prereleases"], v)}
             />
@@ -225,6 +228,7 @@ export function UpdatesTab({
               </p>
             </div>
             <Switch
+              aria-label="Notify on new version"
               checked={Boolean(upd.notify_on_new_version)}
               onCheckedChange={(v) => setUpdatesPath(["notify_on_new_version"], v)}
             />

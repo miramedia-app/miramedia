@@ -130,7 +130,7 @@ export function LibrariesTab({
                     <div className="hidden w-5 shrink-0 lg:block" />
                     <div className="flex flex-col gap-1 lg:max-w-[200px] lg:flex-none">
                       <span className="text-xs text-muted-foreground lg:hidden">Name</span>
-                      <Input value="Default" disabled />
+                      <Input aria-label="Name" value="Default" disabled />
                     </div>
                     <div className="flex flex-col gap-1 lg:flex-1">
                       <span className="text-xs text-muted-foreground lg:hidden">Path</span>
@@ -199,6 +199,7 @@ export function LibrariesTab({
                         <div className="flex flex-col gap-1 lg:max-w-[200px] lg:flex-none">
                           <span className="text-xs text-muted-foreground lg:hidden">Name</span>
                           <Input
+                            aria-label="Name"
                             value={library.name}
                             onChange={(e) => {
                               const next = [...libs];
@@ -211,6 +212,7 @@ export function LibrariesTab({
                         <div className="flex flex-col gap-1 lg:flex-1">
                           <span className="text-xs text-muted-foreground lg:hidden">Path</span>
                           <Input
+                            aria-label="Path"
                             value={library.path}
                             onChange={(e) => {
                               const next = [...libs];
@@ -258,6 +260,7 @@ export function LibrariesTab({
                   <OverrideMarker path={["misc", "naming", k]} />
                 </Label>
                 <Input
+                  aria-label={label}
                   value={String(naming[k] ?? "")}
                   onChange={(e) => setMiscPath(["naming", k], e.target.value)}
                   placeholder={placeholder}
@@ -270,6 +273,7 @@ export function LibrariesTab({
                 <OverrideMarker path={["misc", "naming", "episode_file_format"]} />
               </Label>
               <Input
+                aria-label="Episode filename format"
                 value={String(naming.episode_file_format ?? "")}
                 onChange={(e) => setMiscPath(["naming", "episode_file_format"], e.target.value)}
                 placeholder="{show_title} S{season_number:02d}E{episode_number:02d}{suffix}"
@@ -282,6 +286,7 @@ export function LibrariesTab({
                   <OverrideMarker path={["misc", "naming", k]} />
                 </Label>
                 <Input
+                  aria-label={label}
                   value={String(naming[k] ?? "")}
                   onChange={(e) => setMiscPath(["naming", k], e.target.value)}
                   placeholder={placeholder}
