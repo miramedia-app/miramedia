@@ -8,16 +8,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from pydantic import TypeAdapter
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.auth.db import User
 from miramedia.database import release_session_before_external_io
 from miramedia.file_status import ImportOutcome
+from miramedia.media_state import refresh_media_state
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.playback.models import MediaWatchState, PlaybackProgress
 from miramedia.prune.eligibility import PruneCandidate, UserWatch
 from miramedia.prune.models import PruneRun
+from miramedia.prune.recycle import RecycleEntry
 from miramedia.shows.models import Episode, EpisodeFile, Season, Show
 from miramedia.watchlists.models import WatchlistItem
 
@@ -94,6 +97,46 @@ class PruneRepository:
             ).scalars()
         )
 
+    async def restore_file_rows(
+        self, entry: RecycleEntry
+    ) -> list[MovieFile | EpisodeFile]:
+        """New file rows for a recycle bin entry, without the rows that still exist.
+
+        The import time is now, so the grace period starts again.
+        """
+        model = MovieFile if entry.kind == "movie" else EpisodeFile
+        owner = "movie_id" if entry.kind == "movie" else "episode_id"
+        rows: list[MovieFile | EpisodeFile] = []
+        for stored in entry.rows:
+            values = {
+                column.key: TypeAdapter(column.type.python_type).validate_python(
+                    stored[column.key]
+                )
+                for column in model.__table__.columns
+                if stored.get(column.key) is not None and column.key != "torrent_id"
+            }
+            values |= {owner: entry.media_id, "imported_at": datetime.now(UTC)}
+            if await self.db.get(model, values["id"]) is None:
+                rows.append(model(**values))
+        return rows
+
+    async def set_skipped(self, entry: RecycleEntry, *, skipped: bool) -> None:
+        if entry.kind == "movie":
+            await self.db.execute(
+                update(Movie).where(Movie.id == entry.media_id).values(skipped=skipped)
+            )
+            await refresh_media_state(self.db, movie_id=entry.media_id)
+            return
+        await self.db.execute(
+            update(Episode).where(Episode.id == entry.media_id).values(skipped=skipped)
+        )
+        show_id = await self.db.scalar(
+            select(Season.show_id)
+            .join(Episode, Episode.season_id == Season.id)
+            .where(Episode.id == entry.media_id)
+        )
+        await refresh_media_state(self.db, show_id=show_id)
+
     async def load_candidates(
         self,
         *,
@@ -103,8 +146,9 @@ class PruneRepository:
         media_id: UUID | None = None,
     ) -> list[PruneCandidate]:
         """Load imported-title facts, release the transaction, then stat files."""
-        users = list((await self.db.execute(select(User))).scalars())
-        user_ids = [user.id for user in users]
+        # A person whose account is off cannot watch, so they cannot stop a rule.
+        users = await self.db.execute(select(User).where(User.is_active.is_(True)))
+        user_ids = [user.id for user in users.scalars()]
         now = datetime.now(UTC)
         watch_query = select(MediaWatchState)
         if media_id is not None:

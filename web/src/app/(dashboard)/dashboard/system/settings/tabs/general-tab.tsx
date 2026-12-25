@@ -184,7 +184,8 @@ export function GeneralTab({
                 onChange={(v) => setMiscPath(["timezone"], v)}
               />
               <p className="text-xs text-muted-foreground">
-                Timezone used for episode/movie air dates.
+                Timezone used for air dates and for the encode window. Empty uses the zone of the
+                server.
               </p>
             </div>
             <div className="space-y-2">

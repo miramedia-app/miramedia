@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from miramedia.encode import preview_repository as repo
 from miramedia.encode.models import EncodePreviewRun
@@ -104,7 +105,7 @@ def test_header_schema_forbids_internal_fields() -> None:
 
 
 @pytest.mark.anyio
-async def test_create_raises_when_cap_is_only_fresh_tombstones(
+async def test_create_raises_when_no_report_can_expire(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     deleted: list[object] = []
@@ -155,9 +156,19 @@ async def test_request_cancel_conflict_when_row_already_terminal() -> None:
 
 
 @pytest.mark.anyio
-async def test_get_header_maps_db_failure_to_store_unavailable() -> None:
+@pytest.mark.parametrize(
+    "error",
+    [
+        DBAPIError("stmt", {}, Exception("down")),
+        ConnectionRefusedError(),
+        PoolTimeoutError(),
+    ],
+)
+async def test_get_header_maps_db_failure_to_store_unavailable(
+    error: Exception,
+) -> None:
     db = AsyncMock()
-    db.get = AsyncMock(side_effect=DBAPIError("stmt", {}, Exception("down")))
+    db.get = AsyncMock(side_effect=error)
     service = EncodePreviewService(db)
 
     from fastapi import HTTPException

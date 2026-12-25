@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.encode.models import EncodePreviewItem, EncodePreviewRun
@@ -46,6 +47,8 @@ PreviewFailureReason = Literal[
 
 ACTIVE_PREVIEW_CONFLICT = "An encode preview is already active"
 PREVIEW_STORAGE_FULL = "Encode preview storage is full"
+# A refused connection is an OSError, and a full pool is a SQLAlchemy TimeoutError.
+STORE_ERRORS = (DBAPIError, OSError, PoolTimeoutError)
 PREVIEW_CANCEL_INACTIVE = "Encode preview is no longer active"
 
 
@@ -89,6 +92,7 @@ async def _acquire_retention_lock(db: AsyncSession) -> None:
 
 
 async def _count_retained_rows(db: AsyncSession) -> int:
+    """Count finished reports. Tombstones do not count: the sweep deletes them."""
     return int(
         (
             await db.scalar(
@@ -97,7 +101,7 @@ async def _count_retained_rows(db: AsyncSession) -> int:
                 .where(
                     or_(
                         EncodePreviewRun.wrapper_status.is_(None),
-                        EncodePreviewRun.wrapper_status.not_in(("queued", "running")),
+                        EncodePreviewRun.wrapper_status == "failed",
                     )
                 )
             )
@@ -107,22 +111,7 @@ async def _count_retained_rows(db: AsyncSession) -> int:
 
 
 async def _evict_one_for_cap(db: AsyncSession) -> bool:
-    """Remove the oldest deletable tombstone or expire one terminal row."""
-    tombstone = await db.scalar(
-        select(EncodePreviewRun)
-        .where(
-            EncodePreviewRun.wrapper_status == "expired",
-            EncodePreviewRun.expired_at.is_not(None),
-            EncodePreviewRun.expired_at + TOMBSTONE_RETENTION <= func.now(),
-        )
-        .order_by(EncodePreviewRun.expired_at)
-        .limit(1)
-    )
-    if tombstone is not None:
-        await db.delete(tombstone)
-        await db.flush()
-        return True
-
+    """Expire the oldest finished report. Its tombstone has no items."""
     now = _now()
     terminal = await db.scalar(
         select(EncodePreviewRun)
@@ -181,7 +170,7 @@ async def create_preview(
     except IntegrityError:
         await db.rollback()
         raise PreviewConflictError(ACTIVE_PREVIEW_CONFLICT) from None
-    except DBAPIError as exc:
+    except STORE_ERRORS as exc:
         await db.rollback()
         raise PreviewStoreUnavailableError() from exc
     else:
@@ -193,7 +182,7 @@ async def get_run_for_owner(
 ) -> EncodePreviewRun | None:
     try:
         row = await db.get(EncodePreviewRun, preview_id)
-    except DBAPIError as exc:
+    except STORE_ERRORS as exc:
         raise PreviewStoreUnavailableError() from exc
     if row is None or row.owner_user_id != owner_user_id:
         return None
@@ -231,7 +220,7 @@ async def list_runs_for_owner(
                 )
             ).all()
         )
-    except DBAPIError as exc:
+    except STORE_ERRORS as exc:
         raise PreviewStoreUnavailableError() from exc
     else:
         return rows, total
@@ -265,7 +254,7 @@ async def list_items(
             )
         ).all()
         items = [PreflightItem.model_validate(payload) for payload in payloads]
-    except DBAPIError as exc:
+    except STORE_ERRORS as exc:
         raise PreviewStoreUnavailableError() from exc
     else:
         return items, total
@@ -296,7 +285,7 @@ async def request_cancel(
         if int(getattr(result, "rowcount", 0) or 0) == 0:
             raise PreviewConflictError(PREVIEW_CANCEL_INACTIVE)
         row = await db.get(EncodePreviewRun, preview_id)
-    except DBAPIError as exc:
+    except STORE_ERRORS as exc:
         raise PreviewStoreUnavailableError() from exc
     if row is None:
         return None

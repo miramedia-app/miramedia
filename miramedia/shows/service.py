@@ -3,7 +3,7 @@ import os
 import pprint
 import re
 import shutil
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from functools import partial
@@ -508,7 +508,9 @@ class ShowService(MediaService[Show, ShowId]):
         delete_from_disk: bool = True,
         block_source: bool = False,
         *,
-        strict_disk_delete: bool = False,
+        remove_files: Callable[[Path, Iterable[str]], None] = (
+            delete_files_matching_stems
+        ),
     ) -> None:
         """
         Delete an episode file record (by surrogate id) and optionally its
@@ -551,12 +553,7 @@ class ShowService(MediaService[Show, ShowId]):
             # iterdir + unlink are blocking syscalls; running them inline in
             # an ``async def`` freezes the event loop and stalls every other
             # request until the delete finishes.
-            if strict_disk_delete:
-                await asyncio.to_thread(
-                    delete_files_matching_stems, season_dir, stems, strict=True
-                )
-            else:
-                await asyncio.to_thread(delete_files_matching_stems, season_dir, stems)
+            await asyncio.to_thread(remove_files, season_dir, stems)
         await self.show_repository.delete_episode_file(file_id=file_id)
         if torrent_id is not None:
             await self.torrent_service.cleanup_torrent_if_orphaned(torrent_id)

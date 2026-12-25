@@ -123,6 +123,9 @@ def criteria_eligible(
         )
     if not instants:
         return False, None
+    # A title cannot match before its import, so a new copy gets the grace period.
+    if candidate.imported_at is not None:
+        instants.append(candidate.imported_at)
     eligible_at = max(instants)
     return (now >= eligible_at + timedelta(days=policy.grace_days), eligible_at)
 

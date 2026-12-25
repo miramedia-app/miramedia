@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 
 POSTER_VARIANT_WIDTHS = (200, 300, 400, 600, 800)
 _POSTER_VARIANT_MAX_BYTES = 512 * 1024 * 1024
+HISTORY_RETENTION = timedelta(days=180)
 
 
 async def reclaim_stale_queued_imports() -> None:
@@ -205,6 +206,56 @@ async def purge_orphan_media_inventory() -> None:
         await db.commit()
     if deleted:
         log.info("Deleted %d media inventory row(s) without a file row", deleted)
+
+
+async def purge_history() -> None:
+    """Delete old encode jobs and Seerr actions that no code reads again.
+
+    Completed encode jobs stay, because the saved space is their sum. Download
+    history stays, because the Imports page shows it. Prune deletes its old runs.
+    """
+    from sqlalchemy import delete, exists
+    from sqlalchemy.orm import aliased
+
+    from miramedia.database import SessionLocalBackground
+    from miramedia.encode.models import EncodeJob
+    from miramedia.requests.models import MediaRequest, SeerrRequestAction
+    from miramedia.viewing_sync.models import ViewingSyncRun
+
+    cutoff = datetime.now(UTC) - HISTORY_RETENTION
+    newer = aliased(EncodeJob)
+    async with SessionLocalBackground() as db:
+        await db.execute(
+            delete(EncodeJob).where(
+                EncodeJob.finished_at < cutoff,
+                EncodeJob.status.in_(("failed", "cancelled")),
+                # The last job of a file stops a new try.
+                exists().where(
+                    newer.file_id == EncodeJob.file_id,
+                    newer.created_at > EncodeJob.created_at,
+                ),
+            )
+        )
+        await db.execute(
+            delete(ViewingSyncRun).where(ViewingSyncRun.started_at < cutoff)
+        )
+        await db.execute(
+            delete(SeerrRequestAction).where(
+                SeerrRequestAction.acked_at < cutoff,
+                ~exists().where(MediaRequest.id == SeerrRequestAction.local_request_id),
+            )
+        )
+        await db.commit()
+
+
+async def empty_recycle_bins() -> None:
+    """Delete the recycled titles whose time ended, also when prune is off."""
+    from miramedia.prune import recycle
+    from miramedia.prune.service import library_roots
+
+    deleted = await asyncio.to_thread(recycle.delete_expired, library_roots())
+    if deleted:
+        log.info("Deleted %d title(s) from the recycle bin", deleted)
 
 
 async def purge_old_indexer_query_results() -> None:

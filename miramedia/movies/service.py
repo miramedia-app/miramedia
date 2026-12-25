@@ -1,6 +1,6 @@
 import asyncio
 import shutil
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from functools import partial
@@ -413,7 +413,9 @@ class MovieService(MediaService[Movie, MovieId]):
         delete_from_disk: bool = True,
         block_source: bool = False,
         *,
-        strict_disk_delete: bool = False,
+        remove_files: Callable[[Path, Iterable[str]], None] = (
+            delete_files_matching_stems
+        ),
     ) -> None:
         """Delete a specific movie file record (by id) and optionally its file.
 
@@ -445,12 +447,7 @@ class MovieService(MediaService[Movie, MovieId]):
             # iterdir + unlink are blocking syscalls; running them inline in
             # an ``async def`` freezes the event loop and stalls every other
             # request until the delete finishes.
-            if strict_disk_delete:
-                await asyncio.to_thread(
-                    delete_files_matching_stems, movie_root, stems, strict=True
-                )
-            else:
-                await asyncio.to_thread(delete_files_matching_stems, movie_root, stems)
+            await asyncio.to_thread(remove_files, movie_root, stems)
         await self.movie_repository.delete_movie_file(file_id)
         if torrent_id is not None:
             await self.torrent_service.cleanup_torrent_if_orphaned(torrent_id)

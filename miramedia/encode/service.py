@@ -217,6 +217,13 @@ def _library_root(library_name: str, *, movie: bool) -> Path:
     return Path(cfg.movie_directory if movie else cfg.show_directory)
 
 
+def remaining_seconds(elapsed: float, percent: float) -> int | None:
+    """Estimate from the progress so far. The first percent is too early to tell."""
+    if percent < 1 or percent > 100:
+        return None
+    return round(elapsed * (100 - percent) / percent)
+
+
 class EncodeService:
     def __init__(
         self, db: AsyncSession | None, backend: AbstractEncodeBackend | None = None
@@ -438,9 +445,7 @@ class EncodeService:
         return EncodeStatus(
             enabled=cfg.enabled,
             paused=state.paused,
-            in_window=in_schedule_window(
-                now, cfg.window_start, cfg.window_end, MiraMediaConfig().misc.timezone
-            ),
+            in_window=in_schedule_window(now, cfg.window_start, cfg.window_end),
             ffmpeg_available=bool(active and await active.is_available()),
             backend=active.name if active else None,
             running=len(rows),
@@ -601,6 +606,7 @@ class EncodeService:
             handle = await wait_owned(start_task)
             wait_task = asyncio.create_task(backend.wait(handle))
             last_write = 0.0
+            encode_started = asyncio.get_running_loop().time()
             while not wait_task.done():
                 progress = await backend.poll(handle)
                 now = asyncio.get_running_loop().time()
@@ -617,6 +623,9 @@ class EncodeService:
                             percent=progress.percent,
                             fps=progress.fps,
                             speed=progress.speed,
+                            eta_seconds=remaining_seconds(
+                                now - encode_started, progress.percent
+                            ),
                             working=str(working),
                         )
                         await db.commit()

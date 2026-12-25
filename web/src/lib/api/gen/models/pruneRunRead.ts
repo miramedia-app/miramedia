@@ -4,7 +4,7 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
-import type { PruneRunReadItemsItem } from './pruneRunReadItemsItem';
+import type { PruneRunItem } from './pruneRunItem';
 
 export interface PruneRunRead {
   id: string;
@@ -17,5 +17,5 @@ export interface PruneRunRead {
   deleted_count: number;
   freed_bytes: number;
   error: string | null;
-  items: PruneRunReadItemsItem[];
+  items: PruneRunItem[];
 }

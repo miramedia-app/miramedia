@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -7,9 +8,15 @@ from miramedia import database
 from miramedia.auth.token_scopes import SCOPE_LIBRARY_WRITE, SCOPE_OPS_READ, token_scope
 from miramedia.auth.users import current_superuser
 from miramedia.core.schemas import ResponseModel
+from miramedia.database import DbSessionDependency
 from miramedia.prune.dependencies import prune_service_dep
 from miramedia.prune.repository import PruneRepository
-from miramedia.prune.schemas import PrunePreview, PrunePreviewItem, PruneRunRead
+from miramedia.prune.schemas import (
+    PrunePreview,
+    PrunePreviewItem,
+    PruneRunRead,
+    RecycledTitle,
+)
 
 router = APIRouter(
     prefix="/prune", tags=["prune"], dependencies=[Depends(current_superuser)]
@@ -63,6 +70,31 @@ async def list_prune_runs(
     async with _sessionmaker()() as db:
         rows = await PruneRepository(db).list_runs(limit)
         return [PruneRunRead.model_validate(row) for row in rows]
+
+
+@router.get("/recycle-bin")
+@token_scope(SCOPE_OPS_READ)
+async def list_recycled_titles(service: prune_service_dep) -> list[RecycledTitle]:
+    return [
+        RecycledTitle(size_bytes=size, **entry.model_dump(exclude={"folder", "rows"}))
+        for entry, size in await service.list_recycled()
+    ]
+
+
+@router.post("/recycle-bin/{entry_id}/restore", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_LIBRARY_WRITE)
+async def restore_recycled_title(
+    entry_id: UUID, service: prune_service_dep, db: DbSessionDependency
+) -> None:
+    """Put the files of a deleted title back into the library."""
+    await service.restore_recycled(db, entry_id)
+
+
+@router.delete("/recycle-bin/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_LIBRARY_WRITE)
+async def delete_recycled_title(entry_id: UUID, service: prune_service_dep) -> None:
+    """Delete the files of one entry now."""
+    await service.delete_recycled(entry_id)
 
 
 @router.post("/run", status_code=status.HTTP_202_ACCEPTED)
