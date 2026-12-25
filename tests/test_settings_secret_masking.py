@@ -462,3 +462,28 @@ def test_proxy_without_credentials_stays_readable_and_exportable() -> None:
     assert exported["overrides"] == overrides
     assert replaced.status_code == 200
     assert repo.overrides == {}
+
+
+def test_private_notification_addresses_are_secrets() -> None:
+    topic = "https://ntfy.sh/private-topic"
+    repo = FakeSettingsRepository(overrides={"notifications": {"ntfy": {"url": topic}}})
+    with settings_client(repo=repo) as (client, fake_repo):
+        read = client.get(SETTINGS_PREFIX)
+        exported = client.get(f"{SETTINGS_PREFIX}/export")
+        body = {"notifications": read.json()["overrides"]["notifications"]}
+        saved = client.put(
+            SETTINGS_PREFIX, json={**body, "revision": read.json()["revision"]}
+        )
+    assert "private-topic" not in read.text
+    assert "private-topic" not in exported.text
+    assert saved.status_code == 200
+    assert fake_repo.overrides["notifications"]["ntfy"]["url"] == topic
+
+
+def test_a_masked_address_is_not_a_new_target() -> None:
+    from miramedia.settings.validation import masked_credential_with_changed_target
+
+    stored = {"enabled": True, "url": "https://ntfy.sh/private-topic"}
+    path = ("notifications", "ntfy")
+    masked = {**stored, "url": SECRET_MASK}
+    assert not masked_credential_with_changed_target(masked, stored, path)

@@ -1,9 +1,10 @@
 "use client";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { NumberField } from "../_fields";
+import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 
 export function PlaybackTab({
@@ -30,7 +31,10 @@ export function PlaybackTab({
           <div className="space-y-3 rounded-md border px-4 py-3">
             <div className="flex items-center justify-between gap-4">
               <div className="space-y-0.5">
-                <Label className="text-sm font-medium">Streaming</Label>
+                <Label className="text-sm font-medium">
+                  Streaming
+                  <OverrideMarker path={["streams", "enabled"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   Allow playing media in the browser. When off, play buttons are hidden and stream
                   endpoints are disabled.
@@ -47,7 +51,10 @@ export function PlaybackTab({
               }`}
             >
               <div className="space-y-0.5">
-                <Label className="text-sm font-medium">Continue Watching</Label>
+                <Label className="text-sm font-medium">
+                  Continue Watching
+                  <OverrideMarker path={["playback", "continue_watching"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   In-progress movies and episodes on the dashboard. Disabling hides the row.
                 </p>
@@ -60,47 +67,37 @@ export function PlaybackTab({
             </div>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>HLS cache max size (GB)</Label>
-              <Input
-                type="number"
-                min={0}
-                step="any"
-                value={Number(streams.hls_cache_max_gb ?? 0)}
-                onChange={(e) => setStreamsPath(["hls_cache_max_gb"], Number(e.target.value) || 0)}
-                placeholder="0"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>HLS cache max age (days)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={Number(streams.hls_cache_max_age_days ?? 0)}
-                onChange={(e) =>
-                  setStreamsPath(["hls_cache_max_age_days"], Number(e.target.value) || 0)
-                }
-                placeholder="0"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="max-transcodes">Videos converted at the same time</Label>
-              <Input
-                id="max-transcodes"
-                type="number"
-                min={0}
-                step={1}
-                value={Number(streams.max_transcodes ?? 2)}
-                onChange={(e) => setStreamsPath(["max_transcodes"], Number(e.target.value) || 0)}
-              />
-              <p className="text-xs text-muted-foreground">
-                For files that the browser cannot play. 0 means no limit.
-              </p>
-            </div>
+            <NumberField
+              label="HLS cache max size (GB)"
+              path={["streams", "hls_cache_max_gb"]}
+              section={streams}
+              set={setStreamsPath}
+              min={0}
+              step="any"
+            />
+            <NumberField
+              label="HLS cache max age (days)"
+              path={["streams", "hls_cache_max_age_days"]}
+              section={streams}
+              set={setStreamsPath}
+              min={0}
+            />
+            <NumberField
+              label="Videos converted at the same time"
+              path={["streams", "max_transcodes"]}
+              section={streams}
+              set={setStreamsPath}
+              min={0}
+              step={1}
+              hint="For files that the browser cannot play. 0 means no limit."
+            />
           </div>
           <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
             <div className="space-y-0.5">
-              <Label className="text-sm font-medium">Downloads</Label>
+              <Label className="text-sm font-medium">
+                Downloads
+                <OverrideMarker path={["streams", "downloads"]} />
+              </Label>
               <p className="text-xs text-muted-foreground">
                 Allow downloading media files from the player. Disabling hides the Download buttons
                 and blocks download requests. Independent of Streaming.

@@ -9,27 +9,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from pathlib import Path
 
 log = logging.getLogger(__name__)
 
 
 async def run_library_watcher() -> None:
     interval = max(30, int(os.getenv("MIRAMEDIA_LIBRARY_WATCHER_INTERVAL", "120")))
-    from miramedia.config import MiraMediaConfig
-
-    cfg = MiraMediaConfig()
-    roots: set[Path] = {
-        cfg.misc.movie_directory,
-        cfg.misc.show_directory,
-        *(
-            Path(lib.path)
-            for lib in cfg.misc.movie_libraries + cfg.misc.show_libraries
-            if lib.path
-        ),
-    }
-
-    log.info("Library watcher polling %d roots every %ds", len(roots), interval)
+    log.info("Library watcher refreshes the media state every %ds", interval)
     while True:
         await asyncio.sleep(interval)
         try:

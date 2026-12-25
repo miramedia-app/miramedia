@@ -335,6 +335,12 @@ timeout_seconds = 60  # Shared HTTP timeout for all indexer providers
 # Size gate (in MB) hard-filters results before scoring; 0 = no limit on that side.
 # min_size_mb = 0
 # max_size_mb = 0
+# minimum_seeders = 0        # torrents with fewer seeders are removed; 0 = no limit
+# maximum_seeders = 0        # torrents with more seeders are removed; 0 = no limit
+# preferred_languages = []   # words in the release name that get 100 points, e.g. ["german"]
+# rejected_languages = []    # words in the release name that remove a release, e.g. ["french"]
+# recency_bonus = 0          # points for a new release; the points fall with its age
+# recency_decay_days = 30    # age in days at which the bonus is zero
 
 # Prowlarr settings (external)
 [indexers.prowlarr]
@@ -465,6 +471,8 @@ desired_languages = ["en"]  # ISO 639-1 codes, with an optional region: "pt-BR"
 enabled = true
 scan_interval_hours = 6
 
+# Each provider table has the keys enabled, username, password, and api_key.
+# Only the keys that a provider needs are shown.
 # Free providers (no account needed)
 [subtitles.native.gestdown]
 enabled = true
@@ -553,7 +561,11 @@ check_interval_hours = 168    # read the metadata of a title again after this ti
 # On provider/DNS failures, stamp the row and skip retries for this long.
 failure_backoff_hours = 6
 
-[metadata.native]
+# Free metadata without an account
+[metadata.native.tvmaze]
+enabled = true
+
+[metadata.native.cinemeta]
 enabled = true
 
 [metadata.tmdb]

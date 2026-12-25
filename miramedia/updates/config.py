@@ -4,7 +4,7 @@ import logging
 
 from pydantic import model_validator
 
-from miramedia.settings_base import SettingsSection
+from miramedia.settings_base import AtLeastOne, NotNegative, SettingsSection
 
 log = logging.getLogger(__name__)
 
@@ -20,10 +20,10 @@ _LEGACY_APPLY_KEYS = frozenset(
 class UpdateConfig(SettingsSection):
     enabled: bool = True
     repo: str = "miramedia-app/miramedia"
-    check_interval_hours: int = 24
+    check_interval_hours: AtLeastOne = 24
     include_prereleases: bool = False
-    cache_ttl_seconds: int = 3600
-    request_timeout_seconds: int = 10
+    cache_ttl_seconds: NotNegative = 3600
+    request_timeout_seconds: AtLeastOne = 10
     image_repository: str = "ghcr.io/miramedia-app/miramedia"
     image_tag: str = "latest"
     notify_on_new_version: bool = False

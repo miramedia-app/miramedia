@@ -24783,6 +24783,11 @@
       },
       "SettingsImportRequest": {
         "properties": {
+          "schema_version": {
+            "type": "integer",
+            "title": "Schema Version",
+            "default": 1
+          },
           "overrides": {
             "additionalProperties": true,
             "type": "object",

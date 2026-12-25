@@ -1,9 +1,10 @@
 "use client";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { NumberField } from "../_fields";
+import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 
 export function WatchlistsTab({
@@ -29,7 +30,10 @@ export function WatchlistsTab({
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">
-              <Label className="text-sm font-medium">Auto-remove watched items</Label>
+              <Label className="text-sm font-medium">
+                Auto-remove watched items
+                <OverrideMarker path={["watchlists", "auto_remove_watched"]} />
+              </Label>
               <p className="text-xs text-muted-foreground">
                 When a movie or episode is marked watched (or finishes playback), remove matching
                 items from custom lists. Marking a whole show watched also removes show entries.
@@ -41,38 +45,24 @@ export function WatchlistsTab({
             />
           </div>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Max lists per user</Label>
-              <Input
-                type="number"
-                min={0}
-                max={500}
-                value={Number(wl.max_lists_per_user ?? 0)}
-                onChange={(e) =>
-                  setWatchlistsPath(["max_lists_per_user"], Number(e.target.value) || 0)
-                }
-                placeholder="0"
-              />
-              <p className="text-xs text-muted-foreground">
-                0 = no extra limit. The maximum is 500.
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label>Max items per list</Label>
-              <Input
-                type="number"
-                min={0}
-                max={10000}
-                value={Number(wl.max_items_per_list ?? 0)}
-                onChange={(e) =>
-                  setWatchlistsPath(["max_items_per_list"], Number(e.target.value) || 0)
-                }
-                placeholder="0"
-              />
-              <p className="text-xs text-muted-foreground">
-                0 = no extra limit. The maximum is 10,000.
-              </p>
-            </div>
+            <NumberField
+              label="Max lists per user"
+              path={["watchlists", "max_lists_per_user"]}
+              section={watchlists}
+              set={setWatchlistsPath}
+              min={0}
+              max={500}
+              hint="0 = no extra limit. The maximum is 500."
+            />
+            <NumberField
+              label="Max items per list"
+              path={["watchlists", "max_items_per_list"]}
+              section={watchlists}
+              set={setWatchlistsPath}
+              min={0}
+              max={10000}
+              hint="0 = no extra limit. The maximum is 10,000."
+            />
           </div>
         </CardContent>
       </Card>
@@ -81,7 +71,10 @@ export function WatchlistsTab({
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
             <div>
-              <CardTitle>Native Watchlists</CardTitle>
+              <CardTitle>
+                Native Watchlists
+                <OverrideMarker path={["watchlists", "native", "enabled"]} />
+              </CardTitle>
               <CardDescription>
                 Built-in custom lists, Watch Next, and Upcoming. No external service required.
                 Disabling hides the Watchlists sidebar link.
@@ -96,7 +89,10 @@ export function WatchlistsTab({
         <CardContent className="space-y-2">
           <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
             <div className="space-y-0.5">
-              <Label className="text-sm font-medium">Custom lists</Label>
+              <Label className="text-sm font-medium">
+                Custom lists
+                <OverrideMarker path={["watchlists", "native", "custom_lists"]} />
+              </Label>
               <p className="text-xs text-muted-foreground">
                 User-created private lists on the Watchlists hub. Disabling hides Create list and
                 Add to Watchlist.
@@ -111,7 +107,10 @@ export function WatchlistsTab({
           <div className="space-y-3 rounded-md border px-4 py-3">
             <div className="flex items-center justify-between gap-4">
               <div className="space-y-0.5">
-                <Label className="text-sm font-medium">Watch Next</Label>
+                <Label className="text-sm font-medium">
+                  Watch Next
+                  <OverrideMarker path={["watchlists", "native", "watch_next"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   Next downloaded episode for each started show. Shown as a pinned hub card.
                 </p>
@@ -127,7 +126,10 @@ export function WatchlistsTab({
               }`}
             >
               <div className="space-y-0.5">
-                <Label className="text-sm font-medium">Include Specials</Label>
+                <Label className="text-sm font-medium">
+                  Include Specials
+                  <OverrideMarker path={["watchlists", "native", "watch_next_include_specials"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   When on, Watch Next includes season 0 / specials unless a request overrides it.
                 </p>
@@ -145,7 +147,10 @@ export function WatchlistsTab({
           <div className="space-y-3 rounded-md border px-4 py-3">
             <div className="flex items-center justify-between gap-4">
               <div className="space-y-0.5">
-                <Label className="text-sm font-medium">Upcoming</Label>
+                <Label className="text-sm font-medium">
+                  Upcoming
+                  <OverrideMarker path={["watchlists", "native", "upcoming"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   Release schedule for tracked library items. Shown as a pinned hub card.
                 </p>
@@ -156,38 +161,22 @@ export function WatchlistsTab({
               />
             </div>
             <div className="grid gap-4 border-t pt-3 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Default past days</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={183}
-                  value={Number(native.upcoming_default_past_days ?? 0)}
-                  onChange={(e) =>
-                    setWatchlistsPath(
-                      ["native", "upcoming_default_past_days"],
-                      Number(e.target.value) || 0,
-                    )
-                  }
-                  placeholder="0"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Default future days</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={183}
-                  value={Number(native.upcoming_default_future_days ?? 30)}
-                  onChange={(e) =>
-                    setWatchlistsPath(
-                      ["native", "upcoming_default_future_days"],
-                      Number(e.target.value) || 0,
-                    )
-                  }
-                  placeholder="30"
-                />
-              </div>
+              <NumberField
+                label="Default past days"
+                path={["watchlists", "native", "upcoming_default_past_days"]}
+                section={watchlists}
+                set={setWatchlistsPath}
+                min={0}
+                max={183}
+              />
+              <NumberField
+                label="Default future days"
+                path={["watchlists", "native", "upcoming_default_future_days"]}
+                section={watchlists}
+                set={setWatchlistsPath}
+                min={0}
+                max={183}
+              />
             </div>
             <p className="text-xs text-muted-foreground">
               Initial Upcoming date window when no range is chosen (e.g. today → +30). At most 183

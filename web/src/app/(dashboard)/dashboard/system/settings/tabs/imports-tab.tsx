@@ -5,10 +5,10 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { clearScanCache } from "@/lib/api/gen/endpoints/imports/imports";
+import { NumberField } from "../_fields";
 import { OverrideMarker } from "../_marker";
 import type { AnyObj, SetPath } from "../_shared";
 
@@ -24,7 +24,6 @@ export function ImportsTab({
   setMiscPath: SetPath;
 }) {
   const imp = imports;
-  const m = misc;
   const qc = useQueryClient();
   return (
     <div className="space-y-4">
@@ -39,7 +38,10 @@ export function ImportsTab({
           <div className="space-y-3 rounded-md border px-4 py-3">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5 pr-4">
-                <Label className="text-sm font-medium">Automatic Library Scan</Label>
+                <Label className="text-sm font-medium">
+                  Automatic Library Scan
+                  <OverrideMarker path={["imports", "auto_scan_enabled"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   Periodically scan your library roots in the background and feed new directories
                   into the Imports page. This does not change the Movies or Shows pages — detected
@@ -52,30 +54,24 @@ export function ImportsTab({
               />
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>
-                  Scan interval (hours)
-                  <OverrideMarker path={["imports", "auto_scan_interval_hours"]} />
-                </Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={Number(imp.auto_scan_interval_hours ?? "") || ""}
-                  onChange={(e) =>
-                    setImportsPath(["auto_scan_interval_hours"], Number(e.target.value) || 0)
-                  }
-                />
-                <p className="text-xs text-muted-foreground">
-                  Changing this reschedules the background scan without a restart.
-                </p>
-              </div>
+              <NumberField
+                label="Scan interval (hours)"
+                path={["imports", "auto_scan_interval_hours"]}
+                section={imports}
+                set={setImportsPath}
+                min={1}
+                hint="Changing this reschedules the background scan without a restart."
+              />
             </div>
           </div>
 
           <div className="space-y-3 rounded-md border px-4 py-3">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5 pr-4">
-                <Label className="text-sm font-medium">Automatic Import on Scan</Label>
+                <Label className="text-sm font-medium">
+                  Automatic Import on Scan
+                  <OverrideMarker path={["imports", "auto_import_on_scan"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   When enabled, the library scan creates (if needed) and imports the single
                   highest-confidence match — existing library item or provider hit — without human
@@ -88,37 +84,26 @@ export function ImportsTab({
               />
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>
-                  Minimum confidence to auto-import (0–1)
-                  <OverrideMarker path={["imports", "auto_import_min_confidence"]} />
-                </Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={
-                    imp.auto_import_min_confidence === undefined
-                      ? ""
-                      : Number(imp.auto_import_min_confidence)
-                  }
-                  onChange={(e) =>
-                    setImportsPath(["auto_import_min_confidence"], Number(e.target.value) || 0)
-                  }
-                />
-                <p className="text-xs text-muted-foreground">
-                  Lower values import more aggressively but risk wrong matches. 0.9 is conservative;
-                  1.0 requires an exact title + year match.
-                </p>
-              </div>
+              <NumberField
+                label="Minimum confidence to auto-import (0–1)"
+                path={["imports", "auto_import_min_confidence"]}
+                section={imports}
+                set={setImportsPath}
+                min={0}
+                max={1}
+                step={0.05}
+                hint="Lower values import more aggressively but risk wrong matches. 0.9 is conservative; 1.0 requires an exact title + year match."
+              />
             </div>
           </div>
 
           <div className="space-y-3 rounded-md border px-4 py-3">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5 pr-4">
-                <Label className="text-sm font-medium">Provider Matching</Label>
+                <Label className="text-sm font-medium">
+                  Provider Matching
+                  <OverrideMarker path={["imports", "provider_search_on_scan"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   When a scanned directory has no strong match against a tracked show/movie, query
                   the metadata provider by the detected name and year and surface the hits as
@@ -131,41 +116,23 @@ export function ImportsTab({
               />
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>
-                  Max provider results per directory
-                  <OverrideMarker path={["imports", "provider_search_max_results"]} />
-                </Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={Number(imp.provider_search_max_results ?? "") || ""}
-                  onChange={(e) =>
-                    setImportsPath(["provider_search_max_results"], Number(e.target.value) || 0)
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>
-                  Auto-pick threshold (0–1)
-                  <OverrideMarker path={["misc", "auto_pick_confidence_threshold"]} />
-                </Label>
-                <Input
-                  type="number"
-                  step="0.05"
-                  min={0}
-                  max={1}
-                  value={Number(m.auto_pick_confidence_threshold ?? "") || ""}
-                  onChange={(e) =>
-                    setMiscPath(["auto_pick_confidence_threshold"], Number(e.target.value) || 0)
-                  }
-                  placeholder="0.8"
-                />
-                <p className="text-xs text-muted-foreground">
-                  When a scanned directory&apos;s top existing-library match meets this confidence,
-                  provider search is skipped. Default 0.8.
-                </p>
-              </div>
+              <NumberField
+                label="Max provider results per directory"
+                path={["imports", "provider_search_max_results"]}
+                section={imports}
+                set={setImportsPath}
+                min={0}
+              />
+              <NumberField
+                label="Auto-pick threshold (0–1)"
+                path={["misc", "auto_pick_confidence_threshold"]}
+                section={misc}
+                set={setMiscPath}
+                min={0}
+                max={1}
+                step={0.05}
+                hint="When a scanned directory's top existing-library match meets this confidence, provider search is skipped."
+              />
             </div>
           </div>
 

@@ -76,3 +76,52 @@ def test_env_example_matches_runtime_defaults(
         _, expected = _lane_defaults(monkeypatch)
     assert expected is not None
     assert _env_example_value(env_name) == expected
+
+
+# Variables of tools and tests, and variables that the container sets itself.
+_NOT_FOR_OPERATORS = {
+    "DISPLAY",
+    "GITHUB_TOKEN",
+    "MIRAMEDIA_SMOKE_DATABASE_URL",
+}
+_READS_ENVIRONMENT = re.compile(
+    r"(?:getenv\(|environ(?:\.get\(|\[))\s*\"([A-Z][A-Z0-9_]+)\""
+    r"|\"(MIRAMEDIA_[A-Z0-9_]+)\""
+)
+
+
+def _variables_of_the_app() -> set[str]:
+    return {
+        bare or prefixed
+        for source in (REPO_ROOT / "miramedia").rglob("*.py")
+        if "smoke" not in source.parts
+        for bare, prefixed in _READS_ENVIRONMENT.findall(
+            source.read_text(encoding="utf-8")
+        )
+    } - _NOT_FOR_OPERATORS
+
+
+@pytest.mark.parametrize(
+    "document",
+    [".env.example", "web/content/docs/advanced-features/environment-variables.mdx"],
+)
+def test_each_environment_variable_is_documented(document: str) -> None:
+    text = (REPO_ROOT / document).read_text(encoding="utf-8")
+    # The guide joins related names: `MIRAMEDIA_AUTH_CACHE_TTL_SECONDS` / `_MAXSIZE`.
+    endings = tuple(re.findall(r"/ `(_[A-Z_]+)`", text))
+    missing = sorted(
+        name
+        for name in _variables_of_the_app()
+        if name not in text and not name.endswith(endings or ("\0",))
+    )
+    assert missing == []
+
+
+def test_the_example_names_only_variables_that_the_app_reads() -> None:
+    names = set(
+        re.findall(
+            r"^#? ?(MIRAMEDIA_[A-Z0-9_]+)=", ENV_EXAMPLE.read_text(), re.MULTILINE
+        )
+    )
+    known = _variables_of_the_app() | {"MIRAMEDIA_CORS_URLS"}
+    assert names - known == set()

@@ -36,7 +36,7 @@ async function renderSettings(stored: { log_retention_days?: number; proxy?: str
         },
         cloudflare: { enabled: true, proxy: stored.proxy ?? "" },
         overrides: {},
-        defaults: {},
+        defaults: { misc: { log_retention_days: 30 } },
       },
     }),
     "GET /api/v1/system/settings/schema": () => ({ body: [] }),
@@ -106,12 +106,13 @@ describe("log retention", () => {
     expect((await save()).misc.log_retention_days).toBe(0);
   });
 
-  it("shows the 0 that a cleared field sends", async () => {
-    await renderSettings({ log_retention_days: 30 });
+  it("goes back to the default when the field is empty", async () => {
+    await renderSettings({ log_retention_days: 45 });
     const retention = field("Log Retention (days)");
     type(retention, "");
-    expect(retention.value).toBe("0");
+    expect(retention.value).toBe("");
+    expect(retention.placeholder).toBe("30");
 
-    expect((await save()).misc.log_retention_days).toBe(0);
+    expect((await save()).misc.log_retention_days).toBeNull();
   });
 });

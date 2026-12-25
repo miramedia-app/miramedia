@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SecretInput } from "@/components/ui/secret-input";
 import { TestButton } from "@/components/ui/test-button";
+import { NumberField } from "../_fields";
 import { OverrideMarker } from "../_marker";
 import { csvToArray, type AnyObj, type SetPath } from "../_shared";
 
@@ -25,23 +26,39 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>
-                Session Lifetime (seconds)
-                <OverrideMarker path={["auth", "session_lifetime"]} />
-              </Label>
-              <Input
-                type="number"
-                value={Number(au.session_lifetime ?? "") || ""}
-                onChange={(e) => setAuthPath(["session_lifetime"], Number(e.target.value) || 0)}
-              />
-            </div>
+            <NumberField
+              label="Session Lifetime (seconds)"
+              path={["auth", "session_lifetime"]}
+              section={auth}
+              set={setAuthPath}
+              min={1}
+            />
           </div>
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
-            <Label>Email Password Resets</Label>
+            <Label>
+              Email Password Resets
+              <OverrideMarker path={["auth", "email_password_resets"]} />
+            </Label>
             <Switch
               checked={Boolean(au.email_password_resets)}
               onCheckedChange={(v) => setAuthPath(["email_password_resets"], v)}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
+            <div className="space-y-0.5">
+              <Label htmlFor="allow-registration">
+                Open Registration
+                <OverrideMarker path={["auth", "allow_registration"]} />
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Show Sign up on the login page. Each new account waits until an administrator
+                activates it.
+              </p>
+            </div>
+            <Switch
+              id="allow-registration"
+              checked={Boolean(au.allow_registration)}
+              onCheckedChange={(v) => setAuthPath(["allow_registration"], v)}
             />
           </div>
         </CardContent>
@@ -57,14 +74,19 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
               checked={Boolean(oidc.enabled)}
               onCheckedChange={(v) => setAuthPath(["openid_connect", "enabled"], v)}
             />
-            <Label>Enabled</Label>
+            <Label>
+              Enabled <OverrideMarker path={["auth", "openid_connect", "enabled"]} />
+            </Label>
             <div className="ml-auto">
               <TestButton integration="oidc" getConfig={() => oidc} />
             </div>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label>Provider Name</Label>
+              <Label>
+                Provider Name
+                <OverrideMarker path={["auth", "openid_connect", "name"]} />
+              </Label>
               <Input
                 value={String(oidc.name ?? "")}
                 onChange={(e) => setAuthPath(["openid_connect", "name"], e.target.value)}
@@ -72,21 +94,30 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
               />
             </div>
             <div className="space-y-2">
-              <Label>Client ID</Label>
+              <Label>
+                Client ID
+                <OverrideMarker path={["auth", "openid_connect", "client_id"]} />
+              </Label>
               <Input
                 value={String(oidc.client_id ?? "")}
                 onChange={(e) => setAuthPath(["openid_connect", "client_id"], e.target.value)}
               />
             </div>
             <div className="space-y-2">
-              <Label>Client Secret</Label>
+              <Label>
+                Client Secret
+                <OverrideMarker path={["auth", "openid_connect", "client_secret"]} />
+              </Label>
               <SecretInput
                 value={String(oidc.client_secret ?? "")}
                 onValueChange={(v) => setAuthPath(["openid_connect", "client_secret"], v)}
               />
             </div>
             <div className="space-y-2">
-              <Label>Configuration Endpoint</Label>
+              <Label>
+                Configuration Endpoint
+                <OverrideMarker path={["auth", "openid_connect", "configuration_endpoint"]} />
+              </Label>
               <Input
                 value={String(oidc.configuration_endpoint ?? "")}
                 onChange={(e) =>
@@ -96,7 +127,10 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
               />
             </div>
             <div className="space-y-2">
-              <Label>Extra Scopes (comma-separated)</Label>
+              <Label>
+                Extra Scopes (comma-separated)
+                <OverrideMarker path={["auth", "openid_connect", "extra_scopes"]} />
+              </Label>
               <Input
                 value={listText(oidc.extra_scopes)}
                 onChange={(e) =>
@@ -109,7 +143,10 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
               </p>
             </div>
             <div className="space-y-2">
-              <Label>Groups Claim</Label>
+              <Label>
+                Groups Claim
+                <OverrideMarker path={["auth", "openid_connect", "groups_claim"]} />
+              </Label>
               <Input
                 value={String(oidc.groups_claim ?? "")}
                 onChange={(e) => setAuthPath(["openid_connect", "groups_claim"], e.target.value)}
@@ -117,7 +154,10 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
               />
             </div>
             <div className="space-y-2 md:col-span-2">
-              <Label>Admin Groups (comma-separated)</Label>
+              <Label>
+                Admin Groups (comma-separated)
+                <OverrideMarker path={["auth", "openid_connect", "admin_groups"]} />
+              </Label>
               <Input
                 value={listText(oidc.admin_groups)}
                 onChange={(e) =>
@@ -133,7 +173,10 @@ export function AuthTab({ auth, setAuthPath }: { auth: AnyObj; setAuthPath: SetP
           </div>
           <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
             <div className="space-y-1">
-              <Label>Disable Password Login</Label>
+              <Label>
+                Disable Password Login
+                <OverrideMarker path={["auth", "openid_connect", "disable_password_login"]} />
+              </Label>
               <p className="text-xs text-muted-foreground">
                 Only OpenID Connect sign-in while the provider is active. If the provider fails to
                 load, password login comes back.

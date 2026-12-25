@@ -5,13 +5,18 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
-from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from miramedia.config import DEFAULT_TRUSTED_PROXY_HOSTS, BasicConfig
+from miramedia.config import (
+    DEFAULT_TRUSTED_PROXY_HOSTS,
+    BasicConfig,
+    MiraMediaConfig,
+)
+from miramedia.core.live_middleware import LiveProxyHeadersMiddleware
 
 
 def test_trusted_proxy_hosts_defaults_to_private_ranges() -> None:
@@ -24,14 +29,37 @@ def test_trusted_proxy_hosts_accepts_star_wildcard() -> None:
     assert misc.trusted_proxy_hosts == "*"
 
 
-def test_proxy_headers_middleware_accepts_default_trusted_hosts() -> None:
-    misc = BasicConfig()
-    ProxyHeadersMiddleware(app=MagicMock(), trusted_hosts=misc.trusted_proxy_hosts)
+def test_proxy_headers_follow_the_settings_without_a_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[str, str]] = []
 
+    async def _app(scope: Any, _receive: Any, _send: Any) -> None:
+        seen.append((scope["client"][0], scope["scheme"]))
 
-def test_proxy_headers_middleware_accepts_star_trusted_hosts() -> None:
-    misc = BasicConfig(trusted_proxy_hosts="*")
-    ProxyHeadersMiddleware(app=MagicMock(), trusted_hosts=misc.trusted_proxy_hosts)
+    middleware = LiveProxyHeadersMiddleware(_app)
+    misc = MiraMediaConfig().misc
+
+    def _request(trusted: list[str] | str) -> None:
+        monkeypatch.setattr(misc, "trusted_proxy_hosts", trusted)
+        scope = {
+            "type": "http",
+            "scheme": "http",
+            "client": ("10.1.1.1", 1234),
+            "headers": [
+                (b"x-forwarded-for", b"203.0.113.9"),
+                (b"x-forwarded-proto", b"https"),
+            ],
+        }
+        asyncio.run(middleware(scope, MagicMock(), MagicMock()))
+
+    _request(DEFAULT_TRUSTED_PROXY_HOSTS)
+    _request(["10.0.0.0/8"])
+    _request("*")
+    _request([])
+
+    untrusted, trusted = ("10.1.1.1", "http"), ("203.0.113.9", "https")
+    assert seen == [untrusted, trusted, trusted, untrusted]
 
 
 def test_no_hardcoded_trusted_hosts_star_in_main() -> None:

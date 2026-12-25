@@ -99,80 +99,90 @@ def migrate_indexer_scoring_rules(data: dict) -> dict:
     return result
 
 
-def normalize_legacy_overrides(overrides: dict) -> dict:
-    """Deep-copy read transform for legacy key migrations (no persistence)."""
-    result = copy.deepcopy(overrides or {})
+def _move_cloudflare_section(config: dict, native: dict) -> None:
+    legacy: dict = {}
+    for key in ("cloudflare_solver", "cloudflare_bypass"):
+        moved = native.pop(key, None)
+        if isinstance(moved, dict):
+            legacy |= moved
+    legacy.pop("enabled", None)
+    if legacy:
+        config["cloudflare"] = {**legacy, **(config.get("cloudflare") or {})}
+
+
+def _share_indexer_timeout(indexers: dict) -> None:
+    promoted: int | None = None
+    for name in ("prowlarr", "jackett", "native"):
+        node = indexers.get(name)
+        if isinstance(node, dict) and "timeout_seconds" in node:
+            value = node.pop("timeout_seconds")
+            if promoted is None:
+                promoted = value
+    if promoted is not None:
+        indexers.setdefault("timeout_seconds", promoted)
+
+
+def migrate_legacy_keys(config: dict) -> dict:
+    """Return a copy with each moved or removed key in its present place.
+
+    The configuration file and the stored overrides can both hold old keys.
+    """
+    result = copy.deepcopy(config)
 
     indexers = result.get("indexers")
     if isinstance(indexers, dict):
         native = indexers.get("native")
         if isinstance(native, dict):
-            legacy_cf: dict | None = None
-            if "cloudflare_solver" in native:
-                legacy_cf = native.pop("cloudflare_solver") or {}
-            if "cloudflare_bypass" in native:
-                legacy_cf = (legacy_cf or {}) | (native.pop("cloudflare_bypass") or {})
-            if legacy_cf is not None:
-                legacy_cf.pop("enabled", None)
-                existing = result.get("cloudflare", {})
-                result["cloudflare"] = {**legacy_cf, **existing}
-        if isinstance(indexers, dict):
-            migrated_indexers = migrate_indexer_scoring_rules(indexers)
-            result["indexers"] = migrated_indexers
-            indexers = migrated_indexers
-        for key in ("quality_options", "codec_options"):
-            opts = indexers.get(key)
-            if isinstance(opts, list) and any(
-                isinstance(o, dict) and "score_modifier" not in o for o in opts
-            ):
-                enabled_count = sum(
-                    1 for o in opts if isinstance(o, dict) and o.get("enabled", True)
-                )
-                e_idx = 0
-                for o in opts:
-                    if not isinstance(o, dict):
-                        continue
-                    if "score_modifier" not in o:
-                        if o.get("enabled", True):
-                            o["score_modifier"] = (enabled_count - e_idx) * 100
-                            e_idx += 1
-                        else:
-                            o["score_modifier"] = 0
-        promoted_timeout: int | None = None
-        for sub in ("prowlarr", "jackett", "native"):
-            node = indexers.get(sub, {})
-            if isinstance(node, dict) and "timeout_seconds" in node:
-                value = node.pop("timeout_seconds")
-                if promoted_timeout is None and value is not None:
-                    promoted_timeout = value
-        if promoted_timeout is not None and "timeout_seconds" not in indexers:
-            indexers["timeout_seconds"] = promoted_timeout
+            _move_cloudflare_section(result, native)
+        indexers = result["indexers"] = migrate_indexer_scoring_rules(indexers)
+        _share_indexer_timeout(indexers)
 
     metadata = result.get("metadata")
-    if isinstance(metadata, dict):
-        meta_native = metadata.get("native")
-        if isinstance(meta_native, dict):
-            metadata["native"] = migrate_native_metadata_enabled(meta_native)
+    if isinstance(metadata, dict) and isinstance(metadata.get("native"), dict):
+        metadata["native"] = migrate_native_metadata_enabled(metadata["native"])
 
     torrents = result.get("torrents")
-    if isinstance(torrents, dict):
-        tor_native = torrents.get("native")
-        if isinstance(tor_native, dict) and "download_path" in tor_native:
-            del tor_native["download_path"]
+    if isinstance(torrents, dict) and isinstance(torrents.get("native"), dict):
+        torrents["native"].pop("download_path", None)
 
-    notifications = result.get("notifications")
-    if isinstance(notifications, dict) and "enabled" in notifications:
-        del notifications["enabled"]
+    if isinstance(result.get("notifications"), dict):
+        result["notifications"].pop("enabled", None)
 
-    requests = result.get("requests")
-    if isinstance(requests, dict):
-        result["requests"] = migrate_requests_section(requests)
+    if isinstance(result.get("requests"), dict):
+        result["requests"] = migrate_requests_section(result["requests"])
 
-    subtitles = result.get("subtitles")
-    if isinstance(subtitles, dict):
-        result["subtitles"] = migrate_subtitles_section(subtitles)
+    if isinstance(result.get("subtitles"), dict):
+        result["subtitles"] = migrate_subtitles_section(result["subtitles"])
 
     return migrate_playback_overrides(result)
+
+
+def _score_options_by_order(options: object) -> None:
+    """Old stored options had no score; their order in the list was the rank."""
+    if not isinstance(options, list):
+        return
+    rows = [row for row in options if isinstance(row, dict)]
+    if all("score_modifier" in row for row in rows):
+        return
+    rank = sum(1 for row in rows if row.get("enabled", True))
+    for row in rows:
+        if "score_modifier" in row:
+            continue
+        if row.get("enabled", True):
+            row["score_modifier"] = rank * 100
+            rank -= 1
+        else:
+            row["score_modifier"] = 0
+
+
+def normalize_legacy_overrides(overrides: dict) -> dict:
+    """Deep-copy read transform for legacy key migrations (no persistence)."""
+    result = migrate_legacy_keys(overrides or {})
+    indexers = result.get("indexers")
+    if isinstance(indexers, dict):
+        for key in ("quality_options", "codec_options"):
+            _score_options_by_order(indexers.get(key))
+    return result
 
 
 def normalize_stored_overrides(overrides: dict | None) -> dict:

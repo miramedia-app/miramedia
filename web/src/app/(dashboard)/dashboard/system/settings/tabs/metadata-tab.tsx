@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SecretInput } from "@/components/ui/secret-input";
 import { TestButton } from "@/components/ui/test-button";
+import { NumberField } from "../_fields";
 import { OverrideMarker } from "../_marker";
 import { csvToArray, type AnyObj, type SetPath } from "../_shared";
 
@@ -33,21 +34,13 @@ export function MetadataTab({
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>
-                Refresh Interval (hours)
-                <OverrideMarker path={["metadata", "check_interval_hours"]} />
-              </Label>
-              <Input
-                type="number"
-                min={1}
-                value={Number(meta.check_interval_hours ?? "") || ""}
-                onChange={(e) =>
-                  setMetadataPath(["check_interval_hours"], Number(e.target.value) || 0)
-                }
-                placeholder="168"
-              />
-            </div>
+            <NumberField
+              label="Refresh Interval (hours)"
+              path={["metadata", "check_interval_hours"]}
+              section={metadata}
+              set={setMetadataPath}
+              min={1}
+            />
           </div>
         </CardContent>
       </Card>
@@ -60,7 +53,10 @@ export function MetadataTab({
         <CardContent className="space-y-2">
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">
-              <Label className="text-sm font-medium">TVmaze</Label>
+              <Label className="text-sm font-medium">
+                TVmaze
+                <OverrideMarker path={["metadata", "native", "tvmaze", "enabled"]} />
+              </Label>
               <p className="text-xs text-muted-foreground">
                 Free source for shows that Cinemeta does not have. No API key required.
               </p>
@@ -73,7 +69,10 @@ export function MetadataTab({
 
           <div className="flex items-center justify-between rounded-md border px-4 py-3">
             <div className="space-y-0.5">
-              <Label className="text-sm font-medium">Cinemeta</Label>
+              <Label className="text-sm font-medium">
+                Cinemeta
+                <OverrideMarker path={["metadata", "native", "cinemeta", "enabled"]} />
+              </Label>
               <p className="text-xs text-muted-foreground">
                 Free source for movies, shows, and trending lists. No API key required.
               </p>
@@ -87,7 +86,10 @@ export function MetadataTab({
           <div className="space-y-3 rounded-md border px-4 py-3">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <Label className="text-sm font-medium">TMDB</Label>
+                <Label className="text-sm font-medium">
+                  TMDB
+                  <OverrideMarker path={["metadata", "tmdb", "enabled"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   The Movie Database. Requires a free API key from{" "}
                   <a
@@ -110,7 +112,10 @@ export function MetadataTab({
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="tmdb-api-key">API Key</Label>
+              <Label htmlFor="tmdb-api-key">
+                API Key
+                <OverrideMarker path={["metadata", "tmdb", "api_key"]} />
+              </Label>
               <SecretInput
                 id="tmdb-api-key"
                 value={String(tmdb.api_key ?? "")}
@@ -120,7 +125,10 @@ export function MetadataTab({
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label>Default Language</Label>
+                <Label>
+                  Default Language
+                  <OverrideMarker path={["metadata", "tmdb", "default_language"]} />
+                </Label>
                 <Input
                   value={String(tmdb.default_language ?? "")}
                   onChange={(e) => setMetadataPath(["tmdb", "default_language"], e.target.value)}
@@ -128,7 +136,10 @@ export function MetadataTab({
                 />
               </div>
               <div className="space-y-2">
-                <Label>Primary Languages (comma-separated)</Label>
+                <Label>
+                  Primary Languages (comma-separated)
+                  <OverrideMarker path={["metadata", "tmdb", "primary_languages"]} />
+                </Label>
                 <Input
                   value={
                     Array.isArray(tmdb.primary_languages)
@@ -147,7 +158,10 @@ export function MetadataTab({
           <div className="space-y-3 rounded-md border px-4 py-3">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <Label className="text-sm font-medium">TVDB</Label>
+                <Label className="text-sm font-medium">
+                  TVDB
+                  <OverrideMarker path={["metadata", "tvdb", "enabled"]} />
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   TheTVDB. Requires an API key from{" "}
                   <a
@@ -170,7 +184,10 @@ export function MetadataTab({
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="tvdb-api-key">API Key</Label>
+              <Label htmlFor="tvdb-api-key">
+                API Key
+                <OverrideMarker path={["metadata", "tvdb", "api_key"]} />
+              </Label>
               <SecretInput
                 id="tvdb-api-key"
                 value={String(tvdb.api_key ?? "")}

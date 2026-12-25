@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.middleware.cors import CORSMiddleware
 
+from miramedia.core.live_middleware import LiveCORSMiddleware
 from miramedia.core.security_headers import SecurityHeadersMiddleware
 from miramedia.settings.service import apply_live_config_from_overrides
 
@@ -47,20 +47,6 @@ def _clear_overrides() -> None:
     from miramedia.main import app
 
     app.dependency_overrides.clear()
-
-
-def _patch_cors_allow_origins(client: TestClient, origins: list[str]) -> None:
-    from miramedia.main import app
-
-    if app.middleware_stack is None:
-        client.get("/api/v1/health")
-    stack: Any = app.middleware_stack
-    while stack is not None:
-        if type(stack).__name__ == "CORSMiddleware":
-            stack.allow_origins = origins
-            return
-        stack = getattr(stack, "app", None)
-    pytest.fail("CORSMiddleware not found in middleware stack")
 
 
 def test_baseline_security_headers_on_json_response() -> None:
@@ -120,15 +106,15 @@ def test_correlation_id_still_present_with_security_headers() -> None:
         _clear_overrides()
 
 
-def test_cors_still_exposes_total_count_header() -> None:
+def test_cors_exposes_the_paging_headers() -> None:
     from miramedia.main import app
 
     for middleware in app.user_middleware:
-        if middleware.cls is CORSMiddleware:
+        if middleware.cls is LiveCORSMiddleware:
             expose_headers = middleware.kwargs.get("expose_headers", [])
-            assert "X-Total-Count" in expose_headers
+            assert set(expose_headers) == {"X-Total-Count", "X-Next-Cursor"}
             return
-    pytest.fail("CORSMiddleware not registered")
+    pytest.fail("LiveCORSMiddleware not registered")
 
 
 def test_csp_is_enforced_by_default() -> None:
@@ -240,7 +226,7 @@ def test_preflight_gets_security_headers() -> None:
     origin = "http://cors-test.example"
     client = _health_client()
     try:
-        _patch_cors_allow_origins(client, [origin])
+        apply_live_config_from_overrides({"misc": {"cors_urls": [origin]}})
         response = client.options(
             "/api/v1/health",
             headers={
@@ -250,6 +236,25 @@ def test_preflight_gets_security_headers() -> None:
         )
         assert response.status_code == 200, response.text
         assert response.headers.get("X-Content-Type-Options") == "nosniff"
+        assert response.headers["Access-Control-Allow-Origin"] == origin
+    finally:
+        _clear_overrides()
+
+
+def test_cors_follows_the_settings_without_a_restart() -> None:
+    client = _health_client()
+    origin = "http://late.example"
+
+    def allowed_origin() -> str | None:
+        response = client.get("/api/v1/health", headers={"Origin": origin})
+        return response.headers.get("Access-Control-Allow-Origin")
+
+    try:
+        assert allowed_origin() is None
+        apply_live_config_from_overrides({"misc": {"cors_urls": [origin]}})
+        assert allowed_origin() == origin
+        apply_live_config_from_overrides({"misc": {"cors_urls": []}})
+        assert allowed_origin() is None
     finally:
         _clear_overrides()
 

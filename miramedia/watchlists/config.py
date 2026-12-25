@@ -1,8 +1,6 @@
 from typing import Annotated
 
-from pydantic import AfterValidator
-
-from miramedia.settings_base import SettingsSection
+from miramedia.settings_base import SettingsSection, limited
 
 # Technical limits. They apply also when the configured limit is 0 or higher.
 # A reorder request names each item, so a longer list could never be reordered.
@@ -12,12 +10,7 @@ HARD_MAX_ITEMS_PER_LIST = 10_000
 MAX_UPCOMING_DEFAULT_DAYS = 183
 
 
-def _clamp(maximum: int) -> AfterValidator:
-    """An old configuration can hold any number. Clamp it, so that startup still works."""
-    return AfterValidator(lambda value: min(max(value, 0), maximum))
-
-
-UpcomingDays = Annotated[int, _clamp(MAX_UPCOMING_DEFAULT_DAYS)]
+UpcomingDays = Annotated[int, limited(0, MAX_UPCOMING_DEFAULT_DAYS)]
 
 
 class NativeWatchlistsConfig(SettingsSection):
@@ -34,8 +27,8 @@ class WatchlistsConfig(SettingsSection):
     # Shared / cross-backend policies
     auto_remove_watched: bool = False
     # 0 = only the technical limit
-    max_lists_per_user: Annotated[int, _clamp(HARD_MAX_LISTS_PER_USER)] = 0
-    max_items_per_list: Annotated[int, _clamp(HARD_MAX_ITEMS_PER_LIST)] = 0
+    max_lists_per_user: Annotated[int, limited(0, HARD_MAX_LISTS_PER_USER)] = 0
+    max_items_per_list: Annotated[int, limited(0, HARD_MAX_ITEMS_PER_LIST)] = 0
 
     native: NativeWatchlistsConfig = NativeWatchlistsConfig()
 

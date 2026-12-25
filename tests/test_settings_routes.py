@@ -133,6 +133,45 @@ def test_post_settings_import_valid_persists() -> None:
     assert body["overrides"]["misc"]["continuous_download"] is False
 
 
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ({"overrides": {}, "schema_version": 2}, "version 2"),
+        ({"overrides": {"misc": {"timezone": "Mars/Base"}}}, "Unknown timezone"),
+        ({"overrides": {"misc": {"no_such_key": 1}}}, "no_such_key"),
+    ],
+)
+def test_post_settings_import_says_why_it_refuses_a_file(
+    body: dict, reason: str
+) -> None:
+    with settings_client() as (client, fake_repo):
+        response = client.post(f"{SETTINGS_PREFIX}/import", json=body)
+    assert response.status_code == 400
+    assert reason in response.json()["detail"]
+    assert fake_repo.save_calls == []
+
+
+def test_post_settings_import_reads_the_keys_of_an_older_export() -> None:
+    with settings_client() as (client, fake_repo):
+        response = client.post(
+            f"{SETTINGS_PREFIX}/import",
+            json={"overrides": {"watchlists": {"continue_watching": False}}},
+        )
+    assert response.status_code == 200, response.text
+    assert fake_repo.overrides == {"playback": {"continue_watching": False}}
+
+
+def test_import_accepts_each_setting_of_an_export() -> None:
+    from miramedia.settings.service import get_toml_defaults
+    from miramedia.settings.validation import (
+        check_incoming_overrides,
+        sanitize_export_overrides,
+    )
+
+    exported = sanitize_export_overrides(get_toml_defaults())
+    assert check_incoming_overrides(exported) == exported
+
+
 def test_allowed_sections_match_settings_sections() -> None:
     from miramedia.settings.router import _ALLOWED_SECTIONS
     from miramedia.settings.service import SETTINGS_SECTIONS

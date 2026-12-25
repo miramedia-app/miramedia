@@ -353,6 +353,24 @@ def test_scheduler_role_execs_project_interpreter_module(tmp_path: Path) -> None
     assert "alembic" not in result.stdout.lower()
 
 
+def test_startup_prepares_the_file_of_the_config_file_variable(tmp_path: Path) -> None:
+    startup, config_dir = _prepare_startup_tree(
+        tmp_path, record_file=tmp_path / "invocations.log"
+    )
+    custom = tmp_path / "custom" / "miramedia.toml"
+    result = _run_startup(
+        startup,
+        config_dir,
+        tmp_path,
+        "scheduler",
+        extra_env={"MIRAMEDIA_CONFIG_FILE": str(custom)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert (
+        f"Config file not found. Copying example config to: {custom}" in result.stdout
+    )
+
+
 def test_unknown_startup_mode_rejected(tmp_path: Path) -> None:
     record = tmp_path / "invocations.log"
     startup, config_dir = _prepare_startup_tree(tmp_path, record_file=record)

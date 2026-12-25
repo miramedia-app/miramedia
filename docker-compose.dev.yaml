@@ -106,7 +106,7 @@ services:
       # miramedia/version.py reads this; keep it live so `make bump` needs no rebuild.
       - ./pyproject.toml:/app/pyproject.toml:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/v1/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:$${PORT:-8000}/api/v1/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5

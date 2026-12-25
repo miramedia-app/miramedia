@@ -1,4 +1,26 @@
+from typing import Annotated
+
+from pydantic import AfterValidator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
+
+
+def limited(minimum: float, maximum: float | None = None) -> AfterValidator:
+    """An old configuration can hold any number. Clamp it, so that startup still works."""
+
+    def clamp[N: (int, float)](value: N) -> N:
+        if value < minimum:
+            return type(value)(minimum)
+        if maximum is not None and value > maximum:
+            return type(value)(maximum)
+        return value
+
+    return AfterValidator(clamp)
+
+
+NotNegative = Annotated[int, limited(0)]
+AtLeastOne = Annotated[int, limited(1)]
+Port = Annotated[int, limited(1, 65535)]
+Fraction = Annotated[float, limited(0, 1)]
 
 
 class SettingsSection(BaseSettings):

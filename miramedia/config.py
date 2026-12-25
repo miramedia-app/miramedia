@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import ClassVar, Self, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AnyHttpUrl, model_validator
+from pydantic import AnyHttpUrl, Field, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -33,7 +33,8 @@ from miramedia.notifications.config import NotificationConfig
 from miramedia.playback.config import PlaybackConfig
 from miramedia.prune.config import PruneConfig
 from miramedia.requests.config import RequestsConfig
-from miramedia.settings_base import SettingsSection
+from miramedia.settings.normalize import migrate_legacy_keys
+from miramedia.settings_base import AtLeastOne, Fraction, NotNegative, SettingsSection
 from miramedia.streams.config import StreamsConfig
 from miramedia.subtitles.config import SubtitleConfig
 from miramedia.torrents.config import TorrentConfig
@@ -107,29 +108,29 @@ class BasicConfig(SettingsSection):
     # Auto-download Season 0 specials. Off by default — when off, specials are
     # surfaced as "skipped" and excluded from the auto-download sweep.
     download_specials: bool = False
-    auto_download_interval_hours: int = 1
+    auto_download_interval_hours: AtLeastOne = 1
     cleanup_after_import: bool = True
-    log_retention_days: int = 30
+    log_retention_days: NotNegative = 30
     # Purge cached indexer search rows older than this (nightly cron).
-    indexer_query_result_retention_days: int = 7
+    indexer_query_result_retention_days: NotNegative = 7
     # Background import sweep for finished torrents (user-triggered import unchanged).
-    import_sweep_interval_minutes: int = 5
+    import_sweep_interval_minutes: AtLeastOne = 5
     # Observe-only Torznab/Newznab release feeds (design 385 Slice A). Default off.
     release_feeds_enabled: bool = False
-    release_feeds_poll_interval_minutes: int = 15
-    release_feeds_maxage_days: int = 2
+    release_feeds_poll_interval_minutes: AtLeastOne = 15
+    release_feeds_maxage_days: AtLeastOne = 2
 
     # Phase 6.5 — opt-in. When enabled, every newly-imported file gets a SHA1
     # stored in its EpisodeFile/MovieFile row, and a periodic audit re-hashes
     # imported files and logs WARNINGs on mismatch. Off by default because
     # hashing every import doubles the disk read cost on import.
     integrity_check_enabled: bool = False
-    integrity_check_interval_hours: int = 168
+    integrity_check_interval_hours: AtLeastOne = 168
 
     # Confidence threshold above which the imports page highlights the top
     # candidate as the primary "Pick" action. Below this, Pick is still
     # available but rendered as a secondary action so the user thinks twice.
-    auto_pick_confidence_threshold: float = 0.8
+    auto_pick_confidence_threshold: Fraction = 0.8
 
     # Prometheus metrics scrape endpoint (/api/v1/metrics).
     # Default: deny — only superusers may scrape. Set to true to allow
@@ -168,7 +169,7 @@ class ImportsConfig(SettingsSection):
     # configured metadata provider(s) by the detected name/year and surface the
     # results as pickable candidates on the imports page.
     provider_search_on_scan: bool = True
-    provider_search_max_results: int = 5
+    provider_search_max_results: NotNegative = 5
 
     # When enabled, the library scan will, without human interaction, create the
     # best-matching media (existing library item OR metadata-provider result)
@@ -176,14 +177,14 @@ class ImportsConfig(SettingsSection):
     # confidence is at or above ``auto_import_min_confidence``. The single
     # highest-scoring candidate wins even if several clear the threshold.
     auto_import_on_scan: bool = False
-    auto_import_min_confidence: float = 0.9
+    auto_import_min_confidence: Fraction = 0.9
 
     # Periodic background library scan. When enabled the scan task runs on
     # ``auto_scan_interval_hours`` and feeds the imports page (and auto-import
     # when ``auto_import_on_scan`` is also on). Does not affect the Movies /
     # Shows pages — results only appear on the Imports page.
     auto_scan_enabled: bool = False
-    auto_scan_interval_hours: int = 6
+    auto_scan_interval_hours: AtLeastOne = 6
 
 
 class MiraMediaConfig(BaseSettings):
@@ -206,7 +207,8 @@ class MiraMediaConfig(BaseSettings):
     metadata: MetadataProviderConfig = MetadataProviderConfig()
     indexers: IndexerConfig = IndexerConfig()
     database: DbConfig = DbConfig()
-    auth: AuthConfig = AuthConfig()
+    # A factory: the default logs a warning about a missing token_secret.
+    auth: AuthConfig = Field(default_factory=AuthConfig)
     requests: RequestsConfig = RequestsConfig()
     watchlists: WatchlistsConfig = WatchlistsConfig()
     subtitles: SubtitleConfig = SubtitleConfig()
@@ -218,6 +220,12 @@ class MiraMediaConfig(BaseSettings):
     prune: PruneConfig = PruneConfig()
     viewing_sync: ViewingSyncConfig = ViewingSyncConfig()
     encode: EncodeConfig = EncodeConfig()
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_legacy_keys(cls, data: object) -> object:
+        """A key that moved must not stop the start of an old installation."""
+        return migrate_legacy_keys(data) if isinstance(data, dict) else data
 
     _instance: ClassVar[MiraMediaConfig | None] = None
     _initialized: ClassVar[bool] = False

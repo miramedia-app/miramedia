@@ -1,4 +1,5 @@
 # ruff: noqa: RUF012 -- pydantic copies mutable defaults; ruff cannot see the base class.
+import functools
 import logging
 import os
 import secrets
@@ -23,6 +24,7 @@ def validate_session_lifetime_value(value: int) -> int:
     return value
 
 
+@functools.cache  # The settings are read many times; one secret and one warning are enough.
 def _ephemeral_token_secret() -> str:
     log.warning(
         "auth.token_secret is not configured — using an ephemeral random "

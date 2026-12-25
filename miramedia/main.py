@@ -18,7 +18,6 @@ from fastapi import (
     Response,
     status,
 )
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -33,7 +32,6 @@ from starlette.responses import (
 from starlette.routing import Match, Mount
 from starlette.staticfiles import NotModifiedResponse
 from starlette.types import Scope
-from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import miramedia.imports.router as imports_router
 import miramedia.movies.router as movies_router
@@ -67,6 +65,10 @@ from miramedia.auth.users import (
     require_metrics_access,
 )
 from miramedia.config import MiraMediaConfig
+from miramedia.core.live_middleware import (
+    LiveCORSMiddleware,
+    LiveProxyHeadersMiddleware,
+)
 from miramedia.core.security_headers import (
     SecurityHeadersMiddleware,
     apply_security_headers,
@@ -255,25 +257,19 @@ async def api_trailing_slash_redirect_middleware(
 # build_middleware_stack() wraps in reverse, so the LAST add_middleware call
 # is the OUTERMOST layer. Registration order below therefore yields, outermost
 # → innermost:
-#   SecurityHeadersMiddleware → CorrelationIdMiddleware → GZipMiddleware →
-#   CORSMiddleware → ProxyHeadersMiddleware → app.
-# SecurityHeaders outermost is load-bearing: it stamps headers on responses
-# short-circuited by inner layers (CORS preflight, gzip'd errors). Starlette
+#   Prometheus metrics (when on) → SecurityHeaders → BindRequest → CorrelationId →
+#   GZip → LiveCORS → LiveProxyHeaders → the @app.middleware functions above → app.
+# SecurityHeaders must stay outside the layers that answer themselves (CORS
+# preflight, gzip'd errors), because it stamps headers on their responses. Starlette
 # answers unhandled errors outside this stack; unhandled_error_handler covers them.
+app.add_middleware(LiveProxyHeadersMiddleware)
+log.info("CORS URLs activated for following origins: %s", config.misc.cors_urls)
 app.add_middleware(
-    ProxyHeadersMiddleware,
-    trusted_hosts=config.misc.trusted_proxy_hosts,
-)
-origins = config.misc.cors_urls
-log.info("CORS URLs activated for following origins: %s", origins)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
+    LiveCORSMiddleware,
     allow_credentials=True,
     allow_methods=["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS"],
-    # Without this, cross-origin JS cannot read X-Total-Count and paginated
-    # lists collapse to a single page.
-    expose_headers=["X-Total-Count"],
+    # Without these, cross-origin JS cannot read the total or the next page of a list.
+    expose_headers=["X-Total-Count", "X-Next-Cursor"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(CorrelationIdMiddleware, header_name="X-Correlation-ID")

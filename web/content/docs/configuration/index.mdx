@@ -70,20 +70,43 @@ Those overrides are stored in the database and layered on top of the file, so
 the effective order is: **DB overrides → environment → `config.toml` →
 built-in defaults**.
 
-Saving applies immediately — no restart. Every editable section (`misc`,
-`auth`, `notifications`, `torrents`, `indexers`, `metadata`, `requests`,
-`subtitles`, `updates`, `cloudflare`, `imports`, `streams`, `playback`,
-`watchlists`, `prune`, `encode`) is
-swapped on the live config,
-schedule intervals are rescheduled, and auth transport settings (cookie flags,
-session lifetime, OIDC client) are rebuilt in place. Other workers pick the
-change up over the event bus. The one exception is `auth.token_secret`, which
-is restart-only — a DB override for it is ignored by the live apply so
-in-flight sessions aren't invalidated mid-request.
+A saved change applies at once, without a restart. This includes the allowed
+browser origins (`misc.cors_urls`), the trusted proxies
+(`misc.trusted_proxy_hosts`), the schedules, the login settings, and the limits
+of the native torrent client. A separate scheduler container gets the change
+too.
 
-Saves are compare-and-swap against a settings revision: a concurrent edit is
-rejected rather than silently overwriting, and a failed apply rolls back to the
-previous revision.
+Some values are not on the settings page. Change them in the file or the
+environment, and then restart:
+
+- `[database]` and `auth.token_secret`. The settings API refuses them.
+- The resume folder of the native torrent client follows
+  `misc.torrent_directory` after a restart only.
+- All variables on the page
+  [Environment Variables](../advanced-features/environment-variables).
+
+Two people cannot overwrite each other. Each save contains the revision that the
+page loaded. When somebody else saved in the meantime, the save is refused, and
+the page asks you to load the new values. When a change cannot be applied,
+MiraMedia goes back to the previous revision.
+
+### Limits and wrong values
+
+- A number below its minimum becomes the minimum, and a number above its maximum
+  becomes the maximum. For example, a port is from 1 to 65535.
+- An empty number field uses the value of the file or the built-in default. The
+  field shows that value in gray.
+- A key that MiraMedia does not know is an error in the file and in an import.
+  The message names the key. Keys that an older version used are converted.
+- When an update makes a stored value invalid, MiraMedia ignores that one value
+  and writes an error to the log. The next save removes it.
+
+### Export and import
+
+**Export** writes the values that you changed on this page to a JSON file. It does
+not contain passwords, keys, or private notification addresses (ntfy and
+webhook). An import refuses a file from another export version, and shows the
+reason when a value is not valid.
 
 <Callout type="info">
 

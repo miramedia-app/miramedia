@@ -21,16 +21,14 @@ esac
 # Initialize config if it doesn't exist
 CONFIG_DIR=${MIRAMEDIA_CONFIG_DIR:-${CONFIG_DIR:-/app/config}}
 export MIRAMEDIA_CONFIG_DIR="$CONFIG_DIR"
-CONFIG_FILE="$CONFIG_DIR/config.toml"
+# The app reads MIRAMEDIA_CONFIG_FILE first, so this script must use the same file.
+CONFIG_FILE="${MIRAMEDIA_CONFIG_FILE:-$CONFIG_DIR/config.toml}"
 EXAMPLE_CONFIG="/app/config.example.toml"
 
 echo "Checking configuration setup..."
 
-# Create config directory if it doesn't exist
-if [ ! -d "$CONFIG_DIR" ]; then
-    echo "Creating config directory: $CONFIG_DIR"
-    mkdir -p "$CONFIG_DIR"
-fi
+# Create the config directories if they don't exist
+mkdir -p "$CONFIG_DIR" "${CONFIG_FILE%/*}"
 
 generate_secret() {
     openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -A n -t x1 | tr -d ' \n'
@@ -64,6 +62,7 @@ fi
 if [ "$(id -u)" = '0' ]; then
     echo "Running as root. Ensuring file permissions for miramedia user..."
     chown -R miramedia:miramedia "$CONFIG_DIR"
+    chown miramedia:miramedia "$CONFIG_FILE" || echo "WARNING: could not change the owner of $CONFIG_FILE" >&2
 
     if [ -d "/data" ]; then
         if [ "$(stat -c '%U' /data)" != "miramedia" ]; then

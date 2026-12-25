@@ -15,6 +15,8 @@ import {
   selectableRuleNames,
   isOrphanedRule,
 } from "@/lib/indexers";
+import { NumberField } from "../_fields";
+import { OverrideMarker } from "../_marker";
 import { csvToArray, newRowKey, type AnyObj, type Keyed, type SetPath } from "../_shared";
 
 type Opt = {
@@ -105,39 +107,30 @@ export function ScoresTab({
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label>Minimum Seeders</Label>
-                  <Input
-                    type="number"
-                    value={Number(ind.minimum_seeders ?? "") || ""}
-                    onChange={(e) =>
-                      setIndexersPath(["minimum_seeders"], Number(e.target.value) || 0)
-                    }
-                    placeholder="0"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Reject torrents with fewer seeders (0 = no minimum)
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label>Maximum Seeders</Label>
-                  <Input
-                    type="number"
-                    value={Number(ind.maximum_seeders ?? "") || ""}
-                    onChange={(e) =>
-                      setIndexersPath(["maximum_seeders"], Number(e.target.value) || 0)
-                    }
-                    placeholder="0"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Reject torrents with more seeders (0 = no maximum)
-                  </p>
-                </div>
+                <NumberField
+                  label="Minimum Seeders"
+                  path={["indexers", "minimum_seeders"]}
+                  section={indexers}
+                  set={setIndexersPath}
+                  hint="Reject torrents with fewer seeders (0 = no minimum)"
+                  min={0}
+                />
+                <NumberField
+                  label="Maximum Seeders"
+                  path={["indexers", "maximum_seeders"]}
+                  section={indexers}
+                  set={setIndexersPath}
+                  hint="Reject torrents with more seeders (0 = no maximum)"
+                  min={0}
+                />
               </div>
               <Separator />
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>Preferred Languages</Label>
+                  <Label>
+                    Preferred Languages
+                    <OverrideMarker path={["indexers", "preferred_languages"]} />
+                  </Label>
                   <Input
                     value={
                       Array.isArray(ind.preferred_languages)
@@ -154,7 +147,10 @@ export function ScoresTab({
                   </p>
                 </div>
                 <div className="space-y-2">
-                  <Label>Rejected Languages</Label>
+                  <Label>
+                    Rejected Languages
+                    <OverrideMarker path={["indexers", "rejected_languages"]} />
+                  </Label>
                   <Input
                     value={
                       Array.isArray(ind.rejected_languages)
@@ -173,55 +169,39 @@ export function ScoresTab({
               </div>
               <Separator />
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label>Min Size (MB)</Label>
-                  <Input
-                    type="number"
-                    value={Number(ind.min_size_mb ?? "") || ""}
-                    onChange={(e) => setIndexersPath(["min_size_mb"], Number(e.target.value) || 0)}
-                    placeholder="0"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Reject results smaller than this. 0 = no minimum.
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label>Max Size (MB)</Label>
-                  <Input
-                    type="number"
-                    value={Number(ind.max_size_mb ?? "") || ""}
-                    onChange={(e) => setIndexersPath(["max_size_mb"], Number(e.target.value) || 0)}
-                    placeholder="0"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Reject results larger than this. 0 = no maximum.
-                  </p>
-                </div>
+                <NumberField
+                  label="Min Size (MB)"
+                  path={["indexers", "min_size_mb"]}
+                  section={indexers}
+                  set={setIndexersPath}
+                  hint="Reject results smaller than this. 0 = no minimum."
+                  min={0}
+                />
+                <NumberField
+                  label="Max Size (MB)"
+                  path={["indexers", "max_size_mb"]}
+                  section={indexers}
+                  set={setIndexersPath}
+                  hint="Reject results larger than this. 0 = no maximum."
+                  min={0}
+                />
               </div>
               <Separator />
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label>Recency Bonus</Label>
-                  <Input
-                    type="number"
-                    value={Number(ind.recency_bonus ?? "") || ""}
-                    onChange={(e) =>
-                      setIndexersPath(["recency_bonus"], Number(e.target.value) || 0)
-                    }
-                    placeholder="0"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Recency Decay (days)</Label>
-                  <Input
-                    type="number"
-                    value={Number(ind.recency_decay_days ?? "") || ""}
-                    onChange={(e) =>
-                      setIndexersPath(["recency_decay_days"], Number(e.target.value) || 0)
-                    }
-                    placeholder="30"
-                  />
-                </div>
+                <NumberField
+                  label="Recency Bonus"
+                  path={["indexers", "recency_bonus"]}
+                  section={indexers}
+                  set={setIndexersPath}
+                  min={0}
+                />
+                <NumberField
+                  label="Recency Decay (days)"
+                  path={["indexers", "recency_decay_days"]}
+                  section={indexers}
+                  set={setIndexersPath}
+                  min={0}
+                />
               </div>
             </CardContent>
           </Card>
@@ -239,7 +219,10 @@ export function ScoresTab({
             return (
               <Card key={key}>
                 <CardHeader>
-                  <CardTitle>{title}</CardTitle>
+                  <CardTitle>
+                    {title}
+                    <OverrideMarker path={["indexers", key]} />
+                  </CardTitle>
                   <CardDescription>{desc}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -342,7 +325,9 @@ export function ScoresTab({
                                 setIndexersPath([key], next);
                               }}
                             />
-                            <Label className="text-xs">Enabled</Label>
+                            <Label className="text-xs">
+                              Enabled <OverrideMarker path={["indexers", key]} />
+                            </Label>
                           </div>
                         </div>
                       </div>
@@ -381,7 +366,10 @@ export function ScoresTab({
             return (
               <Card key={key}>
                 <CardHeader>
-                  <CardTitle>{title}</CardTitle>
+                  <CardTitle>
+                    {title}
+                    <OverrideMarker path={["indexers", key]} />
+                  </CardTitle>
                   <CardDescription>{desc}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -480,7 +468,9 @@ export function ScoresTab({
                                 setIndexersPath([key], next);
                               }}
                             />
-                            <Label className="text-xs">Enabled</Label>
+                            <Label className="text-xs">
+                              Enabled <OverrideMarker path={["indexers", key]} />
+                            </Label>
                           </div>
                         </div>
                       </div>
@@ -558,6 +548,7 @@ export function ScoresTab({
                   <div className="space-y-1">
                     <Label className="text-xs">
                       Libraries (comma-separated: ALL_TV, ALL_MOVIES, or library names)
+                      <OverrideMarker path={["indexers", "scoring_rule_sets"]} />
                     </Label>
                     <Input
                       value={Array.isArray(rs.libraries) ? rs.libraries.join(", ") : ""}
@@ -575,6 +566,7 @@ export function ScoresTab({
                   <div className="space-y-1">
                     <Label className="text-xs">
                       Rules (only selected rules are applied to searches)
+                      <OverrideMarker path={["indexers", "scoring_rule_sets"]} />
                     </Label>
                     <div className="flex flex-wrap gap-1.5">
                       {selectableRuleNames(defined, rs).map((name) => {

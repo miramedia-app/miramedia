@@ -6,7 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.settings.models import SystemConfigOverride
 from miramedia.settings.normalize import normalize_stored_overrides
-from miramedia.settings.validation import sanitize_persisted_overrides
+from miramedia.settings.validation import (
+    drop_invalid_overrides,
+    sanitize_persisted_overrides,
+)
 
 log = logging.getLogger(__name__)
 
@@ -33,16 +36,15 @@ class SettingsRepository:
         return await self.db.get(SystemConfigOverride, SINGLETON_ID)
 
     async def get_overrides(self) -> dict:
-        row = await self._fetch_row()
-        if row is None:
-            return {}
-        return normalize_stored_overrides(row.overrides or {})
+        overrides, _revision = await self.get_overrides_with_revision()
+        return overrides
 
     async def get_overrides_with_revision(self) -> tuple[dict, int]:
         row = await self._fetch_row()
         if row is None:
             return {}, 0
-        return normalize_stored_overrides(row.overrides or {}), row.revision
+        stored = normalize_stored_overrides(row.overrides or {})
+        return drop_invalid_overrides(stored), row.revision
 
     async def _initial_revision_zero_upsert(
         self,
