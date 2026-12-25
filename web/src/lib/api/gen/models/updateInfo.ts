@@ -14,5 +14,6 @@ export interface UpdateInfo {
   release_notes: string | null;
   published_at: string | null;
   last_checked_at: string | null;
+  last_success_at: string | null;
   repo: string;
 }

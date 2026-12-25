@@ -15,9 +15,9 @@ def probe_volume(label: str, path: Path | str) -> StorageVolume:
     if not raw:
         return StorageVolume(label=label, path=raw, error="unset")
     walk = Path(raw)
-    while not walk.exists() and walk.parent != walk:
-        walk = walk.parent
     try:
+        while not walk.exists() and walk.parent != walk:
+            walk = walk.parent
         usage = shutil.disk_usage(walk)
     except OSError as exc:
         return StorageVolume(

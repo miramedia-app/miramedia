@@ -19,6 +19,8 @@ class UpdateInfo(ResponseModel):
     release_notes: str | None
     published_at: datetime | None
     last_checked_at: datetime | None
+    # The last check that found a release. Memory only, so a restart clears it.
+    last_success_at: datetime | None
     repo: str
 
 

@@ -1018,20 +1018,13 @@ class _TokenStrategy(Protocol):
     ) -> User | None: ...
 
 
-def _current_user_dependency(
-    *, superuser: bool = False, interactive: bool = False, verified: bool = True
-) -> Callable[..., Awaitable[User]]:
-    """Build a dependency that returns the active (and verified) user or raises.
+def _login_dependency(*, interactive: bool) -> Callable[..., Awaitable[User | None]]:
+    """Build a dependency that returns the user of the request, or None.
 
     Backends are tried in order: JWT bearer, session cookie, personal API
     token. The first one that yields a user wins. Every scheme is declared,
     also for interactive routes, so each route documents the same security
-    schemes. Status codes: 401 when no backend yields a user or the user is
-    inactive; 403 when ``verified`` is set and the user is unverified, or for
-    ``superuser``, when the user is not a superuser.
-
-    ``interactive`` skips personal API tokens, so credential-management routes
-    cannot be reached with a stolen API token.
+    schemes.
     """
 
     async def dependency(
@@ -1042,19 +1035,44 @@ def _current_user_dependency(
         cookie_strategy: Annotated[CachedJWTStrategy, Depends(get_jwt_strategy)],
         api_token: Annotated[str | None, Depends(api_token_bearer_transport.scheme)],
         api_token_strategy: Annotated[_TokenStrategy, Depends(get_api_token_strategy)],
-    ) -> User:
+    ) -> User | None:
         candidates: list[tuple[str | None, _TokenStrategy]] = [
             (jwt_token, jwt_strategy),
             (cookie_token, cookie_strategy),
         ]
         if not interactive:
             candidates.append((api_token, api_token_strategy))
-        user: User | None = None
         for token, strategy in candidates:
             if token is not None:
                 user = await strategy.read_token(token, user_manager)
                 if user is not None:
-                    break
+                    return user
+        return None
+
+    return dependency
+
+
+_login_user = _login_dependency(interactive=False)
+_interactive_login_user = _login_dependency(interactive=True)
+
+
+def _current_user_dependency(
+    *, superuser: bool = False, interactive: bool = False, verified: bool = True
+) -> Callable[..., Awaitable[User]]:
+    """Build a dependency that returns the active (and verified) user or raises.
+
+    Status codes: 401 when no backend yields a user or the user is inactive; 403
+    when ``verified`` is set and the user is unverified, or for ``superuser``,
+    when the user is not a superuser.
+
+    ``interactive`` skips personal API tokens, so credential-management routes
+    cannot be reached with a stolen API token.
+    """
+    login_user = _interactive_login_user if interactive else _login_user
+
+    async def dependency(
+        user: User | None = Depends(login_user),
+    ) -> User:
         if user is None or not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
         if (verified and not user.is_verified) or (superuser and not user.is_superuser):
@@ -1077,6 +1095,22 @@ current_user_allow_unverified = _current_user_dependency(verified=False)
 current_superuser_allow_unverified = _current_user_dependency(
     superuser=True, verified=False
 )
+
+
+async def require_metrics_access(
+    user: Annotated[User | None, Depends(_login_user)],
+) -> None:
+    """Let only superusers read the metrics, unless ``misc.metrics_public`` is on.
+
+    A superuser can change the setting at any time, so each request reads it.
+    """
+    if MiraMediaConfig().misc.metrics_public:
+        return
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+    if not (user.is_verified and user.is_superuser):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN)
+
 
 CurrentUserDep = Annotated[User, Depends(current_active_user)]
 CurrentInteractiveUserDep = Annotated[User, Depends(current_interactive_user)]

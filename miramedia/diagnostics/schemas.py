@@ -52,8 +52,6 @@ class DiagnosticsScheduledTask(ResponseModel):
     broker: Literal["background", "interactive"]
     cron: str | None = None
     queued: int | None = None
-    schedule_created_at: datetime | None = None
-    schedule_updated_at: datetime | None = None
 
 
 class DiagnosticsWorkerHealthWorker(ResponseModel):

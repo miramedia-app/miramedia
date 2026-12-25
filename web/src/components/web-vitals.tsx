@@ -2,9 +2,8 @@
 
 import { useEffect } from "react";
 
-// Backend route is mounted under /api/v1/ (see miramedia/main.py). If you
-// move the analytics route, update this constant.
-const ENDPOINT = "/api/v1/analytics/vitals";
+// The base includes a sub-path or a separate API address, like the API client.
+const ENDPOINT = `${process.env.NEXT_PUBLIC_API_URL || ""}/api/v1/analytics/vitals`;
 
 interface VitalMetric {
   name: string;

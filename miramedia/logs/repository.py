@@ -31,11 +31,15 @@ class LogRepository:
             stmt = stmt.where(ActivityLog.level == level.upper())
             count_stmt = count_stmt.where(ActivityLog.level == level.upper())
         if module:
-            stmt = stmt.where(ActivityLog.module.ilike(f"%{module}%"))
-            count_stmt = count_stmt.where(ActivityLog.module.ilike(f"%{module}%"))
+            stmt = stmt.where(ActivityLog.module.icontains(module, autoescape=True))
+            count_stmt = count_stmt.where(
+                ActivityLog.module.icontains(module, autoescape=True)
+            )
         if search:
-            stmt = stmt.where(ActivityLog.message.ilike(f"%{search}%"))
-            count_stmt = count_stmt.where(ActivityLog.message.ilike(f"%{search}%"))
+            stmt = stmt.where(ActivityLog.message.icontains(search, autoescape=True))
+            count_stmt = count_stmt.where(
+                ActivityLog.message.icontains(search, autoescape=True)
+            )
         if start:
             stmt = stmt.where(ActivityLog.timestamp >= start)
             count_stmt = count_stmt.where(ActivityLog.timestamp >= start)
@@ -77,9 +81,9 @@ class LogRepository:
         if level:
             stmt = stmt.where(ActivityLog.level == level.upper())
         if module:
-            stmt = stmt.where(ActivityLog.module.ilike(f"%{module}%"))
+            stmt = stmt.where(ActivityLog.module.icontains(module, autoescape=True))
         if search:
-            stmt = stmt.where(ActivityLog.message.ilike(f"%{search}%"))
+            stmt = stmt.where(ActivityLog.message.icontains(search, autoescape=True))
         if start:
             stmt = stmt.where(ActivityLog.timestamp >= start)
         if end:

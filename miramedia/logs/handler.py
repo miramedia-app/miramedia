@@ -5,7 +5,6 @@ import logging
 import os
 import queue
 import threading
-import time
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -223,17 +222,18 @@ class DatabaseLogHandler(logging.Handler):
         if self._thread.is_alive():
             self._thread.join(timeout=5.0)
         # A thread that is still writing owns the batch, and its database hangs.
-        deadline = time.monotonic() + 5.0
-        while (
-            not self._thread.is_alive()
-            and (pending := self._pending())
-            and time.monotonic() < deadline
-        ):
+        if not self._thread.is_alive() and self._pending():
+            # One write can block, so the process must not wait for the thread.
+            last = threading.Thread(target=self._write_rest, daemon=True)
+            last.start()
+            last.join(timeout=5.0)
+        super().close()
+
+    def _write_rest(self) -> None:
+        while pending := self._pending():
             self._flush()
             if self._pending() >= pending:
-                break
-            time.sleep(0.05)
-        super().close()
+                return
 
     def _pending(self) -> int:
         return len(self._batch) + self._queue.qsize()

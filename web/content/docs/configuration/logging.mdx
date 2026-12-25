@@ -64,6 +64,7 @@ third-party loggers (`websockets`, `httpcore`, `urllib3`, `requests`, `dbos`,
 the download-client libraries) are capped at `WARNING` so dev mode doesn't drown
 the useful records in protocol byte-traces. `MIRAMEDIA_LOG_LEVEL=DEBUG` still
 wins on its own; development mode only ever lowers the level, never raises it.
+A change in the settings applies immediately, in all processes.
 
 ## Database log viewer
 
@@ -82,13 +83,13 @@ but the console and the log file still get them.
 
 ![System logs with timestamps, levels, modules, and messages](../../screenshots/logs.png)
 
-The viewer supports pagination and filtering by level, module, search text, and
-time range, plus:
+The viewer supports pagination and filtering by level, module, and search text,
+plus:
 
 - **Export** — downloads the current (filtered) result set as newline-delimited
   JSON.
-- **Clear all** — deletes every stored log entry (with a confirm prompt).
-- **Follow** — auto-refreshes every 3 seconds to tail new records.
+- **Clear** — deletes every stored log entry (with a confirm prompt).
+- **Tail** — auto-refreshes every 3 seconds to tail new records.
 - **Group by** level or module.
 
 - Retention is `misc.log_retention_days` (default `30`); older rows are pruned
@@ -106,7 +107,8 @@ time range, plus:
 <Callout type="info">
 
 For most troubleshooting, **System → Logs** is the quickest place to look —
-no shell access required. Drop `MIRAMEDIA_LOG_LEVEL=DEBUG` when you need
-the verbose detail.
+no shell access required. Turn on development mode when you need the `DEBUG`
+records there. `MIRAMEDIA_LOG_LEVEL=DEBUG` changes only the console and the log
+file.
 
 </Callout>

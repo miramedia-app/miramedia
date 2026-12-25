@@ -274,6 +274,9 @@ def apply_live_config_from_overrides(overrides: dict) -> None:
     from miramedia.torrents.manager import reset_download_manager
 
     reset_download_manager()
+    from miramedia.logging import apply_development_log_level
+
+    apply_development_log_level(live.misc.development)
 
 
 def revert_field_to_toml_default(path: list[str]) -> None:

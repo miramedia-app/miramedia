@@ -135,12 +135,14 @@ class _UpdateCheckCache:
     """
 
     def __init__(self, ttl_seconds: int) -> None:
+        self.ttl_seconds = ttl_seconds
         self._cache: TTLCache = TTLCache(maxsize=4, ttl=ttl_seconds)
         self._miss_cache: TTLCache = TTLCache(
             maxsize=4, ttl=_NEGATIVE_CACHE_TTL_SECONDS
         )
         self._lock = threading.Lock()
         self._last_checked_at: datetime | None = None
+        self._last_success_at: datetime | None = None
 
     def get(self, key: str) -> dict | None:
         with self._lock:
@@ -154,11 +156,13 @@ class _UpdateCheckCache:
         with self._lock:
             self._cache[key] = value
             self._miss_cache.pop(key, None)
-            self._last_checked_at = datetime.now(UTC)
+            self._last_checked_at = self._last_success_at = datetime.now(UTC)
 
     def set_missing(self, key: str) -> None:
         with self._lock:
             self._miss_cache[key] = _NEGATIVE_CACHE_SENTINEL
+            # Do not show an older release with the time of this failed check.
+            self._cache.pop(key, None)
             self._last_checked_at = datetime.now(UTC)
 
     def invalidate(self) -> None:
@@ -170,10 +174,16 @@ class _UpdateCheckCache:
     def last_checked_at(self) -> datetime | None:
         return self._last_checked_at
 
-    def reconfigure(self, ttl_seconds: int) -> None:
+    @property
+    def last_success_at(self) -> datetime | None:
+        return self._last_success_at
+
+    def set_ttl(self, ttl_seconds: int) -> None:
+        """Apply a changed setting. The next read asks for the release again."""
         with self._lock:
-            self._cache = TTLCache(maxsize=4, ttl=ttl_seconds)
-            self._miss_cache = TTLCache(maxsize=4, ttl=_NEGATIVE_CACHE_TTL_SECONDS)
+            if ttl_seconds != self.ttl_seconds:
+                self.ttl_seconds = ttl_seconds
+                self._cache = TTLCache(maxsize=4, ttl=ttl_seconds)
 
 
 class UpdateService:
@@ -270,9 +280,11 @@ class UpdateService:
                 release_notes=None,
                 published_at=None,
                 last_checked_at=self._cache.last_checked_at,
+                last_success_at=self._cache.last_success_at,
                 repo=cfg.repo,
             )
 
+        self._cache.set_ttl(cfg.cache_ttl_seconds)
         cache_key = f"{cfg.repo}:{cfg.include_prereleases}"
         cached = None if force else self._cache.get(cache_key)
         if cached is None and not force and self._cache.is_missing(cache_key):
@@ -304,6 +316,7 @@ class UpdateService:
                 release_notes=None,
                 published_at=None,
                 last_checked_at=self._cache.last_checked_at,
+                last_success_at=self._cache.last_success_at,
                 repo=cfg.repo,
             )
 
@@ -342,6 +355,7 @@ class UpdateService:
             release_notes=cached.get("body"),
             published_at=published_at,
             last_checked_at=self._cache.last_checked_at,
+            last_success_at=self._cache.last_success_at,
             repo=cfg.repo,
         )
 

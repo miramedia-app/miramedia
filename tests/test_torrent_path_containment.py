@@ -47,6 +47,14 @@ DOWNLOAD_ROUTE = "/api/v1/torrents/download"
 _MOCK_INFO_HASH = "deadbeef" * 5
 
 
+@pytest.fixture(autouse=True)
+def _do_not_wait_for_payload_deletion(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mocked client never deletes files, so the wait cannot end early."""
+    defaults = NativeDownloadClient._try_rmdir_empty_save_dirs.__kwdefaults__
+    assert defaults is not None
+    monkeypatch.setitem(defaults, "wait_seconds", 0.0)
+
+
 @pytest.mark.parametrize(
     "title",
     [

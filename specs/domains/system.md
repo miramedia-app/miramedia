@@ -243,7 +243,7 @@ The [indexers](indexers.md) and [downloads](downloads.md) specs own the requirem
 | REQ-SYS-062 | A logging error must not reach the code that wrote the record. |
 | REQ-SYS-063 | The handler must keep its records in memory until the database accepts them. During an outage it holds the current batch and the queue, and it writes one warning for the outage. The first successful write must contain the waiting records. |
 | REQ-SYS-064 | Shutdown must stop the thread and write the remaining records, with a limit of 5 seconds for each of the two steps. Exception: the second step checks its limit only between batches, so one slow write can exceed it. |
-| REQ-SYS-065 | The handler must store records at `INFO` and higher. A higher root level from `MIRAMEDIA_LOG_LEVEL` removes the lower records first. It must store `DEBUG` only when `[misc] development` was true at startup. |
+| REQ-SYS-065 | The handler must store records at `INFO` and higher. A higher root level from `MIRAMEDIA_LOG_LEVEL` removes the lower records first. It must store `DEBUG` only when `[misc] development` is true. |
 | REQ-SYS-117 | A repeated write of a batch must not store a record two times. The record ID decides. |
 | REQ-SYS-118 | When the database refuses a record because of its content, the handler must write the records of the batch one at a time. It must drop only the refused records and must report their number. |
 
@@ -253,7 +253,7 @@ The [indexers](indexers.md) and [downloads](downloads.md) specs own the requirem
 |---|---|
 | REQ-SYS-070 | The list must return the newest rows first, with a total and 1 to 200 rows for each page. The default is 50. |
 | REQ-SYS-071 | The `level` filter must match one exact level and must ignore case. |
-| REQ-SYS-072 | The `module` and `search` filters must match a part of the module name and a part of the message, and must ignore case. Exception: the characters `%` and `_` act as wildcards. |
+| REQ-SYS-072 | The `module` and `search` filters must match a part of the module name and a part of the message, and must ignore case. The characters `%`, `_`, and `/` must match only themselves. |
 | REQ-SYS-073 | The `start` and `end` filters must include their limits. |
 | REQ-SYS-074 | The export must accept the same filters as the list. It must stream one JSON object for each line and stop at 100,000 rows. |
 | REQ-SYS-075 | The export file name must be `miramedia-logs-<UTC time>.ndjson`. |
@@ -279,9 +279,9 @@ The task does not change the log file. The log file has its own rotation.
 | ID | Requirement |
 |---|---|
 | REQ-SYS-085 | `MIRAMEDIA_LOG_LEVEL` must set the root log level at startup. |
-| REQ-SYS-086 | `[misc] development` must set the root level to `DEBUG` when the API process starts. It must never make the log less detailed. Exception: the dedicated scheduler process does not apply this key. |
-| REQ-SYS-087 | The setup must limit these libraries to `WARNING`: `urllib3`, `requests`, `transmission_rpc`, `qbittorrentapi`, `dbos`, `websockets`, and `httpcore2`. It must limit `nodriver` to `INFO`. Exception: in the process that runs the task runtime, DBOS sets its own logger to `INFO` again. |
-| REQ-SYS-088 | Each request record must carry the correlation ID of its request. Exception: the record keeps only the first 32 characters. An ID with dashes from the `X-Correlation-ID` header of the client has 36 characters, so the record does not have the full ID. |
+| REQ-SYS-086 | `[misc] development` must set the root level and the activity log to `DEBUG` in the API process and in the dedicated scheduler process. A change of the setting must apply at once in the process that saves it and at the next settings refresh in the others. After the setting is off, the level from `MIRAMEDIA_LOG_LEVEL` must apply again. |
+| REQ-SYS-087 | The setup must limit these libraries to `WARNING`: `urllib3`, `requests`, `transmission_rpc`, `qbittorrentapi`, `dbos`, `websockets`, and `httpcore2`. It must limit `nodriver` to `INFO`. The records of `dbos` must go to the console and to the log file. |
+| REQ-SYS-088 | Each request record must carry the full correlation ID of its request, also for an ID that the client sends in the `X-Correlation-ID` header. |
 | REQ-SYS-089 | Subtitle library records must appear under `miramedia.subtitles.subliminal`, so that they reach the activity log. Exception: the filter drops score records, some provider messages at `INFO` or lower, and Gestdown messages about an unknown show. |
 | REQ-SYS-116 | The console and the log file must pass the messages of the `httpx2`, `urllib3`, and `uvicorn` loggers through `UrlRedactionFilter`. The filter must remove the user information of a URL and must replace the query string with `?[redacted]`. It must work at each log level, and no setting turns it off. The host, the path, and the status stay. |
 
@@ -296,11 +296,11 @@ The task does not change the log file. The log file has its own rotation.
 |---|---|
 | REQ-SYS-090 | MiraMedia must not install an update, start a container, or use the Docker socket. |
 | REQ-SYS-091 | With `[updates] enabled = false`, the service must not call GitHub. |
-| REQ-SYS-092 | A release result must stay in the cache for the value that `[updates] cache_ttl_seconds` had when the service was built. A check that fails or finds no suitable release must stay in the cache for 600 seconds. |
-| REQ-SYS-093 | A manual check must ignore and clear the cache. Exception: a read with `force=true` and the scheduled check ignore the cache but do not clear it. When such a check fails, the old result stays in the cache for the rest of its lifetime. |
+| REQ-SYS-092 | A release result must stay in the cache for `[updates] cache_ttl_seconds`. A change of this key must apply to the next read. A check that fails or finds no suitable release must stay in the cache for 600 seconds. |
+| REQ-SYS-093 | A manual check, a read with `force=true`, and the scheduled check must ignore the cache. When such a check fails, the service must remove the older cached release. |
 | REQ-SYS-094 | A running version that is not a semantic version must not report an update when the release tag is a semantic version. |
 | REQ-SYS-095 | An installation with `[misc] development = true` must not report an update. |
-| REQ-SYS-096 | A GitHub error must not fail the request. The response must have no latest version. |
+| REQ-SYS-096 | A GitHub error must not fail the request. The response must have no latest version and must have the time of the last successful check, if there was one since the last start. The Updates tab must then say that it is not known if an update is available. |
 | REQ-SYS-097 | The request to GitHub must use the timeout from `[updates] request_timeout_seconds` and must ignore proxy variables. |
 | REQ-SYS-098 | The scheduled task must send a notification for an available update only when `[updates] notify_on_new_version` is true. It must send one notification for each release. |
 | REQ-SYS-099 | The removed keys `allow_in_app_apply`, `docker_socket_path`, and `container_name` must cause a warning and must not stop startup. |
@@ -329,7 +329,7 @@ The route returns the 10 statements with the highest mean time from `pg_stat_sta
 | ID | Requirement |
 |---|---|
 | REQ-SYS-110 | The report route must accept only CLS, FCP, FID, INP, LCP, and TTFB, with a value from 0 to 1,000,000,000. |
-| REQ-SYS-111 | The report route must limit each client address. The default is 60 accepted reports. A report over the limit must return 429. The count of an address starts again only after 60 seconds without an accepted report. |
+| REQ-SYS-111 | The report route must limit each client address. The default is 60 accepted reports. A report over the limit must return 429. The time window of an address must start with its first report and must end after 60 seconds. |
 | REQ-SYS-112 | The two analytics routes must not appear in the OpenAPI document. |
 | REQ-SYS-113 | The budgets route must return the good and poor limits: LCP 2,500 and 4,000 ms, INP 200 and 500 ms, CLS 0.1 and 0.25, TTFB 800 and 1,800 ms. |
 
@@ -339,7 +339,7 @@ The route returns the 10 statements with the highest mean time from `pg_stat_sta
 
 | ID | Requirement |
 |---|---|
-| REQ-SYS-115 | The metrics route must need a superuser unless `[misc] metrics_public` was true in the config file or the environment at startup. A value from the runtime settings has no effect, also not after a restart. |
+| REQ-SYS-115 | The metrics route must need a superuser unless `[misc] metrics_public` is true. Each request must read the current value of the setting. |
 
 ## API
 
@@ -384,14 +384,14 @@ A value of 0 or less for N becomes 1. A settings change rewrites the schedule.
 | `[updates] repo` | `"miramedia-app/miramedia"` | GitHub repository to read |
 | `[updates] check_interval_hours` | `24` | Hours between scheduled checks |
 | `[updates] include_prereleases` | `false` | Include prereleases |
-| `[updates] cache_ttl_seconds` | `3600` | Cache time of a release result. A change needs a restart. |
+| `[updates] cache_ttl_seconds` | `3600` | Cache time of a release result |
 | `[updates] request_timeout_seconds` | `10` | GitHub request timeout |
 | `[updates] image_repository` | `"ghcr.io/miramedia-app/miramedia"` | Image name in the version response |
 | `[updates] image_tag` | `"latest"` | Image tag in the version response |
 | `[updates] notify_on_new_version` | `false` | Send a notification for a new version |
 | `[misc] log_retention_days` | `30` | Age in days at which log rows are deleted. 0 or less keeps all rows. |
-| `[misc] development` | `false` | Debug logging at startup, and no update reports |
-| `[misc] metrics_public` | `false` | Open the metrics route. The process reads the config file and the environment at startup. A runtime override has no effect. |
+| `[misc] development` | `false` | Debug logging, and no update reports |
+| `[misc] metrics_public` | `false` | Open the metrics route to everyone |
 
 Environment variables. The process reads them at start.
 
@@ -503,34 +503,11 @@ Limits:
 - A clear action does not drain the log queue of another process. Old records of that process can appear after the clear.
 - The operations summary and the budgets route have no user interface.
 - The browser sends five metrics. The server also accepts FID.
-
-Defects:
-
-- `miramedia/scheduler.py`: an interval that is not 1, 2, 3, 4, 6, 8, 12, 24, or 168 hours gives uneven gaps. The pattern starts again each day or each month. A run that the application misses during downtime does not run later.
-- `web/src/app/(dashboard)/dashboard/system/settings/tabs/updates-tab.tsx`: after a failed or disabled check, the tab still says "You are on the latest version."
-- `miramedia/updates/service.py`: the cache time is fixed when the service is built. `reconfigure` has no caller, so a change needs a restart.
-- `miramedia/diagnostics/scheduler.py`: `schedule_created_at` and `schedule_updated_at` are always null.
-- `miramedia/scheduler_entrypoint.py`: the dedicated scheduler process does not connect the activity log handler and does not apply `[misc] development` to its log level. Its records reach only the console and the log file.
-- `miramedia/logging.py`: the correlation filter cuts the ID to 32 characters. A client that sends an ID with dashes gets the full ID back in the response header, but a search of the log file for that ID finds nothing.
-- `miramedia/main.py`: the app reads `[misc] metrics_public` before it loads the runtime settings. The settings API accepts and stores the key, but the metrics route ignores it.
-- `miramedia/updates/service.py`: a failed forced check does not remove the older cached release. The next normal read shows the older release with the time of the failed check.
-- `miramedia/logs/handler.py`: `close` checks its 5-second limit only between batches. A database that does not answer can delay the process exit for longer.
-- `miramedia/storage/volumes.py`: `probe_volume` calls `Path.exists` outside its error handling. A permission error or a stale network mount makes `/api/v1/diagnostics/storage` fail, and the Storage tab then shows no counts.
-- `miramedia/task_runtime.py`: the DBOS config has no log level. DBOS uses `INFO` and replaces the `WARNING` limit from `miramedia/logging.py`. It also sends its records to its own console handler, so they do not reach the log file.
-- `miramedia/logs/repository.py`: the characters `%` and `_` in the module and search filters act as wildcards.
-- `miramedia/observability/router.py`: each accepted report renews the 60-second limit window. A client that sends reports slowly but without a pause can reach the limit.
-- `web/src/components/web-vitals.tsx`: the report path is fixed. It ignores the base path and a separate API address.
-- `web/src/app/(dashboard)/dashboard/system/logs/page.tsx`: the mobile filter says "minimum level". The filter matches one exact level.
+- An interval that is not 1, 2, 3, 4, 6, 8, 12, 24, or 168 hours gives uneven gaps. The pattern starts again each day or each month. A run that the application misses during downtime does not run later.
 
 Conflicts between the docs and the code:
 
 - `web/content/docs/configuration/authentication.mdx` and the scope label in `miramedia/auth/router.py` say that `ops:read` gives access to logs, updates, and metrics. Those routes declare no scope, so they reject every API token with 403.
-- `web/content/docs/configuration/logging.mdx` has a note that suggests `MIRAMEDIA_LOG_LEVEL=DEBUG` for more detail in System, Logs. The same page gives the correct rule in another section. The database handler stays at `INFO` unless `[misc] development` is true at startup.
-- `web/content/docs/configuration/logging.mdx` and `web/content/docs/user-guide/admin-tasks.mdx` describe a time filter on the Logs page. The page has none.
-- The docs name the log buttons "Clear all" and "Follow". The page has "Clear" and "Tail".
-- `web/content/docs/user-guide/admin-tasks.mdx` gives an old text for the storage search field. The page says "Search titles or episodes…".
-- `README.md` names a System, Updates page. Updates is a tab of Settings.
-- The Settings page says that changes apply immediately and need no restart. The log level for `[misc] development` changes only at startup.
 
 Not verified:
 
@@ -545,7 +522,6 @@ Not verified:
 | FUT-SYS-03 | Move the integrity rows from the Imports page to the Status page. | Planned | Design 387 (local plan), slice D |
 | FUT-SYS-04 | Document and test disaster recovery: stop, dump, and restore into empty volumes. Add a recovery report without secrets and with the command text. A restore must stop when the database revision does not match the application. Media files are not part of the backup. A settings export is not a backup. | Candidate | Design 321 (local plan), plan 366 |
 | FUT-SYS-06 | Let an API token with the `ops:read` scope read logs, update state, metrics, and health reports. The routes need the scope declaration. See [auth](auth.md). | Planned | Design 388 (local plan) |
-| FUT-SYS-08 | Show a failed update check as "not known", with the time of the last good check. | Proposal | `web/src/app/(dashboard)/dashboard/system/settings/tabs/updates-tab.tsx` |
 
 Open questions:
 
