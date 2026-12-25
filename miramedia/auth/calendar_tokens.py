@@ -121,14 +121,16 @@ async def delete_calendar_link(
     await db.delete(await _own_link(db, user_id, link_id))
 
 
-async def find_calendar_link(db: AsyncSession, secret: str) -> uuid.UUID | None:
-    """The id of a link that can open the feed now, else ``None``."""
+async def find_calendar_link(
+    db: AsyncSession, secret: str
+) -> tuple[uuid.UUID, User] | None:
+    """The id and the user of a link that can open the feed now, else ``None``."""
     if not secret.startswith(CALENDAR_TOKEN_PREFIX):
         return None
     now = datetime.now(UTC)
     row = (
         await db.execute(
-            select(CalendarFeedToken.id, CalendarFeedToken.last_used_at)
+            select(CalendarFeedToken.id, CalendarFeedToken.last_used_at, User)
             .join(User, CalendarFeedToken.user_id == User.id)
             .where(
                 CalendarFeedToken.token_hash == hash_token(secret),
@@ -143,7 +145,7 @@ async def find_calendar_link(db: AsyncSession, secret: str) -> uuid.UUID | None:
     ).first()
     if row is None:
         return None
-    link_id, last_used_at = row
+    link_id, last_used_at, user = row
     if (
         last_used_at is None
         or (now - last_used_at).total_seconds() >= _LAST_USED_WRITE_INTERVAL_S
@@ -153,4 +155,4 @@ async def find_calendar_link(db: AsyncSession, secret: str) -> uuid.UUID | None:
             .where(CalendarFeedToken.id == link_id)
             .values(last_used_at=now)
         )
-    return link_id
+    return link_id, user

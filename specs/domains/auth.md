@@ -325,7 +325,7 @@ Superusers manage accounts from the dashboard. The `[auth] admin_emails` key no 
 
 - **Create.** `/api/v1/users/create` takes an email, a password, and the three flags. `is_active` and `is_verified` default to true.
 - **Invite.** `/api/v1/users/invite` creates an active, verified user with a random password. Then it runs the forgot-password flow. The response field `invite_email_sent` is true only when the SMTP send succeeded. The user stays in the database when the email is off or fails.
-- **Edit.** `PATCH /api/v1/users/{id}` can change the email, the password, and the flags.
+- **Edit.** `PATCH /api/v1/users/{id}` can change the email, the password, the flags, and the library limit.
 - **Delete.** `DELETE /api/v1/users/{id}` removes the user. Foreign keys remove or clear the related rows. See "Known gaps" for users with a provider account.
 - **Send a reset.** `/api/v1/users/{user_id}/password-reset` runs the forgot-password flow and waits for the result. It returns 204 when the email was sent, and 503 when it was not sent.
 - **Bulk active change.** `/api/v1/users/bulk` sets `is_active` on many users. It skips the user who sends the request.
@@ -340,6 +340,31 @@ A superuser can delete, deactivate, or demote the own account through the single
 | REQ-AUTH-093 | A bulk update without `is_active` must change nothing and return `updated` as 0. |
 | REQ-AUTH-094 | Administrator updates must accept a password change and revoke the credentials of the target. |
 | REQ-AUTH-095 | `/api/v1/users/{user_id}/password-reset` must return 503 when the reset email was not sent, also when emailed resets are off. |
+
+### Library limit of a user
+
+The library is shared: by default, each user sees and plays each title. A superuser can limit a user to some movie libraries and some show libraries (`movie_libraries` and `show_libraries` of `PATCH /api/v1/users/{id}`). `null` means each library, and an empty list means none.
+
+`miramedia/library_access.py` puts the limit on the database session of the request. SQLAlchemy then adds it to each ORM read of a movie, a show, a season, an episode, a file, a download, and an item of a watchlist. The limit thus covers the lists, the counts, the access by ID, streams, HLS, subtitles, downloads of files, Continue Watching, Watch Next, Upcoming, and the calendar feed.
+
+| ID | Requirement |
+|---|---|
+| REQ-AUTH-214 | An account must have no limit until a superuser sets one. A superuser must have no limit. |
+| REQ-AUTH-215 | For a title outside the limit, a route must give the same answer as for a title that does not exist. A list or a count must leave the title out. |
+| REQ-AUTH-216 | A download without a file record of a visible title must stay hidden from a user with a limit. |
+| REQ-AUTH-217 | SQL text is outside the automatic rule. A query in SQL text that starts from the library must use `limited_show_libraries`, or must get the IDs from an ORM read. |
+| REQ-AUTH-218 | A cached answer for all users must not contain a limited result, and a limited user must not get the cached answer. |
+| REQ-AUTH-219 | A user with a limit must not add a title directly, because a new title goes into the default library. With requests on, the user can send a request. |
+| REQ-AUTH-220 | `PATCH /api/v1/users/me` must not change the limit. |
+| REQ-AUTH-221 | The limit must work in the next request, also with an open session. In another process it can take up to the lifetime of the session cache. |
+
+A title keeps the name of its library after a rename in the settings. Then the limit must have the old name too, and the page shows both. A playlist or segment that a browser already has stays there.
+
+The rule does not cover these parts:
+
+- Poster images. Their address contains the random ID of the title and needs no login.
+- The Sonarr and Radarr compatible routes, because they use an API key and not a user.
+- Messages in the inbox, and the title in an own request.
 
 ### Account settings by the user
 

@@ -14,5 +14,7 @@ export interface OwnUserUpdate {
   is_active?: boolean | null;
   is_superuser?: boolean | null;
   is_verified?: boolean | null;
+  movie_libraries?: string[] | null;
+  show_libraries?: string[] | null;
   current_password?: string | null;
 }

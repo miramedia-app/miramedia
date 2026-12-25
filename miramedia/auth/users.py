@@ -62,6 +62,7 @@ from miramedia.auth.transports import (
 )
 from miramedia.config import MiraMediaConfig
 from miramedia.database import get_session, release_session_before_external_io
+from miramedia.library_access import library_access, limit_session
 
 log = logging.getLogger(__name__)
 
@@ -302,7 +303,8 @@ class UserManager:
     async def _update(self, user: User, update_dict: dict[str, Any]) -> User:
         validated: dict[str, Any] = {}
         for field, value in update_dict.items():
-            if value is None:
+            # For a library limit, None means each library.
+            if value is None and field not in {"movie_libraries", "show_libraries"}:
                 continue
             if field == "email" and value != user.email:
                 owner = await self.user_db.get_by_email(value)
@@ -1033,6 +1035,12 @@ class _TokenStrategy(Protocol):
     ) -> User | None: ...
 
 
+def _apply_library_limit(user_manager: UserManager, user: User) -> None:
+    # The user manager has the database session of the request.
+    if library_access(user) is not None:
+        limit_session(user_manager.user_db.session, user)
+
+
 async def _interactive_login_user(
     user_manager: Annotated[UserManager, Depends(get_user_manager)],
     strategy: Annotated[CachedJWTStrategy, Depends(get_jwt_strategy)],
@@ -1044,6 +1052,7 @@ async def _interactive_login_user(
         if token is not None:
             user = await strategy.read_token(token, user_manager)
             if user is not None:
+                _apply_library_limit(user_manager, user)
                 return user
     return None
 
@@ -1056,7 +1065,9 @@ async def _login_user(
 ) -> User | None:
     """The user of a login or of a personal API token, or None."""
     if user is None and api_token is not None:
-        return await strategy.read_token(api_token, user_manager)
+        user = await strategy.read_token(api_token, user_manager)
+        if user is not None:
+            _apply_library_limit(user_manager, user)
     return user
 
 
@@ -1139,6 +1150,13 @@ async def require_can_add_media(user: CurrentUserDep) -> User:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Direct add is disabled; submit a request for approval.",
+        )
+    if library_access(user) is not None:
+        # A new title goes into the default library, and the answer for a title
+        # in a hidden library would show that it exists.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account cannot add titles.",
         )
     return user
 

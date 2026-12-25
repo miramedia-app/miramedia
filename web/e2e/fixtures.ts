@@ -69,6 +69,8 @@ function sessionUserBody(user: SessionUser) {
     is_superuser: user.is_superuser ?? true,
     is_verified: true,
     last_login_at: null,
+    movie_libraries: null,
+    show_libraries: null,
   };
 }
 
@@ -177,6 +179,8 @@ function shellRoutes(): Record<string, ApiHandler> {
         is_superuser: true,
         is_verified: true,
         last_login_at: null,
+        movie_libraries: null,
+        show_libraries: null,
       },
     }),
     // The login pages ask whether the first administrator is still missing.

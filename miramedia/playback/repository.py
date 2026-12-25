@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.dml import Insert, Update
 
 from miramedia.auth.db import User
+from miramedia.library_access import limited_show_libraries
 from miramedia.media_inventory import find_inventory_path
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.movies.schemas import MovieId
@@ -1259,6 +1260,13 @@ class PlaybackRepository:
             LEFT JOIN playback_progress pp
                 ON pp.episode_file_id = ef.id AND pp.user_id = :user_id
             WHERE (:include_specials OR s.number <> 0)
+              AND (
+                  CAST(:libraries AS text[]) IS NULL
+                  OR s.show_id IN (
+                      SELECT id FROM show
+                      WHERE library = ANY(CAST(:libraries AS text[]))
+                  )
+              )
             GROUP BY s.show_id
             HAVING
                 COUNT(mws.id) FILTER (WHERE mws.id IS NOT NULL) > 0
@@ -1377,6 +1385,7 @@ class PlaybackRepository:
                     "user_id": user_id,
                     "limit": limit,
                     "include_specials": include_specials,
+                    "libraries": limited_show_libraries(self.db),
                 },
             )
         ).all()
@@ -1420,6 +1429,7 @@ class PlaybackRepository:
                 "user_id": user_id,
                 "limit": limit,
                 "include_specials": include_specials,
+                "libraries": None,
             },
         )
         return [(row[0],) for row in result.all()]

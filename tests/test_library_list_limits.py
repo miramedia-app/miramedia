@@ -52,6 +52,8 @@ def _library_list_client(
         user = MagicMock()
         user.id = uuid.uuid4()
         user.is_superuser = False
+        user.movie_libraries = None
+        user.show_libraries = None
         return user
 
     service = MagicMock()
@@ -152,6 +154,7 @@ def test_omitted_limit_uses_default_pagination(
         excluded_decades=None,
         statuses=None,
         excluded_statuses=None,
+        watched=None,
         **({"airing": None, "excluded_airing": None} if prefix == SHOWS_PREFIX else {}),
     )
     getattr(service, full_library_method).assert_not_called()
@@ -260,6 +263,7 @@ def test_explicit_limit_offset_and_filters_forwarded(
         "excluded_decades": [1980],
         "statuses": ["wanted"],
         "excluded_statuses": ["skipped"],
+        "watched": None,
     }
     if prefix == SHOWS_PREFIX:
         expected["airing"] = ["ended"]

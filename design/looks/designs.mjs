@@ -38,7 +38,7 @@ export const GROUPS = [
   ] },
   { key: 'planned', label: 'Planned pages', pages: [
     ['recovery', 'Backup and recovery (FUT-ARCH-01)'],
-    ['sessions', 'Second factor and sessions (FUT-SEC-13)'], ['user-access', 'Library access per user (FUT-SEC-12)'],
+    ['sessions', 'Second factor and sessions (FUT-SEC-13)'],
   ] },
   { key: 'mail', label: 'Emails', pages: [
     ['mail-reset', 'Password reset'], ['mail-approval', 'Account waiting for approval'], ['mail-invite', 'Invitation'], ['mail-ready', 'Ready to watch'], ['mail-request', 'Request approved'], ['mail-failed', 'Import needs attention'], ['mail-update', 'New version'], ['mail-digest', 'Weekly summary'], ['mail-test', 'Test message'],

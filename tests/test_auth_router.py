@@ -49,6 +49,8 @@ def _make_verified_user() -> Any:
     user.is_active = True
     user.is_verified = True
     user.is_superuser = False
+    user.movie_libraries = None
+    user.show_libraries = None
     user.credentials_changed_at = None
     user.last_login_at = None
     return user

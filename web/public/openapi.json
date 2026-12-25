@@ -23708,6 +23708,40 @@
             ],
             "title": "Is Verified"
           },
+          "movie_libraries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movie Libraries"
+          },
+          "show_libraries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Libraries"
+          },
           "current_password": {
             "anyOf": [
               {
@@ -30510,6 +30544,34 @@
               }
             ],
             "title": "Last Login At"
+          },
+          "movie_libraries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movie Libraries"
+          },
+          "show_libraries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Libraries"
           }
         },
         "type": "object",
@@ -30519,7 +30581,9 @@
           "is_active",
           "is_superuser",
           "is_verified",
-          "last_login_at"
+          "last_login_at",
+          "movie_libraries",
+          "show_libraries"
         ],
         "title": "UserRead"
       },
@@ -30580,6 +30644,40 @@
               }
             ],
             "title": "Is Verified"
+          },
+          "movie_libraries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movie Libraries"
+          },
+          "show_libraries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Libraries"
           }
         },
         "type": "object",

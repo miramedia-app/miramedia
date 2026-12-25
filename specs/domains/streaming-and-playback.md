@@ -594,12 +594,8 @@ Not verified:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-PLAY-01 | Optional access control for streams and downloads. A rule limits which users can stream or download which titles. A feature flag controls it. The household default stays a shared library, and existing users keep access. The rule must cover direct access by ID, HLS, subtitles, and downloads, with tests for each. It must not break the Sonarr and Radarr compatible routes that Bazarr uses. The recorded work is a design document only, and that document does not exist. | Candidate | Plan 513 (local plan) |
 | FUT-PLAY-06 | Watch Next additions that the design deferred: a percent-watched badge for each show, shows that the user never started, and absolute episode order for anime. | Candidate | Design 310 (local plan) |
 
 ### Open questions
 
-- What is the unit of access control: a library or a title?
-- Do hidden titles also leave search results, watchlists, and requests?
-- Does the access rule default to allow or to deny when open registration is on?
 - Does the API need a stream-read token scope? The design asks for a security review first.

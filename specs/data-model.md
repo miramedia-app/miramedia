@@ -996,6 +996,7 @@ A local account.
 | `is_superuser` | boolean | Administrator |
 | `is_verified` | boolean | The account is approved. |
 | `last_login_at` | timestamptz, null | Last login |
+| `movie_libraries`, `show_libraries` | json, null | Names of the libraries that the user can see. Null means each library. |
 | `credentials_changed_at` | timestamptz, null | Last password change. The session check refuses a session that was issued before the second of this value in the user record. |
 
 ### `oauth_account`
@@ -1594,7 +1595,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 51 | `f1d6082fb621` | Missing file check | Schema and data | Adds `missing_since` to `episode_file` and `movie_file`. Deletes the queue rows of kind `integrity`, so the queue is built again. |
 | 52 | `e8a01fdc39ba` | Private calendar links | Schema | Creates `calendar_feed_tokens`. |
 | 53 | `cbb9212b973b` | Saved views | Schema | Creates `saved_view`. |
-| 54 | `b90013ac6571` | Trakt accounts | Schema | Creates `trakt_account`. Head. |
+| 54 | `b90013ac6571` | Trakt accounts | Schema | Creates `trakt_account`. |
+| 55 | `8d3dec4e2649` | Library limits of users | Schema | Adds `movie_libraries` and `show_libraries` to `user`. Head. |
 
 ### Downgrade
 
@@ -1685,6 +1687,5 @@ Gaps in the tests:
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| FUT-DATA-04 | Add an access table that limits which users can stream or download which titles. The feature is optional and off by default. The design work did not start. Open: the unit of access, library or title, and the effect on search and lists. | Candidate | Plan 513 (local plan) |
 | FUT-DATA-05 | Give operators a tested backup and restore guide. It covers a stop of the app, a database dump, a restore to empty volumes, and a check that the database revision matches the app. A report without secrets and a round-trip test on a disposable database support it. Media files are not included. Open: a command that wraps the steps. | Candidate | Design 321 (local plan) |
 | FUT-DATA-07 | Measure the library, Watch Next, and watchlist queries on a large data set. Then decide on index changes. | Candidate | Plans 334, 335, and 489 (local plans) |

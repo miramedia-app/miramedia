@@ -150,6 +150,7 @@ These routes accept a request without a credential.
 | ID | Requirement | Source |
 |---|---|---|
 | REQ-SEC-012 | In an API request to the watchlist routes, every watchlist read and write must be limited to the lists of the caller. Library prune is not limited in this way. It reads the watchlist items of all users to find protected titles. | `miramedia/watchlists/repository.py`, `miramedia/prune/repository.py` |
+| REQ-SEC-133 | A read of the library for a user with a library limit must leave out the other libraries, in lists and in the access by ID. See [auth](domains/auth.md#library-limit-of-a-user). | `miramedia/library_access.py`, `tests/integration/test_library_access.py` |
 | REQ-SEC-013 | In an API request, playback progress and `media_watch_state` queries must filter by the user ID of the caller. Background jobs such as prune and viewing sync can read the rows of many users. | `miramedia/playback/repository.py`, `miramedia/watchlists/repository.py`, `miramedia/prune/repository.py`, `miramedia/viewing_sync/proposal.py` |
 | REQ-SEC-014 | A token revocation must answer 404 when the token belongs to another user. | `miramedia/auth/router.py` |
 | REQ-SEC-015 | A read, an update, or a delete of one request must answer 404 when the caller is not the owner and is not a superuser. While `requests.enabled` is false, the routes answer 503 before this check. | `_authorize_owner` in `miramedia/requests/router.py`, `miramedia/requests/dependencies.py` |
@@ -585,7 +586,6 @@ No entry.
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-SEC-10 | Improve the session cache. | Candidate | Plan 697 follow-up (local plan) |
-| FUT-SEC-12 | Add an optional access limit for libraries and streams for each user. | Candidate | Plan 513 (local plan) |
 | FUT-SEC-13 | Add a second login factor and a list of active sessions. | Candidate | Feature backlog (local plan) |
 | FUT-SEC-18 | Define a tag policy for the images in the compose files. | Candidate | Plan 384 (local plan) |
 

@@ -433,7 +433,8 @@ class WatchlistRepository:
         if item_ids:
             await self.db.execute(
                 update(WatchlistItem)
-                .where(WatchlistItem.watchlist_id == watchlist_id)
+                # An item in a library that the user cannot see is not in the list.
+                .where(WatchlistItem.id.in_(item_ids))
                 .values(
                     position=func.array_position(
                         sql_cast(item_ids, ARRAY(Uuid)), WatchlistItem.id

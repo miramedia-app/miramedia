@@ -55,6 +55,8 @@ type User = {
   is_superuser: boolean;
   is_verified: boolean;
   last_login_at: string | null;
+  movie_libraries: string[] | null;
+  show_libraries: string[] | null;
 };
 
 const ADMIN: User = {
@@ -64,6 +66,8 @@ const ADMIN: User = {
   is_superuser: true,
   is_verified: true,
   last_login_at: null,
+  movie_libraries: null,
+  show_libraries: null,
 };
 const ALPHA: User = {
   id: "alpha-id",
@@ -72,6 +76,8 @@ const ALPHA: User = {
   is_superuser: false,
   is_verified: true,
   last_login_at: null,
+  movie_libraries: null,
+  show_libraries: null,
 };
 const BRAVO: User = {
   id: "bravo-id",
@@ -80,6 +86,8 @@ const BRAVO: User = {
   is_superuser: false,
   is_verified: false,
   last_login_at: null,
+  movie_libraries: null,
+  show_libraries: null,
 };
 
 const NEW_EMAIL = "alpha-renamed@example.test";
@@ -150,7 +158,7 @@ function passwordField() {
   return within(dialog()).getByLabelText("Password") as HTMLInputElement;
 }
 
-function switchFor(label: "Active" | "Verified" | "Admin") {
+function switchFor(label: string) {
   return within(dialog()).getByRole("switch", { name: label }) as HTMLElement;
 }
 
@@ -248,6 +256,10 @@ beforeEach(() => {
   api.get.mockImplementation(listResponse);
   stubApiFetch({
     "GET /api/v1/users": async () => toReply(await api.get()),
+    "GET /api/v1/movies/libraries": () => ({ body: [{ name: "Kids" }] }),
+    "GET /api/v1/movies/facets": () => ({
+      body: { libraries: ["Default", "Old films"], genres: [], decades: [] },
+    }),
     [`PATCH /api/v1/users/${ALPHA.id}`]: async (call) =>
       toReply(await api.patch(`/api/v1/users/${ALPHA.id}`, { body: call.body })),
   });
@@ -308,6 +320,8 @@ describe("Edit User session", () => {
         is_verified: true,
         is_active: true,
         is_superuser: false,
+        movie_libraries: null,
+        show_libraries: null,
         password: NEW_PASSWORD,
         email: NEW_EMAIL,
       },
@@ -320,6 +334,23 @@ describe("Edit User session", () => {
     await settle();
     expect(queryDialog()).not.toBeNull();
     expect(emailField().value).toBe("bravo-draft@example.test");
+  });
+
+  it("saves the libraries that the user can see", async () => {
+    await renderLoaded();
+    api.patch.mockResolvedValueOnce({ data: {}, error: undefined });
+    openDesktopEdit(ALPHA);
+    fireEvent.click(switchFor("All movie libraries"));
+    const box = (name: string) => within(dialog()).findByRole("checkbox", { name });
+    // A library without a setting still has titles.
+    expect(await box("Old films")).toBeTruthy();
+    fireEvent.click(await box("Kids"));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+    expect(api.patch.mock.calls[0]?.[1].body).toMatchObject({
+      movie_libraries: ["Kids"],
+      show_libraries: null,
+    });
   });
 
   it("commits one update for a same-tick duplicate Save", async () => {

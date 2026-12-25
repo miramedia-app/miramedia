@@ -11,6 +11,7 @@ from typing import Annotated, Any, cast
 
 from fastapi import Depends
 from sqlalchemy import (
+    JSON,
     Boolean,
     CursorResult,
     DateTime,
@@ -93,6 +94,9 @@ class User(Base):
     credentials_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The libraries that this user can see. NULL means each library.
+    movie_libraries: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+    show_libraries: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
 
 
 # Two spellings of one address are one account, as the lookups read them.

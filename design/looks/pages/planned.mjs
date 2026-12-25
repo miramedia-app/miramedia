@@ -1,6 +1,6 @@
 // Planned pages: the future direction of specs/ (FUT-… items). They use the parts and the page shapes of the present app.
 import { general } from '../library.mjs';
-import { badge, btn, card, check, code, dialog, facts, field, fields, icon, input, list, note, section, select, sideTabs, switchRow, toggle, toolbar, two } from '../parts.mjs';
+import { badge, btn, card, code, dialog, facts, field, fields, icon, input, list, note, section, select, sideTabs, toggle, toolbar, two } from '../parts.mjs';
 import { movieBody } from './library.mjs';
 import activity from './activity.mjs';
 import system from './system.mjs';
@@ -109,24 +109,10 @@ const sessions = () => app('My account', '', [['Account'], ['Settings']], [
   ] }),
 ]);
 
-const check2 = (name, kind, on) => `<label class="pl-check">${check(name, on)}<span class="two"><b>${name}</b><small>${kind}</small></span></label>`;
-const editAccess = () => dialog({
-  title: 'Edit User', desc: "Update this user's credentials and permissions.", w: 520,
-  body: [
-    field('Email', input({ value: 'alex@film.test', label: 'Email' })),
-    field('Password', input({ type: 'password', placeholder: 'Keep empty to not change the password', label: 'Password' })),
-    `<div class="pl-group">${switchRow('Active', 'Account can sign in.', true)}${switchRow('Verified', 'Email address confirmed.', true)}${switchRow('Admin', 'Full administrative access.')}</div>`,
-    switchRow('Limit libraries', 'Off: this user can stream and download from every library.', true),
-    field('Libraries', `<div class="pl-checks">${check2('Serials', 'Show library', true)}${check2('Silent cinema', 'Movie library', false)}</div>`, 'Streams, downloads, and subtitles of other libraries are refused for this user. A new library stays hidden until you add it here.'),
-  ],
-  foot: [cancel, btn('Save')],
-});
-
 export default {
   'mirror-health': () => ({ ...system.mirrors(), over: mirrorHealth() }),
   'flagged-release': () => onMovie('Search releases', searchDialog({ rows: [release(FLAGGED, '1080p', '0.48GB', 17, 290, download), release('The Great Train Robbery (1903) 720p H.264', '720p', '0.26GB', 8, 210, download)] }) + flaggedConfirm()),
   usenet: () => onMovie('Search releases', usenet()),
   recovery,
   sessions,
-  'user-access': () => ({ ...system.users(), over: editAccess() }),
 };

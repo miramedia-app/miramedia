@@ -153,6 +153,7 @@ def test_features_reflects_config_flags() -> None:
             "continue_watching": config.playback.continue_watching,
             "streaming": config.streams.enabled,
             "downloads": config.streams.downloads,
+            "trakt": False,
             "usenet": config.torrents.sabnzbd.enabled,
         }
     finally:
