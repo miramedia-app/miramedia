@@ -523,15 +523,22 @@ The server finds the cutoff from the first value that exists:
 
 The lock protects the files of one title from two operations that change them.
 It is a PostgreSQL session lock on a separate connection.
-The key comes from the media kind and the title id.
+The key comes from the media kind and the id of the movie or the episode. A show has one key for each episode.
+The routes for a delete or a move use `mutate_media_files`. The routes are movie delete, movie move, movie file delete, episode file delete, show delete, season delete, and show move.
 
 | ID | Requirement |
 |---|---|
 | REQ-LIB-180 | Two owners must not hold the lock of the same title at the same time. |
 | REQ-LIB-181 | A caller must be able to select a lock attempt that does not wait. |
 | REQ-LIB-182 | The server must discard the connection when it cannot confirm the lock or the release. |
+| REQ-LIB-202 | A delete or a move of a movie, show, season, or file must hold the locks of all its movies or episodes until the database commit. |
+| REQ-LIB-203 | A delete or a move must read its rows again after it gets the locks. |
+| REQ-LIB-204 | A delete or a move that waits more than 5 seconds must return 409 and must change nothing. The message must say that the files are in use, or that too many file operations are running. |
+| REQ-LIB-205 | At most 4 delete or move operations must run at the same time in one process. |
+| REQ-LIB-206 | The server must take the locks of several episodes in one fixed order, so that two operations do not wait for each other. |
+| REQ-LIB-207 | A delete or a move that started must finish when the request is cancelled. |
 
-Prune skips a title when the lock is in use. Encodes wait for the lock.
+Prune skips a title when the lock is in use. Encodes wait for the lock. A show without episodes has no lock.
 
 ### Shared path and text helpers
 
@@ -798,7 +805,7 @@ Gaps:
 - The season delete does not remove source torrents or clear the scan cache. It also holds the database session during the disk delete.
 - File and title deletes do not clear the scan cache or remove `media_file_inventory` rows.
 - `miramedia/movies/service.py` deletes the movie row when the directory delete fails, and the show service does not. The movie files then stay on disk without a title.
-- User deletes, moves, imports, and refreshes do not take the media mutation lock. They can overlap with prune or an encode.
+- Imports, metadata refreshes, and the change of the library name (`POST /{id}/library`) do not take the media mutation lock. They can overlap with prune, an encode, a delete, or a move.
 - `miramedia/movies/service.py` does not check that a file row belongs to the movie in the path of the file delete route. A wrong movie id deletes the row of the other movie and leaves its file on the disk.
 
 ### Add, refresh, and sweep
@@ -824,8 +831,8 @@ Gaps:
 
 ### Documentation
 
-- The guide `web/content/docs/user-guide/managing-a-show.mdx` describes a delete option for torrents that the dialog does not have. It does not describe Keep forever.
 - The guide `web/content/docs/configuration/paths-and-naming.mdx` does not have the `codec`, `hdr`, `source`, and `extra` tokens in its placeholder lists. The text below the lists uses the first three. The text also says that `variant` gives access to the codec, HDR, and source values. The `variant` token has only the text that the user entered.
+- `web/content/docs/user-guide/managing-a-show.mdx` quotes the 409 message "An encode or another file operation is using these files. Try again when it is complete." The code sends "These files are in use, or too many file operations are running. Try again when they are complete."
 - `config.example.toml` says that continuous download searches for upgrades. Quality upgrades have a separate setting.
 
 ## Future direction

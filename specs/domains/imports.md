@@ -84,9 +84,9 @@ States of a scan row:
 
 | State | Meaning | Allowed next states | Who changes it |
 |---|---|---|---|
-| `pending` | A scan found the folder. No import ran. | `queued`, `imported`, `failed` | The resolve route claims it. An automatic import on scan sets the result. |
+| `pending` | A scan found the folder. No import ran. | `queued` | The resolve route or an automatic import claims it. |
 | `queued` | One import job owns the row. | `imported`, `failed` | The job that holds the claim token, the enqueue error path, or the reclaim task. |
-| `imported` | The import succeeded. | `pending`, `failed` | A later scan finds a changed folder or a deleted library title. The state becomes `failed` when the automatic import of that folder fails. |
+| `imported` | The import succeeded. | `pending` | A later scan finds a changed folder or a deleted library title. |
 | `failed` | The import failed. `import_error` holds the reason. | `queued`, `pending`, `imported` | A new claim or a later scan. |
 
 ```mermaid
@@ -96,10 +96,7 @@ stateDiagram-v2
     failed --> queued: claim
     queued --> imported: job completes
     queued --> failed: job fails, enqueue fails, or reclaim
-    pending --> imported: automatic import succeeds
-    pending --> failed: automatic import fails
     imported --> pending: folder changed or title removed
-    imported --> failed: automatic import of a changed folder fails
     failed --> pending: next scan finds folder
 ```
 
@@ -298,6 +295,7 @@ Files get mode 0644, folders get mode 0755, and the container gets mode 0750.
 | REQ-IMP-029 | Extraction must use a private staging folder that is outside the folder that holds the archive. For an archive in a subfolder, the staging folder is inside the source folder. |
 | REQ-IMP-030 | Publication must use one atomic rename that does not replace an existing entry. Linux uses `renameat2` and macOS uses `renameatx_np`. |
 | REQ-IMP-031 | On a platform without that rename or without descriptor-relative file calls, extraction must fail. It must not use a weaker method. |
+| REQ-IMP-151 | The cleanup after a failed extraction must remove its empty `.mm-quarantine-<hex>` folder. |
 | REQ-IMP-032 | A repeated extraction of the same content must use the existing complete container. |
 | REQ-IMP-033 | Discovery must ignore a container without a valid completion marker and must log a warning. When a complete container is at the top level of the source folder, discovery does not examine the other containers there and logs no warning. |
 | REQ-IMP-034 | Discovery must ignore staging, build, and quarantine folders. |
@@ -401,7 +399,7 @@ The import writes the result to the file row and to the `torrent_history` table.
 | ID | Requirement |
 |---|---|
 | REQ-IMP-064 | After an import, the app must try to write the history row before it removes the torrent. A failed write is logged and does not stop the cleanup. |
-| REQ-IMP-065 | When an import run ends with all file rows of the torrent `imported` and `[misc] cleanup_after_import` is true, the app must remove the torrent and its files from the client and delete the torrent row. A failed cleanup is logged. A manual map does no cleanup. |
+| REQ-IMP-065 | When an import run ends with all file rows of the torrent `imported` and `[misc] cleanup_after_import` is true, the app must remove the torrent and its files from the client and delete the torrent row. A failed cleanup is logged. A manual map does no cleanup. The files of a completed Usenet job stay on the disk (REQ-DL-171). |
 | REQ-IMP-066 | Cleanup must not delete a library file. |
 | REQ-IMP-067 | When an import run ends and a file row is not `imported`, the app must keep the torrent and must send a failure notification. An import that raises an error sends no failure notification. A sweep only logs that error and sets the file rows. |
 | REQ-IMP-068 | At the end of an import run, the app must schedule an update of the torrent queue row and of its history queue row. |
@@ -466,6 +464,8 @@ An error in phases 2 to 5 sets `scan_run` to `error` with the error text.
 | REQ-IMP-088 | A provider failure must be logged and must not stop the scan. |
 | REQ-IMP-089 | Automatic import must run only when `[imports] auto_import_on_scan` is true and the best confidence is at least `[imports] auto_import_min_confidence`. |
 | REQ-IMP-090 | When a library match and a provider match have equal confidence, automatic import must use the library match. |
+| REQ-IMP-149 | Automatic import must take the claim of REQ-IMP-099 before it changes files. It must skip a folder that a user queued, imported, or ignored after the snapshot. |
+| REQ-IMP-150 | While an automatic import runs, the row must be `queued`, and a manual import of the folder must return 409. |
 
 ### Publication of scan rows
 
@@ -478,6 +478,7 @@ A user can start an import while a scan runs. The scan therefore must not overwr
 | REQ-IMP-093 | A scan must lock rows in folder order and must write in chunks of 500 rows. |
 | REQ-IMP-094 | An `imported` scan row must stay resolved while its title is in the library and its file count and size are unchanged. |
 | REQ-IMP-095 | A scan must keep `imported` and `failed` rows of folders that it did not find again. |
+| REQ-IMP-152 | "Clear scan cache" must keep the rows that are `queued`. A scan that inserts a row for the same folder at the same time must not cause an error. |
 | REQ-IMP-096 | After publication, the scan must schedule a queue rebuild. |
 
 ### Manual import of a scanned folder
@@ -494,7 +495,7 @@ The user picks a destination on the Imports page. The destination is a library t
 | REQ-IMP-100 | A claim must add 1 to `import_batch.total` in the same transaction. |
 | REQ-IMP-101 | When the enqueue fails, the row must become `failed`, the total must go down by 1, and the route must return 503. |
 | REQ-IMP-102 | A job must change files only when its claim token matches and no other job started for that claim. |
-| REQ-IMP-103 | While a row is `queued`, only the job that holds the claim must write `imported`. That job, the enqueue error path, and the reclaim can write `failed`. |
+| REQ-IMP-103 | While a row is `queued`, only the job that holds the claim must write `imported`. That job, the enqueue error path, and the reclaim can write `failed`. An automatic import holds a claim in the same way. |
 | REQ-IMP-104 | When the end of a job, a failed enqueue, or a reclaim leaves no `queued` scan row, `import_batch.total` must become 0. An ignore action and a clear of the scan cache do not reset the total. |
 | REQ-IMP-105 | A show import from a folder must skip seasons and episodes that the user marked as skipped. |
 | REQ-IMP-106 | A folder import must skip a video whose inode is already linked to the same episode or movie. A folder where all matched videos are already linked must count as success. |
@@ -656,7 +657,7 @@ All routes are in `miramedia/imports/router.py`. "User" is any active user. "Sup
 | DELETE | `/api/v1/imports/ignored/{ignored_id}` | Superuser. An API token needs the scope `downloads:write`. | Stop ignoring a path. Returns 204, also for an unknown ID. |
 | POST | `/api/v1/imports/scan` | Superuser | Start a library scan. Returns 202. |
 | GET | `/api/v1/imports/scan/status` | User | State of the last scan |
-| DELETE | `/api/v1/imports/scan/cache` | Superuser | Delete all scan rows |
+| DELETE | `/api/v1/imports/scan/cache` | Superuser | Delete the scan rows that are not `queued` |
 
 API tokens work only on the stop-ignoring route. The other eight routes answer 403 to a token, because they have no token scope.
 
@@ -707,13 +708,13 @@ The schedules are in `miramedia/scheduler.py`. The task bodies are in `miramedia
 | `import_all_show_torrents_task` | background | Same as the movie sweep | Import finished show torrents | Same as the movie sweep |
 | `detect_finished_downloads_task` | background | `* * * * *` | Find finished downloads and queue the sweeps | It compares the stored status with the live status. |
 | `reclaim_stale_queued_imports_task` | background | `*/10 * * * *` | Return lost scan imports to `failed` | Each change checks the token and the time. |
-| `scheduled_library_scan_task` | background | `0 */N * * *`, where N is `[imports] auto_scan_interval_hours` | Run a library scan when `[imports] auto_scan_enabled` is true | Publication compares each row with the snapshot. Linked files are skipped. |
-| `verify_imported_files_task` | background | `0 */N * * *`, where N is `[misc] integrity_check_interval_hours` | Audit file hashes | Each write checks the stored hash. |
+| `scheduled_library_scan_task` | background | `0 */N * * *` below 24 hours, where N is `[imports] auto_scan_interval_hours` | Run a library scan when `[imports] auto_scan_enabled` is true | Publication compares each row with the snapshot. Linked files are skipped. |
+| `verify_imported_files_task` | background | From `[misc] integrity_check_interval_hours`. The default is `0 0 * * 0`, each Sunday at 00:00 UTC. | Audit file hashes | Each write checks the stored hash. |
 | `cleanup_expired_manual_parse_tokens_task` | background | `*/15 * * * *` | Delete manual-add tokens older than 30 minutes. Owned by [downloads](downloads.md). | It deletes by age. |
 | `run_library_scan_task` | interactive | On demand | Run a library scan that a user started | Same as the scheduled scan |
 | `resolve_import_task` | interactive | On demand | Import one scanned folder or retry one torrent | A scan claim accepts one start. A torrent retry uses the same link step as a sweep. |
 
-When the sweep interval is 60 minutes or more, the schedule is `0 */H * * *`, where H is the interval divided by 60 and rounded down. When an hour value is 0 or less, the app uses 1.
+When the sweep interval is 60 minutes or more, the schedule is `0 */H * * *`, where H is the interval divided by 60 and rounded down. When an hour value is 0 or less, the app uses 1. [Background jobs](../background-jobs.md#config-driven-schedules) gives the rule for values of 24 hours or more.
 
 ## Configuration
 
@@ -728,9 +729,9 @@ The full list of keys is in [configuration](../configuration.md).
 | `[imports] auto_scan_enabled` | `false` | Turn on the scheduled scan |
 | `[imports] auto_scan_interval_hours` | `6` | Hours between scheduled scans |
 | `[misc] import_sweep_interval_minutes` | `5` | Minutes between import sweeps, at least 1 |
-| `[misc] cleanup_after_import` | `true` | Remove the torrent and its downloaded data after a full import |
+| `[misc] cleanup_after_import` | `true` | Remove the torrent and its downloaded data after a full import. The files of a completed Usenet job stay. |
 | `[misc] integrity_check_enabled` | `false` | Turn on the integrity audit |
-| `[misc] integrity_check_interval_hours` | `168` | Hours between audits. See the known gap for values above 23. |
+| `[misc] integrity_check_interval_hours` | `168` | Hours between audits |
 | `[misc] auto_pick_confidence_threshold` | `0.8` | A library match at or above this value stops the provider search |
 | `[misc] show_directory`, `[misc] movie_directory` | `/data/shows`, `/data/movies` in `config.example.toml` | Default library roots |
 | `[misc] show_libraries`, `[misc] movie_libraries` | Empty lists | Extra library roots |
@@ -836,7 +837,7 @@ The shared rules are in [security](../security.md).
 | Disk cache and watcher | `tests/test_disk_scan_helpers.py`, `tests/test_library_watcher.py` |
 | Web | `web/src/hooks/use-imports-queue.test.ts`, `web/src/hooks/use-imports-queue.test.tsx`, `web/src/hooks/use-imports-search.test.tsx`, `web/e2e/imports-recovery.spec.ts` |
 
-The topic of each file comes from its name and test names. This spec does not claim that every requirement has a test. I found no test name for these cases: the actual run times of hour schedules above 23, a release with a video next to an archive of subtitles, and a restart during a manual scan import.
+The topic of each file comes from its name and test names. This spec does not claim that every requirement has a test. I found no test name for these cases: a release with a video next to an archive of subtitles, and a restart during a manual scan import.
 
 ## Known gaps
 
@@ -861,20 +862,17 @@ The topic of each file comes from its name and test names. This spec does not cl
 
 ### Defects
 
-- `miramedia/scheduler.py`: an hour interval above 23 does not work. `0 */168 * * *` runs each day at midnight, so the default weekly audit runs daily when it is on. The same applies to `[imports] auto_scan_interval_hours`.
 - `miramedia/imports/service.py`: a crash can leave `scan_run` at `running`. The Scan button then refuses to start. No startup code resets the state. A rerun of the job or a scheduled scan can clear it.
 - `miramedia/imports/repository.py`: a job that runs again after a crash finds its own start time and stops as a duplicate. The row shows "Importing" for up to 6 hours.
+- A process that stops during an automatic import leaves the scan row `queued` until the reclaim after 6 hours.
 - `miramedia/imports/queue/sync.py`: a rebuild collects its items before it takes the advisory lock. An old result can replace a newer row and bring back a finished item. `miramedia/imports/queue/refresh.py` has the same order.
 - `miramedia/imports/archive_publication.py`: `list_importable_files` ignores loose files when one complete container exists. A test pins this rule. A release with a loose video and an archive of subtitles loses its video.
-- `miramedia/imports/archive_publication.py`: `_rmdir_open_directory` calls `rmdir` on `.`. The system refuses this call with "Invalid argument". Empty `.mm-quarantine-<hex>` folders stay on disk.
 - `miramedia/movies/service.py`: the movie import runs file discovery on the event loop. The show import uses a thread. The early exits of both imports, for example when no video exists, skip the history row.
 - `miramedia/torrents/service.py`: `reset_import_status` also resets imported file rows. It keeps `attempt_count`, so the next automatic delay stays long.
 - `miramedia/torrents/integrity.py`: the audit has a shorter list of video extensions than the import. It never checks `.flv`, `.mpg`, `.mpeg`, `.m2ts`, `.vob`, and `.iso` files.
 - `miramedia/library_watcher.py`: the watcher ignores `show_directory` and `movie_directory`. It stops when only the default roots are set.
-- `miramedia/imports/repository.py`: `/api/v1/imports/scan/cache` also deletes queued rows and does not reset `import_batch`.
 - `miramedia/imports/repository.py`: `delete_scan_cache_entry` accepts a queued row and does not reset `import_batch`. An ignore action on such a row can leave an old total.
 - `miramedia/imports/service.py`: the ignore action on a torrent deletes its queue rows without the advisory lock that all other queue writes take.
-- `miramedia/imports/tasks.py`: automatic import does not check if the scan row is `queued`. A scan and a manual import can process the same folder at the same time.
 - `miramedia/shows/service.py` and `miramedia/movies/service.py`: the delete methods do not clear the disk scan cache. The show service can report a deleted episode file as present for up to `MIRAMEDIA_DISK_SCAN_CACHE_TTL` seconds.
 - `miramedia/imports/repository.py`: `add_ignored_path` reads and then inserts. Two equal requests at the same time can fail on the unique constraint.
 - `miramedia/imports/queue/sync.py`: the advisory lock key `4871260043` is also the schema lock in `miramedia/task_runtime.py` and the promotion lock in `miramedia/auth/startup_migrations.py`. Unrelated work can wait for each other.
@@ -902,7 +900,6 @@ The topic of each file comes from its name and test names. This spec does not cl
 | FUT-IMP-06 | Move the rules of the resolve route into the service and use domain errors. | Candidate | Plan 552 (local plan) |
 | FUT-IMP-07 | Start an import when a download client reports a finished download. An earlier review dropped this idea and chose faster polling. | Candidate | Import system notes (local plan) |
 | FUT-IMP-08 | Compare a Sonarr or Radarr library with MiraMedia offline and show a report. The tool must only compare. It must not write to a library. It needs a fixed JSON export format and real sample exports. The current decision is not to build it. | Candidate | Design 579 (local plan) |
-| FUT-IMP-09 | Schedule hour intervals above 23 correctly, so that the integrity audit can run weekly. | Proposal | Defect in this spec |
 | FUT-IMP-10 | Keep loose files when a release also has an extracted archive, or limit the container rule to archives that contain a video. | Proposal | Defect in this spec |
 
 The server-side import search of design 662 is complete. REQ-IMP-122 to REQ-IMP-126 describe it.

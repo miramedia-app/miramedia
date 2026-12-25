@@ -257,7 +257,7 @@ make up                             # docker compose -f docker-compose.dev.yaml 
 ```
 
 - Frontend: http://localhost:5555 · Backend API: http://localhost:8001 · DB: localhost:5433
-- Bootstrap admin is auto-created when the user table is empty; credentials are printed in `make logs`.
+- A new database has no accounts. Open the frontend and create the administrator on the setup page.
 
 Common commands:
 

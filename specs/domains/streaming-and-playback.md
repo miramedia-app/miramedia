@@ -182,9 +182,9 @@ There are no stream tokens and no signed URLs. The browser sends the session coo
 | REQ-PLAY-021 | A request with one satisfiable range must return 206 with `Content-Range`. |
 | REQ-PLAY-022 | A range outside the file must return 416, and a malformed range header must return 400. |
 | REQ-PLAY-023 | The response must carry `ETag` and `Last-Modified`, and must honor `If-Range`. |
-| REQ-PLAY-024 | The response must carry `Cache-Control: private, max-age=3600`. |
+| REQ-PLAY-024 | The response for a video file must carry `Cache-Control: private, max-age=3600`. |
 | REQ-PLAY-025 | The content type must come from the file name, with `application/octet-stream` when the type is unknown. A response with two or more separate ranges must use `multipart/byteranges`, with the file type in each part. |
-| REQ-PLAY-026 | With `download=true`, the response must carry `Content-Disposition: attachment` with the file name. |
+| REQ-PLAY-026 | With `download=true`, the response must carry `Content-Disposition: attachment` with the file name. A name with quotes, line breaks, or characters outside Latin-1 must work. The header then has the encoded UTF-8 form. |
 | REQ-PLAY-027 | With `download=true`, the route must require `[streams] downloads` and must not require `[streams] enabled`. |
 | REQ-PLAY-028 | Without `download=true`, the route must require `[streams] enabled` and must not require `[streams] downloads`. |
 | REQ-PLAY-029 | A disabled feature must return 503 with "Streaming feature is disabled" or "Downloads feature is disabled". Exception: a subtitle route, which needs both switches off, returns 503 with "Streaming and downloads features are disabled". |
@@ -217,8 +217,9 @@ The first play of an MKV file therefore uses the original file and starts an enc
 | REQ-PLAY-043 | The playlist response must carry `Cache-Control: no-store` until the copy is published, and `private, max-age=3600` after that. |
 | REQ-PLAY-044 | The playlist content type must be `application/vnd.apple.mpegurl`, and the segment content type must be `video/mp2t`. |
 | REQ-PLAY-045 | The segment route must look in the current HLS directory first, and then in the published directory. This order covers a publish between two requests. |
-| REQ-PLAY-046 | The segment route must reject a segment name that resolves outside the HLS directory with status 404. |
+| REQ-PLAY-046 | The segment route must serve only a name that ffmpeg writes: `seg_`, three or more digits, and `.ts`. Other names must return 404. The route must also reject a path that resolves outside the HLS directory with status 404. |
 | REQ-PLAY-047 | The segment route must update `.lastread` at most one time in 60 seconds for each directory. A write error must not fail the request. |
+| REQ-PLAY-172 | A segment response must carry `Cache-Control: private, no-store`. |
 
 ### Run an HLS encode
 
@@ -252,6 +253,7 @@ stateDiagram-v2
 | REQ-PLAY-057 | A failed encode must remove its temporary directory, except when ffmpeg cannot start or the publish rename fails. The log of an ffmpeg failure after the first segment must hold at most the last 2000 characters of the ffmpeg error output. A failure before the first segment logs no ffmpeg output. |
 | REQ-PLAY-058 | A cancelled encode must not publish, also when ffmpeg exits with code 0. |
 | REQ-PLAY-059 | An encode that is cancelled after ffmpeg started must reap the child process, finish the read of the error output, and then remove the temporary directory. A cancellation before the process start, or a process start that fails during the cancellation, can leave the temporary directory. See REQ-PLAY-062. |
+| REQ-PLAY-174 | The service must give the source to ffmpeg with the prefix `file:`, so that ffmpeg reads a name with a colon as a file name and not as a protocol. |
 | REQ-PLAY-060 | A cancellation during the process start must wait for the start, and then stop the new process. |
 | REQ-PLAY-061 | Application shutdown must cancel and settle every encode, warm, and readiness task (`shutdown_hls_transcode`). |
 | REQ-PLAY-062 | The start of an encode must remove temporary directories that have no write in the last hour. |
@@ -292,6 +294,7 @@ Two processes can encode the same file at the same time. Each process uses its o
 | REQ-PLAY-084 | The service must return 413 when an `.srt` file is larger than 5 MiB. |
 | REQ-PLAY-085 | The service must cache at most 512 converted files in memory for at most 1 hour. A file with a new path, size, or modification time must not use the old entry. A change that keeps all three values is not detected. |
 | REQ-PLAY-086 | The service must apply the library root check to the subtitle path. |
+| REQ-PLAY-173 | A subtitle response must carry `Cache-Control: private, no-store`. |
 
 See [subtitles](subtitles.md) for how the files get to disk.
 
@@ -533,7 +536,7 @@ Interface rules:
 - The file ID must match the title in the path, so an ID from another title does not work.
 - `resolve_within` blocks path traversal in segment names. The language pattern and a second check block it in subtitle names.
 - ffmpeg starts with an argument list and no shell.
-- Original file responses use `Cache-Control: private`. HLS playlist responses use `private` or `no-store`.
+- Original file responses use `Cache-Control: private`. HLS playlist responses use `private` or `no-store`. Segment and subtitle responses use `private, no-store`.
 - The [prune](prune.md) domain reads the watched states of all users in the server. It does not go through these routes.
 
 ## Tests
@@ -565,7 +568,6 @@ Test gaps:
 
 Defects:
 
-- `_serve_file` in `miramedia/streams/router.py` causes a server error for a download when the file name has characters outside Latin-1.
 - `fallbackToMediabunny` in `web/src/components/video-player-dialog.tsx` aborts the current load and does not restart the subtitle requests. Subtitles that are still loading at that moment are lost.
 - The player labels every subtitle as `text/vtt`. The server sends `.ass`, `.ssa`, and `.sub` files unchanged, so the browser cannot show them as WebVTT.
 - `miramedia/streams/transcode.py` calls `Task.uncancel()`. The rules in `CLAUDE.md` forbid this call.
@@ -607,8 +609,6 @@ Not verified:
 | ID | Item | Status | Source |
 |---|---|---|---|
 | FUT-PLAY-01 | Optional access control for streams and downloads. A rule limits which users can stream or download which titles. A feature flag controls it. The household default stays a shared library, and existing users keep access. The rule must cover direct access by ID, HLS, subtitles, and downloads, with tests for each. It must not break the Sonarr and Radarr compatible routes that Bazarr uses. The recorded work is a design document only, and that document does not exist. | Candidate | Plan 513 (local plan) |
-| FUT-PLAY-02 | Safe download names. The header gets a cleaned ASCII name and an encoded UTF-8 name. The change must not alter which files a user can download. | Candidate | Plan 475 (local plan) |
-| FUT-PLAY-03 | Segment name check. The segment route accepts only names that ffmpeg writes (`seg_` with digits and `.ts`) and returns 404 for others. The path check stays. A change of the ffmpeg pattern must change the check in the same commit. | Candidate | Plan 506 (local plan) |
 | FUT-PLAY-04 | HLS file checks in a worker thread. The cache key must keep the path, the modification time, and the size. A short memory cache is allowed when its key includes the time and the size. | Candidate | Plan 491 (local plan) |
 | FUT-PLAY-05 | API token access to playback. The scope `playback:write` exists but opens no route. The design gives playback writes to this scope. Streams stay session-only. | Planned | Design 388 (local plan), partly shipped |
 | FUT-PLAY-06 | Watch Next additions that the design deferred: a percent-watched badge for each show, shows that the user never started, and absolute episode order for anime. | Candidate | Design 310 (local plan) |

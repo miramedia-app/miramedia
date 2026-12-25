@@ -95,12 +95,12 @@ A schedule with "from config" uses the key in [config-driven schedules](#config-
 | `add_movie_task` | interactive | None | Adds a movie that a user selected, then runs an automatic download | [library](domains/library.md) | A movie that exists already is not added again |
 | `observe_release_feeds_task` | background | From config, default `*/15 * * * *` | Reads one release feed that is due | [feeds](domains/feeds.md) | A lease claims the source, and the task only records what it sees |
 | `jellyfin_viewing_state_dry_run_task` | background | From config, default `0 */1 * * *` | Compares viewing state and records proposals | [viewing sync](domains/viewing-sync.md) | It records proposals only and continues from a saved position for each user |
-| `scan_encode_queue_task` | background | From config, default `0 */24 * * *` | Finds files that need an encode | [encode](domains/encode.md) | The queue rejects a file that already has a waiting or running job |
+| `scan_encode_queue_task` | background | From config, default `0 0 * * *` | Finds files that need an encode | [encode](domains/encode.md) | The queue rejects a file that already has a waiting or running job |
 | `scan_missing_subtitles_task` | background | From config, default `0 */6 * * *` | Finds and downloads missing subtitles | [subtitles](domains/subtitles.md) | It selects only files without the wanted subtitles |
 | `scheduled_library_scan_task` | background | From config, default `0 */6 * * *` | Scans the library directories | [imports](domains/imports.md) | It reads the disk again and reconciles the stored results |
-| `fulfill_approved_requests_task` | background | From config, default `0 */2 * * *` | Adds and downloads approved requests | [requests](domains/requests.md) | A title is not added twice, and only new approvals start a download |
-| `check_for_updates_task` | background | From config, default `0 */24 * * *` | Checks for a new release | [system](domains/system.md) | It only reads the release list and can send one notification |
-| `verify_imported_files_task` | background | From config, default `0 */168 * * *` | Compares files with their stored checksums | [imports](domains/imports.md) | It writes a result only if the row did not change after the read |
+| `fulfill_approved_requests_task` | background | From config, default `0 */2 * * *` | Adds and downloads approved requests | [requests](domains/requests.md) | A title is not added twice, and a request with a linked download starts no other download |
+| `check_for_updates_task` | background | From config, default `0 0 * * *` | Checks for a new release | [system](domains/system.md) | It only reads the release list and can send one notification |
+| `verify_imported_files_task` | background | From config, default `0 0 * * 0` | Compares files with their stored checksums | [imports](domains/imports.md) | It writes a result only if the row did not change after the read |
 | `reclaim_stale_queued_imports_task` | background | `*/10 * * * *` | Releases imports that stopped | [imports](domains/imports.md) | A claim token prevents a change to an import that another run owns |
 | `cleanup_old_logs_task` | background | `0 3 * * *` | Deletes old activity log rows | [system](domains/system.md) | It deletes by age |
 | `cleanup_poster_variants_task` | background | `30 3 * * *` | Deletes unused resized images and keeps the cache below 512 MiB | [metadata](domains/metadata.md) | The image route makes a deleted variant again |
@@ -129,7 +129,8 @@ Some tasks stop at once when their feature is off:
 | `check_for_updates_task` | `[updates] enabled` |
 | `prune_task` | `[prune] enabled` |
 | `save_native_resume_data_task` | `[torrents.native] enabled` |
-| `cleanup_old_notifications_task` | `[notifications.native] enabled` |
+| `cleanup_old_notifications_task` | `[notifications.native] enabled`, and `[notifications.native] retention_days` is more than 0 |
+| `cleanup_old_logs_task` | `[misc] log_retention_days` is more than 0 |
 | `purge_old_indexer_query_results_task` | `[misc] indexer_query_result_retention_days` is more than 0 |
 | `cleanup_hls_cache_task` | `[streams] hls_cache_max_gb` and `[streams] hls_cache_max_age_days` are more than 0 |
 
@@ -170,7 +171,7 @@ The task table shows the fixed cron rules. The two import tasks have a fixed rul
 | `[updates] check_interval_hours` | 24 | `check_for_updates_task` |
 | `[viewing_sync] poll_interval_minutes` | 60 | `jellyfin_viewing_state_dry_run_task` |
 
-An interval of N hours becomes `0 */N * * *`. An interval of N minutes becomes `*/N * * * *`. An interval of 60 minutes or more becomes full hours. The minimum is 1. The config has no maximum for these keys.
+An interval of N hours below 24 becomes `0 */N * * *`. An interval of N minutes becomes `*/N * * * *`. An interval of 60 minutes or more becomes full hours. The minimum is 1. The config has no maximum for these keys. The function `_interval_cron` in `miramedia/scheduler.py` makes the rule.
 
 A cron step counts from the start of each hour or day. It is not an exact interval:
 
@@ -180,10 +181,12 @@ A cron step counts from the start of each hour or day. It is not an exact interv
 | 90 minutes | Runs each hour |
 | 5 hours | Runs at 00, 05, 10, 15, and 20 |
 | 16 hours | Runs at 00 and 16, so the gaps are 16 and 8 hours. Each value from 13 to 23 has uneven gaps. |
-| 24 hours | Runs each day at 00:00 UTC |
-| More than 24 hours, including 168 | Runs each day at 00:00 UTC, which is not the configured interval |
+| 24 to 47 hours | Runs each day at 00:00 UTC |
+| 168 to 191 hours | Runs each Sunday at 00:00 UTC |
+| 672 hours (28 days) or more | Runs on the first day of each month at 00:00 UTC |
+| Other values from 48 hours | Counts as full days. 72 hours becomes `0 0 */3 * *`, and the count starts again on the first day of each month. |
 
-The cron library of DBOS (croniter) accepts a step that is larger than the hour field. It reads `*/168` as hour 0 only. Each config key in this section can reach this state. A minute key reaches it at 1500 minutes or more.
+Only 1, 2, 3, 4, 6, 8, 12, 24, and 168 hours give an equal distance between the runs. The guides state this rule.
 
 ### Schedule storage and refresh
 
@@ -196,6 +199,7 @@ The cron library of DBOS (croniter) accepts a step that is larger than the hour 
 | REQ-JOB-011 | The runtime must delete a stored schedule that is not in the current catalog. |
 | REQ-JOB-012 | A tick for an unknown task must write a warning and do nothing. |
 | REQ-JOB-013 | The scheduler must not run all the ticks that it missed while it was stopped. |
+| REQ-JOB-035 | An interval of 24 to 47 hours must run each day at 00:00 UTC. An interval of 168 to 191 hours must run each Sunday at 00:00 UTC. An interval of 28 days or more must run on the first day of each month. |
 
 When a schedule has run before, the start of the runtime looks back 30 seconds for a missed tick.
 
@@ -206,14 +210,14 @@ When a schedule has run before, the start of the runtime looks back 30 seconds f
 | `import_sweep_lock` and `run_unless_locked` in `miramedia/scheduler_tasks/locks.py` | One process | One run of a sweep, or one title in an automatic download |
 | Leadership lock | All processes on one database | One scheduler leader |
 | Schema lock | All processes on one database | One migration of the `dbos` schema |
-| `miramedia/media_mutation_lock.py` | All processes on one database | Encodes and prune deletes of one movie or one episode. Imports and title deletes do not take it. |
+| `miramedia/media_mutation_lock.py` | All processes on one database | Encodes, prune deletes, and the delete and move actions of a user, for one movie or one episode. Imports do not take it. |
 
 The locks in `miramedia/scheduler_tasks/locks.py` are asyncio locks. They do not work across processes. They are sufficient only because one leader runs all jobs.
 
 | ID | Requirement |
 |---|---|
 | REQ-JOB-014 | A sweep that uses `run_unless_locked` must skip its run when the same sweep is active in the process. |
-| REQ-JOB-015 | Encode and prune must hold the PostgreSQL title lock while they change the files of a title. |
+| REQ-JOB-015 | Encode, prune, and the delete and move routes of the library must hold the PostgreSQL title lock while they change the files of a title. |
 
 ## Leadership
 
@@ -255,7 +259,7 @@ One process runs the workers. `miramedia/scheduler_leadership.py` uses a Postgre
 | REQ-JOB-021 | A worker failure or a loss of leadership must exit with code 1. |
 | REQ-JOB-022 | Each asynchronous shutdown step must have a limit of 10 seconds. The stop of DBOS is an exception, because it blocks the event loop and the limit cannot act. |
 
-The dedicated process does not run migrations, does not add the built-in indexer sites, does not create the first administrator, and does not queue the startup tasks. The API must do the migrations first. See [architecture](architecture.md#docker) for the upgrade order.
+The dedicated process does not run migrations, does not add the built-in indexer sites, and does not queue the startup tasks. The API must do the migrations first. See [architecture](architecture.md#docker) for the upgrade order.
 
 ## Worker health
 
@@ -325,7 +329,6 @@ The background pool has 10 connections plus 10 overflow connections by default. 
 
 Defects in code:
 
-- An interval of more than 24 hours runs each day at 00:00 UTC (`miramedia/scheduler.py`). The default of 168 hours for `[misc] integrity_check_interval_hours` is thus daily and not weekly, as `config.example.toml` says.
 - A process tries to become the leader only at startup (`miramedia/startup.py`). After the embedded leader stops, no other API worker takes over until a restart.
 - The purge does not select jobs that reached the recovery limit, so their records stay (`miramedia/task_runtime.py`).
 - The move of older jobs in `miramedia/task_runtime.py` ignores delayed jobs and cron wrapper jobs of an older version.
@@ -340,7 +343,7 @@ Defects in code:
 - A library scan row can stay in the running state after a crash (`miramedia/imports/tasks.py`). A new scan from a user is then rejected until a later scan run resets the row.
 - A crashed prune run leaves a `prune_run` row without an end time (`miramedia/prune/service.py`).
 - Encode recovery, encode jobs, and prune can wait without a limit on a disk mount that does not answer (`miramedia/encode/worker.py`, `miramedia/encode/service.py`, `miramedia/encode/commit.py`, `miramedia/prune/service.py`).
-- Imports and title deletes do not take the title lock in `miramedia/media_mutation_lock.py`. They can change the files of a title while an encode or a prune works on it.
+- Imports, metadata refreshes, and the library route `POST /api/v1/movies/{movie_id}/library` or `POST /api/v1/shows/{show_id}/library` do not take the title lock in `miramedia/media_mutation_lock.py`. They can change the files or the library name of a title while an encode or a prune works on it.
 - `resolve_import_task` keeps one background session object for the full resolve, which includes disk work (`miramedia/imports/tasks.py`). The scan path releases the database connection before its disk work (`miramedia/imports/service.py`). The later import steps were not traced. (Not verified.) The automatic import of a library scan reads the title and then renames and reads the source directory with the same session open. This breaks REQ-JOB-032.
 - The schema lock in `miramedia/task_runtime.py`, the import queue rebuild in `miramedia/imports/queue/sync.py`, and the administrator promotion in `miramedia/auth/startup_migrations.py` use the same advisory lock key. They can block each other without need.
 
@@ -360,7 +363,6 @@ Not verified:
 | FUT-JOB-01 | Make library scans safe after a crash: a file lock around scan imports and manual resolves, file work that survives cancellation, an owner for each `scan_run` row, a takeover rule, and a way to clear a stuck state. | Candidate | Design 636 (local plan) |
 | FUT-JOB-02 | Add a deadline for owned disk work on a mount that does not answer. This needs its own design. | Candidate | Plans 646, 680, and 701 (local plans) |
 | FUT-JOB-03 | Check the dedicated scheduler container against a live stack and record the result. | Candidate | Plan 642 (local plan) |
-| FUT-JOB-04 | Support real intervals of more than 24 hours. | Proposal | Known gap in this spec |
 | FUT-JOB-05 | Let a standby API worker try again to become the leader. | Proposal | Known gap in this spec |
 | FUT-JOB-06 | Delete the records of jobs that reached the recovery limit. | Proposal | Known gap in this spec |
 | FUT-JOB-07 | Connect the database log handler in the dedicated scheduler. | Proposal | Known gap in this spec |

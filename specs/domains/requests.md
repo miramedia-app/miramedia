@@ -88,9 +88,9 @@ The check `media_request_type_matches_fk` forbids `show_id` on a movie request a
 | State | Meaning | Usual next states | Who changes it |
 |---|---|---|---|
 | `pending` | The request waits for a decision. | `approved`, `rejected` | The create sets it for a regular user. A Seerr pull can also set it. |
-| `approved` | The request waits for fulfillment. | `downloading`, `rejected` | A superuser, the automatic approval, or a Seerr pull. |
-| `downloading` | The title is in the library and the first search ran. A download does not have to exist. | `downloaded`. For a linked request, also `approved` after a pull. | The fulfillment task. |
-| `downloaded` | At least one file was on disk. | None | The fulfillment task or a Seerr pull. |
+| `approved` | The request waits for a release. Each fulfillment run searches again. | `downloading`, `rejected` | A superuser, the automatic approval, or a Seerr pull. |
+| `downloading` | The title is in the library and has a linked download that is not imported. | `downloaded`, `approved` | The fulfillment task. |
+| `downloaded` | At least one file was on disk. | None in MiraMedia. For a linked request, also `approved` after a pull. | The fulfillment task or a Seerr pull. |
 | `rejected` | A superuser declined the request. | `approved` | A superuser or a Seerr pull. |
 
 ```mermaid
@@ -100,8 +100,10 @@ stateDiagram-v2
     pending --> approved: superuser approves
     pending --> rejected: superuser rejects
     rejected --> approved: superuser approves
-    approved --> downloading: title added and searched
+    approved --> downloading: a download is linked
+    approved --> downloaded: file on disk
     downloading --> downloaded: file on disk
+    downloading --> approved: the download is gone
 ```
 
 The server does not enforce this order. The approve and reject routes accept a request in any state. Only the UI limits them to pending requests. There is no `declined` state in MiraMedia. Seerr uses that word for `rejected`.
@@ -159,7 +161,7 @@ Requests are on when the native backend or Seerr is on. There is no master switc
 | List | Own requests only. | All requests. With `mine=true`, own requests only. |
 | Read, update, delete one request | Own requests only. | All requests. |
 | Approve, reject | No. | Yes. |
-| Read the pending count | Yes. | Yes. |
+| Read the pending count | Own requests only. | All requests. |
 
 | ID | Requirement |
 |---|---|
@@ -186,6 +188,7 @@ Requests are on when the native backend or Seerr is on. There is no master switc
 | REQ-RQ-023 | The server must not hold a database transaction open during the lookup or a call to Seerr. The code breaks this rule when it sends an action, for example the `approve` action after a new link. See "Known gaps". |
 | REQ-RQ-024 | A create must not start the fulfillment task. An automatically approved request waits for the next run, from the schedule or from the approve of another request. |
 | REQ-RQ-025 | The server must reject a movie request with a `show_id` and a show request with a `movie_id`. The database check gives 409. |
+| REQ-RQ-105 | `title` must have at most 1,000 characters, `note` at most 5,000, and `external_id`, `imdb_id`, and `metadata_provider` at most 255 each. A longer value must give 422. The update route must apply the same limit to `note`, and the note field of the browser must stop at 5,000. |
 
 The server does not look for an existing request or an existing title. Two requests for the same title are two rows.
 
@@ -196,7 +199,7 @@ The server does not look for an existing request or an existing title. Two reque
 | REQ-RQ-030 | The list must sort by `created_at` and then by `id`, both descending. |
 | REQ-RQ-031 | `limit` must accept 1 to 500 with a default of 100. `offset` must be 0 or more with a default of 0. |
 | REQ-RQ-032 | The header `X-Total-Count` must contain the number of requests that match the owner, status, and media type filters before pagination. |
-| REQ-RQ-033 | The count route must return the number of `pending` requests. |
+| REQ-RQ-033 | The count route must return the number of `pending` requests. A regular user must get the count of own requests only. A superuser must get the count of all users. |
 
 ### Update a request
 
@@ -234,26 +237,27 @@ The server does not look for an existing request or an existing title. Two reque
 1. Return when requests are disabled.
 2. When Seerr is on, run a reconcile. A failure is logged, and the task continues.
 3. Load all requests in `approved` or `downloading`, oldest first.
-4. For each request, pick a metadata provider. The provider of the request comes first. Then the enabled providers follow in the order `tmdb`, `tvdb`, `native`.
+4. For each request, pick a metadata provider. The provider of the request comes first. Then the `native` provider follows.
 5. When the picked provider is native and the external ID is not an IMDb ID, use the stored IMDb ID. When none is stored, look it up and store it. Without an IMDb ID, skip the request and log a warning.
 6. Add the title to the library. An existing title with the same IMDb ID is reused. This step runs for `approved` and for `downloading` requests.
-7. For an `approved` request, run one automatic download for the title and set `downloading`. For a season request, limit the search to that season.
-8. Check the disk. When a file exists, set `downloaded`.
+7. For a `downloading` request, check the disk and the linked download first. When both are gone, continue as for an `approved` request.
+8. For an `approved` request, run one automatic download for the title. For a season request, limit the search to that season.
+9. Check again. When a file exists, set `downloaded`. When a linked download is not imported yet, set `downloading`. In other cases, set `approved`.
 
 | ID | Requirement |
 |---|---|
 | REQ-RQ-060 | One run of the task must process requests one at a time, oldest first. Two runs can overlap. See "Known gaps". |
 | REQ-RQ-061 | An exception in one request must be logged and must not stop the other requests. |
-| REQ-RQ-062 | After the add step succeeds, a request in `approved` must get one automatic download attempt and then the state `downloading`, also when the search fails or finds nothing. Without a metadata provider or a usable IMDb ID, or after an error in the add step, the request must stay `approved`. |
-| REQ-RQ-063 | For a request that is still in `downloading` after the reconcile, the task must run the add step and the completion check, but no search. The add step reuses the existing title, or adds the title again when it is no longer in the library. |
+| REQ-RQ-062 | After the add step succeeds, a request in `approved` must get one automatic download attempt in each run. It must become `downloading` only when a linked download exists that is not imported yet. When the search finds no release, it must stay `approved`. Without a metadata provider or a usable IMDb ID, or after an error in the add step, it must also stay `approved`. |
+| REQ-RQ-063 | For a request that is in `downloading` after the reconcile, the task must run the add step and the completion check. It must start no search while the linked download exists. When the download is gone and no file is on disk, the task must search again. The add step reuses the existing title, or adds the title again when it is no longer in the library. |
 | REQ-RQ-064 | A movie request must become `downloaded` when at least one video file of the movie is on disk. |
 | REQ-RQ-065 | A whole-show request must become `downloaded` when at least one episode of any season is on disk. |
 | REQ-RQ-066 | The completion check of the task must set a season request to `downloaded` only when at least one episode of that season is on disk. A Seerr pull follows its own rules. |
-| REQ-RQ-067 | The completion check of the task must not set a season request to `downloaded` when the show does not have that season. The request stays in `downloading`, unless a Seerr pull changes it. |
+| REQ-RQ-067 | The completion check of the task must not set a season request to `downloaded` when the show does not have that season. The request must not become `downloading` without a linked download. |
 | REQ-RQ-068 | A season request must search only for episodes of that season. |
 | REQ-RQ-069 | A request without a usable IMDb ID for the native provider must stay in its state for the next run. |
 
-The download follows the rules for automatic downloads. A skipped title, an unreleased title, a title with continuous download off, or a title in backoff gets no search. For a show, the global key `[misc] continuous_download` also applies. The request still becomes `downloading`. After that, the normal tasks for missing movies and episodes can find a release. See [library](library.md) and [downloads](downloads.md).
+The download follows the rules for automatic downloads. A skipped title, an unreleased title, a title with continuous download off, or a title in backoff gets no search. For a show, the global key `[misc] continuous_download` also applies. The request then stays `approved`. The normal tasks for missing movies and episodes can find a release. See [library](library.md) and [downloads](downloads.md).
 
 The domain adds the whole show, also for a season request. The season limit applies to this first search and to the completion check. The regular task for missing episodes does not know the request and follows its own rules.
 
@@ -325,8 +329,9 @@ For a partly available show, the request list can lack the state of a requested 
 | REQ-RQ-096 | A pull must reuse the title and the IMDb ID of the linked local row, without a title lookup, when both are known and the media type and TMDB ID match. A generated title does not count as known. An IMDb ID in the Seerr request wins over the local one. |
 | REQ-RQ-097 | A failed title lookup must keep the known title of the linked local row when its media type and TMDB ID match. In other cases, the title must be `movie` or `tv` and the TMDB ID. |
 | REQ-RQ-098 | When a pull creates a local row, a Seerr request for exactly one season must set `season_number`, and a request for several seasons must set it to null. A pull must not change `season_number` of an existing row. |
+| REQ-RQ-106 | A pull must not change a `downloading` request to `approved`, and it must not replace the external ID of a `tmdb` or `tvdb` request. |
 
-A pull keeps the local `movie_id`, `show_id`, `wanted_quality`, `note`, `requested_by_id`, `metadata_provider`, and `season_number` of an existing row. It overwrites the title, the IDs, the state, and `source`. A native request that was sent to Seerr therefore gets the source `seerr`.
+A pull keeps the state `downloading` when Seerr reports the request as approved. It keeps `external_id` unless the stored provider is empty or `native`. It also keeps the local `movie_id`, `show_id`, `wanted_quality`, `note`, `requested_by_id`, `metadata_provider`, and `season_number` of an existing row. It overwrites the title, the other IDs, the state, and `source`. A native request that was sent to Seerr therefore gets the source `seerr`.
 
 ### Seerr: push and reconcile
 
@@ -429,7 +434,7 @@ The detail page of a library title has its own Request dialog (`web/src/componen
 | Place | Function |
 |---|---|
 | Sidebar | The Requests link shows for every user when requests are on. |
-| Dashboard | A card shows the number of pending requests. |
+| Dashboard | A card shows the number of pending requests. A regular user sees only the count of own requests. |
 | System, Settings, Requests | A superuser edits the keys and tests the Seerr connection. |
 
 ## Failure handling and invariants
@@ -477,21 +482,19 @@ See [security](../security.md) for the rules that apply to all routes.
 Gaps:
 
 - The route tests cover only the list. No route test covers the 404 for requests of other users, the superuser rule for approve and reject, the 503 gate, or the block of the direct add.
-- No test covers a pull that changes the state of a request in `downloading`.
 - No PostgreSQL integration test covers the claims and the advisory locks of `seerr_request_action`. The tests use a fake repository or compile the SQL.
 
 ## Known gaps
 
 Defects:
 
-- A pull writes the Seerr state over the local state of a linked request (`miramedia/requests/repository.py`, `upsert_seerr_request`). Only an open `approve`, `decline`, or `mark_available` action prevents this. A request in `downloading` therefore returns to `approved` while Seerr reports the request as approved and the media as not available. The fulfillment task reconciles first, so it treats the request as new and calls the automatic download again on every run. The skip and backoff rules of the automatic download still apply.
-- When an IMDb ID is known, a pull replaces `external_id` with it but keeps `metadata_provider` (`miramedia/requests/sync.py`, `SeerrSyncService._upsert_one`, and `miramedia/requests/repository.py`, `upsert_seerr_request`). A linked request that was created with `tmdb` or `tvdb` then has an IMDb ID for a provider that needs a number. While that provider is enabled, `get_movie_metadata` and `get_show_metadata` raise `ValueError` in `miramedia/metadata/backends/tmdb.py` or `miramedia/metadata/backends/tvdb.py`. The task logs the error and cannot fulfill the request. The request works when the task falls back to the native provider, or when no IMDb ID is known.
+- A pull can set a `downloaded` request back to `approved` when Seerr no longer reports the title as available (`miramedia/requests/repository.py`, `upsert_seerr_request`). The next fulfillment run checks the disk again.
+- A movie whose file has another extension than `.mkv`, `.mp4`, `.avi`, or `.mov` does not count as downloaded (`is_movie_downloaded` in `miramedia/movies/service.py`). Its request then does not become `downloaded`.
 - `wanted_quality` has no effect. The fulfillment task never reads it, and no other module uses it.
 - The retry delay of an action uses `sequence`, not `attempt_count` (`miramedia/requests/sync.py`). Repeated failures therefore do not increase the delay.
 - A link conflict raises an error that the push does not catch (`miramedia/requests/sync.py`, `SeerrSyncService.push`). It ends the reconcile for that run. The create path has the same gap (`miramedia/requests/backends/composite.py`, `_push_new`). The create route then returns 409, although the local request is saved.
 - The check of a claim opens a new database transaction, and the call to Seerr then runs inside it (`miramedia/requests/sync.py`, `replay_pending_seerr_actions`, and `miramedia/requests/repository.py`, `verify_seerr_action_claim`). A slow Seerr server therefore holds a connection idle in a transaction. This breaks REQ-RQ-023.
 - A pull does not roll back its session after an error in one request (`miramedia/requests/sync.py`, `SeerrSyncService.pull`). After a database error, the next requests in the same pull fail too. The push then also fails, and the reconcile ends. This breaks REQ-RQ-095.
-- When the provider of a request is not available, `resolve_metadata_provider` returns another provider, but the external ID stays the same (`miramedia/requests/service.py`, `_resolve_imdb_id`, and `miramedia/scheduler_tasks/media.py`, `fulfill_approved_requests`). A TMDB number then goes to TVDB, or a TVDB number to TMDB. The lookup can store the IMDb ID of another title, and the task can add another title.
 - Two runs of the fulfillment task can overlap (`miramedia/scheduler_tasks/media.py`, `fulfill_approved_requests`). The background lane runs two jobs at a time by default, and only the reconcile has a lock. Both runs can then process the same request.
 
 Conflicts between the docs and the code:

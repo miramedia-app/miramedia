@@ -17,8 +17,8 @@ superuser-only.
 - **Subtitles** (superuser, when subtitles are enabled) — fetch subtitles for
   the whole title.
 - **Settings** (superuser) — opens the settings sheet (below).
-- **Delete** (superuser) — type `delete` to confirm; checkboxes let you **Also
-  delete files on disk** and **Also delete torrents from download clients**.
+- **Delete** (superuser) — type `delete` to confirm. The **Also delete files on
+  disk** checkbox removes the files too.
 - **Request** — shown to regular users (when requests are enabled) in place of
   the superuser actions.
 
@@ -26,6 +26,24 @@ To make MiraMedia download a season/episode, mark items **wanted** by clicking
 their status badge (or use the bulk **Mark Wanted** bar), then run **Search**
 or let continuous download pick them up. There is no single "download
 everything" button.
+
+### When a title is busy
+
+MiraMedia does not delete or move files while an encode, a prune run, or another
+delete or move works on the same title. This applies when you delete a movie, a
+show, a season, or a file, and when you move a title to another library. For a
+show, work on one of its affected episodes is enough.
+
+MiraMedia waits up to 5 seconds. If the title is still busy, the action fails and
+changes nothing. The same applies when four delete or move operations already
+run. The API returns `409` with this message:
+
+```text
+These files are in use, or too many file operations are running. Try again when they are complete.
+```
+
+Wait until the job is complete, or cancel a running encode on the **Encodes**
+page. Then try again.
 
 ## Downloads tree (TV)
 

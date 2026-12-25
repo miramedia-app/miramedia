@@ -117,7 +117,7 @@ It needs `MIRAMEDIA_TEST_DATABASE_URL` for a disposable PostgreSQL database and 
 
 ### Layout
 
-The `tests/` folder has 387 entries: 378 test files, 5 helper modules, and 4 folders (`tests/fakes/`, `tests/fixtures/`, `tests/integration/`, and the Python cache). The top-level test files hold 3759 test functions before parameters expand. The files are in one flat folder. The name of a file states its subject. The table groups the 378 files by subject, and the counts come from the file names.
+The `tests/` folder has 389 entries: 380 test files, 5 helper modules, and 4 folders (`tests/fakes/`, `tests/fixtures/`, `tests/integration/`, and the Python cache). The top-level test files hold 4,026 test functions before parameters expand. The files are in one flat folder. The name of a file states its subject. The table groups the 380 files by subject, and the counts come from the file names.
 
 | Domain | Files | Subjects |
 |---|---|---|
@@ -127,7 +127,7 @@ The `tests/` folder has 387 entries: 378 test files, 5 helper modules, and 4 fol
 | Library | 30 | Shows, movies, naming, media state, preferences, specials |
 | Auth | 28 | Passwords, sessions, API tokens, OIDC, first admin |
 | Scheduler, tasks, startup, and database sessions | 19 | Task runtime, leadership, worker health, startup, teardown |
-| Settings and configuration | 19 | Overrides, revisions, secret masks, connection tests, example files |
+| Settings and configuration | 20 | Overrides, revisions, secret masks, connection tests, example files |
 | Notifications and events | 16 | Fan-out, throttle, delivery health, webhooks, event bus |
 | Encode | 15 | Policy, commands, preview, commit, recovery |
 | Playback and streams | 15 | Progress, watched state, HLS, transcode |
@@ -136,7 +136,7 @@ The `tests/` folder has 387 entries: 378 test files, 5 helper modules, and 4 fol
 | Requests | 11 | Native requests, Seerr sync |
 | Subtitles | 11 | Providers, plugins, matching, the vendored plugin check |
 | Test harness and repository guards | 11 | Fakes, smoke stack, import order, version |
-| HTTP and security | 10 | Rate limits, headers, pagination, XML safety |
+| HTTP and security | 11 | Rate limits, headers, log redaction, pagination, XML safety |
 | Bazarr shim | 9 | Sonarr and Radarr schemas, authorization, client |
 | Prune | 9 | Eligibility, disk deletion, router |
 | Feeds | 7 | Cursor, bind, repository, scheduler |
@@ -176,7 +176,7 @@ The `tests/` folder has 387 entries: 378 test files, 5 helper modules, and 4 fol
 | REQ-QA-014 | A change must not convert test files from one async style to the other in bulk. | Policy |
 | REQ-QA-015 | A `DeprecationWarning` that Python attributes to a `miramedia` module must fail the test. The rule does not cover `PendingDeprecationWarning` or `FutureWarning`. | Enforced by `filterwarnings` |
 
-At the baseline, 129 top-level test files call `asyncio.run` and 31 use the `anyio` marker. Five files use both.
+At the baseline, 132 top-level test files call `asyncio.run` and 32 use the `anyio` marker. Five files use both.
 
 ### Test policy
 
@@ -214,7 +214,7 @@ Two suites use real SQL. `make integration-test` runs both.
 
 | | `integration` marker | `postgresql` marker |
 |---|---|---|
-| Location | `tests/integration/`, 30 test files, 160 test functions | 5 files directly in `tests/` |
+| Location | `tests/integration/`, 31 test files, 161 test functions | 5 files directly in `tests/` |
 | Selection | `pytest -m integration tests/integration` | `pytest -m postgresql tests/` |
 | Database URL | `MIRAMEDIA_TEST_DATABASE_URL`, then `DATABASE_URL` | `MIRAMEDIA_TEST_DATABASE_URL` only, through `tests/pg_disposable.py` |
 | No URL | The test fails with setup instructions. | The test is skipped. |
@@ -247,7 +247,7 @@ The harness in `tests/integration/conftest.py` does this work:
 
 | Suite | Contents | Conditions |
 |---|---|---|
-| Vitest | 94 test files in `web/src/` | Node. No backend and no browser. |
+| Vitest | 100 test files in `web/src/` | Node. No backend and no browser. |
 | Playwright, `web/playwright.config.ts` | Browser specs in `web/e2e/` on desktop, phone, and landscape phone projects | Chromium only. The specs intercept every API request. Default port 43117. CI permits 2 retries. |
 | Playwright, `web/playwright.smoke.config.ts` | One spec, `web/e2e-smoke/real-dashboard.spec.ts` | Real FastAPI and PostgreSQL through `scripts/smoke_stack.py`. Default port 43219. CI permits 1 retry. |
 
@@ -342,13 +342,14 @@ The issue title is "Vendored subtitle plugins differ from upstream". The job sto
 | REQ-QA-050 | CI and Release must call the same `gates.yml` file. | Applied in the workflow files |
 | REQ-QA-051 | Every CI job that installs the Python dependencies on the runner must set `UV_PYTHON` to `3.13`. `libtorrent` has cp313 wheels only. An image build does not set the variable, because its base image has only Python 3.13. | Applied in the workflow files |
 | REQ-QA-052 | Every external action must use a full commit SHA. A comment must state the version. | Applied in all five files. No check enforces it. |
-| REQ-QA-053 | CI must install the project dependencies from the lock files with `uv sync --frozen` and `pnpm install --frozen-lockfile`. The image build uses `uv sync --locked`. The `security-audit` job exports the Python lock file. | Applied in the workflow files |
+| REQ-QA-053 | CI must install the project dependencies from the lock files with `uv sync --frozen` and `pnpm install --frozen-lockfile`. In CI and in the shared gates, `UV_FROZEN` must stop each `uv` command from changing the lock file. The image build uses `uv sync --locked`. The `security-audit` job exports the Python lock file and must use a fixed version of `pip-audit`. | Applied in the workflow files |
 | REQ-QA-054 | A pull request that changes the API without the regenerated files must fail in `types-drift`. | Enforced |
 | REQ-QA-055 | A second Alembic head must fail the gates. | Enforced |
 | REQ-QA-056 | A clean database must reach the repository head with `alembic upgrade head`. | Enforced |
-| REQ-QA-057 | A job that writes packages, contents, pages, issues, or pull requests must have that permission in its workflow file. The job declares it, except in `.github/workflows/vendored-plugins.yml`, where the workflow declares it. | Applied in the workflow files |
+| REQ-QA-057 | A job that writes packages, contents, pages, issues, or pull requests must declare that permission. In `.github/workflows/vendored-plugins.yml` the workflow declares it. | Applied in the workflow files |
 | REQ-QA-058 | CI can cache `uv` packages, `pnpm` packages, the Next build cache, and image layers. The Next cache step must not hold the static export. The image layer cache can hold it, because `mode=max` also stores the layers of the frontend build stage. | Applied in the workflow files |
 | REQ-QA-059 | A vendored plugin must equal the upstream file at the recorded commit. | Checked each week |
+| REQ-QA-114 | Each workflow file must declare `permissions` at the top level with `contents: read`. | Applied in the workflow files |
 
 ## Versions
 
@@ -503,7 +504,7 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 - The release job runs `gh release create` with no check for an existing release. A new attempt after a failed asset upload can stop at the create step.
 - The release job creates the release before it uploads the assets. A failed upload leaves a public release without `docker-compose.yaml` and `config.example.toml`.
 - `README.md` and the installation guides download both files from the latest release. The upload step is newer than the tag `v1.2.0`. The links work before the next release only if a person attached the files by hand. (Not verified.)
-- 36 test files in `tests/` set `app.dependency_overrides` by hand, for example `tests/test_settings_routes.py` and `tests/test_rate_limit.py`. This breaks REQ-QA-012.
+- 38 test files in `tests/` set `app.dependency_overrides` by hand, for example `tests/test_settings_routes.py` and `tests/test_rate_limit.py`. This breaks REQ-QA-012.
 - The schema parity test does not see a missing index, a wrong column type, or a wrong server default (`tests/integration/test_model_migration_parity.py`).
 - The docs site deploys from `main`, not from a tag. It can describe a feature that no release contains.
 - `scripts/startup.sh` calls `uv run` without `--python 3.13`. `CLAUDE.md` tells the author to always use the option.
@@ -531,7 +532,7 @@ The `Makefile` targets do not pass `--no-sync`. In a worktree with a shared `.ve
 | FUT-QA-05 | Turn on more Ruff groups, including broad exceptions (`BLE`) and complexity (`C90`). Remove `ty` overrides when the code or the stubs permit it. | Candidate | Comments in `pyproject.toml` |
 | FUT-QA-06 | Remove two ignored test warnings. Use signing keys of at least 32 bytes in the auth tests, and set cookies on the test client and not on each request. | Candidate | Comments in `pyproject.toml` |
 | FUT-QA-07 | Check in a running application the UI fixes that were tested only with mocked data. The records do not show whether a later manual check covered them. | Candidate | Review rounds 46 to 52 (local plan index) |
-| FUT-QA-08 | Declare minimum permissions in every workflow and set a time limit for each job. | Proposal | The workflow files |
+| FUT-QA-08 | Set a time limit for each job in every workflow. | Proposal | Gap in the workflow files |
 
 ### Open dependency updates
 

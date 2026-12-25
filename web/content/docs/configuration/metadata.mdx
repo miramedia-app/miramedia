@@ -63,6 +63,17 @@ Optional. Get an API key at
 - `enabled` — default `false`.
 - `api_key`
 
+## Provider fallback
+
+MiraMedia refreshes a title with the provider that supplied it. If you disabled
+that provider or removed its API key, MiraMedia uses the native provider with the
+IMDb ID of the title. It does not look up a TMDB title in TVDB, or a TVDB title
+in TMDB.
+
+A refresh fails if the title has no IMDb ID for this fallback, if the native
+provider is off, or if the provider has no data for the title. The title then
+keeps its existing data, and MiraMedia tries again after `failure_backoff_hours`.
+
 ## IDs and folder naming
 
 Shows/movies store an `external_id` plus the provider that supplied it. The

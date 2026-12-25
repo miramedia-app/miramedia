@@ -74,6 +74,9 @@ You can enable either or both triggers:
 
 This two-threshold behavior avoids repeated small deletes when free space is
 near a target. Space reclamation does not select files from other volumes.
+Library folders on the same disk count as one volume. MiraMedia also counts
+folders as one volume when they report the same total size and the same free
+space, as shared folders on one Btrfs volume do.
 
 ## Settings reference
 

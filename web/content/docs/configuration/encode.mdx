@@ -79,8 +79,12 @@ Embedded subtitle streams are not copied into the encoded output. Existing
 subtitle sidecar files stay with the library item. If a subtitle exists
 only inside the video file, it is not preserved by this encode flow.
 
-Native encoding needs `ffmpeg` on the MiraMedia host or container PATH. The
-Docker image includes ffmpeg.
+Native encoding needs `ffmpeg` and `ffprobe` on the MiraMedia host or
+container PATH. The Docker image includes both.
+
+MiraMedia does not encode a file that `ffprobe` cannot read. A scan skips the
+file, and a preview reports it as `probe_failed`. A job fails when `ffprobe`
+cannot verify the source or the encoded output. The original stays in place.
 
 <Callout type="warn">
 

@@ -328,7 +328,7 @@ The consequence of REQ-VS-087 is that a quarantined item returns only when its l
 |---|---|
 | REQ-VS-090 | A Jellyfin error during the item read of one user must not stop the read of the other users. Any other error, for example invalid JSON, must stop the read for all users. |
 | REQ-VS-091 | A run with at least one failed user must have the status `error`. |
-| REQ-VS-092 | The service must remove the configured API key and token values from the stored error text. |
+| REQ-VS-092 | The service must remove the API key, authorization values, and token values from the error text and the tracebacks that it stores or logs. It must remove an authorization value up to the end of the line, and it must also remove quoted values. |
 | REQ-VS-093 | The service must log one `viewing_sync_dry_run_item` line for each proposal and one `viewing_sync_dry_run_summary` line for each run. A run whose final status write fails has no summary line. |
 
 ### Counters of a run
@@ -410,7 +410,7 @@ None for proposals, quarantine rows, or runs. An operator can use these sources:
 
 ## Security
 
-- The API key comes from the configuration. The service removes it from the text of a Jellyfin client error before it stores the text in the run.
+- The API key comes from the configuration. The service removes it from an error text before it stores or logs the text.
 - The Jellyfin URL passes the outbound address rules. `allow_private_network` and `allow_insecure_transport` are on by default, because Jellyfin is usually on the same local network.
 - The domain has no route, so no user can read the viewing history of another user through it.
 - The tables hold the viewing history of mapped users and the titles of quarantined items. A person with database access can read them.
@@ -468,8 +468,6 @@ Differences from the design:
 
 Conflicts between the docs and the code:
 
-- `web/content/docs/configuration/viewing-sync.mdx` says that `retention_min_rows` is the number of newest rows that stay. The code deletes every row over the age limit when the table has more rows than this value. Fewer rows can stay.
-- `web/content/docs/configuration/viewing-sync.mdx` says that stored rows remain until the retention purge after viewing sync is turned off. The purge runs only inside a run, so the rows stay without a limit.
 - `web/content/docs/configuration/viewing-sync.mdx` says that duplicate targets abort the run. With `enabled = true`, they fail the configuration load.
 
 ## Future direction

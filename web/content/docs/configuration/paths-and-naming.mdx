@@ -26,7 +26,10 @@ General; completed and incomplete torrent paths stay on Torrents.
   forwarded scheme/host. Set to `"*"` to trust every proxy (old behaviour —
   not recommended when the app is reachable from the internet). Widen it if
   your reverse proxy sits outside those ranges and OAuth redirects or
-  generated links come out with the wrong scheme.
+  generated links come out with the wrong scheme. In the Docker image, this
+  list is the only rule for forwarded headers, and the `FORWARDED_ALLOW_IPS`
+  variable has no effect. The settings page has no field for this key. Restart
+  MiraMedia after a change.
 - `development` — development mode toggle. Default `false`. Also lowers the
   root log level to `DEBUG`.
 
@@ -54,7 +57,8 @@ imports fall back to copying and may fail on disk space.
 ## Cleanup and continuous download
 
 - `cleanup_after_import` — remove a torrent from the client (with its data)
-  after every file in it has imported. Default `true`.
+  after every file in it has imported. Default `true`. SABnzbd keeps the files,
+  see [Delete a SABnzbd job](/docs/configuration/download-clients#delete-a-sabnzbd-job).
 - Empty leftover directories under the torrent roots (from a completed
   incomplete → completed move, or a deleted download) are reaped as they
   happen, plus a daily 03:45 sweep for fileless directories older than 24
@@ -79,7 +83,11 @@ imports fall back to copying and may fail on disk space.
 
 - `integrity_check_enabled` — store a SHA1 for each imported file and re-hash
   periodically to detect bit-rot/corruption. Default `false`.
-- `integrity_check_interval_hours` — audit interval. Default `168` (weekly).
+- `integrity_check_interval_hours` — audit interval. Default `168`, which runs
+  each Sunday at 00:00 UTC. From 24 hours on, the interval is rounded down to
+  whole days. Values of 28 days or more run on the first day of each month.
+  The same rule applies to the intervals in hours for automatic downloads,
+  library scans, subtitle scans, encode scans, requests, and update checks.
 
 ## Imports
 
@@ -94,7 +102,8 @@ Library-scan behaviour lives in its own section — see [Imports](/docs/configur
 ## Retention
 
 - `log_retention_days` — database log rows older than this are pruned daily.
-  Default `30`. See [Logging](/docs/configuration/logging).
+  Default `30`. `0` turns the cleanup off and keeps all rows. See
+  [Logging](/docs/configuration/logging).
 - `indexer_query_result_retention_days` — cached indexer search rows older
   than this are purged by a nightly job. Default `7`.
 

@@ -44,7 +44,7 @@ This domain does not own:
 | Interactive session | A request that a session token authenticates. API tokens do not count. |
 | API token | A random secret with the prefix `mm_` that acts as its owner within its scopes. |
 | Scope | One permission of an API token. |
-| Bootstrap admin | The superuser that startup creates when the `user` table is empty. |
+| First administrator | The superuser that the setup page or a provider login creates while the `user` table is empty. |
 | Provider account | One row in `oauth_account`. It links an OpenID Connect subject to a user. |
 | Provider key | The text `oidc:` and the SHA-256 hex digest of the exact issuer. It is the stored provider name. |
 | Runtime generation | An immutable snapshot of the OpenID Connect client, frontend URL, cookie policy, and session lifetime. Settings changes replace it as a unit. |
@@ -138,7 +138,7 @@ The only name in use is `admin_emails_superuser_promotion`.
 | REQ-AUTH-005 | Cancellation of a caller must not release its hash slot before the worker thread returns. |
 | REQ-AUTH-006 | A login with an unknown email must do one password hash before it fails. |
 | REQ-AUTH-007 | A new password must have at least 8 characters. |
-| REQ-AUTH-008 | A new password must not equal the current email of the account. The comparison ignores case. |
+| REQ-AUTH-008 | A new password must not equal the email of the account. The comparison ignores case. When one update changes the email and the password, the service must compare the password with the new email. |
 
 ### Password login and session tokens
 
@@ -169,7 +169,7 @@ The session token has the claims `sub` (user ID), `aud` (`fastapi-users:auth`), 
 | REQ-AUTH-012 | The login response must be the same for an unknown email, a wrong password, and an inactive user. |
 | REQ-AUTH-013 | A change of `[auth] session_lifetime` through the settings API must apply to new logins without a restart. A change in the file or the environment needs a restart. A provider login that started before the change keeps the old value. |
 | REQ-AUTH-014 | A login must record `last_login_at`, and a failure of that write must not fail the login. Current code breaks this rule when the database refuses the update statement. See "Known gaps". |
-| REQ-AUTH-015 | Email lookup must ignore case. The startup promotion from `admin_emails` does not do this for a stored email with capital letters. See "Known gaps". |
+| REQ-AUTH-015 | Email lookup must ignore case. |
 
 ### Session validation and the user cache
 
@@ -205,60 +205,72 @@ The logout routes require a valid session and accept unverified users. The cooki
 
 ### Session revocation on a password change
 
-A password change by the user, a password change by an administrator, and a password reset all call `UserManager._revoke_credentials`.
+A password change by the user, a password change by an administrator, and a password reset follow the same steps in `UserManager`.
 
-1. The service writes the current time to `credentials_changed_at`.
+1. The service writes the new password hash and the current time in `credentials_changed_at` with one statement.
 2. It deletes every API token of the user.
 3. It calls `invalidate_auth_cache` for the user.
 
-The session check then compares the `iat` claim of a session token with `credentials_changed_at`. It refuses a token without `iat`.
+The session check then compares the `iat` claim of a session token with `credentials_changed_at` in the user record. It refuses a token that was issued before the second of the change. It also refuses a token without `iat`.
 
 | ID | Requirement |
 |---|---|
-| REQ-AUTH-040 | A password change or reset must record its time in `credentials_changed_at`. The session check must compare the issue time of a session token with that time. |
-| REQ-AUTH-041 | A password change or reset must delete all API tokens of the user. |
+| REQ-AUTH-040 | A password change or reset must store the new password hash and `credentials_changed_at` in one statement. The session check must refuse a session token when its `iat` is before the second of `credentials_changed_at` in the user record that it reads. |
+| REQ-AUTH-041 | A password change or reset must delete all API tokens of the user. An update with `password` set to null must not revoke sessions or API tokens. |
 | REQ-AUTH-042 | When the user record has a value in `credentials_changed_at`, the session check must refuse a session token without `iat`. |
 
-### Bootstrap admin and `admin_emails`
+### First administrator and `admin_emails`
 
-Startup calls two functions from `miramedia/startup.py`. An exception in either one is logged and does not stop startup.
+A new install has no account and no default login. Startup creates no account. The first administrator comes from one of two paths:
 
-First, `migrate_admin_emails_to_superuser_flag` handles the deprecated `[auth] admin_emails` key.
+- **Setup page.** A visitor opens `/login/setup` and enters an email and a password. `POST /api/v1/auth/setup` creates the administrator. The visitor then logs in.
+- **Provider login.** A member of `[auth.openid_connect] admin_groups` logs in through the provider. That person becomes the administrator.
+
+`UserManager.create_first_admin` does the setup in this order:
+
+1. If an account exists, it stops, and the route answers 409.
+2. It checks the password rules.
+3. It releases the database session and hashes the password.
+4. `UserDatabase.create_first` takes a PostgreSQL advisory transaction lock and reads the table again. It creates the user only when the table is still empty.
+
+The provider login uses the same steps 3 and 4. When another request created the first account in the meantime, it continues as a normal provider login.
+
+Each person who can open a new install can do the setup, and the setup opens again after the last account is deleted. The public guide `web/content/docs/configuration/authentication.mdx` tells the operator to do the setup directly after the first start. When `disable_password_login` is on, the setup route answers 403, also while the provider does not load. The operator then uses `admin_groups`, or `MIRAMEDIA_FORCE_PASSWORD_LOGIN` for the setup.
+
+At startup, `migrate_admin_emails_to_superuser_flag` handles the deprecated `[auth] admin_emails` key. An exception is logged and does not stop startup.
 
 1. It takes a PostgreSQL advisory transaction lock.
 2. If the marker `admin_emails_superuser_promotion` exists, it only logs a warning when the list is not empty.
 3. If the list is empty, it does nothing.
-4. Otherwise it sets `is_superuser` on users whose email is in the list.
-5. It records a completed promotion with the marker.
-
-Then `create_default_admin_user` runs.
-
-1. It counts the users. If a user exists, it does nothing.
-2. It uses the first entry of `[auth] admin_emails` as the email. Without an entry, it uses `admin@example.com`.
-3. It uses the fixed password `miramedia` from the constant `DEFAULT_ADMIN_PASSWORD`.
-4. It creates an active, verified superuser.
-5. It writes a notice about the new account to the log.
+4. Otherwise it sets `is_superuser` on verified users whose email is in the list. The comparison ignores case.
+5. It writes the marker, also when no user matched.
 
 | ID | Requirement |
 |---|---|
-| REQ-AUTH-050 | Startup must create one active, verified superuser when the `user` table is empty. When the create fails, for example because the first `admin_emails` entry is not a valid email, startup logs the error and continues without a user. |
-| REQ-AUTH-051 | The bootstrap password must be `miramedia`. |
-| REQ-AUTH-052 | Startup must not create a user when any user exists. |
-| REQ-AUTH-053 | The startup promotion from `admin_emails` must not run again after the marker exists, and a demotion after that time must survive a restart. |
+| REQ-AUTH-050 | While the `user` table is empty and password accounts are enabled (REQ-AUTH-203), `POST /api/v1/auth/setup` must create one active, verified superuser from an email and a password. It must return 201 with the user, and it must not start a session. |
+| REQ-AUTH-052 | Startup must not create an account. |
+| REQ-AUTH-053 | The startup promotion from `admin_emails` must write its marker at the first start with a nonempty list, also when no user matches. It must not run again after the marker exists, and a demotion after that time must survive a restart. |
+| REQ-AUTH-054 | When an account exists, `POST /api/v1/auth/setup` must return 409 with `SETUP_ALREADY_COMPLETE` and must not change an account. |
+| REQ-AUTH-055 | Parallel setup requests and provider logins must create at most one first administrator. `UserDatabase.create_first` holds the transaction lock 4871260045 until the commit. Not verified on PostgreSQL: `tests/integration/test_admin_setup.py` covers this rule, and it has no recorded run. |
+| REQ-AUTH-056 | `POST /api/v1/auth/setup` must return 403 when password accounts are disabled (REQ-AUTH-203). |
+| REQ-AUTH-057 | The setup must apply REQ-AUTH-007 and REQ-AUTH-008 to the password and must answer 400 with `SETUP_INVALID_PASSWORD` when a rule fails. It must ignore all body fields other than `email` and `password`. |
+| REQ-AUTH-058 | `GET /api/v1/auth/setup` must return only `setup_required`. The value must be true only when no account exists and a person can do the setup now. That is the case when password accounts are enabled or a provider is active. |
+| REQ-AUTH-059 | The startup promotion must change only verified users, and its log messages must contain counts and no email address. |
 
 ### Sign-up
 
-`/api/v1/auth/register` creates a user from an email and a password. The route answers 403 when password login is disabled or `[auth] allow_registration` is false. The service ignores `is_active`, `is_superuser`, and `is_verified` in the body. The new user is active, and it is unverified by default.
+`/api/v1/auth/register` creates a user from an email and a password. The route answers 403 when password accounts are disabled, when `[auth] allow_registration` is false, or while no account exists. The service ignores `is_active`, `is_superuser`, and `is_verified` in the body. The new user is active and unverified.
 
-An OpenID Connect login with a new identity also creates an account. `allow_registration` does not control that path.
+An OpenID Connect login with a new identity also creates an account. `allow_registration` does not control that path. While no account exists, REQ-AUTH-131 applies.
 
 After either kind of self sign-up, the service asks the administrators to approve an unverified user. See the next section.
 
 | ID | Requirement |
 |---|---|
-| REQ-AUTH-060 | Registration must return 403 unless `[auth] allow_registration` is true and password login is enabled. |
-| REQ-AUTH-061 | Registration must ignore the privileged fields of the request body and create an active user that is unverified by default. |
+| REQ-AUTH-060 | Registration must return 403 unless `[auth] allow_registration` is true and password accounts are enabled (REQ-AUTH-203). |
+| REQ-AUTH-061 | Registration must ignore the privileged fields of the request body and create an active, unverified regular user. `[auth] admin_emails` must give no role and no verified state to a new account. |
 | REQ-AUTH-062 | Registration with an existing email must not change the existing account. |
+| REQ-AUTH-063 | While no account exists, registration must return 403. The detail is `SETUP_REQUIRED` when registration is on and password accounts are enabled. |
 
 ### Approval and verification
 
@@ -286,22 +298,25 @@ An email change clears `is_verified`. A superuser can set the flag in the same u
 ### Forgot and reset password
 
 1. The user sends an email address to `/api/v1/auth/forgot-password`.
-2. For an active user, the service signs a reset token with a lifetime of 3600 seconds.
-3. The token holds a hash of the current password hash. A new password makes the token invalid.
+2. The service answers 202 with the same body for each email. The answer does not wait for the next steps.
+3. For an active user, the service then signs a reset token with a lifetime of 3600 seconds. The token holds a hash of the current password hash, so a new password makes it invalid.
 4. If `[auth] email_password_resets` is false, the service logs a warning and sends nothing.
-5. Otherwise it sends an email with a link to the reset page.
+5. Otherwise it sends an email with a link to the reset page. It logs a delivery failure with the user ID.
 6. The user sends the token and a new password to `/api/v1/auth/reset-password`.
-7. The service checks the token, the password rules, and the active flag. Then it stores the password and revokes all credentials.
+7. The service checks the token, the password rules, and the active flag. Then it stores the password only when the old password hash is still in the database, and it revokes all credentials.
 
 Both routes answer 403 when password login is disabled.
 
 | ID | Requirement |
 |---|---|
-| REQ-AUTH-080 | `/api/v1/auth/forgot-password` must return 202 for an unknown or inactive user, unless password login is disabled. Then it returns 403 for every email. |
-| REQ-AUTH-081 | A reset token must expire after 3600 seconds, and a stored password change must make it invalid. |
+| REQ-AUTH-080 | `/api/v1/auth/forgot-password` must return 202 with the same body for an active, an inactive, and an unknown user, also when the email delivery fails. Exception: when password login is disabled, it returns 403 for every email. |
+| REQ-AUTH-081 | A reset token must expire after 3600 seconds and must set a password at most one time, also when two requests use it at the same time. |
 | REQ-AUTH-082 | The service must send no reset email while `[auth] email_password_resets` is false. |
 | REQ-AUTH-083 | A bad token, an unknown user, and an inactive user must all give 400 with `RESET_PASSWORD_BAD_TOKEN`. |
-| REQ-AUTH-084 | The auth code must not write a reset or verify token in its log messages. |
+| REQ-AUTH-084 | The auth code must not write a reset or verify token in its log messages. The log filter removes the query string of the reset link from the access log. See REQ-SYS-116 in [system](system.md). |
+| REQ-AUTH-085 | `/api/v1/auth/forgot-password` must send its answer before the password hash work and the email. The service must release its database session before that work. |
+| REQ-AUTH-086 | The reset email must escape the email address and the link in HTML. The link must be correct for a `[misc] frontend_url` with a path, with or without a slash at the end. |
+| REQ-AUTH-087 | The reset email flow must identify the user in its log messages by the user ID, not by the email address. |
 
 ### Administration of users
 
@@ -311,18 +326,19 @@ Superusers manage accounts from the dashboard. The `[auth] admin_emails` key no 
 - **Invite.** `/api/v1/users/invite` creates an active, verified user with a random password. Then it runs the forgot-password flow. The response field `invite_email_sent` is true only when the SMTP send succeeded. The user stays in the database when the email is off or fails.
 - **Edit.** `PATCH /api/v1/users/{id}` can change the email, the password, and the flags.
 - **Delete.** `DELETE /api/v1/users/{id}` removes the user. Foreign keys remove or clear the related rows. See "Known gaps" for users with a provider account.
-- **Send a reset.** `/api/v1/users/{user_id}/password-reset` runs the forgot-password flow. It returns 204 also when emailed resets are off.
+- **Send a reset.** `/api/v1/users/{user_id}/password-reset` runs the forgot-password flow and waits for the result. It returns 204 when the email was sent, and 503 when it was not sent.
 - **Bulk active change.** `/api/v1/users/bulk` sets `is_active` on many users. It skips the user who sends the request.
 
 The server does not stop a superuser from deleting, deactivating, or demoting the own account through the single-user routes. It also does not protect the last superuser. The UI hides the row actions for the own account.
 
 | ID | Requirement |
 |---|---|
-| REQ-AUTH-090 | Admin creation must accept `is_active`, `is_verified`, and `is_superuser` values in the request. |
+| REQ-AUTH-090 | Admin creation must apply the `is_active`, `is_verified`, and `is_superuser` values of the request. |
 | REQ-AUTH-091 | An invitation must report `invite_email_sent` as false when emailed resets are off or the send fails, and it must keep the new user. |
 | REQ-AUTH-092 | A bulk update must skip the acting superuser and return the number of matched user rows. The count includes a user who already had the value. |
 | REQ-AUTH-093 | A bulk update without `is_active` must change nothing and return `updated` as 0. |
 | REQ-AUTH-094 | Administrator updates must accept a password change and revoke the credentials of the target. |
+| REQ-AUTH-095 | `/api/v1/users/{user_id}/password-reset` must return 503 when the reset email was not sent, also when emailed resets are off. |
 
 ### Account settings by the user
 
@@ -332,6 +348,7 @@ The server does not stop a superuser from deleting, deactivating, or demoting th
 |---|---|
 | REQ-AUTH-100 | `PATCH /api/v1/users/me` must not change `is_active`, `is_superuser`, or `is_verified` to a value that the caller sends. |
 | REQ-AUTH-101 | An update must not give a user the email of another user. An update with an invalid password must return 400 with `UPDATE_USER_INVALID_PASSWORD`. |
+| REQ-AUTH-210 | A superuser must be able to delete a user who has a provider account. The delete must also remove the provider accounts. The rule is in the model and has a unit test. No test ran it on PostgreSQL. |
 
 ### OpenID Connect provider activation
 
@@ -344,12 +361,17 @@ One generic provider is supported. `miramedia/auth/oidc_client.py` uses `httpx2`
 5. The issuer must use `https`, or `http` with a loopback host. It must have no credentials, query, or fragment.
 6. The service swaps the new generation in as one step.
 
-The service checks the provider only while `enabled` is true. An invalid provider makes the settings request fail with 400, and the old settings stay active. At startup, `initialize_auth_runtime` raises the same error. No caller catches it, so the API process does not start while an enabled provider is unreachable or invalid. See [configuration](../configuration.md) for the revision and rollback rules.
+The service checks the provider only while `enabled` is true. A changed provider that does not load makes the settings request fail with 400, and the old settings stay active. An unchanged provider that does not load does not stop a save of other settings. At startup, a provider that does not load is not active, and the process starts without it. The settings reconcile step tries it again each 30 seconds. See [configuration](../configuration.md) for the revision and rollback rules.
 
 | ID | Requirement |
 |---|---|
-| REQ-AUTH-110 | A settings change that leaves an invalid provider enabled must return 400 and must not change the stored or the active settings. |
+| REQ-AUTH-110 | A settings change that enables or changes a provider must return 400 when that provider does not load, and it must not change the stored or the active settings. |
 | REQ-AUTH-111 | Provider settings must apply without a restart, and one authorize request must use the runtime generation that was active when the request started. |
+| REQ-AUTH-204 | The API and the scheduler must start when an enabled provider does not load. They must log one error line without a secret for each stored revision, apply all other stored settings, and show no provider button. |
+| REQ-AUTH-205 | A process must try a stored provider that did not load again every 30 seconds in its own task. When the provider loads, the process must activate it without a restart. |
+| REQ-AUTH-206 | An administrator must be able to turn off, correct, or reset a provider that does not load, and to save other settings while it does not load. |
+| REQ-AUTH-207 | The read of the discovery document must stop after 10 seconds in total. |
+| REQ-AUTH-208 | When the discovery URL uses `https`, the service must refuse a provider whose authorization, token, user information, or key endpoint does not use `https`. The connection test must apply the same rule. |
 | REQ-AUTH-112 | The service must reject an issuer that is not `https`, except `http` on a loopback host. |
 
 ### OpenID Connect login
@@ -409,7 +431,8 @@ Account rules:
 |---|---|
 | The provider key and `sub` match an `oauth_account` row. | The linked user signs in. The service updates the stored tokens and provider email. |
 | No link, and the email belongs to a user. | 400 with `OAUTH_USER_ALREADY_EXISTS`. The service does not link by email. |
-| No link, and the email is new. | The service creates an active user and sets `is_verified` from the `email_verified` claim. |
+| No link, and the email is new. | The service creates an active user. `is_verified` follows the `email_verified` claim. |
+| No account exists. | A member of `admin_groups` becomes the first administrator, active and verified. Each other login gets 403 with `SETUP_REQUIRED`. |
 
 No route or page links a provider account to an existing user.
 
@@ -421,11 +444,14 @@ No route or page links a provider account to an existing user.
 | REQ-AUTH-123 | The callback must fail when the snapshot is missing, changed, or older than 3600 seconds. |
 | REQ-AUTH-124 | The callback must fail when the CSRF cookie and the `state` token differ. |
 | REQ-AUTH-125 | An email match must not link a provider identity to an existing user. |
-| REQ-AUTH-126 | The creation of a provider account must set `is_verified` from the `email_verified` claim, and only the boolean true counts as verified. |
+| REQ-AUTH-126 | A new provider account must be verified only when `email_verified` is the boolean true. Exception: the first administrator of REQ-AUTH-131 is always verified. |
 | REQ-AUTH-127 | The callback must fail when the userinfo subject differs from the ID token subject. |
 | REQ-AUTH-128 | A provider display name change must not change the identity of an account that is linked with the provider key. An old row with the display name matches only while the name is unchanged. |
 | REQ-AUTH-129 | The callback must clear the snapshot cookie on success and on each handled error. |
 | REQ-AUTH-130 | The service must reject the login when an old row with the current provider display name and the row with the provider key belong to different users. |
+| REQ-AUTH-131 | While no account exists, a provider login must create an account only for a member of `admin_groups`, as a verified superuser. Each other provider login must get 403 with `SETUP_REQUIRED`. |
+| REQ-AUTH-132 | The web app must send no `scopes` parameter to the authorize route, so that the server requests its configured scopes with `extra_scopes`. |
+| REQ-AUTH-209 | The service must build the redirect address of the provider from `[misc] frontend_url` and the callback path. It must not use the host of the request. |
 
 ### OpenID Connect groups
 
@@ -439,13 +465,14 @@ When `admin_groups` is not empty, each OpenID Connect login sets the role. The `
 
 ### OpenID Connect only mode
 
-`disable_password_login` refuses password login, registration, and password resets with 403. It applies only while a provider is active. The environment variable `MIRAMEDIA_FORCE_PASSWORD_LOGIN` with the value `1` always keeps password login available. Sessions, API tokens, and logout continue to work.
+`disable_password_login` refuses the setup form, registration, and password resets with 403. It also refuses password login while a provider is active. When no provider is active, for example because the provider does not load, only a login with an existing password comes back. The environment variable `MIRAMEDIA_FORCE_PASSWORD_LOGIN` with the value `1` cancels the key for all password routes. Sessions, API tokens, and logout continue to work.
 
 | ID | Requirement |
 |---|---|
-| REQ-AUTH-150 | Password login must stay available when no OpenID Connect provider is active. |
+| REQ-AUTH-150 | Password login with an existing password must stay available when no OpenID Connect provider is active, also when the enabled provider does not load and `disable_password_login` is on. |
 | REQ-AUTH-151 | `MIRAMEDIA_FORCE_PASSWORD_LOGIN=1` must override `disable_password_login`. |
-| REQ-AUTH-152 | `/api/v1/auth/metadata` must report the active provider name, the effective registration state, and the effective password login state. |
+| REQ-AUTH-203 | Password accounts are enabled when `disable_password_login` is false or `MIRAMEDIA_FORCE_PASSWORD_LOGIN` is `1` (`password_accounts_enabled` in `miramedia/auth/runtime.py`). The setup form, registration, and password resets must follow this rule. A provider that does not load must not enable them. |
+| REQ-AUTH-152 | `/api/v1/auth/metadata` must report the active provider name, the effective registration state (REQ-AUTH-060), and the effective password login state. |
 
 ### API tokens
 
@@ -530,6 +557,7 @@ The dependencies are in `miramedia/auth/users.py`. They try a JWT bearer token, 
 | Routes | Limit | Keys |
 |---|---|---|
 | Both login routes together | 10 in 60 seconds | Client address, and the lower-case email |
+| `POST /api/v1/auth/setup` | 10 in 60 seconds | Client address |
 | `/api/v1/auth/forgot-password` | 5 in 300 seconds | Client address and path, and the email and path |
 | `/api/v1/auth/reset-password` | 5 in 300 seconds | Client address and path |
 | `/api/v1/auth/register` | 5 in 3600 seconds | Client address and path, and the email and path |
@@ -553,7 +581,9 @@ The service divides each limit by `MIRAMEDIA_WEB_WORKERS`, with a minimum of 1. 
 | POST | `/api/v1/auth/cookie/logout` | User, unverified allowed | Clear the session cookie. Returns 204. |
 | POST | `/api/v1/auth/jwt/login` | Public | Log in and return a session token. |
 | POST | `/api/v1/auth/jwt/logout` | User, unverified allowed | Return 204. |
-| POST | `/api/v1/auth/register` | Public, when registration is on | Create a user. Returns 201. |
+| POST | `/api/v1/auth/register` | Public, when registration is on | Create an unverified user. Returns 201. |
+| GET | `/api/v1/auth/setup` | Public | Return `setup_required`. |
+| POST | `/api/v1/auth/setup` | Public, while no account exists | Create the first administrator. Returns 201, or 409 when an account exists. |
 | POST | `/api/v1/auth/forgot-password` | Public | Request a reset email. Returns 202. |
 | POST | `/api/v1/auth/reset-password` | Public, with a reset token | Set a new password. |
 | POST | `/api/v1/auth/request-verify-token` | Public | Ask administrators for approval. Returns 202. |
@@ -573,7 +603,7 @@ The service divides each limit by `MIRAMEDIA_WEB_WORKERS`, with a minimum of 1. 
 | GET | `/api/v1/users/{id}` | Superuser, unverified allowed | Return one user. |
 | PATCH | `/api/v1/users/{id}` | Superuser, unverified allowed | Change one user. |
 | DELETE | `/api/v1/users/{id}` | Superuser, unverified allowed | Delete one user. Returns 204. |
-| POST | `/api/v1/users/{user_id}/password-reset` | Superuser | Run the reset email flow for one user. Returns 204. |
+| POST | `/api/v1/users/{user_id}/password-reset` | Superuser | Run the reset email flow for one user. Returns 204, or 503 when the email was not sent. |
 
 `UserRead` contains `id`, `email`, `is_active`, `is_superuser`, `is_verified`, and `last_login_at`. It never contains the password hash or provider tokens.
 
@@ -583,7 +613,7 @@ The error codes are in `miramedia/auth/errors.py`. Clients compare `detail` with
 
 None.
 
-The approval email and the reset email do not use a durable queue.
+The forgot-password route sends its email after the answer, in the API process. A restart at that moment loses the email. No email of this domain uses a durable queue.
 
 ## Configuration
 
@@ -593,7 +623,7 @@ The approval email and the reset email do not use a durable queue.
 |---|---|---|
 | `[auth] token_secret` | Random value per process | Signs session, reset, verify, and `state` tokens, and protects the snapshot cookie. A value under 32 characters, or the example placeholder, stops startup. It changes only with a restart. |
 | `[auth] session_lifetime` | `86400` | Session length in seconds. Valid values are 1 to 31622400 (366 days). |
-| `[auth] admin_emails` | `[]` | Deprecated. One-time promotion, and the email of the bootstrap admin. The settings API does not expose it. |
+| `[auth] admin_emails` | `[]` | Deprecated. One-time promotion of existing verified users. The settings API does not expose it. |
 | `[auth] email_password_resets` | `false` | Allows reset and invitation emails. SMTP must also work. |
 | `[auth] allow_registration` | `false` | Allows sign-up with a password. |
 | `[auth] cookie_secure` | Not set | Forces the `Secure` flag on or off. When not set, the scheme of `[misc] frontend_url` decides. |
@@ -611,8 +641,8 @@ With no secret, sessions end at each restart, and processes do not share session
 | `[auth.openid_connect] name` | `OAuth2` | Label on the login button. |
 | `[auth.openid_connect] extra_scopes` | `[]` | Scopes added to `openid email profile`. An entry must not contain a space. |
 | `[auth.openid_connect] groups_claim` | `groups` | Claim that holds groups or roles. An empty value becomes `groups`. |
-| `[auth.openid_connect] admin_groups` | `[]` | Groups that give the superuser role. |
-| `[auth.openid_connect] disable_password_login` | `false` | Refuses password routes while the provider is active. |
+| `[auth.openid_connect] admin_groups` | `[]` | Groups that give the superuser role. On a new install, a member can become the first administrator. |
+| `[auth.openid_connect] disable_password_login` | `false` | Refuses the setup form, registration, and password resets. Refuses password login while the provider is active. |
 
 ### Environment variables
 
@@ -631,6 +661,7 @@ The nested form also sets config keys, for example `MIRAMEDIA_AUTH__SESSION_LIFE
 | Route | Main files | What the user can do |
 |---|---|---|
 | `/login` | `web/src/app/(login)/login/page.tsx`, `web/src/components/auth/login-card.tsx` | Log in with a password or a provider. The page hides the password form and the sign-up link when the metadata says so. |
+| `/login/setup` | `web/src/app/(login)/login/setup/page.tsx`, `web/src/components/auth/setup-card.tsx`, `web/src/hooks/use-setup-gate.ts` | Create the first administrator while no account exists. When password login is off, the page shows only the provider buttons. |
 | `/login/signup` | `web/src/app/(login)/login/signup/page.tsx`, `web/src/components/auth/signup-card.tsx` | Create an account. When registration is off, the page says to ask for an invitation. |
 | `/login/verify` | `web/src/app/(login)/login/verify/page.tsx` | Read "Account Pending Activation" and log out. |
 | `/login/forgot-password` | `web/src/app/(login)/login/forgot-password/page.tsx` | Request a reset email. The message does not say if the account exists. |
@@ -641,6 +672,7 @@ The nested form also sets config keys, for example `MIRAMEDIA_AUTH__SESSION_LIFE
 Notes on the screens:
 
 - The account page asks for the new password twice.
+- While no account exists, `/login` and `/login/signup` send the visitor to `/login/setup`. After the setup, `/login/setup` sends the visitor to `/login`. When the status request fails, the pages act as if an account exists.
 - The token dialog shows six scopes and an optional expiry. It shows the plain token in a second dialog once.
 - A failed token list keeps the last loaded tokens and shows **Retry**. A create or revoke request that does not finish tells the user to check the list first.
 - The user list groups by role by default. The own row has no actions and cannot be selected.
@@ -666,12 +698,13 @@ Session handling in the browser:
 - At most one user can have one provider key and subject pair.
 - The auth cache never holds a failed lookup. A short database failure does not lock a user out for the cache time.
 - A provider failure in a settings change leaves the old settings in place.
-- When no provider is active, `disable_password_login` has no effect.
-- An enabled provider that fails at startup stops the API process. `MIRAMEDIA_FORCE_PASSWORD_LOGIN` does not prevent this, because the client build does not read it.
+- When no provider is active, a login with an existing password works, also when `disable_password_login` is on.
+- An enabled provider that does not load at startup is not active. The process starts, and it tries the provider again (REQ-AUTH-204 and REQ-AUTH-205).
+- When the sign-in options do not load, the login page and the setup page show "Couldn't load sign-in options" with a Retry button.
 - A refused code exchange gives 500 with `OAUTH_INVALID_STATE`. A bad ID token or userinfo response gives 400 with the same code.
-- A failed SMTP send in an invitation gives `invite_email_sent` false. A failed SMTP send in the admin reset route gives a server error.
+- A failed SMTP send in an invitation gives `invite_email_sent` false. In the admin reset route it gives 503. In the forgot-password route it changes nothing in the answer.
 - A failed approval email does not fail the sign-up.
-- A failure of the bootstrap admin or the `admin_emails` promotion is logged, and startup continues.
+- A failure of the `admin_emails` promotion is logged, and startup continues.
 - The callback turns each `HTTPException` into JSON and clears the snapshot cookie. Other exceptions do not get this treatment.
 - Each `UserDatabase` write commits at once. A flow with more than one write is not one transaction.
 - Provider requests have a timeout of 10 seconds. SMTP connections have a timeout of 60 seconds.
@@ -683,8 +716,8 @@ Session handling in the browser:
 - Password hashes never leave the backend. API tokens are stored as hashes.
 - Every signed token type has its own audience, so a session token cannot act as a reset token.
 - Self-service updates use an allow list by exclusion: `id`, `is_superuser`, `is_active`, `is_verified`, and `oauth_accounts` are removed.
-- The login route gives the same answer for a missing user, a wrong password, and an inactive user.
-- The approval email escapes the user email in HTML.
+- The login route gives the same answer for a missing user, a wrong password, and an inactive user. The forgot-password route gives the same answer for each email.
+- The approval email and the reset email escape the user email in HTML.
 - The snapshot cookie contains the client secret. Encryption and authentication protect it.
 - The client address in the rate limits depends on `[misc] trusted_proxy_hosts`. See [security](../security.md).
 
@@ -696,8 +729,8 @@ Session handling in the browser:
 | Password hashing and policy | `tests/test_auth_passwords.py`, `tests/test_auth_password_work.py`, `tests/test_auth_password_policy.py` |
 | Cache, delete, and revocation | `tests/test_auth_cache_expiry.py`, `tests/test_auth_reset_revocation.py` |
 | Cookie and secret policy | `tests/test_auth_cookie_secure.py`, `tests/test_auth_token_secret.py`, `tests/test_settings_token_secret_api.py` |
-| Bootstrap, invitation, approval | `tests/test_auth_bootstrap.py`, `tests/test_admin_email_migration.py`, `tests/test_admin_invite.py`, `tests/test_auth_approval_request.py` |
-| Email ownership and logging | `tests/test_auth_email_ownership.py`, `tests/test_auth_logging.py` |
+| First administrator, invitation, approval | `tests/test_auth_bootstrap.py`, `tests/integration/test_admin_setup.py`, `tests/test_admin_email_migration.py`, `tests/test_admin_invite.py`, `tests/test_auth_approval_request.py` |
+| Email ownership, reset email, and logging | `tests/test_auth_email_ownership.py`, `tests/test_auth_logging.py` |
 | API tokens and scopes | `tests/test_api_tokens.py`, `tests/test_api_token_scopes.py` |
 | OpenID Connect client and state | `tests/test_oidc_client.py`, `tests/test_oauth_state.py`, `tests/test_oauth_identity.py` |
 | Provider accounts | `tests/test_oauth_provider.py`, `tests/test_oauth_provider_migration.py`, `tests/test_oauth_email_verified.py`, `tests/test_auth_db_metadata.py` |
@@ -708,11 +741,10 @@ Session handling in the browser:
 
 Gaps in the tests:
 
-- No test deletes a user who has a provider account from a real database session.
+- No test deletes a user who has a provider account from a PostgreSQL session.
 - No test for `/api/v1/users/bulk` and `/api/v1/users/create` was found by a text search in `tests/`. The contract fixture covers their OpenAPI shape only.
 - No test opens the reset link, the approval link, or the provider redirect address in the exported frontend.
-- No test starts the API with an enabled provider that is unreachable.
-- No test checks that the login page requests the configured `extra_scopes`.
+- `tests/integration/test_admin_setup.py` needs PostgreSQL. It has no recorded run.
 
 ## Known gaps
 
@@ -722,19 +754,14 @@ These items come from a code review. They were not fixed.
 
 | Path | Defect |
 |---|---|
-| `miramedia/auth/users.py` | The reset link, the approval link, and the redirect after a provider login use the path prefix `web/`. The frontend has no such route and mounts at the root. The `Dockerfile` removes `404.html`, so `miramedia/main.py` answers a `/web/` path with the root page and status 200. That page redirects to `/dashboard`. The provider login therefore still reaches the dashboard. The approval link opens the dashboard and not the users page. A reset or invitation link loses its token, and an anonymous visitor lands on `/login`. When `404.html` is present outside the image, the address shows "Page not found". This comes from the code and the export folder, not from a live run. |
-| `miramedia/auth/db.py` | The delete of a user with a linked provider account fails. `User.oauth_accounts` has no delete cascade, so SQLAlchemy sets `user_id` to null, and the column rejects null. The API answers 409 and keeps the user. A probe with the models on in-memory SQLite confirmed the integrity error. |
-| `miramedia/startup.py` | `activate_committed_settings_runtime` does not catch a provider error. An enabled provider that is down during a restart stops the whole API, and password login does not come back. This comes from the code, not from a live run. |
-| `web/src/lib/auth.ts` | `handleOauth` always sends `openid`, `email`, and `profile` as `scopes`. The server uses them in place of its own list. The login page therefore never requests `extra_scopes`, and group rules fail for providers that need an extra scope. |
+| `miramedia/auth/users.py` | The reset link, the approval link, and the redirect to the frontend after a provider login use the path prefix `web/`. The frontend has no such route and mounts at the root. The `Dockerfile` removes `404.html`, so `miramedia/main.py` answers a `/web/` path with the root page and status 200. That page redirects to `/dashboard`. The provider login therefore still reaches the dashboard. The approval link opens the dashboard and not the users page. A reset or invitation link loses its token, and an anonymous visitor lands on `/login`. When `404.html` is present outside the image, the address shows "Page not found". This comes from the code and the export folder, not from a live run. |
+| `web/src/components/auth/login-card.tsx` | While a provider on a provider-only install does not load, the login page still shows "Forgot your password?". The reset routes answer 403. |
 | `miramedia/auth/users.py` | `UserManager.verify` does not clear the auth cache. A cached user can get 403 until the cache time ends. A probe confirmed the old entry. |
 | `miramedia/auth/users.py` | A user cannot change only the letter case of the own email. The lookup ignores case and finds the same user, so the API refuses the change. A probe confirmed this. |
-| `miramedia/auth/users.py` | The reset link joins `frontend_url` and the path without a separator check. A URL with a path prefix and no trailing slash gives a wrong address. |
-| `miramedia/auth/users.py` | An update with `password` set to null revokes all sessions and API tokens, but it does not change the password. |
-| `miramedia/auth/users.py` | Two email flows read the database and then send the email before the transaction ends. A slow SMTP server can hold an idle transaction for the timeout time. |
+| `miramedia/auth/users.py` | The approval flow reads the database and then sends email before the transaction ends. A slow SMTP server can hold an idle transaction for the timeout time. |
 | `miramedia/auth/router.py` | The invite and create routes map a duplicate email to 400 with "Could not create user". Only a database race gives the documented 409. A weak password gives the same message without a reason. |
-| `miramedia/auth/router.py` | The admin reset route does not handle an inactive target, so it gives a server error. It also returns 204 when emailed resets are off, and the UI then says that the email was sent. |
+| `miramedia/auth/router.py` | The admin reset route does not handle an inactive target, so it gives a server error. |
 | `miramedia/auth/oauth_router.py` | The callback handles only two JWT error types. A signed token with a wrong audience in `state` gives a server error. |
-| `miramedia/auth/startup_migrations.py` | The one-time promotion compares lower-case config values with the stored email. A stored email with capital letters does not match. |
 | `miramedia/auth/users.py` | `on_after_login` catches a failed write of `last_login_at`, but its log line reads `user.id`. When the database refuses the update statement, SQLAlchemy expires the user object and the read raises an error. The login then gives a server error. A probe with a small model on in-memory SQLite confirmed the error for a failed statement. A failed commit alone does not cause it. |
 
 ### Limits
@@ -749,8 +776,6 @@ These items come from a code review. They were not fixed.
 | Docs | Code |
 |---|---|
 | `web/content/docs/configuration/authentication.mdx` gives broad access for all six scopes. The token dialog uses similar labels. | Only 20 routes accept a scope. `playback:write` and `settings:write` open none. |
-| `web/content/docs/configuration/authentication.mdx` says that `extra_scopes` are requested. | The login page overrides them. |
-| `web/content/docs/configuration/authentication.mdx` and the settings page say that password login comes back when the provider does not load. | A settings change with a bad provider is refused, and a bad provider at startup stops the process. Password login comes back only when the provider is turned off or the environment variable forces it. A save that turns the provider off also fails while the old provider is unreachable. See [configuration](../configuration.md). |
 | The users page describes **Verified** as "Email address confirmed." | An administrator sets the flag as approval. No email check exists. |
 | The docstring in `miramedia/auth/api_tokens.py` says that every route accepts API tokens. | A route needs a scope mark. |
 
@@ -761,19 +786,16 @@ These items come from a code review. They were not fixed.
 | FUT-AUTH-01 | Add scope marks to the routes that the six names promise. These are shows, movie details and changes, watchlists, requests, notifications, playback, settings, indexers, health details, logs, and updates. Token creation, streams, and user administration stay session only. Each scope keeps the role check of its owner. Until this work is done, the docs and the token dialog must not promise more access. | Planned | Design 388 (local plan), plans 470 and 516. The first slice shipped. |
 | FUT-AUTH-02 | Add a small command-line client for health, search, download, and scan. It reads an API token from a file descriptor, an environment variable, or the system keychain. | Candidate | Design 388 (local plan) |
 | FUT-AUTH-03 | Accept a personal API token with `library:read` in the `X-Api-Key` header of the read-only Sonarr and Radarr compatible routes. Test one real client other than Bazarr first. Add no write routes. See [subtitles](subtitles.md). | Candidate | Design 568 (local plan) |
-| FUT-AUTH-04 | Add a first-visit page that creates the first administrator. The item needs a decision of the owner. | Candidate | Plan 478 (local plan) |
 | FUT-AUTH-05 | Improve the session cache. | Candidate | Plan 697 (local plan) |
 | FUT-AUTH-06 | Add a switch for open registration to the settings page. The settings API already accepts the key. | Candidate | Plan 515 (local plan) |
-| FUT-AUTH-07 | Remove the `admin_emails` startup code after a deprecation period. The bootstrap email needs another source or a fixed value. | Candidate | Recorded technical debt |
-| FUT-AUTH-08 | Identify a user in auth log messages by the user ID only. | Candidate | Plan 476 (local plan) |
-| FUT-AUTH-09 | Fix the reset, approval, and provider redirect addresses, the delete of users with provider accounts, the startup with an unreachable provider, and the scope list of the login page. Add a test for each one. | Proposal | Defects in this spec |
+| FUT-AUTH-07 | Remove the `admin_emails` startup code after a deprecation period. | Candidate | Recorded technical debt |
+| FUT-AUTH-08 | Identify a user in auth log messages by the user ID only. | Planned | Plan 476 (local plan) |
+| FUT-AUTH-09 | Correct the frontend addresses of the reset link, the approval link, and the step after a provider login. Add a test for each one. | Proposal | Defects in this spec |
 
 Open questions:
 
 - Does the project need a scope for media streams? It needs a security review first.
 - Must indexer search have its own scope, separate from `downloads:write`?
-- Which flow must create the first administrator?
-- Must the API start without the provider when the provider is unreachable at startup?
 - Does the project want two-factor login? It is a recorded idea without a design. An earlier plan dropped the list of active sessions.
 - Must the server protect the last superuser from delete, deactivation, and demotion?
 - Must an account page let a user link a provider identity to an existing account?

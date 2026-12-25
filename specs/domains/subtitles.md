@@ -216,6 +216,9 @@ The search chooses a provider file automatically. No route lists candidates, and
 | REQ-SUB-042 | `subsource` must accept an episode result only when a release name contains the `SxxExx` tag of the episode. |
 | REQ-SUB-043 | `yifysubtitles` must return no results for a movie without an IMDb ID. |
 | REQ-SUB-044 | A first-party provider must return no results for a network error or an HTTP error. `subdl` and `subsource` must do the same for a response that is not JSON. When the list request of `subsource` fails for one language, the results of the other languages remain. |
+| REQ-SUB-144 | A request of a first-party provider must go only to the domain of the provider or a subdomain, with HTTPS on port 443. Each redirect must follow the same rule, and at most 5 redirects are allowed. |
+| REQ-SUB-145 | A request of a first-party provider must stop after 120 seconds in total. The total includes the connection, the redirects, and the body. |
+| REQ-SUB-146 | A first-party provider must stop the read of a response body at 10 MiB. |
 
 ### Vendored plugins
 
@@ -270,6 +273,7 @@ The adapter drops the country from the result. A Brazilian Portuguese track that
 |---|---|
 | REQ-SUB-065 | The plugin must return no results when the video file does not exist or `ffprobe` fails. |
 | REQ-SUB-066 | The extracted content must obey the 5 MiB limit for one subtitle. |
+| REQ-SUB-147 | The adapter must give the plugin an absolute path of the video, so that a file name with a colon works. |
 
 ### File names and language codes
 
@@ -300,7 +304,7 @@ The importer uses its own names for subtitles from a release: the video stem, th
 |---|---|
 | REQ-SUB-075 | The decoder must reject a response that is larger than 10 MiB. |
 | REQ-SUB-076 | The decoder must reject a ZIP file with more than 64 entries. |
-| REQ-SUB-077 | The decoder must reject an encrypted member, a member larger than 5 MiB, and a member with a compression ratio above 100. |
+| REQ-SUB-077 | The decoder must reject an encrypted member, a member larger than 5 MiB, a member with a compression ratio above 100, and a member with a compression method other than stored or deflate. |
 | REQ-SUB-078 | The decoder must count the bytes during decompression, so a false size in the ZIP header does not bypass the limit. |
 | REQ-SUB-079 | The decoder must keep archive members in memory. It must not write them to disk. |
 
@@ -384,7 +388,7 @@ After an import, MiraMedia sends the inbound `Download` webhook of Bazarr.
 |---|---|
 | REQ-SUB-120 | The webhook must send `eventType` set to `Download` with arr IDs. |
 | REQ-SUB-121 | The follow-up of a scan import must send one webhook for all imported episode files of the show. The import of each file has already sent its own webhook, so Bazarr gets both. |
-| REQ-SUB-122 | The webhook must use a 30 second timeout and the `X-API-KEY` header. |
+| REQ-SUB-122 | The webhook must use a 30 second timeout and the `X-API-KEY` header. It must not follow a redirect. A redirect counts as a failure, so the Bazarr URL must be the final address. |
 | REQ-SUB-123 | A webhook failure must be logged. It must not fail the import, and MiraMedia must not retry it. |
 
 ### Arr shim
@@ -401,7 +405,7 @@ A list response reads the whole library. It has no pagination. A file appears on
 | REQ-SUB-131 | The shim must accept the key from the `apikey` query parameter or from the `X-Api-Key` header. The query parameter wins when it is not empty. |
 | REQ-SUB-132 | The shim must return HTTP 401 for each request when no shim key is configured. |
 | REQ-SUB-133 | The shim must compare the key as UTF-8 bytes in constant time. |
-| REQ-SUB-134 | The shim must limit failed key checks to 30 in 60 seconds for each client address. More failures return HTTP 429. Requests do not count when no shim key is configured. |
+| REQ-SUB-134 | The shim must limit failed key checks to 30 in 60 seconds for each client address. The number is divided between the worker processes. More failures return HTTP 429. Requests do not count when no shim key is configured. |
 | REQ-SUB-135 | An arr ID must stay the same for the same entity. |
 | REQ-SUB-136 | Two requests that create the same arr ID at the same time must both get the stored value. |
 | REQ-SUB-137 | An unknown arr ID must return HTTP 404. The two history routes do not check the ID and return an empty list. |
@@ -666,6 +670,7 @@ Test gaps:
 ### Not verified
 
 - The live behavior of each subtitle site and of a current Bazarr version.
+- Whether Subsource sends its files from a host below `subsource.net`. The provider refuses other hosts.
 
 ## Future direction
 

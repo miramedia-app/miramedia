@@ -60,24 +60,38 @@ invalidates all sessions.
 
 ## 3. Start it
 
+<Callout type="warn">
+
+The first person who opens a new install can create the administrator. Do the
+setup directly after the first start, before you open port `8000` or a reverse
+proxy to a network that you do not trust.
+
+</Callout>
+
 ```bash
 docker compose up -d
 ```
 
-On first boot the container runs database migrations, then creates a bootstrap
-admin because the user table is empty. The generated email and password are
-printed in the logs (`api` is the compose service key — not the `container_name`):
+On first boot the container runs database migrations. To follow the start, read
+the logs (`api` is the compose service key — not the `container_name`):
 
 ```bash
 docker compose logs -f api
 ```
 
-## 4. Log in
+## 4. Create the administrator
 
-Open `http://localhost:8000`, log in with the bootstrap credentials from the
-logs, and **change the password immediately**. Open the account menu at
-the bottom of the sidebar and select **My Account**. Manage additional
-users and superusers from **System → Users**.
+1. Open `http://localhost:8000`. A new install has no accounts, so MiraMedia
+   shows the setup page.
+2. Enter your email and a password with at least 8 characters. This creates
+   the administrator account.
+3. On the login page, log in with the same email and password.
+
+![Setup page with email and password fields and a provider button for the first administrator](../screenshots/setup.png)
+
+To change your email or password later, open the account menu at the bottom of
+the sidebar and select **My Account**. Manage additional users and superusers
+from **System → Users**.
 
 ![Account settings for email, password, viewing activity, and API tokens](../screenshots/account.png)
 

@@ -65,6 +65,8 @@ The app does not read a `.env` file. Docker Compose reads `.env` and passes the 
 | REQ-CFG-009 | A TOML file with a syntax error must stop the start. |
 | REQ-CFG-010 | `MiraMediaConfig` must be one shared instance in each process. |
 | REQ-CFG-011 | `MiraMediaConfig.load_isolated` must read the TOML file and the environment again without a change to the shared instance. The settings code uses it to calculate the baseline. |
+| REQ-CFG-102 | Only `MiraMediaConfig` must read the environment. A nested section must take its values from the TOML file, the variables with the prefix `MIRAMEDIA_`, and the stored overrides. A variable without the prefix, for example `PORT` or `PATH`, must not change a configuration key. The base class of each nested section is `SettingsSection` in `miramedia/settings_base.py`. |
+| REQ-CFG-103 | A library entry in `misc.show_libraries` or `misc.movie_libraries` without `path` must stop the start with a validation error. |
 
 Example of an environment override:
 
@@ -195,7 +197,7 @@ The keys `preferred_quality`, `preferred_codec`, `accepted_qualities`, and `acce
 | `download_specials` | boolean | `false` | Includes season 0 in automatic download. When off, season 0 is skipped. | [library](domains/library.md) |
 | `auto_download_interval_hours` | integer | `1` | Schedule interval of the two automatic download tasks. | [background jobs](background-jobs.md) |
 | `cleanup_after_import` | boolean | `true` | Removes the torrent from the download client after a successful import. | [imports](domains/imports.md) |
-| `log_retention_days` | integer | `30` | The nightly task deletes activity log rows that are older than this. | [system](domains/system.md) |
+| `log_retention_days` | integer | `30` | The nightly task deletes activity log rows that are older than this. `0` or less stops the deletion. | [system](domains/system.md) |
 | `indexer_query_result_retention_days` | integer | `7` | The nightly task deletes cached search rows that are older than this. `0` or less stops the deletion. | [indexers](domains/indexers.md) |
 | `import_sweep_interval_minutes` | integer | `5` | Schedule interval of the two import sweep tasks. The minimum is 1. | [background jobs](background-jobs.md) |
 | `release_feeds_enabled` | boolean | `false` | Turns on the observe-only release feed poll. | [feeds](domains/feeds.md) |
@@ -318,7 +320,7 @@ This section is not a runtime settings section. Change it in the file or the env
 |---|---|---|---|---|
 | `token_secret` | string | random for each process | Key that signs session and reset tokens. Minimum 32 characters. The placeholder is refused. Without a value, each process makes a random key and sessions end at a restart. | [auth](domains/auth.md) |
 | `session_lifetime` | integer | `86400` | Session length in seconds, from 1 to 31622400 (366 days). | [auth](domains/auth.md) |
-| `admin_emails` | list of strings | `[]` | Deprecated. List for the one-time superuser promotion at startup. Not in the example file. | [auth](domains/auth.md) |
+| `admin_emails` | list of strings | `[]` | Deprecated. List for the one-time superuser promotion of existing verified users at startup. Not in the example file. | [auth](domains/auth.md) |
 | `email_password_resets` | boolean | `false` | Sends password reset links by email. Needs `[notifications.smtp_config]`. | [auth](domains/auth.md) |
 | `allow_registration` | boolean | `false` | Permits open registration when password login is available. | [auth](domains/auth.md) |
 | `cookie_secure` | boolean, optional | not set | Sets the `Secure` cookie flag. No value means: on when `misc.frontend_url` starts with `https://`. | [auth](domains/auth.md) |
@@ -352,7 +354,7 @@ Not in the shipped example file.
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
 | `enabled` | boolean | `true` | Turns the in-app notification page and the bell on or off. | [notifications and events](domains/notifications-and-events.md) |
-| `retention_days` | integer | `30` | The nightly task deletes read notifications that are older than this. | [notifications and events](domains/notifications-and-events.md) |
+| `retention_days` | integer | `30` | The nightly task deletes read notifications that are older than this. `0` or less stops the deletion. | [notifications and events](domains/notifications-and-events.md) |
 
 ### `[notifications.smtp_config]`
 
@@ -363,7 +365,8 @@ Not in the shipped example file.
 | `smtp_user` | string | `""` | SMTP user. | [notifications and events](domains/notifications-and-events.md) |
 | `smtp_password` | string | `""` | SMTP password. A secret. | [notifications and events](domains/notifications-and-events.md) |
 | `from_email` | string | `""` | Sender address. | [notifications and events](domains/notifications-and-events.md) |
-| `use_tls` | boolean | `false` | Uses STARTTLS before login. | [notifications and events](domains/notifications-and-events.md) |
+| `use_tls` | boolean | `false` | Encrypts the connection before login: implicit TLS on port 465, STARTTLS on other ports. When it is `false`, the connection is plain text. | [notifications and events](domains/notifications-and-events.md) |
+| `allow_self_signed` | boolean | `false` | Skips the check of the certificate and the host name of the mail server. It has an effect only with `use_tls`. | [notifications and events](domains/notifications-and-events.md) |
 
 ### `[notifications.email_notifications]`
 
@@ -448,7 +451,7 @@ No scalar keys. The section contains the four client tables. At most one torrent
 
 | Key | Type | Code default | Effect | Owner |
 |---|---|---|---|---|
-| `host` | string | `"localhost"` | qBittorrent host. The example includes the scheme. | [downloads](domains/downloads.md) |
+| `host` | string | `"localhost"` | qBittorrent host. The example includes the scheme. MiraMedia uses only the scheme that the host contains. | [downloads](domains/downloads.md) |
 | `port` | integer | `8080` | qBittorrent Web UI port. | [downloads](domains/downloads.md) |
 | `username` | string | `"admin"` | qBittorrent user. | [downloads](domains/downloads.md) |
 | `password` | string | `"admin"` | qBittorrent password. A secret. | [downloads](domains/downloads.md) |
@@ -477,7 +480,7 @@ No scalar keys. The section contains the four client tables. At most one torrent
 | `api_key` | string | `""` | SABnzbd API key. A secret. | [downloads](domains/downloads.md) |
 | `enabled` | boolean | `false` | Turns on SABnzbd for Usenet results. | [downloads](domains/downloads.md) |
 | `base_path` | string | `"/api"` | Path of the SABnzbd API. | [downloads](domains/downloads.md) |
-| `verify_tls` | boolean | `true` | Intended to control the TLS certificate check. The value has no effect, because the client passes its own transport, and the transport always checks the certificate. A server with a self-signed certificate fails. See "Known gaps" in [downloads](domains/downloads.md). | [downloads](domains/downloads.md) |
+| `verify_tls` | boolean | `true` | Checks the TLS certificate of an `https://` host. The value `false` permits a self-signed certificate. The download client and the connection test use the value. | [downloads](domains/downloads.md) |
 
 ### `[torrents.native]`
 
@@ -919,7 +922,7 @@ The model refuses `apply` without `enabled`, without a trigger, or without a cri
 
 ## Environment variables
 
-Each key in the configuration reference can also be set with `MIRAMEDIA_<SECTION>__<KEY>`. The variables below are not configuration keys. The app reads them from the process environment, and a change needs a restart.
+Each key in the configuration reference can also be set with `MIRAMEDIA_<SECTION>__<KEY>`. A name without the prefix does not change a configuration key (REQ-CFG-102). The variables below are not configuration keys. The app reads them from the process environment, and a change needs a restart.
 
 Column "Example" shows whether the variable is in `.env.example`.
 
@@ -1036,7 +1039,7 @@ Migrations: `alembic/versions/3ae9e0afdc49_initial_schema.py` and `alembic/versi
 | REQ-CFG-041 | Only a value that differs from the baseline must be stored. |
 | REQ-CFG-042 | A list must be stored and applied as a whole. Lists are not merged. |
 | REQ-CFG-043 | The 16 editable sections must be all root sections except `database` and `viewing_sync`. |
-| REQ-CFG-044 | `PUT /api/v1/system/settings` must refuse `auth.token_secret` and `auth.admin_emails`. |
+| REQ-CFG-044 | `auth.token_secret` and `auth.admin_emails` must not be editable. An update that contains one of them must give 422, and an import must give 400. A stored override of one of them must have no effect, and the next save must remove it. |
 
 ### Read
 
@@ -1106,7 +1109,7 @@ All other editable keys apply at run time.
 
 | ID | Requirement |
 |---|---|
-| REQ-CFG-066 | Each stored value of a field named `password`, `api_key`, `api_token`, `client_secret`, `smtp_password`, or `shim_api_key` must be shown as `********` in the effective values, the overrides, and the defaults. |
+| REQ-CFG-066 | Each stored value of a field named `password`, `api_key`, `api_token`, `client_secret`, `smtp_password`, or `shim_api_key` must be shown as `********` in the effective values, the overrides, and the defaults. The same rule applies to `notifications.pushover.user`, and to `cloudflare.proxy` when the address contains a credential. |
 | REQ-CFG-067 | An empty secret must not be masked, so that the page can show that no value is stored. |
 | REQ-CFG-068 | A masked value in an update must keep the stored secret. For a secret in a list, REQ-CFG-069 applies. |
 | REQ-CFG-069 | A masked secret in a list must be restored from the entry with the same index in the stored overrides. When the overrides have no secret at that index, the masked value must be removed. |
@@ -1116,7 +1119,7 @@ All other editable keys apply at run time.
 
 | ID | Requirement |
 |---|---|
-| REQ-CFG-071 | `GET /api/v1/system/settings/export` must return `schema_version` (1), `exported_at`, and the overrides without `auth.token_secret` and the fields of REQ-CFG-066. |
+| REQ-CFG-071 | `GET /api/v1/system/settings/export` must return `schema_version` (1), `exported_at`, and the overrides without `auth.token_secret` and the values that REQ-CFG-066 masks. |
 | REQ-CFG-072 | `POST /api/v1/system/settings/import` must accept `overrides` and `mode`. The mode is `merge` (default) or `replace`. |
 | REQ-CFG-073 | `merge` must keep the overrides that are not in the file. `replace` must remove them, except the stored secrets of REQ-CFG-074. |
 | REQ-CFG-074 | `replace` must keep a stored secret that the file does not contain, because an export does not contain the fields of REQ-CFG-066. A secret in a list stays only when the file has a list entry with the same index. |
@@ -1130,7 +1133,7 @@ An export contains overrides only. It does not contain the TOML file, the enviro
 |---|---|
 | REQ-CFG-076 | `DELETE /api/v1/system/settings` must remove all overrides and return 204. |
 | REQ-CFG-077 | `POST /api/v1/system/settings/override/clear` must remove the override at `path`, a list with one or more names, for example `["misc", "log_retention_days"]`. |
-| REQ-CFG-078 | An unknown section or `auth.token_secret` in `path` must give 400. |
+| REQ-CFG-078 | An unknown section, `auth.token_secret`, or `auth.admin_emails` in `path` must give 400. |
 
 ### Integration tests
 
@@ -1159,8 +1162,11 @@ An export contains overrides only. It does not contain the TOML file, the enviro
 | REQ-CFG-082 | The test route must apply a limiter of 5 tests in 60 seconds for each superuser. A test over the limit must give 429. |
 | REQ-CFG-083 | An unknown integration must give 404 with the list of known names. |
 | REQ-CFG-084 | A masked credential must be replaced with the stored credential for the test. |
-| REQ-CFG-085 | A test with a masked credential must be refused when a field in `CONNECTION_IDENTITY_FIELDS` differs from the stored value. |
+| REQ-CFG-085 | A test with a masked credential must be refused when a field in `CONNECTION_IDENTITY_FIELDS` differs from the stored value. The fields are `host`, `port`, `smtp_host`, `smtp_port`, `url`, `base_path`, `path`, and `https_enabled`. An omitted field counts with the default of the test. The rule looks only at the credentials that the test sends. |
 | REQ-CFG-086 | The tests of `gotify` and `ntfy` must not check a token and must not send a notification. The `gotify` test passes when `/version` answers 200. The `ntfy` test passes when a HEAD request to the topic URL answers 200 or 405. |
+| REQ-CFG-101 | A test must refuse a masked credential when the request turns off a transport check that the stored settings do not turn off. The rule covers `use_tls`, `verify_tls`, and `allow_self_signed` in each integration (`TRANSPORT_SAFE_VALUES` in `miramedia/settings/validation.py`). A missing stored value counts as the safe value. |
+| REQ-CFG-104 | The tests of `qbittorrent`, `transmission`, and `sabnzbd` must use the client libraries and the configuration classes of the real clients. A host with a protocol must be accepted when the real client accepts it. |
+| REQ-CFG-105 | The tests of `qbittorrent`, `gotify`, `ntfy`, `bazarr`, and `seerr` must not follow a redirect. The message must ask for the final address. |
 
 ## API
 
@@ -1211,6 +1217,8 @@ The page is `/dashboard/system/settings` (`web/src/app/(dashboard)/dashboard/sys
 | REQ-CFG-094 | The browser must warn when the user closes or reloads the page with unsaved changes. A link to another page of the app gives no warning. A close or a reload while a save runs also gives no warning. |
 | REQ-CFG-095 | After a save, the page must refresh the settings, features, prune, and encode data, and the encode part of the diagnostics data. |
 | REQ-CFG-096 | A stored secret must show as an empty field with the text "unchanged". The show control must be available only for a value that is not masked (`web/src/lib/secret-mask.ts`, `web/src/components/ui/secret-input.tsx`). The fields for `cloudflare.browser_run.api_token` and `cloudflare.firecrawl.api_key` are exceptions: they hold the mask as their value and have no show control. See "Known gaps". |
+| REQ-CFG-106 | "Reset All" must open a confirmation dialog before it removes the overrides. After the reset, the focus must return to the button. |
+| REQ-CFG-107 | The fields for the log retention and the notification retention must accept 0 as the lowest value, show a stored 0, and say that 0 keeps all rows. |
 
 These editable keys have no control on the page. Use the API, the file, or the environment.
 
@@ -1262,18 +1270,14 @@ See [security](security.md).
 
 Defects:
 
-- `miramedia/config.py` and the domain configuration classes: when the file does not set the key, the system variable `PATH` becomes `torrents.transmission.path`, and `PORT` becomes `database.port` and `torrents.transmission.port`.
 - `miramedia/main.py`: overrides of `misc.cors_urls`, `misc.trusted_proxy_hosts`, and `misc.metrics_public` are saved but have no effect. The settings page lets the user edit the CORS origins and says that changes apply without a restart.
 - `miramedia/cloudflare/bypass.py`: the bypass object keeps the old configuration after a save, until a restart.
 - `miramedia/torrents/backends/native.py`: the native client keeps the old port, limits, and resume folder until a restart.
 - `miramedia/indexers/config.py`: `indexers.native.disabled_sites` and `indexers.native.custom_torznab_sites` are accepted and documented, but no code uses them. The site list comes from the database.
-- `miramedia/settings/integration_tests.py`: the qBittorrent and SABnzbd tests refuse a host with `http://`, but the example file uses that form and the SABnzbd client needs it. The SABnzbd test also adds `/api` to a `base_path` that is already `/api`.
 - `miramedia/torrents/config.py`: the code default `localhost` for `torrents.sabnzbd.host` has no scheme, so the SABnzbd client refuses it.
-- `miramedia/settings/mutation.py`: a save also prepares the previous OpenID Connect runtime. When the provider does not answer, each save fails with 400, also a save that turns OpenID Connect off. This comes from the code and was not run.
 - `miramedia/settings/mutation.py`: the client does not send a revision. An old browser tab can replace newer values without a 409. The compare and swap protects only requests that run at the same time.
 - `miramedia/settings/validation.py`: a masked secret in a list is restored by index. A list secret that is only in the TOML file is lost, because the restore reads only the stored overrides. The only secret in a list is `api_key` in `indexers.native.custom_torznab_sites`, which no code uses.
-- `miramedia/scheduler.py`: an interval of 24 hours or more runs each day at 00:00. The default of 168 hours for `misc.integrity_check_interval_hours` runs daily, not weekly.
-- Many numbers have no limits. `misc.log_retention_days = -5`, `imports.auto_import_min_confidence = 5`, and an unknown `cloudflare.solver` are accepted. The settings page sends 0 for an empty number field, and a log retention of 0 deletes all activity log rows at the next nightly task.
+- Many numbers have no limits. `misc.log_retention_days = -5`, `imports.auto_import_min_confidence = 5`, and an unknown `cloudflare.solver` are accepted. The settings page sends 0 for an empty number field.
 - `misc.timezone` is checked only in `PUT /api/v1/system/settings`. An import accepts an unknown zone.
 - An import does not check `schema_version`.
 - `miramedia/library_watcher.py`: the watcher stops at startup when no extra library is configured, although the default folders `misc.show_directory` and `misc.movie_directory` exist.
@@ -1294,7 +1298,6 @@ Conflicts between the docs and the code:
 
 - `web/content/docs/configuration/index.mdx` says that a concurrent edit is rejected and does not silently overwrite. Only a parallel save is refused. A later save from an old browser tab overwrites the newer values.
 - `web/content/docs/configuration/index.mdx` says that a save applies immediately, with no restart, and that `auth.token_secret` is the one exception. The section "Keys that need a restart" lists the exceptions.
-- The docs name `.env` as a source of the app. Only Docker Compose reads it.
 - The docs say that an override of `auth.token_secret` is ignored. The API refuses it with 422 or 400.
 - `.env.example` names the metrics route `/metrics`. The route is `/api/v1/metrics`.
 - `web/content/docs/advanced-features/environment-variables.mdx` does not list `MIRAMEDIA_CORS_URLS`, `MIRAMEDIA_FORCE_PASSWORD_LOGIN`, `MIRAMEDIA_BULK_SUBTITLE_SCAN_CONCURRENCY`, `DATABASE_URL`, or `TZ`.
@@ -1316,7 +1319,6 @@ Conflicts between the docs and the code:
 | FUT-CFG-09 | Mark the settings routes with a token scope. The scope `settings:write` exists, but no route uses it. | Planned | Plan 516 (local plan) |
 | FUT-CFG-10 | Add a configuration section for an outbound webhook provider, with a masked secret. | Planned | Design 239 and Plan 360 (local plans) |
 | FUT-CFG-11 | Document and test the recovery of a full instance. The settings export contains overrides only. | Candidate | Plan 366 (local plan) |
-| FUT-CFG-12 | Use one rule for the names of all environment variables of the app. | Proposal | This spec |
 | FUT-CFG-13 | Make the keys that are read at import follow the overrides, or remove them from the editable sections. | Proposal | Defect in "Known gaps" |
 | FUT-CFG-14 | Accept a revision from the client in an update, so that an old browser tab gets 409. | Proposal | Defect in "Known gaps" |
 

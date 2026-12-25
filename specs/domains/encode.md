@@ -158,7 +158,7 @@ Unique partial indexes allow one `queued` or `running` run in the whole system (
 
 `file_matches_policy` checks the rules in this order. The first mismatch gives the reason.
 
-1. HDR. An HDR file is protected when `reencode_hdr` is false. The reason is `hdr`. Only `ffprobe` facts can mark a file as HDR.
+1. HDR. An HDR file is protected when `reencode_hdr` is false. The reason is `hdr`. Only `ffprobe` facts can mark a file as HDR. MiraMedia does not encode a file without these facts (REQ-ENC-017 and REQ-ENC-046).
 2. Video codec. The normalized codec must equal `target_video_codec`. The reason is `codec`.
 3. Audio codec. The first audio stream must be AAC when `target_audio_codec` is `aac`. The value `copy` skips this rule. The reason is `audio`.
 4. Container. The normalized container must equal `target_container`. The value `keep` skips this rule. The reason is `container`.
@@ -168,10 +168,10 @@ Unique partial indexes allow one `queued` or `running` run in the whole system (
 |---|---|
 | REQ-ENC-001 | Native encoding must be off by default (`[encode.native] enabled` is `false`). |
 | REQ-ENC-002 | The policy must apply the rules in the order HDR, codec, audio, container, height, and return the first mismatch reason. |
-| REQ-ENC-003 | The policy must protect an HDR file when `reencode_hdr` is false, also when other rules do not match. Exception: filename facts never mark a file as HDR, so the protection does not apply when `ffprobe` fails or gives no height. See Known gaps. |
+| REQ-ENC-003 | The policy must protect an HDR file when `reencode_hdr` is false, also when other rules do not match. |
 | REQ-ENC-004 | The policy must report a height mismatch when `max_height` is above 0, the height is unknown, and no earlier rule fails. |
 | REQ-ENC-005 | Container names must be normalized: Matroska to `mkv`, and MPEG-4, isom, and QuickTime names to `mp4`. |
-| REQ-ENC-006 | The policy must use probe facts from `analyze_async`. That function falls back to filename facts when `ffprobe` fails or gives no height. |
+| REQ-ENC-006 | The scan, the run, and the preview must use a policy decision only when the facts come from `ffprobe`. `analyze_async` falls back to filename facts when `ffprobe` fails or gives no height, and these facts do not count. |
 
 ### Queue scan
 
@@ -180,7 +180,7 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 1. Return 0 when native encoding is off.
 2. Read ids of files with import status `imported`. Read movies first, then episodes, in id order and in pages of 100.
 3. Resolve the source from the inventory path. Fall back to the known naming stems in the title folder, or in the season folder for an episode.
-4. Probe the source. Log a probe exception and continue with the next file.
+4. Probe the source. When the probe raises an exception or `ffprobe` gives no facts, log it and continue with the next file.
 5. Skip a file that matches and a file with the reason `hdr`.
 6. Insert a `pending` job in its own transaction. Skip a file that already has an active job.
 7. Publish `encode.updated` once when the scan queued at least one job.
@@ -194,6 +194,7 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 | REQ-ENC-014 | The scan must skip a file without a resolvable source inside the title folder, or inside the season folder for an episode. |
 | REQ-ENC-015 | A second scan in the same process must be skipped while one scan runs (`run_unless_locked` with key `encode-scan`). |
 | REQ-ENC-016 | The scan must run also while the queue is paused or outside the schedule window. Those controls stop claims only. |
+| REQ-ENC-017 | The scan must skip a file when `ffprobe` gives no facts for it, and must log a warning. |
 
 ### Queue worker
 
@@ -217,13 +218,13 @@ The task `scan_encode_queue_task` calls `EncodeService.scan_library`. The route 
 
 ### Encode run
 
-`EncodeService.run_job` takes the title lock from `media_mutation_lock` and waits for it. It holds the lock until publication and cleanup end. A job without a file row runs without the lock and fails. Prune uses the same lock without waiting. See [prune](prune.md).
+`EncodeService.run_job` takes the title lock from `media_mutation_lock` and waits for it. It holds the lock until publication and cleanup end. The job keeps its place in `max_concurrent` while it waits. A job without a file row runs without the lock and fails. Prune uses the same lock without waiting. See [prune](prune.md).
 
 1. Check that `ffmpeg` is available.
 2. Resolve the source and check that it is a file inside the title folder, or inside the season folder for an episode.
 3. Record the source identity: device, inode, size, modification time, and change time.
 4. Check free space in the source folder.
-5. Probe the source and apply the claimed policy again.
+5. Probe the source. Fail when `ffprobe` gives no facts. Apply the claimed policy again.
 6. Choose the working file extension: `.mkv`, `.mp4`, or the source extension for `keep`.
 7. Reserve the working file with exclusive creation and record its device and inode.
 8. Start `ffmpeg` and record progress.
@@ -239,7 +240,8 @@ The `ffmpeg` command is an argument list without a shell:
 
 | ID | Requirement |
 |---|---|
-| REQ-ENC-030 | A run must hold the title lock for the whole run and must wait for the lock. Exception: when the file row is gone, the run takes no lock and the job fails. |
+| REQ-ENC-030 | A run must hold the title lock for the whole run and must wait for the lock. When the wait fails, the job must return to `pending` after a pause of 30 seconds. Exception: when the file row is gone, the run takes no lock and the job fails. |
+| REQ-ENC-123 | The backend must give the source and the working file to `ffmpeg` with the prefix `file:`, so that `ffmpeg` reads a name with a colon as a file name and not as a protocol. |
 | REQ-ENC-031 | A run must fail when free space is less than the source size plus the larger of 20 percent of that size and 256 MiB. |
 | REQ-ENC-032 | A run must fail when the source now matches the claimed policy or is protected HDR. |
 | REQ-ENC-033 | A run must use only a source that resolves inside the title folder, or inside the season folder for an episode. When the inventory path is outside that folder, the run must look for a known naming stem in the folder. It must fail when it finds no source. |
@@ -249,12 +251,13 @@ The `ffmpeg` command is an argument list without a shell:
 | REQ-ENC-037 | While `ffmpeg` runs, the worker must read the cancel flag about every 0.5 seconds and write progress at most once in 2 seconds. |
 | REQ-ENC-038 | Progress must stay at or below 99.9 percent until `ffmpeg` reports the end. |
 | REQ-ENC-039 | A nonzero `ffmpeg` exit code must fail the job. |
+| REQ-ENC-046 | A run must fail before it starts `ffmpeg` when `ffprobe` gives no facts for the source. |
 
 ### Verification
 
 | ID | Requirement |
 |---|---|
-| REQ-ENC-040 | A run must fail when the analysis of the output gives no height. |
+| REQ-ENC-040 | A run must fail when `ffprobe` gives no facts for the output, or when the facts have no height. The source must stay in place. |
 | REQ-ENC-041 | When both durations are known, a run must fail if they differ by more than the larger of 1 second and 2 percent of the source duration. |
 | REQ-ENC-042 | With `replace_only_if_smaller`, a run must fail when the output size is equal to or above the source size. |
 | REQ-ENC-043 | A run must check the cancel flag again after verification and before publication. |
@@ -279,11 +282,11 @@ The original library name is gone after step 8. A torrent hard link keeps its ow
 | ID | Requirement |
 |---|---|
 | REQ-ENC-050 | The source, working file, and destination must be in the same folder. |
-| REQ-ENC-051 | Publication must fail when the destination exists and is not the source, or when a sidecar target exists. Exception: when a file with the source stem has the destination as its new name, publication does not detect the conflict. See Known gaps. |
-| REQ-ENC-052 | Publication must rename matching sidecar files when the stem changes. |
+| REQ-ENC-051 | Publication must fail when the destination exists and is not the source, when a sidecar target exists, or when a sidecar target is equal to the destination. |
+| REQ-ENC-052 | Publication must rename matching sidecar files when the stem changes. A video file must never count as a sidecar. A file that starts with the longer stem of another video must stay with that video. |
 | REQ-ENC-053 | The backup must exist before the output replaces the library name. |
 | REQ-ENC-054 | The metadata, inventory path, and `completed` status must commit in one transaction. |
-| REQ-ENC-055 | A failure before the commit starts must roll back the database and restore the original file and sidecars. Exception: when the restore fails, or a leftover `.copying` file cannot be removed, the job becomes `failed` and the files stay as they are. See Known gaps. |
+| REQ-ENC-055 | A failure before the commit starts must roll back the database and restore the original file and sidecars. A restore that succeeds must leave no backup and no manifest, so a retry can publish. Exception: when the restore fails, or a leftover `.copying` file cannot be removed, the job becomes `failed` and the files stay as they are. See Known gaps. |
 | REQ-ENC-056 | A failure during the commit must be treated as uncertain. The worker must keep the output, backup, and manifest, and leave the job status to startup recovery. |
 | REQ-ENC-057 | The original must be deleted only after the publication commit. The backup must be deleted after the commit, or during a rollback or recovery that finds the original still at its own name. |
 | REQ-ENC-058 | When the database rollback after a failed publication does not finish in 10 seconds, the run must stop it and invalidate the connection. |
@@ -315,9 +318,9 @@ On shutdown the worker cancels its job tasks. A cancelled job stops `ffmpeg`, re
 | ID | Requirement |
 |---|---|
 | REQ-ENC-070 | Recovery must restore or finish a publication only when the manifest, its paths, and the job id pass validation. It must delete a working file only when the file is in the source folder and its name matches the source and the job id. That deletion does not need a manifest. |
-| REQ-ENC-071 | Recovery must leave a job `running` when it cannot prove that the paths are safe. |
+| REQ-ENC-071 | Recovery must leave a job `running` when it cannot prove that the paths are safe, or when the wait for the title lock fails. |
 | REQ-ENC-072 | Recovery must run its file changes in owned tasks and hold the title lock until the disk step settles, also after cancellation. |
-| REQ-ENC-073 | Recovery must be safe to repeat. Exception: after a crash between two file steps of a restore, the next recovery can refuse the job and leave it `running`. See Known gaps. |
+| REQ-ENC-073 | Recovery must be safe to repeat. After a crash at any file step of a restore, a second restore must put the original back. |
 | REQ-ENC-074 | Cleanup of a committed publication must use the inventory path from the database as the expected destination. |
 
 ### Preview run
@@ -336,7 +339,7 @@ A superuser creates a run with `/api/v1/encode/previews`. `run_encode_preview_lo
 | `matches` | The file matches the frozen policy. |
 | `skipped_hdr` | HDR protection applies. |
 | `would_encode` | A scan would select the file. The item has a mismatch reason and expected track changes. |
-| `probe_failed` | The file size or probe raised an exception. The item has only the class name. |
+| `probe_failed` | `ffprobe` gave no facts, or the file size or the probe raised an exception. Without `ffprobe` facts, the item keeps the filename facts. After an exception, the item has only the class name. |
 | `source_missing` | No regular source file was found. |
 
 An item stores the kind, file id, disposition, mismatch reason, source size, allowed probe facts, track changes, caveats, and error class. It never stores a path.
@@ -360,6 +363,7 @@ Each report has the caveats `may_be_stale`, `embedded_subtitles_unknown`, `audio
 | REQ-ENC-092 | The system must store at most 20 finished, failed, and expired runs. A create that cannot free space must return 409 with `Encode preview storage is full`. |
 | REQ-ENC-093 | Cancel must return 202 for an active run and 409 for a finished, failed, or expired run. |
 | REQ-ENC-094 | A preview route must return 503 with `Encode preview store unavailable` when SQLAlchemy raises `DBAPIError`. Exceptions: an `IntegrityError` during the insert of a create returns 409, and a refused connection or a connection pool timeout returns 500. See Known gaps. |
+| REQ-ENC-095 | A preview must report `probe_failed` for a file without `ffprobe` facts. The item must have the caveat `filename_derived` and no mismatch reason. |
 
 The header field `cancel_state` has these values:
 
@@ -450,7 +454,7 @@ All routes need an active superuser (`current_superuser`). An API token also nee
 
 | Task | Lane | Schedule | Purpose | Safe to repeat because |
 |---|---|---|---|---|
-| `scan_encode_queue_task` | background | `0 */N * * *`, where N is `scan_interval_hours` | Queue files that do not match the policy. | The active-file index prevents a second active job. |
+| `scan_encode_queue_task` | background | From `scan_interval_hours`. See [background jobs](../background-jobs.md). | Queue files that do not match the policy. | The active-file index prevents a second active job. |
 
 Two supervised loops also run in the scheduler leader. They are not DBOS tasks.
 
@@ -491,7 +495,7 @@ Both window values must be set, or both must be empty. The window uses `[misc] t
 
 ## Failure handling and invariants
 
-- The library path holds the original or a verified output. A restart can be necessary to restore the original after a crash between the disk steps. A failed or interrupted restore is an exception. See Known gaps.
+- The library path holds the original or a verified output. A restart can be necessary to restore the original after a crash between the disk steps. A failed restore is an exception. See Known gaps.
 - One title has at most one encode run or prune deletion at a time.
 - Disk steps run in worker threads. Work that must finish uses `wait_owned` or `settle_owned` from `miramedia/owned_tasks.py`. See [architecture](../architecture.md).
 - No database session stays open during a probe, an encode, or a publication copy. The title lock holds its own database connection for the whole run.
@@ -529,13 +533,10 @@ Defects:
 
 - `miramedia/encode/policy.py`: a file without an audio stream never matches `target_audio_codec = "aac"`. Each scan queues it again after a successful encode, with a new quality loss each time.
 - `miramedia/encode/repository.py` (`enqueue`): only active jobs prevent a new job. A file that fails, for example because of `replace_only_if_smaller`, is queued and encoded again at each scan.
-- `miramedia/encode/service.py`: output verification uses `analyze_async`, which can return filename facts. When `ffprobe` fails on the output, a height in the filename passes the check and the duration check is skipped.
-- `miramedia/torrents/mediainfo.py` (`_parse_with_filename`): filename facts always have `hdr` false. When `ffprobe` fails on an HDR file, the policy does not protect it, and a scan can queue it and a run can replace it.
-- `miramedia/encode/commit.py` (`apply_on_disk`): each file that starts with the source stem and a dot counts as a sidecar, also another video. For a source `Old.mkv` with `Old.mp4` in the same folder and the destination `New.mp4`, `Old.mp4` replaces the new output. The job completes, and the original and the output are lost.
 - `miramedia/encode/preview_repository.py` (`_enforce_retention_cap`): at 20 stored runs, eviction changes finished runs to tombstones, but tombstones still count. A create then returns 409 and rolls the eviction back, unless a tombstone is at least 1 hour old.
 - `miramedia/encode/worker.py` (`_recover_leftovers`): a job stays `running` when its file row is gone or its paths fail validation. Cancel only sets a flag, and retry returns 409. No route can clear the job.
+- `miramedia/encode/commit.py` (`apply_on_disk`): two videos with the same stem, such as `Film.mkv` and `Film.mp4`, share their sidecars. When an encode changes the stem of one video, the shared subtitle moves with it. The other video then has no subtitle.
 - `miramedia/encode/commit.py` (`_restore_after_failed_publish`) and `miramedia/encode/worker.py`: when the restore after a failed publication fails, the job becomes `failed`. Startup recovery reads only `running` and `completed` jobs, so no code uses the backup and the manifest again. The library name can then hold the new output with the old metadata, and the original can exist only as the hidden backup.
-- `miramedia/encode/commit.py` (`_restore_published_file`): a restore is not safe to repeat at two points. With a changed name, a crash after the backup is gone and before the output is deleted makes the next recovery fail with `Encode recovery destination has no source backup`. With the same name, a crash after the library file is deleted and before the backup is renamed leaves no current source, so `_recover_leftovers` skips the job. The original then exists only as the hidden backup. The job stays `running` in both cases.
 - `miramedia/encode/preview_repository.py`: the preview code catches only `DBAPIError`. A refused PostgreSQL connection raises `OSError`, and a pool timeout raises the SQLAlchemy `TimeoutError`. The route then returns 500, not the intended 503.
 - `miramedia/encode/config.py`: equal window start and end values are valid, but the window is then never open.
 
@@ -550,7 +551,6 @@ Limits:
 - Embedded subtitles are not kept. HDR is not tone-mapped. AAC audio is always stereo.
 - The error output of `ffmpeg` is discarded, so the job error has only the exit code.
 - Verification does not check that the output matches the target policy.
-- The cron expression cannot give an interval longer than one day. `scan_interval_hours` has no upper limit.
 - `encode_job` rows have no retention rule.
 - A preview changes no media file, but its source lookup can update or delete a `media_file_inventory` row (`miramedia/media_inventory.py`, `find_inventory_path`).
 - A preview time budget cannot stop a probe that hangs. A blocked disk call can also block recovery without a limit.
@@ -568,6 +568,5 @@ Limits:
 ## Open questions
 
 - Should a file without audio match every audio target?
-- Must verification fail when `ffprobe` cannot read the output?
 - How does an operator clear a job that recovery left in `running`?
 - How long should finished encode jobs stay in the database?

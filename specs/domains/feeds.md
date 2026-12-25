@@ -173,6 +173,8 @@ The poller asks each source for its recent releases with an empty search.
 | REQ-FEED-019 | The request must use `t=search`, `extended=1`, and `limit=500`. |
 | REQ-FEED-020 | The request must use the categories `2000,5000`. A `torznab` source must use the movie and TV categories of its site. |
 | REQ-FEED-021 | The request must use the timeout `[indexers] timeout_seconds`. |
+| REQ-FEED-053 | The request must follow a redirect only to the same host. The one permitted change of scheme or port is from HTTP to HTTPS on the standard ports. Another redirect must fail the poll. The rule applies also to the request for the Prowlarr indexer list. |
+| REQ-FEED-054 | A response larger than 32 MiB must fail the poll. |
 | REQ-FEED-022 | The service must release the database session before the feed request, and run the request in a worker thread. |
 | REQ-FEED-023 | The parser must reject XML with entity declarations. |
 | REQ-FEED-024 | The parser must skip an item that has no enclosure with a `url` attribute, or no `size` element with an integer, and continue with the next item. An empty `url` value and a size of 0 must pass. |
@@ -204,7 +206,7 @@ The watermark is a record of progress. It does not remove items, because the age
 
 | ID | Requirement |
 |---|---|
-| REQ-FEED-036 | The identity of an item in a source must be its GUID. Without a GUID it must be the info-hash. Without both it must be the redacted download URL. |
+| REQ-FEED-036 | The identity of an item in a source must be its stored GUID. Without a GUID it must be the info-hash. Without both it must be the redacted download URL. |
 | REQ-FEED-037 | The service must not store an item whose identity exists for the source. |
 | REQ-FEED-038 | The first item must win when one page has the same identity twice. |
 | REQ-FEED-039 | The service must look up existing identities in groups of at most 500. |
@@ -313,17 +315,19 @@ These rules must stay true:
 ## Security
 
 - `redact_download_url` in `miramedia/feeds/redact.py` runs before a URL is stored.
-- It removes the user information and the fragment. It replaces the values of known secret query keys with `<redacted>`. The comparison ignores case.
+- It keeps the scheme and the host and replaces the rest with a SHA-256 fingerprint. The fingerprint ignores the user information and the values of known key parameters, so that a new key does not make a new item.
+- `redact_provider_guid` replaces a GUID that has one of the characters `/`, `?`, `=`, or `%` with a fingerprint.
 - It reduces a magnet link to its info-hash. It replaces a URL with another scheme, or without a host, with `<redacted>`.
-- A network error stores only the exception class. An HTTP error stores only the status code.
+- A network error, a parser error, and an exception during a poll store only the exception class. An HTTP error stores only the status code.
 - The Prowlarr key goes in the header `X-Api-Key`.
 - The XML parser comes from `miramedia/xml_safety.py`. See [Security](../security.md).
 - The feed URLs come from the configuration of a superuser. A local Jackett or Prowlarr is a normal setup.
 
 | ID | Requirement |
 |---|---|
-| REQ-FEED-050 | The service must redact the download URL before it stores the item. |
-| REQ-FEED-051 | A network error must store the exception class only. |
+| REQ-FEED-050 | The service must store only the scheme, the host, and a fingerprint of a download URL. |
+| REQ-FEED-051 | `last_error` must hold the exception class or the HTTP status only. |
+| REQ-FEED-052 | A GUID that is a URL or a magnet link must be stored and logged as a fingerprint. |
 
 ## Tests
 
@@ -349,8 +353,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 
 ### Conflicts between the docs and the code
 
-- The guide says that the purge keeps "at least 5,000 newest rows". The code deletes every row older than 14 days, whatever the count is. It then keeps at most 5,000 rows. The function is `purge_stale_items` in `miramedia/feeds/repository.py`.
-- The guide says that old rows stay "until the usual retention purge" after the domain is turned off. The purge runs only in a successful poll. No purge runs when the domain is off.
 - The guide calls the interval the "poll cadence". One run polls one source. With N sources, each source is polled about every N intervals.
 
 ### Defects

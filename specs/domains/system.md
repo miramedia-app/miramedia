@@ -239,11 +239,13 @@ The [indexers](indexers.md) and [downloads](downloads.md) specs own the requirem
 | ID | Requirement |
 |---|---|
 | REQ-SYS-060 | The handler must store only records from `miramedia` loggers and the renamed records of the subtitle library. |
-| REQ-SYS-061 | A full queue must drop new records. The next write must add one warning with the number of dropped records. |
+| REQ-SYS-061 | A full queue must drop new records. After the queue has room again, the handler must add one warning with the number of dropped records. |
 | REQ-SYS-062 | A logging error must not reach the code that wrote the record. |
-| REQ-SYS-063 | The handler must keep its records in memory until it can build its own session factory. It does not wait for a working database connection. A write that fails loses its batch. |
+| REQ-SYS-063 | The handler must keep its records in memory until the database accepts them. During an outage it holds the current batch and the queue, and it writes one warning for the outage. The first successful write must contain the waiting records. |
 | REQ-SYS-064 | Shutdown must stop the thread and write the remaining records, with a limit of 5 seconds for each of the two steps. Exception: the second step checks its limit only between batches, so one slow write can exceed it. |
 | REQ-SYS-065 | The handler must store records at `INFO` and higher. A higher root level from `MIRAMEDIA_LOG_LEVEL` removes the lower records first. It must store `DEBUG` only when `[misc] development` was true at startup. |
+| REQ-SYS-117 | A repeated write of a batch must not store a record two times. The record ID decides. |
+| REQ-SYS-118 | When the database refuses a record because of its content, the handler must write the records of the batch one at a time. It must drop only the refused records and must report their number. |
 
 ### Read, export, and clear the logs
 
@@ -262,7 +264,7 @@ The [indexers](indexers.md) and [downloads](downloads.md) specs own the requirem
 
 | ID | Requirement |
 |---|---|
-| REQ-SYS-080 | `cleanup_old_logs_task` must delete rows older than `[misc] log_retention_days` each day at 03:00 UTC. |
+| REQ-SYS-080 | `cleanup_old_logs_task` must delete rows older than `[misc] log_retention_days` each day at 03:00 UTC. A value of 0 or less must keep all rows. |
 
 The task does not change the log file. The log file has its own rotation.
 
@@ -281,6 +283,7 @@ The task does not change the log file. The log file has its own rotation.
 | REQ-SYS-087 | The setup must limit these libraries to `WARNING`: `urllib3`, `requests`, `transmission_rpc`, `qbittorrentapi`, `dbos`, `websockets`, and `httpcore2`. It must limit `nodriver` to `INFO`. Exception: in the process that runs the task runtime, DBOS sets its own logger to `INFO` again. |
 | REQ-SYS-088 | Each request record must carry the correlation ID of its request. Exception: the record keeps only the first 32 characters. An ID with dashes from the `X-Correlation-ID` header of the client has 36 characters, so the record does not have the full ID. |
 | REQ-SYS-089 | Subtitle library records must appear under `miramedia.subtitles.subliminal`, so that they reach the activity log. Exception: the filter drops score records, some provider messages at `INFO` or lower, and Gestdown messages about an unknown show. |
+| REQ-SYS-116 | The console and the log file must pass the messages of the `httpx2`, `urllib3`, and `uvicorn` loggers through `UrlRedactionFilter`. The filter must remove the user information of a URL and must replace the query string with `?[redacted]`. It must work at each log level, and no setting turns it off. The host, the path, and the status stay. |
 
 ### Check for updates
 
@@ -369,7 +372,7 @@ The [API](../api.md) spec has the shared error format.
 | Task | Lane | Schedule | Purpose | Safe to repeat because |
 |---|---|---|---|---|
 | `cleanup_old_logs_task` | `background` | `0 3 * * *` | Delete old log rows | It deletes by age. A second run finds no more rows. |
-| `check_for_updates_task` | `background` | `0 */N * * *`, where N is `[updates] check_interval_hours` | Refresh the update result and send the optional notification | It reads GitHub and replaces the cache. A second notification in 900 seconds in one process is suppressed. |
+| `check_for_updates_task` | `background` | From `[updates] check_interval_hours`. See [background jobs](../background-jobs.md). | Refresh the update result and send the optional notification | It reads GitHub and replaces the cache. A second notification in 900 seconds in one process is suppressed. |
 
 A value of 0 or less for N becomes 1. A settings change rewrites the schedule.
 
@@ -386,7 +389,7 @@ A value of 0 or less for N becomes 1. A settings change rewrites the schedule.
 | `[updates] image_repository` | `"ghcr.io/miramedia-app/miramedia"` | Image name in the version response |
 | `[updates] image_tag` | `"latest"` | Image tag in the version response |
 | `[updates] notify_on_new_version` | `false` | Send an external notification for a new version |
-| `[misc] log_retention_days` | `30` | Age in days at which log rows are deleted |
+| `[misc] log_retention_days` | `30` | Age in days at which log rows are deleted. 0 or less keeps all rows. |
 | `[misc] development` | `false` | Debug logging at startup, and no update reports |
 | `[misc] metrics_public` | `false` | Open the metrics route. The process reads the config file and the environment at startup. A runtime override has no effect. |
 
@@ -452,7 +455,7 @@ Route: `/dashboard/system/logs` (`web/src/app/(dashboard)/dashboard/system/logs/
 - A report must show the difference between "zero" and "not known". Counts and states are null or `unknown` after a failed read.
 - The diagnostics routes do not repair data. The encode report has one exception: the first read can create the row that holds the encode queue state.
 - A slow disk delays only the storage request. It holds no database connection.
-- A failed log insert loses its batch. The console and the log file still have the records.
+- During a database outage the log records wait in memory. When the queue is full, the activity log loses new records. The console and the log file still have them.
 - A crash loses the log records that are still in the memory queue.
 - Update results are in memory. Each process has its own cache, and a restart clears it.
 - A GitHub failure never blocks startup and never changes the running version.
@@ -479,7 +482,7 @@ See [security](../security.md) for headers, sessions, and secrets.
 | Storage states, probes, and service | `tests/test_storage_health_states.py`, `tests/test_storage_health_probe.py`, `tests/test_storage_health_repository.py`, `tests/test_storage_health_service.py`, `tests/test_storage_health_characterization.py` |
 | Storage search | `tests/test_storage_search.py`, `tests/integration/test_storage_search_parity.py`, `tests/integration/test_storage_search_cost.py`, `web/src/app/(dashboard)/dashboard/system/status/storage-search.test.tsx` |
 | Status page | `web/src/app/(dashboard)/dashboard/system/status/status.test.tsx`, `web/e2e/system-nav.spec.ts` |
-| Log handler and log safety | `tests/test_log_handler_shutdown.py`, `tests/test_indexer_log_redaction.py`, `tests/test_auth_logging.py` |
+| Log handler and log safety | `tests/test_log_handler_shutdown.py`, `tests/test_log_url_redaction.py`, `tests/test_indexer_log_redaction.py`, `tests/test_auth_logging.py` |
 | Logs page | `web/src/app/(dashboard)/dashboard/system/logs/log-search-navigation.test.tsx` |
 | Updates and version | `tests/test_updates_service.py`, `tests/test_updates_router.py`, `tests/test_updates_semver.py`, `tests/test_updates_legacy_config.py`, `tests/test_version.py` |
 
@@ -503,12 +506,11 @@ Limits:
 
 Defects:
 
-- `miramedia/scheduler.py`: an interval above 24 hours becomes a daily run at 00:00 UTC. `[updates] check_interval_hours = 168` does not run weekly. Other tasks with an hour interval have the same limit. An interval that does not divide 24, such as 16, gives uneven gaps because the pattern starts again each day.
+- `miramedia/scheduler.py`: an interval that is not 1, 2, 3, 4, 6, 8, 12, 24, or 168 hours gives uneven gaps. The pattern starts again each day or each month. A run that the application misses during downtime does not run later.
 - `web/src/app/(dashboard)/dashboard/system/settings/tabs/updates-tab.tsx`: after a failed or disabled check, the tab still says "You are on the latest version."
 - `miramedia/updates/service.py`: the cache time is fixed when the service is built. `reconfigure` has no caller, so a change needs a restart.
 - `miramedia/scheduler_tasks/media.py`: the update notification repeats at each check while the update is available.
 - `miramedia/diagnostics/scheduler.py`: `schedule_created_at` and `schedule_updated_at` are always null.
-- `miramedia/logs/handler.py`: the handler drops a failed batch and reports nothing.
 - `miramedia/scheduler_entrypoint.py`: the dedicated scheduler process does not connect the activity log handler and does not apply `[misc] development` to its log level. Its records reach only the console and the log file.
 - `miramedia/logging.py`: the correlation filter cuts the ID to 32 characters. A client that sends an ID with dashes gets the full ID back in the response header, but a search of the log file for that ID finds nothing.
 - `miramedia/main.py`: the app reads `[misc] metrics_public` before it loads the runtime settings. The settings API accepts and stores the key, but the metrics route ignores it.
@@ -520,7 +522,6 @@ Defects:
 - `miramedia/observability/router.py`: each accepted report renews the 60-second limit window. A client that sends reports slowly but without a pause can reach the limit.
 - `web/src/components/web-vitals.tsx`: the report path is fixed. It ignores the base path and a separate API address.
 - `web/src/app/(dashboard)/dashboard/system/logs/page.tsx`: the mobile filter says "minimum level". The filter matches one exact level.
-- `[misc] log_retention_days` has no lower limit. The value 0 deletes all rows at the next cleanup.
 
 Conflicts between the docs and the code:
 
@@ -544,9 +545,8 @@ Not verified:
 | FUT-SYS-02 | Repair one file at a time from the storage detail. Each repair checks the file again, asks for a confirmation, and writes an audit record. Bulk repair is out of scope. | Planned | Design 387 (local plan), slice C |
 | FUT-SYS-03 | Move the integrity rows from the Imports page to the Status page. | Planned | Design 387 (local plan), slice D |
 | FUT-SYS-04 | Document and test disaster recovery: stop, dump, and restore into empty volumes. Add a recovery report without secrets and with the command text. A restore must stop when the database revision does not match the application. Media files are not part of the backup. A settings export is not a backup. | Candidate | Design 321 (local plan), plan 366 |
-| FUT-SYS-05 | Write delivery log records that identify the provider and the result. | Candidate | Plan 476 (local plan) |
+| FUT-SYS-05 | Write delivery log records that identify the provider and the result. The record of a sent email gives the number of recipients and the subject. | Planned | Plan 476 (local plan) |
 | FUT-SYS-06 | Let an API token with the `ops:read` scope read logs, update state, metrics, and health reports. The routes need the scope declaration. See [auth](auth.md). | Planned | Design 388 (local plan) |
-| FUT-SYS-07 | Honor check intervals above 24 hours. | Proposal | `miramedia/scheduler.py` |
 | FUT-SYS-08 | Show a failed update check as "not known", with the time of the last good check. | Proposal | `web/src/app/(dashboard)/dashboard/system/settings/tabs/updates-tab.tsx` |
 
 Open questions:

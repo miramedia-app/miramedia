@@ -326,7 +326,7 @@ The rules are in `miramedia/indexers/mirror_state.py`. The update is in `miramed
 | REQ-IDX-050 | A new URL in an update must become a `user` mirror. |
 | REQ-IDX-051 | The active URL must be in the mirror list and must be enabled. |
 | REQ-IDX-052 | An update request must compare mirror URLs that are `https` origins in a normalized form, with a lowercase host and without the default port or the last slash. It must compare any other URL as trimmed text. Seeding and the creation of a site compare exact text. |
-| REQ-IDX-053 | A new mirror in an update of a native site must be an `https` origin without credentials, path, query, or fragment. |
+| REQ-IDX-053 | A new mirror of a native site must be an `https` origin without credentials, path, query, or fragment. The rule applies when a person creates the site and when a person updates it. A URL that breaks the rule must give 400. |
 | REQ-IDX-054 | When an update request has both `mirrors` and `available_urls`, the app must use `mirrors`. |
 | REQ-IDX-055 | An update that breaks a mirror rule must return status 400. |
 
@@ -342,7 +342,10 @@ The rejection text does not repeat a password from a URL.
 | REQ-IDX-057 | The search must try the last mirror that worked before the other mirrors. |
 | REQ-IDX-058 | The preferred order must contain each enabled mirror one time. |
 | REQ-IDX-059 | The shared plain GET fetch must give each mirror an equal part of the remaining time, with a minimum of 5 seconds. The sites `yts`, `ext`, `1337x`, and `knaben` use one time limit for all mirrors, without equal parts. |
-| REQ-IDX-060 | The plain HTML fetch of the shared mirror loop must reject a response whose final origin is not a configured `https` mirror. |
+| REQ-IDX-060 | The HTML, JSON, and magnet fetches of a native site must reject a response whose final origin is not a configured mirror or its `www.` form. A request to an `https` mirror must not accept a plain HTTP answer. The search must then try the next mirror. |
+| REQ-IDX-126 | One function, `_require_tracker_origin` in `miramedia/indexers/sites/base.py`, must hold the origin rule for each native site and for the site test. |
+| REQ-IDX-127 | The app must keep solver cookies only for the host of the tracker. |
+| REQ-IDX-128 | The magnet request of `ext` must check each redirect and follow at most 2 redirects. |
 | REQ-IDX-061 | A mirror failure must increase the `indexer_mirror_failures` counter in the shared fetch. |
 
 The shared fetch stops at the first mirror that answers, also when the answer has no results. If all mirrors fail, the site returns no results. `yts`, `ext`, and `1337x` have their own mirror loops. `ext` tries the next mirror when a page has no result table.
@@ -395,6 +398,7 @@ An update ignores fields with a null value, so a client cannot set a field to nu
 | REQ-IDX-081 | A successful test must also set `last_success_at`. |
 | REQ-IDX-082 | A test of a custom site must save `cloudflare_protected` as true when the first response is a challenge. It must save false for any other response, and also after a timeout or a connection error. |
 | REQ-IDX-083 | A test of a native site whose name is in the registry must save the class value of `cloudflare_protected`. For an unknown name, REQ-IDX-082 applies. An unexpected request error ends the test before the save. |
+| REQ-IDX-129 | A test of a native site must not accept an answer from a domain that is not a configured mirror. It must then try the next mirror. |
 
 The test proves that the site is reachable. It does not prove that the parser works. The `result_count` field is always 0.
 
@@ -484,7 +488,7 @@ The [downloads](downloads.md) domain uses the first result of this list for an a
 |---|---|
 | REQ-IDX-108 | The trace must not change the results, the order, or the scores. |
 | REQ-IDX-109 | The trace must keep at most 50 candidates, and at most 200 events for each candidate. |
-| REQ-IDX-110 | The answer must hide magnet links, HTTP links, and the values of known secret query keys in names. |
+| REQ-IDX-110 | The answer must hide magnet links, HTTP links, and the values of keys such as `passkey`, `apikey`, `rsskey`, `torrent_pass`, `token`, `auth`, `secret`, and `password` in names. |
 | REQ-IDX-111 | An administrator must have at most one explanation in progress in each process. |
 | REQ-IDX-112 | An explanation must stop after 180 seconds. |
 
@@ -737,8 +741,8 @@ These statements are always true:
 - The API never returns a stored API key or a `download_url`.
 - The error messages of the Cloudflare code show only the origin of a URL. The error message of a failed custom Torznab search shows only the site name and the type of the error.
 - The XML parser rejects unsafe entities.
-- The plain HTML fetch of the shared mirror loop rejects a redirect to an origin that is not a configured mirror.
-- A new mirror in an update of a native site must use `https` and must not contain credentials.
+- Each fetch of a native site rejects an answer from an origin that is not a configured mirror (REQ-IDX-060).
+- A new native mirror must use `https` and must not contain credentials.
 - The `browser_run` and `firecrawl` solvers send the page address to a third party. The address includes the search text.
 - The remote browser endpoint has full control of the browser session. The operator must keep it on a private network.
 
@@ -845,7 +849,6 @@ Test gaps:
 | FUT-IDX-13 | Correct the Jackett capability checks. | Proposal | Known gaps |
 | FUT-IDX-14 | Apply indexer and Cloudflare settings changes without a restart. | Proposal | Known gaps |
 | FUT-IDX-15 | Make the name and the class flags of a native site read-only in the API and the page. | Proposal | Known gaps |
-| FUT-IDX-16 | Put the origin rule for mirrors in one shared helper. | Proposal | The code of `miramedia/indexers/sites/base.py` |
 
 Open questions:
 

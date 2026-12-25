@@ -14,7 +14,7 @@ Action" vs "Anime" shows, or "4K" vs "Standard" movies — and then scope
 ## Configuration
 
 Libraries are arrays of tables under `[misc]`. Each entry needs a `name` and a
-`path`.
+`path`. MiraMedia does not start if an entry in `config.toml` has no `path`.
 
 ```toml title="config.toml"
 [[misc.movie_libraries]]

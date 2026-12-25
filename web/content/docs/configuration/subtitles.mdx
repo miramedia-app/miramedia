@@ -78,7 +78,8 @@ next periodic sync.
 ### Settings
 
 - `enabled` — default `false`.
-- `url` — Bazarr's own base URL (outbound from MiraMedia to Bazarr).
+- `url` — Bazarr's own base URL (outbound from MiraMedia to Bazarr). Set the
+  final address, because MiraMedia does not follow a redirect from Bazarr.
 - `api_key` — Bazarr's API key (outbound).
 - `shim_api_key` — API key Bazarr uses when calling MiraMedia's shim. Set this
   in MiraMedia, then paste the same value into Bazarr's Sonarr/Radarr

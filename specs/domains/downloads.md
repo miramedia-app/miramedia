@@ -171,7 +171,7 @@ A new download of the same info-hash updates the descriptive columns. It keeps `
 | REQ-DL-008 | An add must report if this call created the job in the client, so that a later cleanup does not remove a job that existed before. |
 | REQ-DL-009 | A torrent client must reuse an existing job with the same info-hash. |
 | REQ-DL-010 | A client must return `None` for the file list when it does not know the files yet. |
-| REQ-DL-011 | A torrent client must place the data of a new torrent in a directory that has the name of the sanitized torrent title. SABnzbd selects the directory of a Usenet job. |
+| REQ-DL-011 | A torrent client must place the data of a new torrent in a directory that has the name of the sanitized torrent title. SABnzbd must get the title as one safe path component (REQ-DL-146) as the job name. SABnzbd selects the directory of a Usenet job. |
 | REQ-DL-012 | No client must report the state `paused`. Only the application sets that state. |
 
 ### Native client
@@ -212,6 +212,7 @@ The client (`miramedia/torrents/backends/qbittorrent.py`) logs in and logs out f
 | REQ-DL-031 | The client must map `uploading`, `pausedUP`, `stoppedUP`, `queuedUP`, `stalledUP`, `checkingUP`, and `forcedUP` to `finished`. |
 | REQ-DL-032 | The client must map `missingFiles`, `error`, `checkingResumeData`, and each state that REQ-DL-030, REQ-DL-031, and REQ-DL-033 do not name to `error`. |
 | REQ-DL-033 | The client must report `unknown` when qBittorrent does not know the info-hash, or when qBittorrent reports the state `unknown`. |
+| REQ-DL-172 | When `[torrents.qbittorrent] host` starts with `http://` or `https://`, the client must use only that protocol. For a host without a protocol, the client library must find the protocol with a `HEAD` request that has no credential. The connection test must follow the same rules. |
 
 ### Transmission client
 
@@ -236,8 +237,10 @@ The client is in `miramedia/torrents/backends/sabnzbd.py`. The HTTP layer is in 
 | REQ-DL-043 | The client must refuse HTTP redirects, because the API key is in the request. |
 | REQ-DL-044 | The client must not put the request URL in an error. It must cut an error text from SABnzbd at 200 characters. |
 | REQ-DL-045 | The client must raise `RuntimeError` when SABnzbd accepts a URL but returns no job ID. |
-| REQ-DL-046 | The client must look for a job in the queue first, and then in the history. When the queue answer has rows but no row with the job ID, the client uses the first row and does not read the history. |
+| REQ-DL-046 | The client must look for a job in the queue first, and then in the history. It must use only a row with the ID of the job. It must not show the status of another job. |
 | REQ-DL-047 | The client must map `Downloading`, `Queued`, `Paused`, `Extracting`, `Moving`, and `Running` to `downloading`, `Completed` to `finished`, `Failed` to `error`, and other values to `unknown`. |
+| REQ-DL-171 | A delete of a Usenet job must remove the job from the queue, or from the history when the queue does not have it. When SABnzbd refuses the delete or still keeps the job, the delete must fail and the row must stay. The files of a completed job must stay on the disk, and the operator deletes them. |
+| REQ-DL-173 | The client must check the certificate of an `https://` host when `[torrents.sabnzbd] verify_tls` is true, which is the default. It must skip the check when the value is false. The connection test must follow the same rule. |
 
 ### Unified search
 
@@ -318,8 +321,8 @@ A superuser adds a magnet link or a `.torrent` file in two calls.
 | REQ-DL-077 | The parse route must return 413 for a file larger than 5 MiB. |
 | REQ-DL-078 | The parse route must return 400 with a fixed text when it cannot read the input. |
 | REQ-DL-079 | The parse route must compare the title with all shows and movies in the library. |
-| REQ-DL-080 | A token must work once. The service must delete it and read it in one statement. |
-| REQ-DL-081 | The download route must return 404 for a token that does not exist. |
+| REQ-DL-080 | A token must work once and only for 30 minutes after the parse (`MANUAL_PARSE_TOKEN_TTL_MINUTES`). The service must delete it and read it in one statement. |
+| REQ-DL-081 | The download route must return 404 for a token that does not exist or that is older than 30 minutes. |
 | REQ-DL-082 | The parse response must not contain the magnet URI. |
 
 ### Automatic download
@@ -460,7 +463,7 @@ The import sweep reads the rows with the status `finished`. [Imports](imports.md
 | REQ-DL-139 | A bulk retry must accept 1 to 500 torrent IDs, process each ID once, and continue after a failure. |
 | REQ-DL-140 | A manual map must reject a source path that resolves outside the torrent directory. |
 | REQ-DL-141 | A manual map must count the mapped, skipped, and failed files, and return an error text for a failed file. It must continue after a failure. |
-| REQ-DL-142 | After an import from the torrent flow that imported all linked files, the service must remove the job, its data, and its row when `[misc] cleanup_after_import` is true. When the client call fails, the service must log the error and keep the row. A manual map does not run this cleanup. |
+| REQ-DL-142 | After an import from the torrent flow that imported all linked files, the service must remove the job, its data, and its row when `[misc] cleanup_after_import` is true. When the client call fails, the service must log the error and keep the row. A manual map does not run this cleanup. The files of a completed Usenet job stay on the disk (REQ-DL-171). |
 
 ### Source directory lookup
 
@@ -471,7 +474,7 @@ The import sweep reads the rows with the status `finished`. [Imports](imports.md
 | REQ-DL-143 | The lookup must search the completed root only. |
 | REQ-DL-144 | The lookup must try the title as a path component (REQ-DL-147), then the sanitized title, then a fuzzy match. It must do this first for directories that contain a file, and then for all directories. |
 | REQ-DL-145 | A fuzzy match must share at least 60 percent of the words of the title, without quality and codec words. When both names have season or year markers, they must share at least one marker. |
-| REQ-DL-146 | The service must use a torrent title in a path only as one safe path component. It must reject an empty title, control characters, path separators, an absolute path, a Windows drive prefix (one letter and a colon), Windows device names, `.`, `..`, `.resume_data`, and a trailing dot or space. The API must return 422 with a fixed text. |
+| REQ-DL-146 | The service must use a torrent title in a path only as one safe path component. It must reject an empty title, control characters, path separators, an absolute path, a Windows drive prefix (one letter and a colon), Windows device names, `.`, `..`, `.resume_data`, and a trailing dot or space. The add of a Usenet release must use the same rule. The API must return 422 with a fixed text. |
 | REQ-DL-147 | The service must remove angle brackets, colons, double quotes, vertical bars, question marks, and asterisks from the directory name. |
 
 ### Delete
@@ -481,7 +484,7 @@ A delete removes the working copy of the client. Library files stay, because an 
 | ID | Requirement |
 |---|---|
 | REQ-DL-148 | `DELETE /api/v1/torrents/{torrent_id}` must return 204 when the row does not exist. |
-| REQ-DL-149 | A delete must remove the job and its data from the client. A `RuntimeError` from the client does not stop the delete, so the row goes away and the job can remain. For a Usenet job, the delete covers only the SABnzbd queue. |
+| REQ-DL-149 | A delete must remove the job and its data from the client. Exception: the files of a completed Usenet job stay on the disk (REQ-DL-171). A `RuntimeError` from the client does not stop the delete, so the row goes away and the job can remain. Each other client error must stop the delete and keep the row. |
 | REQ-DL-150 | A delete with `block_hash=true` must block the info-hash of a torrent with the reason `user_blocked`. A hash that is already blocked keeps its old reason. For a Usenet job, the stored value is the job ID. A failed block must not stop the delete. |
 | REQ-DL-151 | A delete must remove the links that are not imported. It must keep the imported links and set their torrent to null. |
 | REQ-DL-152 | A delete must set `removed_at` in `torrent_history` and publish `torrent.deleted`. |
@@ -560,7 +563,7 @@ Error answers:
 | Status | Cause |
 |---|---|
 | 400 | Bad cursor, unknown library, unreadable manual input, missing `state` |
-| 404 | Unknown torrent, title, token, season, or integrity file |
+| 404 | Unknown torrent, title, season, or integrity file, or a token that is unknown or older than 30 minutes |
 | 409 | File row with the same quality and variant exists, or no target of the release is wanted, or the integrity row changed |
 | 413 | Upload larger than 5 MiB |
 | 422 | No meaningful video, executable title, blocked release, or unsafe title |
@@ -594,7 +597,7 @@ See [Configuration](../configuration.md) for the file format, environment variab
 | `[torrents.native] max_download_rate` | `0` | Limit in KB per second. 0 is no limit. |
 | `[torrents.native] max_upload_rate` | `0` | Limit in KB per second. 0 is no limit. |
 | `[torrents.qbittorrent] enabled` | `false` | Turns on qBittorrent |
-| `[torrents.qbittorrent] host` | `localhost` | Host or URL |
+| `[torrents.qbittorrent] host` | `localhost` | Host, with or without a protocol (REQ-DL-172) |
 | `[torrents.qbittorrent] port` | `8080` | Port |
 | `[torrents.qbittorrent] username` | `admin` | User |
 | `[torrents.qbittorrent] password` | `admin` | Password |
@@ -612,7 +615,7 @@ See [Configuration](../configuration.md) for the file format, environment variab
 | `[torrents.sabnzbd] port` | `8080` | Port |
 | `[torrents.sabnzbd] api_key` | empty | API key |
 | `[torrents.sabnzbd] base_path` | `/api` | API path |
-| `[torrents.sabnzbd] verify_tls` | `true` | Intended to control the check of the certificate. The value has no effect. See "Known gaps". |
+| `[torrents.sabnzbd] verify_tls` | `true` | Checks the certificate of an `https://` host |
 | `[misc] torrent_directory` | See [Configuration](../configuration.md) | Root for resume data. Completed root when the next key is empty. |
 | `[misc] completed_torrent_path` | empty | Completed root |
 | `[misc] incomplete_torrent_path` | `/data/torrents/incomplete` | Working directory of the native client. Empty turns the move off. |
@@ -621,7 +624,7 @@ See [Configuration](../configuration.md) for the file format, environment variab
 | `[misc] download_specials` | `false` | Controls the default for Season 0. See [Library](library.md). |
 | `[misc] quality_upgrades` | `false` | Global default for movie upgrades |
 | `[misc] upgrade_until_quality` | not set | Global cutoff, as the name of a quality option |
-| `[misc] cleanup_after_import` | `true` | Removes the job and its data after a full import |
+| `[misc] cleanup_after_import` | `true` | Removes the job and its data after a full import. The files of a completed Usenet job stay (REQ-DL-171). |
 | `[misc] import_sweep_interval_minutes` | `5` | Minutes between two import sweeps |
 | `[misc] integrity_check_enabled` | `false` | Turns on the audit |
 | `[misc] integrity_check_interval_hours` | `168` | Hours between two audits. See "Known gaps" for values above 23. |
@@ -693,8 +696,8 @@ These rules must stay true:
 
 - Every route needs a signed-in user. A regular user can read the list, the count, and one download. The other routes need a superuser.
 - An API token can use only the routes for a download and for an unblock. It needs the scope `downloads:write`. See [Auth](auth.md).
-- The fetch of a `.torrent` file (`miramedia/torrents/fetch.py`) accepts only `http` and `https` without user information. The code rejects a host that resolves to a private or loopback address. The code checks each redirect again, follows at most 5, and reads at most 32 MiB. See [Security](../security.md).
-- `_redact_torrent_url` in `miramedia/torrents/fetch.py` removes user information, the query, and the fragment from a download URL for a log message. The search response has no download URL.
+- The fetch of a `.torrent` file (`miramedia/torrents/fetch.py`) accepts only `http` and `https` without user information. The code rejects a host that resolves to a private, site-local, or loopback address, and it connects only to the address that it checked. The code checks each redirect again, follows at most 5, and reads at most 32 MiB. See [Security](../security.md).
+- `_redact_torrent_url` in `miramedia/torrents/fetch.py` keeps only the scheme, the host, and the port of a download URL for a log message. The search response has no download URL.
 - A title from an indexer is untrusted. `miramedia/torrents/paths.py` turns it into one path component before any file operation.
 - The manual map resolves each path and rejects a path outside the torrent directory.
 - The media probe in `miramedia/torrents/mediainfo.py` gives each path to ffprobe with the prefix `file:`.
@@ -728,7 +731,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 ### Conflicts between the docs and the code
 
 - The guide `web/content/docs/configuration/download-clients.mdx` says to enable at most one torrent client. The code accepts several and uses the first one in the fixed order.
-- The guides and `config.example.toml` call the integrity audit weekly. The code builds the cron `0 */168 * * *`. The cron library `croniter`, which DBOS uses, reads this as once a day at midnight. Each interval above 23 hours has this result. The function is `_interval_cron` in `miramedia/scheduler.py`.
 - The comment in `config.example.toml` for `continuous_download` mentions upgrades. An upgrade also needs `quality_upgrades`.
 - The quality `sd` has the text `400p` in `miramedia/torrents/schemas.py` and the label `480p` in `miramedia/torrents/quality_naming.py`.
 - The screening notification names "Diagnostics" and "Blocked Releases". The page is now System, Status.
@@ -763,10 +765,9 @@ This list comes from a reading of the code. The defects were not reproduced in a
 - The native client is a process singleton, and a manager reset does not build it again. A change of its port or rate limits needs a restart of the application.
 - A delete with `block_hash=true` on a Usenet job stores the job ID in `torrent_block`. The unblock route rejects an ID that is not hexadecimal with 40 or 64 characters.
 - An unblock compares only with lower case. An old row in upper case cannot be removed. The function is `remove_blocked_hash` in `miramedia/torrents/repository.py`.
-- The delete route ignores only `RuntimeError` from a client. Another error returns 500 and keeps the row. An error answer from the SABnzbd API is a `RuntimeError`, so the row goes away while the job can still run. A SABnzbd connection error is not a `RuntimeError`.
-- The SABnzbd delete covers the queue only. A job in the history stays, with its data.
+- The delete route ignores a `RuntimeError` from a client. The row then goes away while the job can still run. Another error, for example a refused delete of SABnzbd or a connection error, returns 500 and keeps the row.
 - The code default `localhost` for the SABnzbd host fails its own check, because it has no scheme.
-- `[torrents.sabnzbd] verify_tls` has no effect. `miramedia/torrents/backends/sabnzbd_http.py` gives its own transport to `httpx2`, and `httpx2` then ignores the `verify` argument. The client always checks the certificate, so a server with a self-signed certificate fails also when the value is false.
+- The cleanup of a download without a media link in `miramedia/torrents/service.py` drops the row also when the client refuses the delete. The job then stays in the client without a row.
 - The daily cleanup of empty directories does not protect a known torrent when the path of a torrent root contains a symbolic link. `prune_empty_dirs_under_roots` in `miramedia/torrents/paths.py` compares a path that is not resolved with a resolved path. The task can then remove the empty directory of a known torrent after 24 hours.
 - Each torrent client can leave the file `<title>.torrent` in the completed root. Only the native client removes it.
 - The startup cleanup of rows without links does not remove the job from the client.
@@ -799,7 +800,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-13 | A request header for the SABnzbd key. This needs SABnzbd 3 or later. | Candidate | Plan 281 (local plan) |
 | FUT-DL-14 | A rule for the file states that allow a new automatic download of an episode, for example a failed import or a missing file. | Candidate | Plan 507 (local plan) |
 | FUT-DL-15 | Move the change to `finished` into one service function. | Proposal | The code of `miramedia/torrents/service.py` |
-| FUT-DL-16 | Real intervals above 23 hours for scheduled tasks, so that the audit runs weekly. | Proposal | The code of `miramedia/scheduler.py` |
 
 Open questions:
 

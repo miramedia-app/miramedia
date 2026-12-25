@@ -39,6 +39,12 @@ At least one feed source must be enabled and reachable:
 
 See [Indexers](/docs/configuration/indexers). Native scrapers are **not** feed sources.
 
+A feed can redirect only to the same host. The one permitted change of scheme or
+port is from HTTP to HTTPS on the standard ports. A redirect to another origin
+fails the poll, because the request can contain your API key. If your Jackett,
+Prowlarr, or Torznab address redirects to another host or port, configure the
+final address. A feed response larger than 32 MiB also fails the poll.
+
 ## Max-age and watermarks
 
 When `release_feeds_maxage_days` is greater than `0`:
@@ -50,8 +56,11 @@ When `release_feeds_maxage_days` is greater than `0`:
   (out-of-order items in-window still apply).
 
 `maxage_days <= 0` disables this age filter entirely (watermark ordering is
-unchanged). Stored observations older than 14 days are purged per source,
-keeping at least 5,000 newest rows.
+unchanged).
+
+After each successful poll, MiraMedia deletes the stored observations of that
+source that are older than 14 days. If more than 5,000 remain, it keeps only the
+newest 5,000.
 
 The poller **commits a source lease before** it performs the external HTTP
 poll, so overlapping workers do not double-fetch the same source.
@@ -61,7 +70,13 @@ poll, so overlapping workers do not double-fetch the same source.
 Each new item is persisted with a decision such as `would_grab`,
 `unmatched`, `not_wanted`, `already_have`, `active_download`, `deny_listed`,
 `drop_score`, `skipped_destination`, or `error`. Duplicate GUIDs/URLs are
-skipped. Download URLs are stored redacted.
+skipped.
+
+Feed URLs can contain a passkey, so MiraMedia stores only the scheme, the host,
+and a fingerprint of each HTTP download URL. A GUID that looks like a URL is
+stored and logged as a fingerprint. After an upgrade from a version that stored
+the original values, an item that is still in the feed can be recorded one more
+time.
 
 ## Observability
 
@@ -88,9 +103,9 @@ Browsing them from the dashboard is not shipped.
 
 ## Disable / rollback
 
-Set `release_feeds_enabled = false` and restart. Polling stops; existing
-observation rows remain until the usual retention purge. No torrents were
-started by this pilot, so there is nothing to cancel on disable.
+Set `release_feeds_enabled = false` and restart. Polling stops. Existing
+observation rows remain, because the cleanup runs only after a poll. No torrents
+were started by this pilot, so there is nothing to cancel on disable.
 
 ```toml title="config.toml"
 [misc]
