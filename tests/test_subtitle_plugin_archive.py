@@ -381,6 +381,28 @@ class TestSearchAdapter:
         assert (("por", "BR") in countries) is expect_country
         assert ("eng", "US") not in countries
 
+    @pytest.mark.parametrize("tag", ["chi", "zh-TW", "zh-Hant", "zh-HK", "yue"])
+    def test_each_chinese_track_in_a_file_answers_a_chinese_request(
+        self, tag: str
+    ) -> None:
+        from subliminal.video import Movie
+
+        from miramedia.subtitles.plugins.vendored.embeddedsubtitles import (
+            EmbeddedSubtitlesProvider,
+        )
+
+        track = {"index": 2, "codec_name": "subrip", "tags": {"language": tag}}
+        provider = build_plugin_provider(
+            "embeddedsubtitles", EmbeddedSubtitlesProvider, ["zho"]
+        )()
+        provider._impl = EmbeddedSubtitlesProvider(
+            probe_runner=lambda *_: {"streams": [track]}, path_exists=lambda _: True
+        )
+
+        found = provider.list_subtitles(Movie("m.mkv", "M"), {Language("zho")})
+
+        assert len(found) == 1
+
 
 class TestSubtitleMatches:
     def test_release_info_is_scored_with_guessit(self) -> None:
