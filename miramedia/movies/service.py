@@ -1,10 +1,11 @@
 import asyncio
 import shutil
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import cast, overload
+from typing import Any, cast, overload
 from uuid import UUID
 
 from miramedia.config import LibraryItem, MiraMediaConfig
@@ -21,10 +22,12 @@ from miramedia.imports.files import (
     delete_files_matching_stems,
     files_matching_stem,
     find_renamed_duplicate,
+    find_slot_conflict,
     get_files_for_import,
     link_subtitles,
     link_video_into_slot,
     rename_media_slot,
+    slot_conflict_message,
 )
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
@@ -70,6 +73,7 @@ from miramedia.torrents.integrity import (
 )
 from miramedia.torrents.mediainfo import analyze_async
 from miramedia.torrents.parsing import (
+    VIDEO_EXTENSIONS,
     SubtitleInfo,
     is_video_file,
     normalize_codec,
@@ -362,16 +366,19 @@ class MovieService(MediaService[Movie, MovieId]):
         if delete_files_on_disk:
             from miramedia.database import release_session_before_external_io
 
+            sharing = await self._titles_sharing_folder(movie)
+            stems = await self._movie_stems([movie]) if sharing else set()
+            stems -= await self._movie_stems(sharing)
             await release_session_before_external_io(self.movie_repository.db)
 
             def _delete_movie_directory() -> None:
                 movie_dir = self.get_movie_root_path(movie=movie)
-                if movie_dir.exists() and movie_dir.is_dir():
-                    try:
-                        shutil.rmtree(movie_dir)
-                        log.info("Deleted movie directory: %s", movie_dir)
-                    except OSError:
-                        log.exception("Deleting movie directory: %s", movie_dir)
+                if sharing:
+                    delete_files_matching_stems(movie_dir, stems, strict=True)
+                    log.info("Deleted movie files in shared directory: %s", movie_dir)
+                elif movie_dir.is_dir():
+                    shutil.rmtree(movie_dir)
+                    log.info("Deleted movie directory: %s", movie_dir)
 
             await asyncio.to_thread(_delete_movie_directory)
 
@@ -383,6 +390,20 @@ class MovieService(MediaService[Movie, MovieId]):
         await self.movie_repository.delete_movie(movie_id=movie.id)
         for tid in torrent_ids:
             await self.torrent_service.cleanup_torrent_if_orphaned(tid)
+
+    async def _movie_stems(self, movies: Sequence[Any]) -> set[str]:
+        """Return every file name stem that the file rows of ``movies`` can use."""
+        files = await self.movie_repository.get_movie_files_for_movies(
+            [movie.id for movie in movies]
+        )
+        return {
+            stem
+            for movie in movies
+            for row in files.get(movie.id, [])
+            for stem in movie_file_stem_candidates(
+                movie, row.quality, NameParts.from_row(row)
+            )
+        }
 
     async def delete_movie_file(
         self,
@@ -401,6 +422,9 @@ class MovieService(MediaService[Movie, MovieId]):
         row = await self.movie_repository.get_movie_file_by_id(file_id)
         if row is None:
             return
+        if row.movie_id != movie.id:
+            msg = f"File {file_id} does not belong to movie {movie.id}"
+            raise NotFoundError(msg)
         # Capture the linked torrent before we drop the file row so we can
         # reap a now-orphaned, still-downloading torrent afterwards.
         torrent_id = row.torrent_id
@@ -461,8 +485,6 @@ class MovieService(MediaService[Movie, MovieId]):
             else {}
         )
 
-        video_extensions = frozenset({".mkv", ".mp4", ".avi", ".mov"})
-
         disk_names = await asyncio.to_thread(
             scan_rows_for_files,
             movie_root,
@@ -471,7 +493,7 @@ class MovieService(MediaService[Movie, MovieId]):
             stems=lambda mf: movie_file_stem_candidates(
                 movie, mf.quality, NameParts.from_row(mf)
             ),
-            video_exts=video_extensions,
+            video_exts=VIDEO_EXTENSIONS,
         )
 
         result = []
@@ -846,14 +868,13 @@ class MovieService(MediaService[Movie, MovieId]):
         def _check() -> bool:
             if not movie_root.exists():
                 return False
-            video_extensions = {".mkv", ".mp4", ".avi", ".mov"}
             for movie_file in movie_files:
                 stems = movie_file_stem_candidates(
                     movie, movie_file.quality, NameParts.from_row(movie_file)
                 )
                 for stem in stems:
                     for f in files_matching_stem(movie_root, stem):
-                        if f.suffix.lower() in video_extensions:
+                        if is_video_file(f):
                             return True
             return False
 
@@ -871,7 +892,6 @@ class MovieService(MediaService[Movie, MovieId]):
         def _scan() -> list[Quality]:
             if not movie_root.exists():
                 return []
-            video_extensions = {".mkv", ".mp4", ".avi", ".mov"}
             qualities: list[Quality] = []
             for movie_file in movie_files:
                 stems = movie_file_stem_candidates(
@@ -879,7 +899,7 @@ class MovieService(MediaService[Movie, MovieId]):
                 )
                 for stem in stems:
                     for path in files_matching_stem(movie_root, stem):
-                        if path.suffix.lower() in video_extensions:
+                        if is_video_file(path):
                             qualities.append(movie_file.quality)
                             break
                     else:
@@ -1141,6 +1161,21 @@ class MovieService(MediaService[Movie, MovieId]):
         # name onto that same inode leaves the original name behind as a visible
         # duplicate, so we rename the source in place instead of copying.
         source_in_place = source_file.parent.resolve() == target_video.parent.resolve()
+
+        await release_session_before_external_io(self.movie_repository.db)
+        conflict = await asyncio.to_thread(
+            find_slot_conflict,
+            root,
+            source_file,
+            stem,
+            [
+                movie_file_stem_candidates(movie, f.quality, NameParts.from_row(f))
+                for f in movie_rows
+                if f is not dup_row and f.import_status == ImportOutcome.imported
+            ],
+        )
+        if conflict is not None:
+            return ImportOutcome.failed_io, slot_conflict_message(conflict)
 
         if dup_row is not None and not source_in_place:
             # Same content already on disk under ``dup_stem``: rename the whole
@@ -1644,11 +1679,11 @@ class MovieService(MediaService[Movie, MovieId]):
             year=fresh_movie_data.year,
             release_date=fresh_movie_data.release_date,
             imdb_id=fresh_movie_data.imdb_id,
-            vote_average=fresh_movie_data.vote_average,
-            content_rating=fresh_movie_data.content_rating,
-            runtime=fresh_movie_data.runtime,
-            genres=fresh_movie_data.genres,
-            cast=fresh_movie_data.cast,
+            **self._refreshed_optional_fields(
+                db_movie,
+                fresh_movie_data,
+                ("vote_average", "content_rating", "runtime", "genres", "cast"),
+            ),
         )
 
         updated_movie = await self.movie_repository.get_movie_by_id(

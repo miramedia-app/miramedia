@@ -46,6 +46,7 @@ from miramedia.naming import (
 from miramedia.shows.models import EpisodeFile
 from miramedia.shows.schemas import EpisodeFile as EpisodeFileSchema
 from miramedia.shows.schemas import EpisodeId, EpisodeIntegrityContext, Show, ShowId
+from miramedia.torrents.parsing import VIDEO_EXTENSIONS
 from miramedia.torrents.quality_naming import NameParts
 from miramedia.torrents.schemas import Quality
 
@@ -59,10 +60,6 @@ INTEGRITY_MISMATCH_MAX_LIMIT = 100
 
 # Scheduler chunk size for verify_imported_files_task (Plan 082).
 INTEGRITY_AUDIT_CHUNK_SIZE = 100
-
-_VIDEO_SUFFIXES = frozenset(
-    {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".webm", ".ts", ".wmv"}
-)
 
 IntegrityFileModel = type[EpisodeFile | MovieFile]
 
@@ -228,7 +225,7 @@ def scan_directory_for_stem_prefixes(
         for entry in directory.iterdir():
             if not entry.is_file():
                 continue
-            if entry.suffix.lower() not in _VIDEO_SUFFIXES:
+            if entry.suffix.lower() not in VIDEO_EXTENSIONS:
                 continue
             name = entry.name
             for prefix in stem_prefixes:

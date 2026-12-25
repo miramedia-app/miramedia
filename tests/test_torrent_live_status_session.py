@@ -68,3 +68,50 @@ def test_fetch_live_torrent_statuses_skips_release_when_empty(monkeypatch) -> No
 
     assert _run(svc._fetch_live_torrent_statuses([])) == []
     release.assert_not_awaited()
+
+
+def _service_with_live_status(
+    stored: TorrentStatus, live: TorrentStatus
+) -> tuple[TorrentService, FakeTorrentRepository, TorrentSchema]:
+    torrent = TorrentSchema(
+        id=uuid.uuid4(),
+        status=stored,
+        title="Active",
+        quality=Quality.hd,
+        hash="b" * 40,
+        usenet=False,
+    )
+    repo = FakeTorrentRepository()
+    saved: list[TorrentStatus] = []
+
+    async def _save(*, torrent: TorrentSchema) -> TorrentSchema:
+        saved.append(torrent.status)
+        return torrent
+
+    repo.save_torrent = _save  # type: ignore[method-assign]
+    repo.saved_statuses = saved  # type: ignore[attr-defined]
+    dm = MagicMock(spec=DownloadManager)
+    dm.get_torrent_status.return_value = (live, 1.0, 0, 0, 0)
+    svc = TorrentService(torrent_repository=repo, download_manager=dm)  # type: ignore[arg-type]
+    return svc, repo, torrent
+
+
+def test_status_read_shows_finished_but_leaves_the_stored_state_active() -> None:
+    svc, repo, torrent = _service_with_live_status(
+        TorrentStatus.downloading, TorrentStatus.finished
+    )
+
+    result = _run(svc.get_torrent_status(torrent))
+
+    assert result.status == TorrentStatus.finished
+    assert repo.saved_statuses == [TorrentStatus.downloading]  # type: ignore[attr-defined]
+
+
+def test_status_read_keeps_a_finished_row_finished() -> None:
+    svc, repo, torrent = _service_with_live_status(
+        TorrentStatus.finished, TorrentStatus.finished
+    )
+
+    _run(svc.get_torrent_status(torrent))
+
+    assert repo.saved_statuses == [TorrentStatus.finished]  # type: ignore[attr-defined]

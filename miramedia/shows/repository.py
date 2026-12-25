@@ -5,7 +5,7 @@ from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, not_, or_, select, tuple_, update
+from sqlalchemy import Row, delete, func, not_, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload, selectinload
@@ -334,6 +334,19 @@ class ShowRepository:
         except SQLAlchemyError:
             log.exception("Database error while retrieving all shows")
             raise
+
+    async def get_title_folder_rows(self) -> Sequence[Row]:
+        """Return the columns that decide the library folder of every show."""
+        stmt = select(
+            Show.id,
+            Show.name,
+            Show.year,
+            Show.library,
+            Show.metadata_provider,
+            Show.external_id,
+            Show.imdb_id,
+        )
+        return (await self.db.execute(stmt)).all()
 
     async def get_show_match_candidates(self) -> list[ShowMatchCandidate]:
         """Return (id, name, year) rows for fuzzy title matching without seasons."""
@@ -1363,6 +1376,13 @@ class ShowRepository:
         """Delete a specific episode file record from the database."""
         stmt = delete(EpisodeFile).where(EpisodeFile.id == file_id)
         await self.db.execute(stmt)
+        await self.db.commit()
+
+    async def delete_episode_files(self, file_ids: list[UUID]) -> None:
+        """Delete many episode file records in one statement."""
+        if not file_ids:
+            return
+        await self.db.execute(delete(EpisodeFile).where(EpisodeFile.id.in_(file_ids)))
         await self.db.commit()
 
     async def get_episode_files_by_episode_id(

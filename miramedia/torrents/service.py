@@ -268,6 +268,7 @@ class TorrentService(TorrentScreeningMixin):
             num_seeds,
             dl_speed,
         ) = status_tuple
+        stored_status = torrent.status
         # Preserve user-initiated paused status; still update transient fields
         if torrent.status == TorrentStatus.paused:
             torrent.progress = new_progress
@@ -283,7 +284,17 @@ class TorrentService(TorrentScreeningMixin):
         torrent.num_seeds = num_seeds
         torrent.download_speed = dl_speed
         if persist:
-            await self.torrent_repository.save_torrent(torrent=torrent)
+            # Only detect_finished_downloads may store the change to finished: it
+            # screens the payload and starts the import, and it reads active rows.
+            newly_finished = (
+                torrent.status == TorrentStatus.finished
+                and stored_status != TorrentStatus.finished
+            )
+            await self.torrent_repository.save_torrent(
+                torrent=torrent.model_copy(update={"status": stored_status})
+                if newly_finished
+                else torrent
+            )
             # Only emit on the persist path — the unpersisted hot-path
             # (list endpoint fan-out) would flood the bus on every render
             # without changing anything clients can observe.
@@ -411,16 +422,30 @@ class TorrentService(TorrentScreeningMixin):
         if ep_files or mv_files:
             return  # still linked to other media — keep it
 
+        if not await self._remove_from_client(torrent):
+            return
+        await self.delete_torrent(torrent_id=torrent_id)
+        log.info("Removed orphaned torrent after file delete: %s", torrent.title)
+
+    async def _remove_from_client(self, torrent: Torrent) -> bool:
+        """Remove the client job and its data; False means the job can still exist.
+
+        Callers keep the row on False, so the user can see the job and retry.
+        """
+        from miramedia.torrents.manager import DownloadClientNotConfiguredError
+
         try:
-            await self.cancel_download(torrent=torrent, delete_files=True)
+            await asyncio.to_thread(self.download_manager.remove_torrent, torrent, True)
+        except DownloadClientNotConfiguredError:
+            return True
         except Exception:
             log.warning(
-                "Failed to stop orphaned torrent %s in client",
+                "Failed to remove torrent %s from the client; keeping its row",
                 torrent.hash,
                 exc_info=True,
             )
-        await self.delete_torrent(torrent_id=torrent_id)
-        log.info("Removed orphaned torrent after file delete: %s", torrent.title)
+            return False
+        return True
 
     async def get_movie_files_of_torrent(self, torrent: Torrent) -> list[MovieFile]:
         return await self.torrent_repository.get_movie_files_of_torrent(
@@ -1160,15 +1185,12 @@ class TorrentService(TorrentScreeningMixin):
         # client resource and the DB row, and no other links remain on the
         # torrent. A concurrent loser may still see created_in_client=True while
         # save_torrent_outcome reports inserted=False.
-        if acquisition.owns_client_resource and acquisition.owns_db_row:
-            try:
-                await self.cancel_download(torrent=torrent, delete_files=True)
-            except Exception:
-                log.warning(
-                    "Failed to stop torrent %s in client during link-failure cleanup",
-                    torrent.hash,
-                    exc_info=True,
-                )
+        if (
+            acquisition.owns_client_resource
+            and acquisition.owns_db_row
+            and not await self._remove_from_client(torrent)
+        ):
+            return
 
         if not acquisition.owns_db_row:
             return
@@ -1230,11 +1252,11 @@ class TorrentService(TorrentScreeningMixin):
 
         acquisition = await self.download(indexer_result=indexer_result)
         torrent = acquisition.torrent
-        if acquisition.owns_client_resource:
-            await self.pause_download(torrent=torrent)
         links_inserted: list[uuid.UUID] = []
 
         try:
+            if acquisition.owns_client_resource:
+                await self.pause_download(torrent=torrent)
             if media_type == MediaType.show:
                 if show_repository is None:
                     msg = "show_repository is required for show downloads"

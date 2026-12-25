@@ -151,6 +151,14 @@ tokens — add those to your template if you want HDR/source back in filenames,
 e.g. `… {quality} [{codec}-{hdr}-{source}]`. Files imported before this change
 keep their original `[x265-hdr-web]` names on disk and are still found.
 
+Keep a token that tells two versions apart, for example `{suffix}` or
+`{quality}`. When a file template gives two versions of one title the same name,
+MiraMedia keeps the first file, and the import of the second one fails with a
+message. No file is replaced.
+
+A folder template can also give two titles, or two seasons, the same folder. A
+delete then removes only the files of the title or season that you delete.
+
 <Callout type="info">
 
 Existing folders in the old provider-id format are still detected on disk —

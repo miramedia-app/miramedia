@@ -25,22 +25,24 @@ _SAMPLE_RE = re.compile(
     re.IGNORECASE,
 )
 
-_VIDEO_EXTS = {
-    ".mkv",
-    ".mp4",
-    ".avi",
-    ".mov",
-    ".wmv",
-    ".m4v",
-    ".flv",
-    ".webm",
-    ".mpg",
-    ".mpeg",
-    ".ts",
-    ".m2ts",
-    ".vob",
-    ".iso",
-}
+VIDEO_EXTENSIONS = frozenset(
+    {
+        ".mkv",
+        ".mp4",
+        ".avi",
+        ".mov",
+        ".wmv",
+        ".m4v",
+        ".flv",
+        ".webm",
+        ".mpg",
+        ".mpeg",
+        ".ts",
+        ".m2ts",
+        ".vob",
+        ".iso",
+    }
+)
 
 _SUBTITLE_EXTS = {".srt", ".ass", ".ssa", ".sub", ".vtt", ".idx"}
 
@@ -476,7 +478,7 @@ def is_sample_or_extra(path: Path) -> bool:
 
 
 def is_video_file(path: Path) -> bool:
-    return path.suffix.lower() in _VIDEO_EXTS
+    return path.suffix.lower() in VIDEO_EXTENSIONS
 
 
 # Extension tokens that a release name should never carry. A legit release

@@ -277,18 +277,15 @@ def test_show_disk_oserror_propagates_and_skips_repository_delete(
     assert media.id in repo.shows
 
 
-def test_movie_disk_oserror_is_logged_and_repository_delete_continues(
+def test_movie_disk_oserror_propagates_and_skips_repository_delete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = _config_stub(tmp_path, "movie")
     _patch_config(monkeypatch, config, "movie")
     media = make_movie()
     repo, session = _wire_repo("movie", media)
-    tid = TorrentId(uuid4())
-    repo.torrents_by_movie[media.id] = [make_torrent().model_copy(update={"id": tid})]
     svc, repo, _ = _build_svc("movie", repo)
-    cleanup = AsyncMock()
-    svc.torrent_service.cleanup_torrent_if_orphaned = cleanup  # type: ignore[method-assign]
+    svc.torrent_service.cleanup_torrent_if_orphaned = AsyncMock()  # type: ignore[method-assign]
     _assert_transaction_idle_during_disk_work(monkeypatch, session, kind="movie")
 
     root = _media_root(svc, media)
@@ -300,11 +297,10 @@ def test_movie_disk_oserror_is_logged_and_repository_delete_continues(
 
     monkeypatch.setattr("miramedia.movies.service.shutil.rmtree", _rmtree_fail)
 
-    _delete("movie", svc, media, delete_files_on_disk=True)
+    with pytest.raises(OSError, match="permission denied"):
+        _delete("movie", svc, media, delete_files_on_disk=True)
 
-    assert media.id not in repo.movies
-    assert root.exists()
-    cleanup.assert_awaited_once_with(tid)
+    assert media.id in repo.movies
 
 
 def test_release_clears_transaction_before_path_probe(

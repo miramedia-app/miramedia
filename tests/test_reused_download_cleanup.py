@@ -18,6 +18,7 @@ from miramedia.shows.schemas import (
     EpisodeFile,
     ShowId,
 )
+from miramedia.torrents.manager import DownloadClientNotConfiguredError
 from miramedia.torrents.schemas import (
     HashConflictMode,
     MediaType,
@@ -838,3 +839,70 @@ async def test_misreported_client_create_with_lost_db_insert_preserves_winner() 
     assert INFO_HASH not in harness.client.removed_hashes
     assert winner_torrent.id in harness.torrent_repo.torrents
     assert len(harness.movie_repo.movie_files) == 1
+
+
+@pytest.mark.anyio
+async def test_pause_failure_after_add_removes_the_new_download() -> None:
+    harness = _build_harness()
+    movie = make_movie(name="Pause Failure Movie")
+    harness.movie_repo.add_movie(movie)
+
+    def failing_pause(_torrent: Torrent) -> None:
+        msg = "client went away"
+        raise RuntimeError(msg)
+
+    harness.client.pause_torrent = failing_pause  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="client went away"):
+        await _run_download_and_link(
+            harness,
+            media_type=MediaType.movie,
+            media_id=movie.id,
+            title="Pause Failure Movie 1080p WEB-DL",
+        )
+
+    assert harness.client.payloads == {}
+    assert harness.torrent_repo.torrents == {}
+    assert harness.movie_repo.movie_files == {}
+
+
+def _orphaned_torrent(harness: Harness) -> Torrent:
+    torrent = Torrent(
+        status=TorrentStatus.downloading,
+        title="Orphan 1080p",
+        quality=Quality.fullhd,
+        hash=INFO_HASH,
+    )
+    harness.torrent_repo.torrents[torrent.id] = torrent
+    harness.torrent_repo._by_hash[INFO_HASH] = torrent.id
+    harness.client.payloads[INFO_HASH] = _ClientPayload(
+        torrent=torrent, title=torrent.title
+    )
+    return torrent
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("error", "row_kept"),
+    [
+        (OSError("client offline"), True),
+        (DownloadClientNotConfiguredError("no client"), False),
+        (None, False),
+    ],
+)
+async def test_orphan_cleanup_keeps_the_row_while_the_client_job_remains(
+    error: Exception | None, row_kept: bool
+) -> None:
+    harness = _build_harness()
+    torrent = _orphaned_torrent(harness)
+    if error is not None:
+
+        def failing_remove(_torrent: Torrent, _delete_data: bool = False) -> None:
+            raise error
+
+        harness.client.remove_torrent = failing_remove  # type: ignore[method-assign]
+
+    with patch("miramedia.torrents.service.get_event_bus"):
+        await harness.service.cleanup_torrent_if_orphaned(torrent.id)
+
+    assert (torrent.id in harness.torrent_repo.torrents) is row_kept

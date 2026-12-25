@@ -506,7 +506,6 @@ Defects:
 
 - `miramedia/scheduler_tasks/media.py`: the comment of `notify_add_failure` says that it uses the in-app notification system. The function calls only the external providers.
 - `miramedia/scheduler_tasks/media.py`: `notify_add_failure` and `notify_update_available` run blocking HTTP and SMTP calls on the event loop of the task. A slow provider can block that loop for up to 60 seconds for each request.
-- `miramedia/torrents/screening.py`: the message says "Review in Diagnostics → Blocked Releases". The page is now System, Status, Blocked Releases.
 - `miramedia/notifications/service_providers/ntfy.py`: the title goes into an HTTP header. A subject prefix with characters outside Latin-1 makes each ntfy delivery fail with `UnicodeEncodeError`.
 - `miramedia/notifications/service_providers/email.py`: an enabled email provider with no recipients returns success. The health report then shows an accepted message that nobody received.
 - `miramedia/notifications/webhook_client.py`: the read of the response body is outside the error handling. A timeout there raises an exception from `deliver_webhook`. The client does not retry and does not return false.

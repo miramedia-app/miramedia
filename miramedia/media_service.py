@@ -105,6 +105,8 @@ class MediaModelProtocol(Protocol):
 class MediaRepositoryProtocol(Protocol):
     db: AsyncSession
 
+    async def get_title_folder_rows(self) -> Sequence[Any]: ...
+
 
 class MediaFileRowProtocol(Protocol):
     id: UUID
@@ -315,6 +317,58 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
             if old_path.exists():
                 return old_path
         return new_path
+
+    @staticmethod
+    def _refreshed_optional_fields(
+        stored: Any, fresh: Any, fields: tuple[str, ...]
+    ) -> dict[str, Any]:
+        """Return the fields to store from a metadata refresh.
+
+        A fallback provider does not know every field, so its empty values say
+        nothing about the title. Only the title's own provider can clear one.
+        """
+        values = {field: getattr(fresh, field) for field in fields}
+        if fresh.metadata_provider == stored.metadata_provider:
+            return values
+        return {field: value for field, value in values.items() if value is not None}
+
+    async def _titles_sharing_folder(self, media: TMedia) -> list[Any]:
+        """Return the other titles whose library folder is, or is in, this one.
+
+        A folder template without a year or an id gives two titles one folder.
+        Names are compared without disk access and without case, so a title that
+        only could use the folder counts too. That is the safe direction.
+        """
+        from miramedia.database import release_session_before_external_io
+
+        rows = await self.media_repository.get_title_folder_rows()
+        await release_session_before_external_io(self.media_repository.db)
+
+        def _find() -> list[Any]:
+            parents: dict[str | None, Path] = {}
+
+            def _paths(title: Any) -> set[Path]:
+                if title.library not in parents:
+                    parent = self._library_parent(title).resolve()
+                    parents[title.library] = Path(str(parent).casefold())
+                names = {
+                    self._primary_folder_name(title),
+                    *self._fallback_folder_names(title),
+                }
+                return {parents[title.library] / name.casefold() for name in names}
+
+            own = _paths(media)
+            return [
+                row
+                for row in rows
+                if row.id != self._media_id(media)
+                and any(
+                    path in own or not own.isdisjoint(path.parents)
+                    for path in _paths(row)
+                )
+            ]
+
+        return await asyncio.to_thread(_find)
 
     async def _set_continuous_download(
         self, media: TMedia, continuous_download: bool | None

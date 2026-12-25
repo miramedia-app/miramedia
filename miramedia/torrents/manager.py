@@ -22,6 +22,10 @@ from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentS
 log = logging.getLogger(__name__)
 
 
+class DownloadClientNotConfiguredError(RuntimeError):
+    """No enabled client can hold this download."""
+
+
 class DownloadClientType(Enum):
     """Types of download clients supported"""
 
@@ -115,11 +119,11 @@ class DownloadManager:
         if indexer_result.usenet:
             if not self._usenet_client:
                 msg = "No usenet download client configured"
-                raise RuntimeError(msg)
+                raise DownloadClientNotConfiguredError(msg)
             return self._usenet_client
         if not self._torrent_client:
             msg = "No torrent download client configured"
-            raise RuntimeError(msg)
+            raise DownloadClientNotConfiguredError(msg)
         return self._torrent_client
 
     def download(self, indexer_result: IndexerQueryResult) -> TorrentClientAddResult:

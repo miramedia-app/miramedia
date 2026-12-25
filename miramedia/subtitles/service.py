@@ -29,6 +29,7 @@ from miramedia.subtitles.schemas import (
     SubtitleFile,
     SubtitleStatus,
 )
+from miramedia.torrents.parsing import is_video_file
 from miramedia.torrents.quality_naming import NameParts
 from miramedia.torrents.schemas import Quality
 
@@ -88,8 +89,6 @@ CREDENTIALED_PROVIDERS = {"opensubtitlescom", "addic7ed"}
 # Providers that accept an api_key credential
 API_KEY_PROVIDERS = {"subdl", "subsource"}
 
-_VIDEO_EXTENSIONS = frozenset({".mkv", ".mp4", ".avi", ".mov"})
-
 
 def _downloaded_movie_ids_sync(
     movies: dict[MovieId, Movie],
@@ -110,7 +109,7 @@ def _downloaded_movie_ids_sync(
                 movie, movie_file.quality, NameParts.from_row(movie_file)
             )
             if any(
-                path.suffix.lower() in _VIDEO_EXTENSIONS
+                is_video_file(path)
                 for stem in stems
                 for path in files_matching_stem(movie_root, stem)
             ):

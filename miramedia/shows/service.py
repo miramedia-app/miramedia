@@ -1,12 +1,14 @@
 import asyncio
 import os
 import pprint
+import re
 import shutil
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import cast, overload
+from typing import Any, cast, overload
 from uuid import UUID
 
 from miramedia.config import LibraryItem, MiraMediaConfig
@@ -29,10 +31,12 @@ from miramedia.imports.files import (
     delete_files_matching_stems,
     files_matching_stem,
     find_renamed_duplicate,
+    find_slot_conflict,
     get_files_for_import,
     link_subtitles,
     link_video_into_slot,
     rename_media_slot,
+    slot_conflict_message,
 )
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
@@ -87,6 +91,7 @@ from miramedia.torrents.integrity import (
 )
 from miramedia.torrents.mediainfo import analyze_async
 from miramedia.torrents.parsing import (
+    VIDEO_EXTENSIONS,
     SubtitleInfo,
     is_video_file,
     match_episode_file,
@@ -417,12 +422,22 @@ class ShowService(MediaService[Show, ShowId]):
         if delete_files_on_disk:
             from miramedia.database import release_session_before_external_io
 
+            sharing = await self._titles_sharing_folder(show)
+            stems = await self._season_stems(show, sharing) if sharing else {}
             await release_session_before_external_io(self.show_repository.db)
 
             def _delete_show_directory() -> None:
                 show_dir = self.get_root_show_directory(show=show)
                 log.debug("Attempt to delete show directory: %s", show_dir)
-                if show_dir.exists() and show_dir.is_dir():
+                if sharing:
+                    for number, season_stems in stems.items():
+                        delete_files_matching_stems(
+                            self.get_root_season_directory(show, number),
+                            season_stems,
+                            strict=True,
+                        )
+                    log.info("Deleted show files in shared directory: %s", show_dir)
+                elif show_dir.is_dir():
                     shutil.rmtree(show_dir)
                     log.info("Deleted show directory: %s", show_dir)
 
@@ -435,6 +450,41 @@ class ShowService(MediaService[Show, ShowId]):
         await self.show_repository.delete_show(show_id=show.id)
         for tid in torrent_ids:
             await self.torrent_service.cleanup_torrent_if_orphaned(tid)
+
+    async def _season_stems(
+        self, show: Show, sharing: Sequence[Any]
+    ) -> dict[SeasonNumber, set[str]]:
+        """Return the file name stems per season that only ``show`` can use."""
+        others = await self.show_repository.get_shows_by_ids([s.id for s in sharing])
+        titles = [show, *others.values()]
+        files = await self.show_repository.get_episode_files_by_season_ids(
+            [season.id for title in titles for season in title.seasons]
+        )
+
+        def _stems(title: Show) -> dict[SeasonNumber, set[str]]:
+            return {
+                season.number: {
+                    stem
+                    for episode in season.episodes
+                    for row in files.get(season.id, [])
+                    if row.episode_id == episode.id
+                    for stem in episode_file_stem_candidates(
+                        title,
+                        season_number=season.number,
+                        episode_number=episode.number,
+                        quality=row.quality,
+                        parts=NameParts.from_row(row),
+                    )
+                }
+                for season in title.seasons
+            }
+
+        own = _stems(show)
+        for other in others.values():
+            for number, stems in _stems(other).items():
+                if number in own:
+                    own[number] -= stems
+        return own
 
     async def delete_episode_file(
         self,
@@ -506,15 +556,48 @@ class ShowService(MediaService[Show, ShowId]):
     ) -> None:
         """
         Delete all episode files for a season and mark all episodes as skipped.
+
+        A folder that another season or show can use too loses only the files of
+        this season.
         """
+        rows = await self.show_repository.get_episode_files_by_season_id(
+            season_id=season.id
+        )
         if delete_from_disk:
+            from miramedia.database import release_session_before_external_io
+
             show = await self.show_repository.get_show_by_id(show_id=season.show_id)
-            season_dir = self.get_root_season_directory(
-                show=show, season_number=season.number
-            )
-            if season_dir.exists() and season_dir.is_dir():
-                await asyncio.to_thread(shutil.rmtree, season_dir)
-                log.info("Deleted season directory: %s", season_dir)
+            sharing = await self._titles_sharing_folder(show)
+            season_stems = await self._season_stems(show, sharing)
+            stems = season_stems.pop(season.number, set())
+            stems = stems.difference(*season_stems.values())
+            other_folders = {
+                name.casefold()
+                for other in show.seasons
+                if other.id != season.id
+                for name in (
+                    season_folder_name(other.number),
+                    default_season_folder_name(other.number),
+                )
+            }
+            await release_session_before_external_io(self.show_repository.db)
+
+            def _delete_season_directory() -> None:
+                season_dir = self.get_root_season_directory(
+                    show=show, season_number=season.number
+                )
+                if sharing or season_dir.name.casefold() in other_folders:
+                    delete_files_matching_stems(season_dir, stems, strict=True)
+                    log.info("Deleted season files in shared directory: %s", season_dir)
+                elif season_dir.is_dir():
+                    shutil.rmtree(season_dir)
+                    log.info("Deleted season directory: %s", season_dir)
+
+            await asyncio.to_thread(_delete_season_directory)
+            invalidate_disk_scan_cache()
+        await self.show_repository.delete_episode_files([row.id for row in rows])
+        for torrent_id in {row.torrent_id for row in rows if row.torrent_id}:
+            await self.torrent_service.cleanup_torrent_if_orphaned(torrent_id)
         await self.show_repository.update_episodes_skipped_bulk(
             [episode.id for episode in season.episodes],
             skipped=True,
@@ -605,8 +688,6 @@ class ShowService(MediaService[Show, ShowId]):
 
         await release_session_before_external_io(self.show_repository.db)
 
-        video_exts = frozenset({".mkv", ".mp4", ".avi", ".mov"})
-
         async def scan_one(season_id: SeasonId) -> tuple[SeasonId, dict[UUID, str]]:
             season = seasons_by_id[season_id]
             show = shows_by_id.get(season.show_id)
@@ -636,7 +717,7 @@ class ShowService(MediaService[Show, ShowId]):
                 public_episode_files,
                 key=lambda ef: ef.id,
                 stems=_stems_for_episode_file,
-                video_exts=video_exts,
+                video_exts=VIDEO_EXTENSIONS,
             )
             return season_id, disk_names
 
@@ -1092,7 +1173,6 @@ class ShowService(MediaService[Show, ShowId]):
             if hit is not None:
                 return hit
 
-        video_extensions = {".mkv", ".mp4", ".avi", ".mov"}
         names: set[str] = set()
         try:
             with os.scandir(season_dir) as it:
@@ -1101,7 +1181,7 @@ class ShowService(MediaService[Show, ShowId]):
                     dot = name.rfind(".")
                     if dot == -1:
                         continue
-                    if name[dot:].lower() not in video_extensions:
+                    if name[dot:].lower() not in VIDEO_EXTENSIONS:
                         continue
                     try:
                         if entry.is_file():
@@ -1316,8 +1396,8 @@ class ShowService(MediaService[Show, ShowId]):
             return False
         if not season_files:
             return False
-        episode_token = f"S{season_number:02d}E{episode.number:02d}".lower()
-        return any(episode_token in name for name in season_files)
+        token = re.compile(rf"s{season_number:02d}e{episode.number:02d}(?!\d)")
+        return any(token.search(name) for name in season_files)
 
     async def is_episode_downloaded(
         self, episode: Episode, season: Season, show: Show
@@ -1743,6 +1823,27 @@ class ShowService(MediaService[Show, ShowId]):
         # name onto that same inode leaves the original name behind as a visible
         # duplicate, so we rename the source in place instead of copying.
         source_in_place = source_file.parent.resolve() == target_video.parent.resolve()
+
+        await release_session_before_external_io(self.show_repository.db)
+        conflict = await asyncio.to_thread(
+            find_slot_conflict,
+            season_dir,
+            source_file,
+            stem,
+            [
+                episode_file_stem_candidates(
+                    show,
+                    season_number=season.number,
+                    episode_number=episode.number,
+                    quality=f.quality,
+                    parts=NameParts.from_row(f),
+                )
+                for f in episode_rows
+                if f is not dup_row and f.import_status == ImportOutcome.imported
+            ],
+        )
+        if conflict is not None:
+            return ImportOutcome.failed_io, slot_conflict_message(conflict)
 
         if dup_row is not None and not source_in_place:
             # Same content already on disk under ``dup_stem``: rename the whole
@@ -2207,10 +2308,11 @@ class ShowService(MediaService[Show, ShowId]):
             continuous_download=db_show.continuous_download
             if fresh_show_data.ended is False
             else False,
-            vote_average=fresh_show_data.vote_average,
-            content_rating=fresh_show_data.content_rating,
-            genres=fresh_show_data.genres,
-            cast=fresh_show_data.cast,
+            **self._refreshed_optional_fields(
+                db_show,
+                fresh_show_data,
+                ("vote_average", "content_rating", "genres", "cast"),
+            ),
             # None = the provider could not tell; keep what is stored.
             alternative_titles=fresh_show_data.alternative_titles
             if fresh_show_data.alternative_titles is not None

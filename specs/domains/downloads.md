@@ -295,7 +295,7 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 | REQ-DL-062 | The service must release the database session before it fetches a `.torrent` file and before it adds a release to a client. |
 | REQ-DL-063 | The service must check the blocked releases again with the info-hash that the client returned. It must remove the job when it is blocked and this attempt created it. |
 | REQ-DL-064 | The service must keep the existing `torrent` row when the info-hash is already known. |
-| REQ-DL-065 | The service must pause a new job before it creates the links, and resume it after the links are saved. It must not resume the job when the user paused it in the meantime. |
+| REQ-DL-065 | The service must pause a new job before it creates the links, and resume it after the links are saved. It must not resume the job when the user paused it in the meantime. When the pause or the link step fails, it must remove the new job. It must keep the row when the client refuses the removal. |
 | REQ-DL-066 | The service must return 409 when each wanted target already has a file row with the same quality and variant. When only some episodes have one, the service must link the other episodes. |
 | REQ-DL-067 | The service must return 404 when the show does not have the season that the release names. |
 | REQ-DL-068 | When a release names some episodes that the season has and some that it does not have, the service must ignore the missing ones and log a warning. When the season has none of them, REQ-DL-061 applies. |
@@ -372,7 +372,7 @@ The ladder is `uhd`, `fullhd`, `hd`, `sd`. The code compares resolution only. It
 | REQ-DL-099 | The search must compare a release with the best quality of the files on disk. |
 | REQ-DL-100 | The search must not run when the best quality on disk is `unknown`, or is at or above the cutoff. |
 | REQ-DL-101 | A release must be better than the best file and must not be above the cutoff. A release with `unknown` quality must be rejected. |
-| REQ-DL-102 | An upgrade must keep the old file. When a custom movie file template gives the old file and the new file the same name, the new file replaces the old file. See REQ-LIB-175 in [library](library.md). |
+| REQ-DL-102 | An upgrade must keep the old file. When a custom file template gives the old file and the new file the same name, the import must fail. See REQ-LIB-175 in [library](library.md). |
 | REQ-DL-103 | A started upgrade must send the notification "Quality upgrade started". |
 
 ### Screening
@@ -433,6 +433,7 @@ Each route with `{torrent_id}` in its path, except the delete route, loads the d
 |---|---|
 | REQ-DL-122 | A refresh must keep the status `paused`. It must update only the live values. |
 | REQ-DL-123 | A refresh must not replace a known status with `unknown`. |
+| REQ-DL-179 | A refresh must not save the status `finished`. Only the detector saves it, after the completion gate. |
 | REQ-DL-124 | A refresh that saves the row must publish `torrent.updated`. The refresh of a list must not save rows. The detector saves `finished` without this event. |
 | REQ-DL-125 | The detector must not read rows with the status `paused`, `error`, or `finished`. |
 | REQ-DL-126 | One status read of a list must read at most `MIRAMEDIA_TORRENT_RPC_CONCURRENCY` torrents from an external client at the same time. The default is 10 and the minimum is 1. Two list reads at the same time do not share the limit. |
@@ -733,7 +734,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 - The guide `web/content/docs/configuration/download-clients.mdx` says to enable at most one torrent client. The code accepts several and uses the first one in the fixed order.
 - The comment in `config.example.toml` for `continuous_download` mentions upgrades. An upgrade also needs `quality_upgrades`.
 - The quality `sd` has the text `400p` in `miramedia/torrents/schemas.py` and the label `480p` in `miramedia/torrents/quality_naming.py`.
-- The screening notification names "Diagnostics" and "Blocked Releases". The page is now System, Status.
 
 ### Defects in the status
 
@@ -748,7 +748,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 - The address check in `miramedia/torrents/fetch.py` blocks private addresses. Preflight then cannot read a `.torrent` URL that a local Prowlarr or Jackett serves. The add fails too. Each torrent client calls `get_torrent_hash` in `miramedia/torrents/inspection.py`, which uses the same check and raises `ValueError`. The API returns 500, and an automatic download ends its attempt. Magnet links are not affected.
 - A `.torrent` URL that redirects to a magnet link fails. `_guarded_fetch_torrent_bytes` in `miramedia/torrents/fetch.py` raises an error, and `get_torrent_hash` does not use the magnet link.
 - A wrong library name in a manual download uses up the token.
-- When the pause after an add fails, the service does not remove the job or the row. `download_and_link` in `miramedia/torrents/service.py` calls the pause outside the block that starts the cleanup. The row stays without a link until the next start of the application, and the job stays in the client.
 - The search stream sends a chunk also when it cannot save it. A download of such a result returns 500, because `get_result` in `miramedia/indexers/repository.py` does not handle a missing row. The chunk code is `stream` in `miramedia/torrents/search_stream.py`.
 - `quality_override` in the body of `POST /api/v1/torrents/{torrent_id}/map` has no effect. The function is `map_torrent_files` in `miramedia/torrents/route_orchestration.py`.
 - The same function stores the SABnzbd job ID as `source_info_hash` for a Usenet job. The download flow stores null.
@@ -764,10 +763,8 @@ This list comes from a reading of the code. The defects were not reproduced in a
 
 - The native client is a process singleton, and a manager reset does not build it again. A change of its port or rate limits needs a restart of the application.
 - A delete with `block_hash=true` on a Usenet job stores the job ID in `torrent_block`. The unblock route rejects an ID that is not hexadecimal with 40 or 64 characters.
-- An unblock compares only with lower case. An old row in upper case cannot be removed. The function is `remove_blocked_hash` in `miramedia/torrents/repository.py`.
 - The delete route ignores a `RuntimeError` from a client. The row then goes away while the job can still run. Another error, for example a refused delete of SABnzbd or a connection error, returns 500 and keeps the row.
 - The code default `localhost` for the SABnzbd host fails its own check, because it has no scheme.
-- The cleanup of a download without a media link in `miramedia/torrents/service.py` drops the row also when the client refuses the delete. The job then stays in the client without a row.
 - The daily cleanup of empty directories does not protect a known torrent when the path of a torrent root contains a symbolic link. `prune_empty_dirs_under_roots` in `miramedia/torrents/paths.py` compares a path that is not resolved with a resolved path. The task can then remove the empty directory of a known torrent after 24 hours.
 - Each torrent client can leave the file `<title>.torrent` in the completed root. Only the native client removes it.
 - The startup cleanup of rows without links does not remove the job from the client.
