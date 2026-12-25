@@ -14,7 +14,7 @@ search), it runs this flow:
 2. **Filter.** Seeder gates, size gates, and title relevance remove obvious
    non-matches before any scoring. On the automatic paths (the
    continuous-download sweep and [release feeds](/docs/configuration/release-feeds))
-   a **release-name screen** and the info-hash deny-list also run here: a
+   a **release-name screen** and the deny-list also run here: a
    dropper names its payload in the title (`… H264-KRAFT exe`) because the
    payload is one renamed binary. Site tags and legitimate tokens
    (`[rarbg.com]`, screeners, *The Bat 1959*) are deliberately excluded from
@@ -51,14 +51,22 @@ Three gates cover releases that ship malware instead of video:
   executable payload at `-10000`, below the score floor. This is the gate that
   also keeps them out of the **manual search dialog**, so it holds only while
   that rule is enabled and listed in a rule set covering the library.
-- **Pre-add release-name screen** — runs for every torrent download, manual or
-  automatic, before any HTTP fetch or swarm join. (Usenet grabs skip the
-  pre-add torrent gates.)
+- **Pre-add release-name screen** — runs for every download, manual or
+  automatic, before any HTTP fetch or swarm join.
 - **File-list inspection** — once the file list is known (from the `.torrent`
   payload, or from metadata after a magnet resolves), the download is
   rejected unless it holds a real video file: at least 50 MB after
   samples/extras are ignored. Releases that pad a tiny dummy `.mkv` next to
   the real executable fail this check.
+
+If a magnet gives no file list in 15 minutes, MiraMedia cannot check it. It then
+pauses the download and sends the notification "Download paused". The data stays.
+Choose **Resume** in **Torrents** to try again. MiraMedia checks the files when
+the download ends.
+
+SABnzbd gives no file list, so MiraMedia checks the folder of the finished job
+before the import. A job with a packed archive and no executable file passes,
+because the import unpacks the archive.
 
 A rejected candidate is logged and skipped, so an automatic run falls through
 to the next legitimate release instead of leaving the episode unfetched.

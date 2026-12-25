@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import MagicMock
 
+import pytest
+
+from miramedia.exceptions import NoVideoFilesError
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.torrents.parsing import usenet_release_key
 from miramedia.torrents.service import TorrentService
 from tests.fakes.repositories import FakeTorrentRepository
 
@@ -70,3 +75,43 @@ def test_filter_deny_listed_calls_repository_once() -> None:
 
     assert [r.title for r in filtered] == ["clean-a", "clean-c"]
     assert torrent_repo.get_blocked_hashes_calls == 1
+
+
+def _usenet(title: str, size: int, url: str) -> IndexerQueryResult:
+    return _result(url, title=title).model_copy(update={"usenet": True, "size": size})
+
+
+def test_a_blocked_usenet_release_is_found_at_each_indexer() -> None:
+    torrent_repo = FakeTorrentRepository()
+    torrent_repo.blocked_hashes = {usenet_release_key("Bad.Movie.2024-GRP", 500)}
+    svc = TorrentService(torrent_repository=torrent_repo)  # type: ignore[arg-type]
+    results = [
+        _usenet("Bad.Movie.2024-GRP", 500, "https://one.example/1.nzb"),
+        _usenet("bad movie 2024 GRP", 500, "https://two.example/9.nzb"),
+        _usenet("Bad.Movie.2024-GRP", 501, "https://one.example/2.nzb"),
+    ]
+
+    filtered = asyncio.run(svc.filter_deny_listed(results))
+
+    assert [r.size for r in filtered] == [501]
+
+
+@pytest.mark.parametrize(
+    ("title", "message"),
+    [("Bad.Movie.2024", "deny-list"), ("Movie.2024.1080p.exe", "executable")],
+)
+def test_usenet_download_gets_the_name_and_block_checks(
+    title: str, message: str
+) -> None:
+    torrent_repo = FakeTorrentRepository()
+    torrent_repo.blocked_hashes = {usenet_release_key("Bad.Movie.2024", 500)}
+    manager = MagicMock()
+    svc = TorrentService(
+        torrent_repository=torrent_repo,  # type: ignore[arg-type]
+        download_manager=manager,
+    )
+
+    with pytest.raises(NoVideoFilesError, match=message):
+        asyncio.run(svc.download(_usenet(title, 500, "https://one.example/1.nzb")))
+
+    manager.download.assert_not_called()

@@ -46,12 +46,6 @@ from miramedia.torrents.schemas import (
 )
 from miramedia.torrents.screening import TorrentScreeningMixin
 
-
-def _source_info_hash_for_torrent(torrent: Torrent) -> str | None:
-    """BitTorrent provenance only — Usenet client job ids are not info-hashes."""
-    return None if torrent.usenet else torrent.hash
-
-
 if TYPE_CHECKING:
     from miramedia.movies.repository import MovieRepository
     from miramedia.movies.service import MovieService
@@ -187,13 +181,12 @@ class TorrentService(TorrentScreeningMixin):
 
         log.info("Starting download for torrent: %s", indexer_result.title)
 
-        # Preflight: check the deny-list and (when payload is available) the
-        # file list before handing the result to the download client. Skipped
-        # for usenet. For pure magnets the file dict only arrives once we've
+        # Preflight: check the name, the deny-list, and (when payload is
+        # available) the file list before handing the result to the download
+        # client. For pure magnets the file dict only arrives once we've
         # joined the swarm — the post-add verifier (kicked off after linking
         # + resume in download_and_link) handles that case.
-        if not indexer_result.usenet:
-            await self._preflight_reject(indexer_result)
+        await self._preflight_reject(indexer_result)
 
         # Release session before the slow torrent-client RPC (libtorrent
         # magnet metadata fetch or qBit POST + handshake). Session
@@ -208,12 +201,12 @@ class TorrentService(TorrentScreeningMixin):
         # info-hash for the torrent. If preflight missed it (e.g. magnet xt
         # parsed differently, .torrent fetch failed, deny-list write raced
         # under it), reject again here before the client invests any work.
-        if not indexer_result.usenet and torrent.hash:
-            if await self.torrent_repository.is_hash_blocked(torrent.hash):
+        if torrent.deny_key:
+            if await self.torrent_repository.is_hash_blocked(torrent.deny_key):
                 log.warning(
-                    "Post-add gate: removing %s — info-hash %s is on the deny-list",
+                    "Post-add gate: removing %s — %s is on the deny-list",
                     indexer_result.title,
-                    torrent.hash,
+                    torrent.deny_key,
                 )
                 if client_outcome.created_in_client:
                     try:
@@ -1550,7 +1543,7 @@ class TorrentService(TorrentScreeningMixin):
                     episode_id=ep.id,
                     quality=quality,
                     torrent_id=torrent.id,
-                    source_info_hash=_source_info_hash_for_torrent(torrent),
+                    source_info_hash=torrent.deny_key,
                     variant=variant,
                 )
             )
@@ -1646,7 +1639,7 @@ class TorrentService(TorrentScreeningMixin):
                         episode_id=episode_id,
                         quality=quality,
                         torrent_id=torrent.id,
-                        source_info_hash=_source_info_hash_for_torrent(torrent),
+                        source_info_hash=torrent.deny_key,
                         variant=variant,
                     )
                 )
@@ -1689,7 +1682,7 @@ class TorrentService(TorrentScreeningMixin):
             movie_id=movie_id,
             quality=quality,
             torrent_id=torrent.id,
-            source_info_hash=_source_info_hash_for_torrent(torrent),
+            source_info_hash=torrent.deny_key,
             variant=variant,
         )
         await movie_repository.add_movie_file(movie_file=movie_file)

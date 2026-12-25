@@ -1468,7 +1468,7 @@ class MovieService(MediaService[Movie, MovieId]):
                 source_file=primary,
                 subtitle_files=subtitle_files,
                 torrent_id=torrent.id,
-                source_info_hash=torrent.hash,
+                source_info_hash=torrent.deny_key,
                 variant=movie_file.variant,
                 # quality omitted on purpose: detect it from the actual file
                 # (mediainfo) so torrent imports name files identically to scan

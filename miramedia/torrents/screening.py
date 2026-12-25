@@ -5,12 +5,12 @@ import logging
 from typing import TYPE_CHECKING
 
 from miramedia.events.bus import Event, get_event_bus
-from miramedia.exceptions import NoVideoFilesError
+from miramedia.exceptions import NotFoundError, NoVideoFilesError
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.manager import DownloadManager
 from miramedia.torrents.metrics import inc_screening_rejection
 from miramedia.torrents.repository import TorrentRepository
-from miramedia.torrents.schemas import Torrent
+from miramedia.torrents.schemas import Torrent, TorrentStatus
 
 if TYPE_CHECKING:
     from miramedia.torrents.inspection import TorrentFile
@@ -32,8 +32,8 @@ class TorrentScreeningMixin:
 
         * release names that advertise an executable payload — local, and
           applied to every result regardless of URL scheme;
-        * magnet info-hashes on the deny-list — extracting the hash is a cheap
-          local parse, no network. ``.torrent`` URL results are left untouched
+        * magnet info-hashes and Usenet release keys on the deny-list — both
+          are a cheap local step. ``.torrent`` URL results are left untouched
           by this second screen (the pre-add inspection in :meth:`download`
           rejects them if blocked, at the cost of one HTTP fetch per attempt).
 
@@ -43,7 +43,10 @@ class TorrentScreeningMixin:
         """
         if not results:
             return results
-        from miramedia.torrents.parsing import is_malware_release_title
+        from miramedia.torrents.parsing import (
+            is_malware_release_title,
+            usenet_release_key,
+        )
 
         screened: list[IndexerQueryResult] = []
         for r in results:
@@ -69,6 +72,9 @@ class TorrentScreeningMixin:
 
         hashes: dict[int, str] = {}
         for idx, r in enumerate(results):
+            if r.usenet:
+                hashes[idx] = usenet_release_key(r.title, r.size)
+                continue
             if not r.download_url.startswith("magnet:"):
                 continue
             try:
@@ -86,7 +92,7 @@ class TorrentScreeningMixin:
 
         if not blocked:
             log.info(
-                "Deny-list filter: checked %d magnet hash(es) against deny-list, none blocked. Hashes: %s",
+                "Deny-list filter: checked %d release key(s) against deny-list, none blocked. Keys: %s",
                 len(unique_hashes),
                 sorted(unique_hashes),
             )
@@ -103,7 +109,7 @@ class TorrentScreeningMixin:
             kept.append(r)
         if dropped:
             log.info(
-                "Deny-list filter: dropped %d/%d magnet result(s)",
+                "Deny-list filter: dropped %d/%d result(s)",
                 dropped,
                 len(results),
             )
@@ -143,8 +149,15 @@ class TorrentScreeningMixin:
         magnet branch leaves the file list unknown).
         """
         from miramedia.database import release_session_before_external_io
-        from miramedia.torrents.inspection import has_meaningful_video, inspect_torrent
-        from miramedia.torrents.parsing import is_malware_release_title
+        from miramedia.torrents.inspection import (
+            TorrentInspection,
+            has_meaningful_video,
+            inspect_torrent,
+        )
+        from miramedia.torrents.parsing import (
+            is_malware_release_title,
+            usenet_release_key,
+        )
 
         # Cheapest gate first: a release name that advertises an executable
         # payload never earns an HTTP fetch or a swarm join.
@@ -160,16 +173,23 @@ class TorrentScreeningMixin:
             inc_screening_rejection("preflight_title")
             raise NoVideoFilesError(msg)
 
-        # inspect_torrent may HTTP-fetch a .torrent payload + parse it.
-        # Release the session through that fetch.
-        await release_session_before_external_io(self.torrent_repository.db)
-        inspection = await asyncio.to_thread(inspect_torrent, indexer_result)
+        if indexer_result.usenet:
+            # An NZB lists posts and not the files inside them.
+            inspection = TorrentInspection(
+                info_hash=usenet_release_key(indexer_result.title, indexer_result.size),
+                files=None,
+            )
+        else:
+            # inspect_torrent may HTTP-fetch a .torrent payload + parse it.
+            # Release the session through that fetch.
+            await release_session_before_external_io(self.torrent_repository.db)
+            inspection = await asyncio.to_thread(inspect_torrent, indexer_result)
 
         if inspection.info_hash and await self.torrent_repository.is_hash_blocked(
             inspection.info_hash
         ):
             log.warning(
-                "Refusing torrent %r — info-hash %s is on the deny-list",
+                "Refusing release %r — %s is on the deny-list",
                 indexer_result.title,
                 inspection.info_hash,
             )
@@ -240,9 +260,9 @@ class TorrentScreeningMixin:
         before metadata arrived on every observed magnet, so this gate never
         once reached a verdict in practice.)
 
-        Fail-open on timeout — leaves the torrent running and logs at WARN.
-        That is safe because :meth:`reject_decoy_downloads` re-runs the same
-        content check at completion, where the file list is always known.
+        At the timeout the torrent is paused and the user gets a message. A
+        user can resume it, and :meth:`reject_decoy_downloads` then runs the
+        same content check at completion.
 
         When the file list does arrive and contains no meaningful video
         (i.e. only sample/decoy clips alongside other payloads), the torrent
@@ -295,12 +315,101 @@ class TorrentScreeningMixin:
 
             if asyncio.get_event_loop().time() >= deadline:
                 log.warning(
-                    "Post-add verifier: timeout (%ss) waiting on metadata for %s — failing open",
-                    int(timeout_seconds),
+                    "Post-add verifier: no file list for %s after %ss — pausing",
                     torrent.title,
+                    int(timeout_seconds),
                 )
+                await self._pause_unchecked(torrent, timeout_seconds=timeout_seconds)
                 return
             await asyncio.sleep(poll_interval_seconds)
+
+    async def _pause_unchecked(
+        self, torrent: Torrent, *, timeout_seconds: float
+    ) -> None:
+        """Pause a download that nobody could check, and tell the user.
+
+        Like :meth:`_block_and_remove`, it runs after the request of the caller.
+        """
+        from miramedia.database import (
+            SessionLocalBackground,
+            release_session_before_external_io,
+        )
+        from miramedia.notifications.manager import notification_manager
+        from miramedia.torrents.repository import ACTIVE_TORRENT_STATUSES
+
+        if SessionLocalBackground is None:
+            log.error(
+                "Background sessions unavailable — cannot pause %s", torrent.title
+            )
+            return
+        async with SessionLocalBackground() as db:
+            repository = TorrentRepository(db)
+            try:
+                current = await repository.get_torrent_by_id(torrent.id)
+            except NotFoundError:
+                return
+            if current.status not in ACTIVE_TORRENT_STATUSES:
+                return
+            await release_session_before_external_io(db)
+            await asyncio.to_thread(self.download_manager.pause_torrent, current)
+            await repository.save_torrent(
+                current.model_copy(update={"status": TorrentStatus.paused})
+            )
+        get_event_bus().publish(
+            Event(type="torrent.updated", data={"id": str(torrent.id)})
+        )
+        await asyncio.to_thread(
+            notification_manager.send_notification,
+            "Download paused",
+            f"{torrent.title!r} gave no file list in {int(timeout_seconds // 60)} "
+            "minutes, so its files could not be checked. Resume it in Torrents to "
+            "try again, or delete it.",
+        )
+
+    @staticmethod
+    def _has_acceptable_content(torrent: Torrent, files: "list[TorrentFile]") -> bool:
+        """Apply the video rule. An archive of a Usenet job is no reason to reject.
+
+        SABnzbd can leave an archive packed, and the import unpacks it.
+        """
+        from miramedia.torrents.inspection import (
+            has_meaningful_video,
+            suspicious_payload_files,
+        )
+        from miramedia.torrents.parsing import is_archive_file
+
+        if has_meaningful_video(files):
+            return True
+        return (
+            torrent.usenet
+            and any(is_archive_file(f.path) for f in files)
+            and not suspicious_payload_files(files)
+        )
+
+    def _finished_files(self, torrent: Torrent) -> "list[TorrentFile] | None":
+        """Return the file list of the client, or else the files on the disk.
+
+        SABnzbd gives no file list. The disk lookup accepts only the exact folder
+        of the title, because a rejection deletes the download.
+        """
+        from miramedia.imports.files import list_files_recursively
+        from miramedia.torrents.inspection import TorrentFile
+        from miramedia.torrents.paths import completed_dir_for_title
+
+        try:
+            files = self.download_manager.get_torrent_files(torrent)
+        except Exception:
+            log.exception("Completion gate: file lookup failed for %s", torrent.title)
+            files = None
+        if files is not None:
+            return files
+        folder = completed_dir_for_title(torrent.title)
+        if folder is None:
+            return None
+        return [
+            TorrentFile(path=path.relative_to(folder), size=path.stat().st_size)
+            for path in list_files_recursively(folder)
+        ] or None
 
     async def reject_decoy_downloads(self, torrents: list[Torrent]) -> list[Torrent]:
         """Return the torrents that still look like real video releases.
@@ -314,34 +423,25 @@ class TorrentScreeningMixin:
         Callers run this *before* persisting the finished status, so a rejected
         torrent never reaches the import sweep.
         """
-        from miramedia.torrents.inspection import has_meaningful_video
-
         kept: list[Torrent] = []
         for torrent in torrents:
             try:
-                files = await asyncio.to_thread(
-                    self.download_manager.get_torrent_files, torrent
-                )
-            except Exception:
-                log.exception(
-                    "Completion gate: file lookup failed for %s — allowing",
-                    torrent.title,
-                )
-                kept.append(torrent)
-                continue
+                files = await asyncio.to_thread(self._finished_files, torrent)
+            except OSError:
+                log.exception("Completion gate: cannot read %s", torrent.title)
+                files = None
 
             if files is None:
-                # No file list despite a finished transfer (client restarted,
-                # torrent dropped from the session). Nothing to judge on, and
-                # the import scan rejects non-video payloads anyway.
+                # The client has no list and the folder of the title has no
+                # files. The import then finds nothing and reports that.
                 log.warning(
-                    "Completion gate: no file list for finished torrent %s — allowing",
+                    "Completion gate: no file list for finished download %s — allowing",
                     torrent.title,
                 )
                 kept.append(torrent)
                 continue
 
-            if has_meaningful_video(files):
+            if self._has_acceptable_content(torrent, files):
                 self._warn_suspicious_side_files(
                     "Completion gate", torrent.title, files
                 )
@@ -386,19 +486,21 @@ class TorrentScreeningMixin:
             torrent_repo = TorrentRepository(db)
             show_repo = ShowRepository(db)
             movie_repo = MovieRepository(db)
-            if not torrent.usenet:
+            if torrent.deny_key:
                 try:
                     await torrent_repo.add_blocked_hash(
-                        torrent.hash, title=torrent.title, reason=reason
+                        torrent.deny_key, title=torrent.title, reason=reason
                     )
                     log.info(
                         "Added %s (%s) to deny-list (reason=%s)",
-                        torrent.hash,
+                        torrent.deny_key,
                         torrent.title,
                         reason,
                     )
                 except Exception:
-                    log.exception("Failed to add %s to torrent deny-list", torrent.hash)
+                    log.exception(
+                        "Failed to add %s to torrent deny-list", torrent.deny_key
+                    )
             try:
                 await show_repo.remove_episode_files_by_torrent_id(torrent.id)
             except Exception:

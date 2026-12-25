@@ -71,6 +71,7 @@ The models are in `miramedia/torrents/models.py`. The enums are in `miramedia/to
 | `quality` | enum `Quality` | `uhd` 1, `fullhd` 2, `hd` 3, `sd` 4, `unknown` 5 | Not null |
 | `hash` | string, 255 | Info-hash, or the SABnzbd job ID | Unique. Check `torrent_hash_length`: 40 characters for a torrent, not empty for Usenet |
 | `usenet` | boolean | True for a Usenet job | Not null |
+| `release_key` | string, 40 | Block key of a Usenet release: the first 40 hexadecimal characters of a SHA-256 of the normalized title and the size | Null for a torrent and for a job of an older version |
 | `created_at` | timestamp with time zone | Time of the row | Default now, index `ix_torrent_created_at_desc` and `ix_torrent_created_at_id_desc` |
 
 Progress, peers, seeds, and speed are not columns. The service reads them from the client.
@@ -300,7 +301,7 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 | REQ-DL-066 | The service must return 409 when each wanted target already has a file row with the same quality and variant. When only some episodes have one, the service must link the other episodes. |
 | REQ-DL-067 | The service must return 404 when the show does not have the season that the release names. |
 | REQ-DL-068 | When a release names some episodes that the season has and some that it does not have, the service must ignore the missing ones and log a warning. When the season has none of them, REQ-DL-061 applies. |
-| REQ-DL-069 | A link to a torrent must store the info-hash in `source_info_hash`. A link to a Usenet job must store null. The manual map is an exception. See "Known gaps". |
+| REQ-DL-069 | A link to a download must store its block key in `source_info_hash`: the info-hash of a torrent, or the release key of a Usenet release. |
 | REQ-DL-070 | A failed link must remove only the links that this attempt inserted. |
 | REQ-DL-071 | A failed link must remove the client job only when this attempt created both the job and the row, and no other link exists. |
 | REQ-DL-072 | The service must remove a new client job when the database write of the `torrent` row fails. |
@@ -350,7 +351,7 @@ For a movie, the search stops for a future release date, a backoff, or a file ro
 | REQ-DL-085 | A show with a linked torrent that is not fully imported must not start a new download. |
 | REQ-DL-086 | A movie with a file row that points at a torrent must not start a new download. |
 | REQ-DL-087 | The search must request a season pack only when the missing episodes are more than half of the season, and the season is not 0. |
-| REQ-DL-088 | The search must remove a release with a blocked info-hash in its magnet link before it selects one. A blocked release with a `.torrent` URL stays in the list, and the add rejects it. |
+| REQ-DL-088 | The search must remove a release with a blocked info-hash in its magnet link, and a blocked Usenet release, before it selects one. A blocked release with a `.torrent` URL stays in the list, and the add rejects it. |
 | REQ-DL-089 | The search must try the next release when one fails with `NoVideoFilesError` or `UnsafeTorrentTitleError`. Another error must end the attempt. |
 | REQ-DL-090 | When a search finds only blocked releases or releases with an executable title, the title must go into backoff for the larger of 12 hours and two times `[misc] auto_download_interval_hours`. For a show, this applies only when no search of the run found a usable release. A quality upgrade search must not set the backoff. |
 | REQ-DL-091 | The backoff must clear for a show when a download starts, and for a movie when a usable release exists. |
@@ -378,7 +379,7 @@ The ladder is `uhd`, `fullhd`, `hd`, `sd`. The code compares resolution only. It
 
 ### Screening
 
-Screening looks for fake and harmful releases. The gates are in `miramedia/torrents/screening.py`. The content rules are in `miramedia/torrents/inspection.py`. Usenet jobs skip the gates before the add.
+Screening looks for fake and harmful releases. The gates are in `miramedia/torrents/screening.py`. The content rules are in `miramedia/torrents/inspection.py`. A Usenet release gets the title and block checks before the add, and the check of its files on the disk after the download.
 
 | Gate | Time | Check | Metric label |
 |---|---|---|---|
@@ -404,8 +405,10 @@ The metric is `torrent_screening_rejections` with the label `gate`.
 | REQ-DL-111 | Preflight must block the info-hash of a release that has no meaningful video, and return 422. |
 | REQ-DL-112 | The post-add verifier must ask the client for the file list after the add, and must check the list that the client returns. |
 | REQ-DL-113 | The completion gate must run before the detector saves the status `finished`. |
-| REQ-DL-114 | The completion gate must check the file list that the client returns. |
-| REQ-DL-115 | A rejection by the post-add verifier or the completion gate must block the info-hash, delete the links, remove the job with its data, and delete the `torrent` row. A failure of one step must not stop the next steps. |
+| REQ-DL-114 | The completion gate must check the file list that the client returns. Without such a list, it must check the files in the folder with exactly the name of the title. When that folder has no files, the download continues to the import. |
+| REQ-DL-188 | When the client gives no file list in 15 minutes after the add, the post-add verifier must pause the download, save the status `paused`, and send the notification "Download paused". It must not change a download that is paused, finished, or deleted. |
+| REQ-DL-189 | The completion gate must accept a Usenet job without a video when it holds an archive and no executable or script file. |
+| REQ-DL-115 | A rejection by the post-add verifier or the completion gate must block the release, delete the links, remove the job with its data, and delete the `torrent` row. A failure of one step must not stop the next steps. |
 | REQ-DL-116 | A rejection by the post-add verifier or the completion gate must publish `torrent.deleted` and `torrent.screened`, and send the notification "Download removed by screening" to the external notification providers. The in-app notification list does not get it. See "Known gaps". |
 
 ### Blocked releases and unblock
@@ -413,7 +416,7 @@ The metric is `torrent_screening_rejections` with the label `gate`.
 | ID | Requirement |
 |---|---|
 | REQ-DL-117 | A block must store the info-hash in lower case without spaces. A second block of the same info-hash must change nothing. |
-| REQ-DL-118 | A blocked release must not appear in automatic selection when its URL is a magnet. A blocked `.torrent` URL must fail in preflight or in the check after the add (REQ-DL-063). |
+| REQ-DL-118 | A blocked release must not appear in automatic selection when its URL is a magnet or when it is a Usenet release. A blocked `.torrent` URL must fail in preflight or in the check after the add (REQ-DL-063). |
 | REQ-DL-119 | `GET /api/v1/torrents/blocks` must return the newest block first. |
 | REQ-DL-120 | `DELETE /api/v1/torrents/blocks/{info_hash}` must accept 40 or 64 hexadecimal characters, and return 204 also when no block exists. |
 | REQ-DL-121 | An unblock must not start a search or a download. |
@@ -487,7 +490,7 @@ A delete removes the working copy of the client. Library files stay, because an 
 |---|---|
 | REQ-DL-148 | `DELETE /api/v1/torrents/{torrent_id}` must return 204 when the row does not exist. |
 | REQ-DL-149 | A delete must remove the job and its data from the client. Exception: the files of a completed Usenet job stay on the disk (REQ-DL-171). A `RuntimeError` from the client does not stop the delete, so the row goes away and the job can remain. Each other client error must stop the delete and keep the row. |
-| REQ-DL-150 | A delete with `block_hash=true` must block the info-hash of a torrent with the reason `user_blocked`. A hash that is already blocked keeps its old reason. For a Usenet job, the stored value is the job ID. A failed block must not stop the delete. |
+| REQ-DL-150 | A delete with `block_hash=true` must block the info-hash of a torrent, or the release key of a Usenet release, with the reason `user_blocked`. A value that is already blocked keeps its old reason. A failed block must not stop the delete. |
 | REQ-DL-151 | A delete must remove the links that are not imported. It must keep the imported links and set their torrent to null. |
 | REQ-DL-152 | A delete must set `removed_at` in `torrent_history` and publish `torrent.deleted`. |
 | REQ-DL-153 | When a user deletes the last file row of a torrent, the service must remove the job, its data, and its row. |
@@ -749,7 +752,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 - A wrong library name in a manual download uses up the token.
 - The search stream sends a chunk also when it cannot save it. A download of such a result returns 500, because `get_result` in `miramedia/indexers/repository.py` does not handle a missing row. The chunk code is `stream` in `miramedia/torrents/search_stream.py`.
 - `quality_override` in the body of `POST /api/v1/torrents/{torrent_id}/map` has no effect. The function is `map_torrent_files` in `miramedia/torrents/route_orchestration.py`.
-- The same function stores the SABnzbd job ID as `source_info_hash` for a Usenet job. The download flow stores null.
 
 ### Defects in automatic download
 
@@ -761,7 +763,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 ### Defects in delete, blocks, and clients
 
 - The native client is a process singleton, and a manager reset does not build it again. A change of its port or rate limits needs a restart of the application.
-- A delete with `block_hash=true` on a Usenet job stores the job ID in `torrent_block`. The unblock route rejects an ID that is not hexadecimal with 40 or 64 characters.
 - The delete route ignores a `RuntimeError` from a client. The row then goes away while the job can still run. Another error, for example a refused delete of SABnzbd or a connection error, returns 500 and keeps the row.
 - The code default `localhost` for the SABnzbd host fails its own check, because it has no scheme.
 - The daily cleanup of empty directories does not protect a known torrent when the path of a torrent root contains a symbolic link. `prune_empty_dirs_under_roots` in `miramedia/torrents/paths.py` compares a path that is not resolved with a resolved path. The task can then remove the empty directory of a known torrent after 24 hours.
@@ -785,7 +786,6 @@ This list comes from a reading of the code. The defects were not reproduced in a
 | FUT-DL-03 | A codec and HDR ladder for upgrades, in addition to resolution. | Candidate | Design 309 (local plan) |
 | FUT-DL-04 | Clear Usenet behavior without a client. The API returns 409 with a clear message when SABnzbd is off. A capability signal turns off the Download button. Automatic download skips Usenet results. | Planned | Design 319 (local plan) |
 | FUT-DL-05 | Upload of an `.nzb` file of up to 5 MiB in the manual add. The file goes to SABnzbd. | Planned | Design 319 and plan 361 (local plans) |
-| FUT-DL-06 | Blocks for Usenet releases. | Candidate | Design 319 (local plan) |
 | FUT-DL-07 | An override for the executable title check. A superuser confirms it for one download. The request has a field `allow_flagged_title`. Without it, the API returns 422 with the code `executable_title_flagged`. The log records each override. The content checks still apply. Automatic download never uses it. | Candidate | Design 536 (local plan) |
 | FUT-DL-08 | Detection of a native move that always fails. The client reads the failure alert of libtorrent, or counts 5 failed attempts. The torrent gets the status `error`, and the user gets one notification and a way to try again. | Candidate | Design 541 (local plan) |
 | FUT-DL-09 | Replay of one chosen release in Diagnose. The same evaluator explains it. The replay never downloads. | Candidate | Design 577 (local plan) |
@@ -800,6 +800,5 @@ Open questions:
 
 - Can a season pack upgrade a season in which some episodes are already better?
 - Can an upgrade ever delete the poorer file? The owner policy today keeps all files.
-- Which stable key identifies a Usenet release for a block?
 - Can an API token with `downloads:write` use the title override?
 - Does the native move check use the libtorrent alert or an attempt count?

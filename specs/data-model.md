@@ -5,7 +5,7 @@
 | Status | Shipped. |
 | Code | `miramedia/database/`, `alembic/`, `alembic.ini`, `scripts/migration_head_audit.py`, and the model modules that this file names |
 | Tables | 47 application tables in the `public` schema |
-| Migrations | 35 revisions. The head is `9e3d71c4ab52`. |
+| Migrations | 36 revisions. The head is `c41f0b7e93d8`. |
 | Baseline | Version 1.2.0 |
 
 This spec is the reference for database structure: tables, keys, relations, sessions, pools, and migrations. The domain specs describe the behavior that reads and writes the tables.
@@ -503,6 +503,7 @@ A live download. The row goes away after the import cleanup. Startup deletes row
 | `quality` | `quality` | Resolution class from the title |
 | `hash` | varchar(255) | Identity at the download client. An info hash for BitTorrent. The SABnzbd job ID (`nzo_id`) for Usenet. |
 | `usenet` | boolean | The row is a Usenet job. |
+| `release_key` | varchar(40), null | Block key of a Usenet release, from its title and size. NULL for BitTorrent. |
 | `created_at` | timestamptz | Time of the download start |
 
 | `status` value | Meaning |
@@ -557,7 +558,7 @@ The deny list of releases.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `info_hash` | varchar(40) | Blocked hash |
+| `info_hash` | varchar(40) | Info-hash, or the release key of a Usenet release |
 | `title` | text, null | Release name |
 | `reason` | text | Reason code, for example `no_video_files`, `no_meaningful_video`, or `user_blocked` |
 | `blocked_at` | timestamptz | Time of the block |
@@ -1500,7 +1501,8 @@ Both stop the upgrade with an error when the configuration cannot load.
 | 32 | `f4a5b6c7d8e9` | Import queue bootstrap | Schema | Creates `import_queue_bootstrap`, empty. |
 | 33 | `d1e2f3a4b5c6` | Replace taskiq with DBOS | Schema, data | Drops three taskiq tables. Replaces three old worker roles with `tasks`. Queued taskiq jobs are lost. |
 | 34 | `f5a6b7c8d9e0` | Nullable seeders | Schema | Makes `indexer_query_result.seeders` nullable and rebuilds the sort index with NULL last. |
-| 35 | `9e3d71c4ab52` | Account security | Schema | Stops when two accounts have the same email address in different case. Adds `uq_user_email_lower` and `revoked_session`. Drops the provider token columns of `oauth_account`. Head. |
+| 35 | `9e3d71c4ab52` | Account security | Schema | Stops when two accounts have the same email address in different case. Adds `uq_user_email_lower` and `revoked_session`. Drops the provider token columns of `oauth_account`. |
+| 36 | `c41f0b7e93d8` | Usenet release key | Schema and data | Adds `torrent.release_key`. Deletes each `torrent_block` row and clears each `source_info_hash` that is no info-hash. Head. |
 
 ### Downgrade
 
@@ -1582,7 +1584,6 @@ Gaps in the tests:
 
 | Problem | Source |
 |---|---|
-| The manual file mapping stores the SABnzbd job ID in `source_info_hash`. The helper `_source_info_hash_for_torrent` returns NULL for Usenet, but `map_torrent_files` passes `torrent.hash` directly. A job ID above 40 characters does not fit the column. | `miramedia/torrents/route_orchestration.py` |
 | Three unrelated tasks share the advisory lock key 4871260043: the import queue, the `admin_emails` promotion, and the `dbos` schema creation. They can wait for each other. The key list in the encode preview module names only the first two. | `miramedia/task_runtime.py`, `miramedia/imports/queue/sync.py`, `miramedia/auth/startup_migrations.py`, `miramedia/encode/preview_repository.py` |
 
 ### Differences between the ORM and the migrated database

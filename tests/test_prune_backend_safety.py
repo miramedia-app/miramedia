@@ -180,8 +180,14 @@ async def test_episode_apply_accepts_fresh_reload_when_latest_context_preserved(
     assert fresh.is_latest_episode is False
     now = datetime.now(UTC)
     watched = (UserWatch(True, now - timedelta(days=60), 1),)
-    preview = replace(preview, watches=watched, size_bytes=128, reclaimable_bytes=128)
-    fresh = replace(fresh, watches=watched, size_bytes=128, reclaimable_bytes=128)
+    state = {
+        "watches": watched,
+        "size_bytes": 128,
+        "reclaimable_bytes": 128,
+        "imported_at": now - timedelta(days=90),
+    }
+    preview = replace(preview, **state)
+    fresh = replace(fresh, **state)
     assert _require_fresh_candidate(preview, fresh, config, now)
 
 

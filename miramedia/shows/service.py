@@ -2153,7 +2153,7 @@ class ShowService(MediaService[Show, ShowId]):
                 source_file=matched_video,
                 subtitle_files=subtitle_files,
                 torrent_id=torrent.id,
-                source_info_hash=torrent.hash,
+                source_info_hash=torrent.deny_key,
                 variant=episode_file.variant,
                 # quality omitted on purpose: detect it from the actual file
                 # (mediainfo) so torrent imports name files identically to scan

@@ -4550,7 +4550,7 @@
           "torrents"
         ],
         "summary": "Delete Torrent",
-        "description": "Idempotent: 204 even if the torrent no longer exists.\n\nThe list endpoint used to surface ghost rows (orphan torrents that had\nlost their media context) and clicking delete on them would 404 in the\ndetail dependency, leaving the UI stuck. Tolerate the missing row and\nlet invalidate refetch the cleaned list.\n\nThe download client's working copy is always wiped \u2014 library files are\nhardlinks to separate inodes so they survive. When ``block_hash`` is\ntrue the torrent's info-hash is added to the deny-list so the same\nrelease can't be re-queued.",
+        "description": "Idempotent: 204 even if the torrent no longer exists.\n\nThe list endpoint used to surface ghost rows (orphan torrents that had\nlost their media context) and clicking delete on them would 404 in the\ndetail dependency, leaving the UI stuck. Tolerate the missing row and\nlet invalidate refetch the cleaned list.\n\nThe download client's working copy is always wiped \u2014 library files are\nhardlinks to separate inodes so they survive. When ``block_hash`` is\ntrue the release is added to the deny-list so it can't be re-queued.",
         "operationId": "delete_torrent_api_v1_torrents__torrent_id__delete",
         "security": [
           {
@@ -25412,6 +25412,17 @@
             "type": "boolean",
             "title": "Usenet",
             "default": false
+          },
+          "release_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Key"
           }
         },
         "type": "object",
@@ -25425,7 +25436,8 @@
           "title",
           "quality",
           "hash",
-          "usenet"
+          "usenet",
+          "release_key"
         ],
         "title": "Torrent"
       },

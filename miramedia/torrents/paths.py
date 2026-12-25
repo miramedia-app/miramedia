@@ -300,6 +300,16 @@ def exact_save_dirs_for_title(title: str) -> list[Path]:
     return dirs
 
 
+def completed_dir_for_title(title: str) -> Path | None:
+    """The folder of exactly this title in the completed root, when it exists."""
+    root = Path(MiraMediaConfig().misc.effective_completed_path)
+    try:
+        folder = torrent_dir_under_root(root, title)
+    except UnsafeTorrentTitleError:
+        return None
+    return folder if folder.is_dir() else None
+
+
 def _deterministic_lookup_fallback(root: Path, title: str) -> Path:
     """Return a non-symlink lookup path, using a literal join when absent."""
     safe_leaf = torrent_title_path_component(title)

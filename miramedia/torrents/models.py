@@ -52,6 +52,10 @@ class Torrent(Base):
     quality: Mapped[Quality]
     hash: Mapped[str] = mapped_column(String(255), unique=True)
     usenet: Mapped[bool]
+    # Deny-list key of a Usenet release. ``hash`` holds only the job ID there.
+    release_key: Mapped[str | None] = mapped_column(
+        String(40), default=None, nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

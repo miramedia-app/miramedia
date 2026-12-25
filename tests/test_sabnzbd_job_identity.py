@@ -12,7 +12,7 @@ from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.sabnzbd import SabnzbdDownloadClient
 from miramedia.torrents.backends.sabnzbd_http import SabnzbdHttpClient
 from miramedia.torrents.schemas import Quality, Torrent, TorrentStatus
-from miramedia.torrents.service import TorrentService, _source_info_hash_for_torrent
+from miramedia.torrents.service import TorrentService
 
 API_URL = "http://localhost:8080/api"
 TEST_API_KEY = "test-api-key"
@@ -70,7 +70,7 @@ def test_torrent_schema_requires_40_char_hash_for_bittorrent() -> None:
         )
 
 
-def test_source_info_hash_is_none_for_usenet() -> None:
+def test_usenet_job_id_is_no_deny_key() -> None:
     torrent = Torrent(
         status=TorrentStatus.unknown,
         title="x",
@@ -78,7 +78,7 @@ def test_source_info_hash_is_none_for_usenet() -> None:
         hash=LONG_NZO_ID,
         usenet=True,
     )
-    assert _source_info_hash_for_torrent(torrent) is None
+    assert torrent.deny_key is None
 
 
 def test_add_rejects_empty_nzo_id() -> None:
@@ -157,6 +157,7 @@ async def test_download_removes_client_job_when_persistence_fails() -> None:
 
     repo = MagicMock()
     repo.db = MagicMock()
+    repo.is_hash_blocked = AsyncMock(return_value=False)
     repo.save_torrent_outcome = AsyncMock(side_effect=RuntimeError("db down"))
 
     service = TorrentService.__new__(TorrentService)
