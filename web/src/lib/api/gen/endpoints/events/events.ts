@@ -26,14 +26,8 @@ export const getEventStreamUrl = () => {
  * The stream ends after ``_MAX_STREAM_SECONDS``. The client connects again
  * and passes the normal login check with its current credentials.
  *
- * ``db`` is the request-scoped session shared (FastAPI dependency cache)
- * with the ``current_active_user`` auth lookup. On an auth cache-miss that
- * lookup leaves the connection ``idle in transaction``; held for the
- * multi-minute SSE lifetime it gets reaped by Postgres
- * ``idle_in_transaction_session_timeout`` and the ``get_session`` finalizer
- * commit then dies on a closed connection. We don't touch the DB while
- * streaming, so release the connection up front; the finalizer commit
- * becomes a clean no-op.
+ * ``db`` is the session of the login check. The stream does not use it, so
+ * the connection goes back to the pool before the stream starts.
  * @summary Event Stream
  */
 export const eventStream = async ( options?: Parameters<typeof apiFetch>[1]): Promise<unknown> => {

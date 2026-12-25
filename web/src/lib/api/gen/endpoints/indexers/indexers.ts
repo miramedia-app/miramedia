@@ -220,11 +220,8 @@ export const getTestIndexerSiteStreamUrl = (siteId: string,) => {
  * Streams human-readable ``status`` events as the (possibly minutes-long)
  * Cloudflare solve progresses, then a terminal ``result`` event carrying the
  * ``IndexerSiteTestResult`` JSON, then ``done``. The solve itself runs on a
- * short background session (see ``_run``), but the router-level
- * ``current_superuser`` auth lookup pins this request's ``get_session``
- * connection idle-in-transaction for the whole SSE lifetime — long enough to
- * be reaped by ``idle_in_transaction_session_timeout``, killing the finalizer
- * commit. Release it up front; we never touch ``db`` here again.
+ * short background session (see ``_run``). The session of the request is not
+ * used, so its connection goes back to the pool before the stream starts.
  * @summary Test Indexer Site Stream
  */
 export const testIndexerSiteStream = async (siteId: string, options?: Parameters<typeof apiFetch>[1]): Promise<unknown> => {
