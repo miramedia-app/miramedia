@@ -63,7 +63,7 @@ it("asks before it replaces a link", async () => {
   });
   fireEvent.click(await screen.findByRole("button", { name: "Make a new link for Phone" }));
   expect(api.callsTo(`POST ${LINKS}/a/rotate`)).toHaveLength(0);
-  fireEvent.click(await screen.findByRole("button", { name: "Make new link" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
   expect((await screen.findByLabelText<HTMLInputElement>("Link address")).value).toContain(
     "mmcal_new",
   );

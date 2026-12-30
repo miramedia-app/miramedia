@@ -198,7 +198,7 @@ export function LoginCard({
             <div className="mt-4 text-center text-sm">
               {/* Plain Link (not Button+render) so assistive tech exposes a real link. */}
               <Link href="/login/signup" className={cn(buttonVariants({ variant: "link" }))}>
-                Don&apos;t have an account? Sign up
+                Sign up
               </Link>
             </div>
           )}

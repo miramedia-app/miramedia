@@ -50,7 +50,7 @@ function emailField() {
 }
 
 function submitButton() {
-  return screen.getByRole("button", { name: /Send(ing)? Reset Email/ }) as HTMLButtonElement;
+  return screen.getByRole("button", { name: /^Send(?: link|ing…)$/ }) as HTMLButtonElement;
 }
 
 function fillEmail() {

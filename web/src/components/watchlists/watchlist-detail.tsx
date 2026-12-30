@@ -152,7 +152,7 @@ export function WatchlistDetail({ watchlistId }: { watchlistId: string }) {
         description="An administrator can turn on custom lists in System → Settings → Watchlists."
         action={
           <Button variant="outline" size="sm" render={<Link href={WATCHLISTS_BASE} />}>
-            Back to Watchlists
+            Watchlists
           </Button>
         }
       />
@@ -183,7 +183,7 @@ export function WatchlistDetail({ watchlistId }: { watchlistId: string }) {
           description="This list may have been deleted or you may not have access."
           action={
             <Button variant="outline" size="sm" render={<Link href={WATCHLISTS_BASE} />}>
-              Back to Watchlists
+              Watchlists
             </Button>
           }
         />

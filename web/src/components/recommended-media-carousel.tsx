@@ -31,7 +31,7 @@ export function RecommendedMediaCarousel({
           className="ml-auto"
           variant="link"
         >
-          More recommendations
+          {isShow ? "More shows" : "More movies"}
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>

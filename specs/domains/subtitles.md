@@ -291,7 +291,7 @@ The decoder treats a response that starts with `PK` as a ZIP file. It treats any
 The season dialog does a batch search in the browser. No batch route exists.
 
 1. The dialog loads the show status for one season or for all seasons.
-2. The user selects **Search All Missing**.
+2. The user selects **Download missing**.
 3. The browser sends one search request for each downloaded episode with a missing language.
 4. The browser reloads the status and shows one summary message.
 
@@ -532,7 +532,7 @@ The subtitles feature is on when native search or Bazarr is on. No separate mast
 |---|---|---|
 | Movie page and show page, header | `web/src/components/media-actions-menu.tsx` | A superuser opens the subtitle dialog for the title. The button shows only when the subtitles feature is on. |
 | Show page, season and episode rows | `web/src/components/shows/show-tree-section.tsx` | A superuser opens the subtitle dialog for one season or one episode, when the subtitles feature is on. |
-| Subtitle dialog | `web/src/components/subtitle-search-dialog.tsx` | See the available and missing languages. Select **Search & Download** for one item, or **Search All Missing** for a season or show. |
+| Subtitle dialog | `web/src/components/subtitle-search-dialog.tsx` | See the available and missing languages. Select **Download** for one item, or **Download missing** for a season or show. |
 | Movie page and show page, file rows | `web/src/components/shows/show-tree-section.tsx`, `web/src/app/(dashboard)/dashboard/movies/[movieId]/client-page.tsx` | See each subtitle file, its language, and its flags. A superuser can delete a file after a confirmation. |
 | Video player | `web/src/components/video-player-dialog.tsx`, `web/src/lib/video-player-subtitles.ts` | Select a subtitle track. |
 | Settings, **Subtitles** tab | `web/src/app/(dashboard)/dashboard/system/settings/tabs/subtitles-tab.tsx` | Set the languages, the scan interval, the providers, and the Bazarr connection. Generate a shim key. Copy the shim URLs. Test the Bazarr connection. |

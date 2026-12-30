@@ -43,7 +43,7 @@ export default {
   'login-code': () => signinFrame({ title: 'Login, second factor', body: login('', true) }),
   signup: () => signinFrame({
     title: 'Sign Up',
-    body: authCard('Sign Up', 'Enter your information to create an account', form(email, secret('Password'), secret('Confirm Password'), btn('Create an account', { cls: 'btn-wide', off: true })), oidc, `<p class="auth-links">${btn('Already have an account? Login', { v: 'link', href: 'login.html' })}</p>`),
+    body: authCard('Sign Up', 'Enter your information to create an account', form(email, secret('Password'), secret('Confirm Password'), btn('Create account', { cls: 'btn-wide', off: true })), oidc, `<p class="auth-links">${btn('Log in', { v: 'link', href: 'login.html' })}</p>`),
   }),
   activation: () => signinFrame({
     title: 'Account Pending Activation',
@@ -52,7 +52,7 @@ export default {
   }),
   forgot: () => signinFrame({
     title: 'Forgot Password',
-    body: authCard('Forgot Password', "Enter your email address and we'll send you a link to reset your password.", form(email, btn('Send Reset Email', { cls: 'btn-wide', off: true })), back()),
+    body: authCard('Forgot Password', "Enter your email address and we'll send you a link to reset your password.", form(email, btn('Send link', { cls: 'btn-wide', off: true })), back()),
   }),
   'forgot-sent': () => signinFrame({
     title: 'Reset email sent',
@@ -61,6 +61,6 @@ export default {
   }),
   reset: () => signinFrame({
     title: 'Reset Password',
-    body: authCard('Reset Password', 'Enter your new password below.', form(secret('New Password', 'Enter your new password'), secret('Confirm Password', 'Confirm your new password'), btn('Reset Password', { cls: 'btn-wide', off: true })), back(btn('Request New Reset Link', { v: 'link', href: 'forgot.html' }))),
+    body: authCard('Reset Password', 'Enter your new password below.', form(secret('New Password', 'Enter your new password'), secret('Confirm Password', 'Confirm your new password'), btn('Reset Password', { cls: 'btn-wide', off: true })), back(btn('New reset link', { v: 'link', href: 'forgot.html' }))),
   }),
 };

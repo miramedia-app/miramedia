@@ -109,7 +109,7 @@ function ResetPasswordInner() {
             type="submit"
             disabled={isLoading || !newPassword || !confirmPassword}
           >
-            {isLoading ? "Resetting Password..." : "Reset Password"}
+            {isLoading ? "Resetting…" : "Reset Password"}
           </Button>
         </form>
         <div className="mt-4 text-center text-sm">
@@ -118,7 +118,7 @@ function ResetPasswordInner() {
           </Link>
           <span className="mx-2 text-muted-foreground">•</span>
           <Link className="text-primary hover:underline" href="/login/forgot-password">
-            Request New Reset Link
+            New reset link
           </Link>
         </div>
       </CardContent>

@@ -3,7 +3,7 @@ import { EPISODES, MOVIES, SHOWS, circus, elaine, general, houdini, raider, trai
 import { badge, btn, bulk, empty, hero, icon, list, mediaGrid, more, pager, poster, posterCard, progress, section, stat, stats, toolbar } from '../parts.mjs';
 
 const card = (m, admin) => (m.missing ? posterCard(m, admin ? { action: 'Add', v: 'primary' } : { action: 'Request', v: 'secondary' }) : posterCard(m));
-const trending = (title, items, admin = true) => section(title, mediaGrid(items.map((m) => card(m, admin)), { row: true }), btn('More recommendations', { v: 'ghost', end: 'chevron-right', href: 'discover.html' }));
+const trending = (title, items, admin = true) => section(title, mediaGrid(items.map((m) => card(m, admin)), { row: true }), btn(title === 'Trending Shows' ? 'More shows' : 'More movies', { v: 'ghost', end: 'chevron-right', href: 'discover.html' }));
 
 const CONTINUE = [[train, '1903', 30], [circus, '1928', 55], [elaine, 'S01E03', 45], [houdini, 'S01E03', 71], [raider, 'S01E03', 19]];
 const resume = ([m, sub, pct]) => `<li class="media"><a class="media-p" href="player.html">${poster(m)}<span class="media-play">${icon('play')}</span>${progress(pct)}</a><div class="cw-t"><div><p class="media-t">${m.name}</p><p class="tiny">${sub}</p></div>${more()}</div></li>`;

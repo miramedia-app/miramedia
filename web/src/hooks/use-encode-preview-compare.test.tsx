@@ -245,7 +245,7 @@ function choiceSelectable(
 }
 
 function reloadButton() {
-  return screen.getByRole("button", { name: "Reload saved reports" }) as HTMLButtonElement;
+  return screen.getByRole("button", { name: "Reload" }) as HTMLButtonElement;
 }
 
 function retryButton() {

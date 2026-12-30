@@ -120,7 +120,7 @@ export function SignupCard({ oauthProviderNames }: { oauthProviderNames: string[
             disabled={isLoading || password !== confirmPassword || password === ""}
             type="submit"
           >
-            Create an account
+            Create account
           </Button>
         </form>
         {oauthProviderNames.map((name) => (
@@ -135,7 +135,7 @@ export function SignupCard({ oauthProviderNames }: { oauthProviderNames: string[
         ))}
         <div className="mt-4 text-center text-sm">
           <Button render={<Link href="/login" />} variant="link">
-            Already have an account? Login
+            Log in
           </Button>
         </div>
       </CardContent>

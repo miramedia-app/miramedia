@@ -407,7 +407,7 @@ export function PruneSettings({
               }}
             >
               {confirm === "apply"
-                ? "Turn on Delete files"
+                ? "Enable deletions"
                 : run.isPending
                   ? "Queuing…"
                   : p.apply

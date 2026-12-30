@@ -358,7 +358,7 @@ export function SubtitleSearchDialog(props: Props) {
                       Searching...
                     </>
                   ) : (
-                    "Search & Download"
+                    "Download"
                   )}
                 </Button>
               </div>
@@ -414,7 +414,7 @@ export function SubtitleSearchDialog(props: Props) {
                     {seasonProgress || "Searching..."}
                   </>
                 ) : (
-                  "Search All Missing"
+                  "Download missing"
                 )}
               </Button>
             </div>

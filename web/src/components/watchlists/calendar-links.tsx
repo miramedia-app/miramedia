@@ -128,7 +128,7 @@ function CalendarLinksBody({
     const confirmed = await confirmAction({
       title: `Make a new link for "${link.name}"?`,
       description: "The old link stops at once. Add the new link to your calendar app again.",
-      confirmLabel: "Make new link",
+      confirmLabel: "Replace",
     });
     if (confirmed) rotate.mutate(link);
   }

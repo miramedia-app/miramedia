@@ -192,7 +192,7 @@ export function AddToWatchlist({
                   className="h-auto justify-start px-0"
                   onClick={() => setCreateMode(true)}
                 >
-                  Create a new list
+                  New list
                 </Button>
               </div>
             ) : (
@@ -211,7 +211,7 @@ export function AddToWatchlist({
                     className="h-auto justify-start px-0"
                     onClick={() => setCreateMode(false)}
                   >
-                    Choose an existing list
+                    Existing list
                   </Button>
                 ) : null}
               </div>

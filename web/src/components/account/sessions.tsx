@@ -61,7 +61,7 @@ export function SessionsCard() {
             if (confirmed) endOthers.mutate();
           }}
         >
-          Log out all others
+          Log out others
         </Button>
       </CardHeader>
       <CardContent className="text-sm">

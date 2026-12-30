@@ -105,7 +105,7 @@ export function EncodePreviewCompare() {
           </Alert>
         )}
         <Button variant="outline" disabled={compare.listFetching} onClick={compare.reloadList}>
-          Reload saved reports
+          Reload
         </Button>
 
         <div className="grid min-w-0 gap-3 lg:grid-cols-2">
@@ -125,7 +125,7 @@ export function EncodePreviewCompare() {
 
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={!compare.canSwap} onClick={compare.swap}>
-            Swap left and right
+            Swap
           </Button>
           <Button variant="outline" disabled={!compare.fetching} onClick={compare.cancel}>
             Cancel

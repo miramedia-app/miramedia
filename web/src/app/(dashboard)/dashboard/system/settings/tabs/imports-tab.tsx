@@ -157,7 +157,7 @@ export function ImportsTab({
                   title: "Clear the library scan cache?",
                   description:
                     "This drops the cached scan results, except folders whose import waits or runs. The next Scan now will rebuild the list.",
-                  confirmLabel: "Clear scan cache",
+                  confirmLabel: "Clear",
                 });
                 if (!confirmed) return;
                 try {

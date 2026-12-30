@@ -179,7 +179,7 @@ export default function UpcomingPage() {
               {upcomingQuery.isFetchingNextPage
                 ? "Loading…"
                 : upcomingQuery.isFetchNextPageError
-                  ? "Loading failed. Try again"
+                  ? "Retry"
                   : "Load more"}
             </Button>
           ) : null}

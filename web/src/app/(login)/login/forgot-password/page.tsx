@@ -90,7 +90,7 @@ export default function ForgotPasswordPage() {
               />
             </div>
             <Button type="submit" className="w-full" disabled={isLoading || !email}>
-              {isLoading ? "Sending Reset Email..." : "Send Reset Email"}
+              {isLoading ? "Sending…" : "Send link"}
             </Button>
           </form>
         )}

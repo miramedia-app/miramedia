@@ -96,7 +96,7 @@ function searchNotice(counts: SubtitleSearchCounts): SubtitleBatchNotice {
     return {
       level: "warning",
       source: "search",
-      message: `Downloaded ${downloaded}, no subtitles for ${empty}, failed ${failed} of ${attempted} episodes. Use Search All Missing to retry.`,
+      message: `Downloaded ${downloaded}, no subtitles for ${empty}, failed ${failed} of ${attempted} episodes. Use Download missing to retry.`,
       counts,
     };
   }

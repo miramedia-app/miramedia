@@ -115,6 +115,6 @@ it("ends another session, but offers no button for this one", async () => {
   expect(api.callsTo("DELETE /api/v1/users/me/sessions/2")).toHaveLength(1);
   expect(screen.getByText("This session")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Log out Firefox/ })).toBeNull();
-  const all = screen.getByRole<HTMLButtonElement>("button", { name: "Log out all others" });
+  const all = screen.getByRole<HTMLButtonElement>("button", { name: "Log out others" });
   expect(all.disabled).toBe(true);
 });
