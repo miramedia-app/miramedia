@@ -256,6 +256,9 @@ class JackettSettingsSchema(SettingsSectionSchema):
 
 
 class NativeIndexerSettingsSchema(SettingsSectionSchema):
+    release_catalog: bool | None = None
+    catalog_file_names: bool | None = None
+
     @model_validator(mode="before")
     @classmethod
     def _drop_removed_keys(cls, data: object) -> object:

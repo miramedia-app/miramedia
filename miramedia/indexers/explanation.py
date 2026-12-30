@@ -33,6 +33,7 @@ from miramedia.indexers.scoring_observer import (
     GateStage,
     ScoreEvent,
     ScoringObservationReport,
+    ScreeningEvidence,
     bound_display_name,
 )
 from miramedia.owned_tasks import settle_owned
@@ -165,6 +166,8 @@ class AcquisitionExplanationCandidate(ResponseModel):
     candidate_id: UUID
     title: str = Field(max_length=200)
     indexer: str | None = Field(default=None, max_length=200)
+    match_basis: Literal["id", "title"] | None = None
+    evidence: ScreeningEvidence | None = None
     outcome: Literal["accepted", "rejected"]
     rejection_stage: GateStage | None = None
     final_score: int
@@ -259,6 +262,8 @@ def _project_candidate(row: CandidateObservation) -> AcquisitionExplanationCandi
         candidate_id=row.candidate_id,
         title=_required_display(row.title),
         indexer=_optional_display(row.indexer),
+        match_basis=row.match_basis,
+        evidence=row.evidence,
         outcome=row.outcome,
         rejection_stage=row.rejection_stage,
         final_score=row.final_score,

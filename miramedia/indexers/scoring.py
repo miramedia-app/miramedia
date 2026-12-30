@@ -671,6 +671,15 @@ def evaluate_indexer_query_results(  # noqa: C901
                 for result in query_results[: observer.max_candidates]
             ],
         )
+        from miramedia.indexers.release_identity import public_btih
+
+        for index, row in enumerate(query_results[: observer.max_candidates]):
+            observer.record_identity(
+                index,
+                id_matched=row.id_matched,
+                site_id=row.source_site_id,
+                info_hash=public_btih(row.download_url) if row.source_site_id else None,
+            )
     pending: list[tuple[int, IndexerQueryResult]] = list(enumerate(query_results))
 
     # Filter out torrents below minimum seeders threshold

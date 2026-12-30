@@ -312,3 +312,18 @@ def bind_feed_envelope(
         global_continuous_download=global_continuous_download,
     )
     return bind_feed_envelope_indexed(envelope, catalog)
+
+
+def matches_bound_file(
+    basename: str,
+    *,
+    name: str,
+    year: int | None,
+    media_type: str,
+) -> bool:
+    """Check a file against an existing ID binding without ever changing that ID."""
+    return (
+        looks_like_episode(basename) == (media_type == "show")
+        and is_title_relevant(basename, normalized_name_variants(name), year)
+        and is_year_relevant(basename, year)
+    )

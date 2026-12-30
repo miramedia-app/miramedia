@@ -391,8 +391,13 @@ indexers = ["1337x", "torrentleech"]  # List of indexer names to use
 # Native indexer — replaces Prowlarr/Jackett with direct site queries
 # Ships with preloaded popular sites: YTS, EZTV, EXT, The Pirate Bay,
 # 1337x, LimeTorrents, Nyaa, TorrentDownloads, Knaben, Torrents-CSV, Uindex,
-# TorrentDownload, showRSS, Tokyo Toshokan, nekoBT, SubsPlease
+# TorrentDownload, showRSS, Tokyo Toshokan, nekoBT, SubsPlease, TheRARBG,
+# Internet Archive
 [indexers.native]
+# Keep recent public release evidence for read-only search previews.
+release_catalog = false
+# Optional video names from already inspected public releases. Never store paths.
+catalog_file_names = false
 enabled = true
 max_concurrent_searches = 5
 # Permit torrent files from private addresses, for example from a tracker on your

@@ -25,6 +25,8 @@ from miramedia.imports.files import (
 )
 from miramedia.imports.single_file import FileOwner, import_single_file
 from miramedia.imports.source_folder import hide_imported_folder
+from miramedia.indexers.catalog import finalize_results
+from miramedia.indexers.release_filters import ReleaseFilter
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
     IndexerQueryResultId,
@@ -574,6 +576,7 @@ class MovieService(MediaService[Movie, MovieId]):
         search_query_override: str | None = None,
         *,
         observer: ScoringDecisionObserver | None = None,
+        local_filter: ReleaseFilter | None = None,
     ) -> list[IndexerQueryResult]:
         """
         Get all available torrents for a given movie.
@@ -597,7 +600,7 @@ class MovieService(MediaService[Movie, MovieId]):
                 query=search_query_override, is_tv=False
             )
             quality_allowed, codec_allowed = self._get_effective_preferences(movie)
-            return evaluate_indexer_query_results(
+            scored = evaluate_indexer_query_results(
                 is_tv=False,
                 query_results=torrents,
                 media=movie,
@@ -606,11 +609,14 @@ class MovieService(MediaService[Movie, MovieId]):
                 query_override=search_query_override,
                 observer=observer,
             )
+            return await finalize_results(
+                scored, movie, local_filter=local_filter, observe=False
+            )
 
         torrents = await self.indexer_service.search_movie(movie=movie)
 
         quality_allowed, codec_allowed = self._get_effective_preferences(movie)
-        return evaluate_indexer_query_results(
+        scored = evaluate_indexer_query_results(
             is_tv=False,
             query_results=torrents,
             media=movie,
@@ -618,6 +624,7 @@ class MovieService(MediaService[Movie, MovieId]):
             codec_allowed=codec_allowed,
             observer=observer,
         )
+        return await finalize_results(scored, movie, local_filter=local_filter)
 
     async def get_all_movies(self) -> list[Movie]:
         """

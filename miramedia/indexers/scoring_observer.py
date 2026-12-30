@@ -23,7 +23,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 HARD_MAX_CANDIDATES = 50
 HARD_MAX_EVENTS = 200
@@ -92,6 +92,33 @@ class ScoreEvent(BaseModel):
     final_score: int | None = None
 
 
+class ScreeningEvidence(BaseModel):
+    """Separate past screening from the live score. No client or payload identifiers."""
+
+    stage: Literal["preflight", "metadata", "final"]
+    observed_at: AwareDatetime
+    category: Literal[
+        "unknown",
+        "movie",
+        "episode",
+        "episode_pack",
+        "archive",
+        "executable",
+        "disguised",
+    ]
+    review: bool
+    rejection: (
+        Literal[
+            "archive_without_video",
+            "executable_payload",
+            "disguised_file",
+            "no_meaningful_video",
+            "blocked",
+        ]
+        | None
+    ) = None
+
+
 class CandidateObservation(BaseModel):
     """One input occurrence. The id is local to this report and is not a URL."""
 
@@ -100,6 +127,8 @@ class CandidateObservation(BaseModel):
     candidate_id: UUID
     title: str = Field(max_length=DISPLAY_NAME_LIMIT)
     indexer: str | None = Field(default=None, max_length=DISPLAY_NAME_LIMIT)
+    match_basis: Literal["id", "title"] | None = None
+    evidence: ScreeningEvidence | None = None
     outcome: Literal["accepted", "rejected"]
     rejection_stage: GateStage | None = None
     final_score: int
@@ -150,6 +179,7 @@ class _CandidateBuilder:
     candidate_id: UUID
     title: str
     indexer: str | None
+    match_basis: Literal["id", "title"] | None = None
     outcome: Literal["accepted", "rejected"] | None = None
     rejection_stage: GateStage | None = None
     final_score: int | None = None
@@ -189,6 +219,22 @@ class ScoringDecisionObserver:
         self._raw_count = 0
         self._bound = False
         self._rows: dict[int, _CandidateBuilder] = {}
+        self.sources: dict[UUID, tuple[UUID, str]] = {}
+
+    def record_identity(
+        self,
+        occurrence: int,
+        *,
+        id_matched: bool,
+        site_id: UUID | None,
+        info_hash: str | None,
+    ) -> None:
+        row = self._rows.get(occurrence)
+        if row is None:
+            return
+        row.match_basis = "id" if id_matched else "title"
+        if site_id and info_hash:
+            self.sources[row.candidate_id] = (site_id, info_hash)
 
     def _display(self, value: str) -> str:
         if self._display_sanitizer is not None:
@@ -416,6 +462,7 @@ class ScoringDecisionObserver:
                     candidate_id=row.candidate_id,
                     title=row.title,
                     indexer=row.indexer,
+                    match_basis=row.match_basis,
                     outcome=outcome,
                     rejection_stage=row.rejection_stage,
                     final_score=final_score,

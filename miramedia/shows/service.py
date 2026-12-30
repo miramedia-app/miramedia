@@ -24,6 +24,8 @@ from miramedia.imports.files import (
 )
 from miramedia.imports.single_file import FileOwner, import_single_file
 from miramedia.imports.source_folder import hide_imported_folder
+from miramedia.indexers.catalog import finalize_results
+from miramedia.indexers.release_filters import ReleaseFilter
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
     IndexerQueryResultId,
@@ -466,6 +468,7 @@ class ShowService(MediaService[Show, ShowId]):
         search_query_override: str | None = None,
         *,
         observer: ScoringDecisionObserver | None = None,
+        local_filter: ReleaseFilter | None = None,
     ) -> list[IndexerQueryResult]:
         """
         Get all available torrents for a given season.
@@ -486,7 +489,7 @@ class ShowService(MediaService[Show, ShowId]):
                 query=search_query_override, is_tv=True
             )
             quality_allowed, codec_allowed = self._get_effective_preferences(show)
-            return evaluate_indexer_query_results(
+            scored = evaluate_indexer_query_results(
                 is_tv=True,
                 query_results=torrents,
                 media=show,
@@ -494,6 +497,9 @@ class ShowService(MediaService[Show, ShowId]):
                 codec_allowed=codec_allowed,
                 query_override=search_query_override,
                 observer=observer,
+            )
+            return await finalize_results(
+                scored, show, local_filter=local_filter, observe=False
             )
 
         # Release the session BEFORE the slow indexer fan-out so the
@@ -510,7 +516,7 @@ class ShowService(MediaService[Show, ShowId]):
         results = filter_results_to_season(torrents, season_number)
 
         quality_allowed, codec_allowed = self._get_effective_preferences(show)
-        return evaluate_indexer_query_results(
+        scored = evaluate_indexer_query_results(
             is_tv=True,
             query_results=results,
             media=show,
@@ -518,6 +524,7 @@ class ShowService(MediaService[Show, ShowId]):
             codec_allowed=codec_allowed,
             observer=observer,
         )
+        return await finalize_results(scored, show, local_filter=local_filter)
 
     async def get_all_available_torrents_for_an_episode(
         self,
@@ -527,6 +534,7 @@ class ShowService(MediaService[Show, ShowId]):
         search_query_override: str | None = None,
         *,
         observer: ScoringDecisionObserver | None = None,
+        local_filter: ReleaseFilter | None = None,
     ) -> list[IndexerQueryResult]:
         """
         Get all available torrents for a given episode.
@@ -548,7 +556,7 @@ class ShowService(MediaService[Show, ShowId]):
                 query=search_query_override, is_tv=True
             )
             quality_allowed, codec_allowed = self._get_effective_preferences(show)
-            return evaluate_indexer_query_results(
+            scored = evaluate_indexer_query_results(
                 is_tv=True,
                 query_results=torrents,
                 media=show,
@@ -557,13 +565,19 @@ class ShowService(MediaService[Show, ShowId]):
                 query_override=search_query_override,
                 observer=observer,
             )
+            return await finalize_results(
+                scored, show, local_filter=local_filter, observe=False
+            )
 
         # Specials (Season 0) are rarely named "S00E00" by release groups — they
         # carry the special's own title instead. Search by that title and match
         # results on title overlap rather than the S/E parse.
         if season_number == 0:
             return await self._search_special_episode(
-                show=show, episode_number=episode_number, observer=observer
+                show=show,
+                episode_number=episode_number,
+                observer=observer,
+                local_filter=local_filter,
             )
 
         # Release session before slow indexer fan-out. See companion
@@ -579,7 +593,7 @@ class ShowService(MediaService[Show, ShowId]):
         results = filter_results_to_episode(torrents, season_number, episode_number)
 
         quality_allowed, codec_allowed = self._get_effective_preferences(show)
-        return evaluate_indexer_query_results(
+        scored = evaluate_indexer_query_results(
             is_tv=True,
             query_results=results,
             media=show,
@@ -587,6 +601,7 @@ class ShowService(MediaService[Show, ShowId]):
             codec_allowed=codec_allowed,
             observer=observer,
         )
+        return await finalize_results(scored, show, local_filter=local_filter)
 
     async def _search_special_episode(
         self,
@@ -594,6 +609,7 @@ class ShowService(MediaService[Show, ShowId]):
         episode_number: int,
         *,
         observer: ScoringDecisionObserver | None = None,
+        local_filter: ReleaseFilter | None = None,
     ) -> list[IndexerQueryResult]:
         """Search indexers for a Season 0 special by its episode title.
 
@@ -639,7 +655,7 @@ class ShowService(MediaService[Show, ShowId]):
             results = [t for t in torrents if "special" in t.title.lower()]
 
         quality_allowed, codec_allowed = self._get_effective_preferences(show)
-        return evaluate_indexer_query_results(
+        scored = evaluate_indexer_query_results(
             is_tv=True,
             query_results=results,
             media=show,
@@ -647,6 +663,7 @@ class ShowService(MediaService[Show, ShowId]):
             codec_allowed=codec_allowed,
             observer=observer,
         )
+        return await finalize_results(scored, show, local_filter=local_filter)
 
     async def get_all_shows(self) -> list[Show]:
         """

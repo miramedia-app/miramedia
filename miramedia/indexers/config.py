@@ -83,6 +83,8 @@ class ScoringRuleSet(SettingsSection):
 
 
 class NativeIndexerConfig(SettingsSection):
+    release_catalog: bool = False
+    catalog_file_names: bool = False
     enabled: bool = False
     max_concurrent_searches: AtLeastOne = 5
     # Permit torrent files from each private address that a site names.

@@ -38,6 +38,7 @@ from miramedia.feeds.repository import (
     feed_item_identity,
 )
 from miramedia.feeds.schemas import FeedDecision, FeedEnvelope
+from miramedia.indexers import catalog, health
 from miramedia.indexers.models import IndexerSite
 from miramedia.indexers.schemas import IndexerSiteRead
 
@@ -234,6 +235,52 @@ class FeedObserveService:
         )
         feed_metric_inc("feed_poll_errors")
 
+    async def _read_site(
+        self, claim: FeedSourceClaim, site: IndexerSiteRead
+    ) -> FeedPollResult | None:
+        # The feed owns its retry counter and watermark. Site health decides only
+        # whether network I/O can start. Never count a blocked poll as a failure.
+        budget = 120.0
+        lease = await health.reserve(site.id, "latest", site.config_revision, budget)
+        if lease.reason:
+            await self.repository.record_poll_hold(
+                claim.id,
+                lease_owner=claim.lease_owner,
+                reason=lease.reason,
+                increment_failures=False,
+            )
+            return None
+        worker = health.ReadWorker()
+        with health.collect("latest", deadline=time.monotonic() + budget) as attempt:
+            try:
+                async with asyncio.timeout(budget):
+                    poll = await worker.run(self._fetch_source, claim, site)
+                await self._keep_lease(claim)
+                if not attempt.reason and (poll.parse_error or poll.http_error):
+                    attempt.reason = "drift" if poll.parse_error else "transport"
+                outcome = attempt.outcome(lease, len(poll.envelopes))
+            except (asyncio.CancelledError, FeedLeaseLostError):
+                await worker.complete(lease, attempt.outcome(lease, 0, "cancelled"))
+                raise
+            except Exception as exc:
+                health.note_exception(exc)
+                await worker.complete(lease, attempt.outcome(lease, 0))
+                raise
+        if not await worker.complete(lease, outcome):
+            await self.repository.record_poll_hold(
+                claim.id,
+                lease_owner=claim.lease_owner,
+                reason="superseded",
+                increment_failures=False,
+            )
+            return None
+        for entry in poll.envelopes:
+            entry.result.source_site_id = site.id
+            entry.result.source_config_revision = site.config_revision
+            entry.result.source_backend = "native"
+            entry.result.source_priority = site.priority
+        return poll
+
     async def _observe_source(self, claim: FeedSourceClaim) -> set[FeedMatch]:
         misc = MiraMediaConfig().misc
         site: IndexerSiteRead | None = None
@@ -245,12 +292,18 @@ class FeedObserveService:
             site = IndexerSiteRead.model_validate(row)
 
         await release_session_before_external_io(self.db)
-        poll_result = await asyncio.to_thread(self._fetch_source, claim, site)
+        if site is not None:
+            poll_result = await self._read_site(claim, site)
+            if poll_result is None:
+                return set()
+        else:
+            poll_result = await asyncio.to_thread(self._fetch_source, claim, site)
         error = poll_result.http_error or poll_result.parse_error
         if error:
             await self._hold(claim, error)
             return set()
-        await self._keep_lease(claim)
+        if site is None:
+            await self._keep_lease(claim)
 
         # Everything below stores or logs the GUID, so only the safe form goes on.
         envelopes = [
@@ -300,6 +353,21 @@ class FeedObserveService:
             )
             if identity not in inserted:
                 continue
+            if (
+                site
+                and site.site_type == "native"
+                and bind.media_type
+                and bind.media_id
+                and catalog.enabled()
+            ):
+                await catalog.observe_feed(
+                    self.db,
+                    site_id=site.id,
+                    media_type=bind.media_type,
+                    media_id=bind.media_id,
+                    result=observation.envelope.result,
+                    published_at=observation.envelope.pub_date,
+                )
             if observation.decision == FeedDecision.would_grab:
                 matches.add(_match(observation.envelope, bind))
             log.info(
