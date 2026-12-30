@@ -8206,7 +8206,7 @@
           "events"
         ],
         "summary": "Event Stream",
-        "description": "Long-lived SSE channel for dashboard state updates.\n\nEach client gets its own subscriber queue from the bus. We immediately\nemit a ``ready`` event so the browser knows the channel is live (and\nwe can wire up react-query invalidations on connection rather than\nwaiting for the first state change). ``ping`` keeps reverse proxies\nfrom closing the connection as idle.\n\nThe stream ends after ``_MAX_STREAM_SECONDS``. The client connects again\nand passes the normal login check with its current credentials.\n\n``db`` is the request-scoped session shared (FastAPI dependency cache)\nwith the ``current_active_user`` auth lookup. On an auth cache-miss that\nlookup leaves the connection ``idle in transaction``; held for the\nmulti-minute SSE lifetime it gets reaped by Postgres\n``idle_in_transaction_session_timeout`` and the ``get_session`` finalizer\ncommit then dies on a closed connection. We don't touch the DB while\nstreaming, so release the connection up front; the finalizer commit\nbecomes a clean no-op.",
+        "description": "Long-lived SSE channel for dashboard state updates.\n\nEach client gets its own subscriber queue from the bus. We immediately\nemit a ``ready`` event so the browser knows the channel is live (and\nwe can wire up react-query invalidations on connection rather than\nwaiting for the first state change). ``ping`` keeps reverse proxies\nfrom closing the connection as idle.\n\nThe stream ends after ``_MAX_STREAM_SECONDS``. The client connects again\nand passes the normal login check with its current credentials.\n\n``db`` is the session of the login check. The stream does not use it, so\nthe connection goes back to the pool before the stream starts.",
         "operationId": "event_stream_api_v1_events_stream_get",
         "responses": {
           "200": {
@@ -8601,7 +8601,7 @@
           "indexers"
         ],
         "summary": "Test Indexer Site Stream",
-        "description": "SSE variant of the site test.\n\nStreams human-readable ``status`` events as the (possibly minutes-long)\nCloudflare solve progresses, then a terminal ``result`` event carrying the\n``IndexerSiteTestResult`` JSON, then ``done``. The solve itself runs on a\nshort background session (see ``_run``), but the router-level\n``current_superuser`` auth lookup pins this request's ``get_session``\nconnection idle-in-transaction for the whole SSE lifetime \u2014 long enough to\nbe reaped by ``idle_in_transaction_session_timeout``, killing the finalizer\ncommit. Release it up front; we never touch ``db`` here again.",
+        "description": "SSE variant of the site test.\n\nStreams human-readable ``status`` events as the (possibly minutes-long)\nCloudflare solve progresses, then a terminal ``result`` event carrying the\n``IndexerSiteTestResult`` JSON, then ``done``. The solve itself runs on a\nshort background session (see ``_run``). The session of the request is not\nused, so its connection goes back to the pool before the stream starts.",
         "operationId": "test_indexer_site_stream_api_v1_indexers_sites__site_id__test_stream_get",
         "security": [
           {
