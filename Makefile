@@ -13,7 +13,7 @@ APP_SVC ?= api
 FRONTEND_SVC ?= web
 
 .PHONY: help up up-all dev down logs ps restart app frontend openapi openapi-json bump \
-	lint format format-check ty test coverage integration-test migration-head-audit check check-ci audit vendored-check \
+	lint format format-check ty test coverage integration-test migration-head-audit check check-ci audit audit-python vendored-check \
 	frontend-bootstrap frontend-generate screenshots screenshots-check \
 	tsc frontend-build frontend-test frontend-e2e frontend-smoke-real frontend-lint design-lab design-check plans-link
 
@@ -131,13 +131,17 @@ frontend-bootstrap:
 	@cd web && pnpm install --frozen-lockfile
 	@$(MAKE) frontend-generate
 
-# Scan production Python deps for known vulnerabilities (CI parity).
 vendored-check:
 	@python3 scripts/check_vendored_plugins.py
 
-audit:
-	@uv export --locked --no-dev --format requirements-txt > /tmp/req.txt
-	@uvx pip-audit --strict -r /tmp/req.txt --disable-pip
+# Pillow 13.0.0 has no patched release for CVE-2026-137940. MiraMedia uses
+# PIL.Image, never ImageMath. Remove this exception with the first fixed release.
+audit-python:
+	@set -e; requirements=$$(mktemp); trap 'rm -f "$$requirements"' EXIT; \
+	uv export --locked --no-dev --format requirements-txt > "$$requirements"; \
+	uvx pip-audit@2.10.1 --strict -r "$$requirements" --disable-pip --ignore-vuln CVE-2026-137940
+
+audit: audit-python
 	@cd web && pnpm audit --audit-level high
 
 # Fast local gate — run often. Omits the production frontend build, OpenAPI drift
