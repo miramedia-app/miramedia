@@ -51,13 +51,13 @@ def test_publish_running_skips_without_token(ctx: startup.SchedulerContext) -> N
     asyncio.run(_run())
 
 
-def test_publish_running_updates_when_token_set(
+def test_publish_running_uses_session_factory_initialized_after_import(
     ctx: startup.SchedulerContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _FakeSession()
     maker = MagicMock(return_value=session)
     monkeypatch.setattr(
-        "miramedia.scheduler_worker_health.SessionLocalBackground",
+        "miramedia.database.SessionLocalBackground",
         maker,
     )
 
@@ -181,7 +181,7 @@ def test_publish_terminal_respects_started_roles(
 ) -> None:
     session = _FakeSession()
     monkeypatch.setattr(
-        "miramedia.scheduler_worker_health.SessionLocalBackground",
+        "miramedia.database.SessionLocalBackground",
         MagicMock(return_value=session),
     )
     ctx.health_token = uuid4()
@@ -235,7 +235,7 @@ def test_nonleader_shutdown_does_not_write_rows(
 ) -> None:
     session = _FakeSession()
     monkeypatch.setattr(
-        "miramedia.scheduler_worker_health.SessionLocalBackground",
+        "miramedia.database.SessionLocalBackground",
         MagicMock(return_value=session),
     )
 

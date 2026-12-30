@@ -53,7 +53,7 @@ def _bind_background_sessions(
     bg_engine = create_async_engine(integration_db_url, poolclass=NullPool)
     factory = async_sessionmaker(bg_engine, expire_on_commit=False)
     monkeypatch.setattr(
-        "miramedia.scheduler_worker_health.SessionLocalBackground",
+        "miramedia.database.SessionLocalBackground",
         factory,
     )
 

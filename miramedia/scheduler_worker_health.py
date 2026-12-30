@@ -16,8 +16,9 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from miramedia import database
 from miramedia.advisory_locks import SCHEDULER_ADVISORY_LOCK_KEY
-from miramedia.database import Base, SessionLocalBackground
+from miramedia.database import Base
 from miramedia.scheduler_leadership import (
     LEADERSHIP_CHECK_TIMEOUT_SECONDS,
     SchedulerLeadership,
@@ -360,37 +361,15 @@ def live_roles_from_context(ctx: SchedulerContext) -> list[str]:
 
 
 async def publish_running(ctx: SchedulerContext) -> None:
-    token = ctx.health_token
-    if token is None or SessionLocalBackground is None:
-        return
-    live = live_roles_from_context(ctx)
-    if not live:
-        return
-    sql = text(
-        """
-        UPDATE scheduler_worker_health
-        SET
-            phase = CASE
-                WHEN phase = 'starting' THEN 'running'
-                ELSE phase
-            END,
-            observed_at = clock_timestamp()
-        WHERE owner_token = :token
-          AND role = ANY(:live_roles)
-          AND phase IN ('starting', 'running')
-        """
-    )
     try:
-        async with SessionLocalBackground() as db:
-            await db.execute(sql, {"token": token, "live_roles": live})
-            await db.commit()
+        await _heartbeat_transaction(ctx)
     except Exception as exc:  # noqa: BLE001
         log.warning("Scheduler worker health write failed (%s)", type(exc).__name__)
 
 
 async def _heartbeat_transaction(ctx: SchedulerContext) -> None:
     token = ctx.health_token
-    if token is None or SessionLocalBackground is None:
+    if token is None or database.SessionLocalBackground is None:
         return
     live = live_roles_from_context(ctx)
     if not live:
@@ -409,7 +388,7 @@ async def _heartbeat_transaction(ctx: SchedulerContext) -> None:
           AND phase IN ('starting', 'running')
         """
     )
-    async with SessionLocalBackground() as db:
+    async with database.SessionLocalBackground() as db:
         await db.execute(sql, {"token": token, "live_roles": live})
         await db.commit()
 
@@ -417,7 +396,7 @@ async def _heartbeat_transaction(ctx: SchedulerContext) -> None:
 async def publish_failed_role(ctx: SchedulerContext) -> None:
     token = ctx.health_token
     role = ctx.health_failed_role
-    if token is None or role is None or SessionLocalBackground is None:
+    if token is None or role is None or database.SessionLocalBackground is None:
         return
     error_class = normalize_error_class(ctx.health_failed_error_class)
     sql = text(
@@ -432,7 +411,7 @@ async def publish_failed_role(ctx: SchedulerContext) -> None:
         """
     )
     try:
-        async with SessionLocalBackground() as db:
+        async with database.SessionLocalBackground() as db:
             await db.execute(
                 sql,
                 {
@@ -448,7 +427,7 @@ async def publish_failed_role(ctx: SchedulerContext) -> None:
 
 async def publish_terminal_health(ctx: SchedulerContext) -> None:
     token = ctx.health_token
-    if token is None or SessionLocalBackground is None:
+    if token is None or database.SessionLocalBackground is None:
         return
     failed_role = ctx.health_failed_role
     process_reason = ctx.health_stop_reason
@@ -484,7 +463,7 @@ async def publish_terminal_health(ctx: SchedulerContext) -> None:
             "token": token,
         }
     try:
-        async with SessionLocalBackground() as db:
+        async with database.SessionLocalBackground() as db:
             await db.execute(sql, params)
             if failed_role is not None:
                 await db.execute(
