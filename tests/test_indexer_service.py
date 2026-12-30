@@ -38,6 +38,7 @@ def _result(
         usenet=False,
         age=1,
         indexer="test",
+        source_backend="Prowlarr",
     )
 
 
@@ -101,18 +102,19 @@ def test_failures_past_threshold_keep_circuit_open(monkeypatch) -> None:
     assert IndexerService._circuit_allows("Prowlarr") is False
 
 
-def test_dedupe_results_keeps_first_of_duplicate_urls() -> None:
-    first = _result("magnet:?xt=urn:btih:aaa", title="first")
-    second = _result("magnet:?xt=urn:btih:aaa", title="second")
-    third = _result("magnet:?xt=urn:btih:bbb", title="third")
-    deduped = _dedupe_results([first, second, third])
-    assert deduped == [first, third]
+def test_dedupe_results_does_not_drop_a_different_label_before_scoring() -> None:
+    first = _result("magnet:?xt=urn:btih:" + "a" * 40, title="first")
+    second = _result("magnet:?xt=urn:btih:" + "a" * 40, title="second")
+    third = _result("magnet:?xt=urn:btih:" + "b" * 40, title="third")
+    repeat = _result("magnet:?xt=urn:btih:" + "a" * 40, title="first")
+    deduped = _dedupe_results([first, repeat, second, third])
+    assert deduped == [first, second, third]
 
 
 def test_dedupe_results_preserves_unique_input() -> None:
     results = [
-        _result("magnet:?xt=urn:btih:aaa"),
-        _result("magnet:?xt=urn:btih:bbb"),
+        _result("magnet:?xt=urn:btih:" + "a" * 40),
+        _result("magnet:?xt=urn:btih:" + "b" * 40),
     ]
     assert _dedupe_results(results) == results
 
@@ -125,12 +127,12 @@ def test_dedupe_results_empty_list() -> None:
     "order",
     [
         (
-            _result("magnet:?xt=urn:btih:aaa", seeders=None),
-            _result("magnet:?xt=urn:btih:aaa", seeders=42),
+            _result("magnet:?xt=urn:btih:" + "a" * 40, seeders=None),
+            _result("magnet:?xt=urn:btih:" + "a" * 40, seeders=42),
         ),
         (
-            _result("magnet:?xt=urn:btih:aaa", seeders=42),
-            _result("magnet:?xt=urn:btih:aaa", seeders=None),
+            _result("magnet:?xt=urn:btih:" + "a" * 40, seeders=42),
+            _result("magnet:?xt=urn:btih:" + "a" * 40, seeders=None),
         ),
     ],
 )

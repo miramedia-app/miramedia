@@ -1,0 +1,8 @@
+<caps>
+  <searching>
+    <search available="yes" supportedParams="q,imdbid,tvdbid,tmdbid"/>
+    <tv-search available="yes" supportedParams="q,season,ep,imdbid,tvdbid,tmdbid"/>
+    <movie-search available="yes" supportedParams="q,imdbid,tmdbid"/>
+  </searching>
+  <categories><category id="5070" name="Anime"/><category id="2020" name="Movies"/></categories>
+</caps>

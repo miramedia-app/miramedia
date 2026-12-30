@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_label
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
@@ -70,21 +71,29 @@ class UindexSite(BaseSite):
         params = {"search": query, "c": _ALL_CATEGORIES}
         try:
             html = self._fetch_over_mirrors(_SEARCH_PATH, params=params)
-        except Exception:
-            log.exception("Uindex search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("Uindex search failed (%s)", type(exc).__name__)
             return []
 
         results: list[IndexerQueryResult] = []
         for row in LexborHTMLParser(html).css("table.sr-table tr"):
             try:
                 result = self._parse_row(row)
-            except Exception:
-                log.debug("Failed to parse Uindex row", exc_info=True)
+            except (
+                ValueError,
+                TypeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                AttributeError,
+            ):
+                log.debug("Failed to parse Uindex row")
                 continue
             if result is not None:
                 results.append(result)
 
-        log.info("Uindex returned %s results for: %s", len(results), query)
+        log.info("Uindex returned %s results", len(results))
         return results
 
     def _parse_row(self, row: LexborNode) -> IndexerQueryResult | None:

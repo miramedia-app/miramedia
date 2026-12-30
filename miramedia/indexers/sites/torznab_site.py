@@ -3,7 +3,9 @@
 import logging
 from dataclasses import dataclass
 
+from miramedia.indexers import health
 from miramedia.indexers.backends.torznab_mixin import TorznabMixin
+from miramedia.indexers.http_retry import same_origin
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.sites.base import BaseSite
 from miramedia.movies.schemas import Movie
@@ -31,6 +33,7 @@ class TorznabSite(BaseSite, TorznabMixin):
     Used for private trackers and any custom Torznab-compatible endpoint.
     """
 
+    private_endpoint = True
     supports_tv = True
     supports_movies = True
 
@@ -56,11 +59,16 @@ class TorznabSite(BaseSite, TorznabMixin):
         results: list[IndexerQueryResult] | None = None
         for url in dict.fromkeys([self.url, *self.mirror_urls]):
             try:
-                results = self.process_search_result(
-                    xml=self._fetch(url, params=params)
-                )
+                if self.api_key:
+                    same_origin(url, self.url)
+                xml = self._fetch(url, params=params)
+                health.validate("torznab", xml)
+                results = self.process_search_result(xml=xml)
                 break
             except Exception as exc:  # noqa: BLE001
+                health.note_exception(exc)
+                if health.stopped():
+                    break
                 log.error(  # noqa: TRY400 — exception text embeds apikey URL
                     "Torznab search failed for %s (%s)",
                     self.name,

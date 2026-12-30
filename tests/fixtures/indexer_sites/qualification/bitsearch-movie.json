@@ -1,0 +1,9 @@
+{
+  "site": "bitsearch",
+  "case": "movie",
+  "operation": "search",
+  "category": "movies",
+  "format_version": 1,
+  "parser_revision": 1,
+  "body": "<main><div class=\"torrent-results\">\n  <div class=\"torrent-result-card\">\n    <h3><a href=\"/details/open\">Sintel.2010.1080p</a></h3>\n    <div class=\"torrent-result-meta\">\n      <span><i class=\"fa-download\"></i><span>1.25 GB</span></span>\n      <span><i class=\"fa-calendar\"></i><span>5/28/2024</span></span>\n    </div>\n    <div class=\"torrent-result-meta\">\n      <span><i class=\"fa-arrow-up\"></i><span><span>8</span><span>seeders</span></span></span>\n      <span><i class=\"fa-download\"></i><span>500</span><span>downloads</span></span>\n    </div>\n    <a href=\"magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\">Magnet</a>\n    <a href=\"magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\">Mobile</a>\n  </div>\n</div></main>\n"
+}

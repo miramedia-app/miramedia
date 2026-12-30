@@ -16,9 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from miramedia.config import MiraMediaConfig
 from miramedia.feeds.envelope import FeedTorznabParser, envelope_from_result
 from miramedia.feeds.schemas import FeedEnvelope
+from miramedia.indexers import health
+from miramedia.indexers.http_retry import same_origin
 from miramedia.indexers.models import IndexerSite
 from miramedia.indexers.schemas import IndexerSiteRead
-from miramedia.xml_safety import XmlEntitiesForbiddenError
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ class FeedTooLargeError(requests.RequestException):
 
 
 class _FeedSession(requests.Session):
-    """Follows redirects only where requests itself would keep credentials."""
+    """Every redirect must stay on the exact original scheme, host and port."""
 
     def get_redirect_target(self, resp: requests.Response) -> str | None:
         target = super().get_redirect_target(resp)
@@ -52,8 +53,12 @@ class _FeedSession(requests.Session):
             return None
         # requests reads a redirect body in full, without a limit, unless closed.
         resp.close()
-        if self.should_strip_auth(resp.url, urljoin(resp.url, target)):
-            raise FeedRedirectRefusedError
+        try:
+            same_origin(urljoin(resp.url, target), resp.url)
+        except ValueError as exc:
+            raise FeedRedirectRefusedError from exc
+        if health.stopped():
+            raise requests.Timeout
         return target
 
 
@@ -65,6 +70,12 @@ def _fetch(
     timeout: int,
 ) -> tuple[int, bytes]:
     """Return the status, and the size-limited body of a 200 answer."""
+    try:
+        same_origin(url, url)
+    except ValueError as exc:
+        raise FeedRedirectRefusedError from exc
+    if health.stopped():
+        raise requests.Timeout
     deadline = time.monotonic() + _MAX_FEED_SECONDS
     with (
         _FeedSession() as session,
@@ -73,13 +84,28 @@ def _fetch(
         ) as response,
     ):
         body = bytearray()
+        if health.current() is not None:
+            # Avoid reading an unbounded error body through Response.text.
+            if response.status_code != 200:
+                from types import SimpleNamespace
+
+                health.note_response(
+                    SimpleNamespace(
+                        status_code=response.status_code,
+                        headers=response.headers,
+                        url=response.url,
+                        text="",
+                    )
+                )
+            elif health.note_response(response) == "challenge":
+                return 403, b""
         if response.status_code == 200:
             for chunk in response.iter_content(chunk_size=1 << 16):
                 body += chunk
                 if len(body) > _MAX_FEED_BYTES:
                     raise FeedTooLargeError
                 # ``timeout`` starts again with each part.
-                if time.monotonic() > deadline:
+                if health.stopped() or time.monotonic() > deadline:
                     msg = "The feed took too long"
                     raise requests.Timeout(msg)
         return response.status_code, bytes(body)
@@ -118,17 +144,29 @@ class FeedPoller:
         """Read the newest releases of a built-in site that publishes a list."""
         from miramedia.indexers.backends.native import NativeIndexer
 
+        if site.enabled is False:
+            return FeedPollResult(envelopes=[])
         try:
             results = NativeIndexer([site]).sites[0].latest()
         except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
             return FeedPollResult(envelopes=[], http_error=type(exc).__name__)
         return FeedPollResult(
             envelopes=[envelope_from_result(result) for result in results]
         )
 
     def poll_torznab_site(self, site: IndexerSiteRead) -> FeedPollResult:
+        if site.enabled is False:
+            return FeedPollResult(envelopes=[])
         cfg = MiraMediaConfig().indexers
-        cats = f"{site.categories_movies},{site.categories_tv}"
+        cats = ",".join(
+            cat
+            for cat, supported in (
+                (site.categories_movies, site.supports_movies),
+                (site.categories_tv, site.supports_tv),
+            )
+            if supported and cat
+        )
         params: dict[str, str | int] = {
             "t": "search",
             "extended": "1",
@@ -154,6 +192,14 @@ class FeedPoller:
         try:
             status, body = _fetch(url, params=params, headers=headers, timeout=timeout)
         except requests.RequestException as exc:
+            if isinstance(exc, FeedRedirectRefusedError):
+                health.note_failure("unsafe_redirect")
+            elif isinstance(exc, FeedTooLargeError):
+                health.note_failure("too_large")
+            elif isinstance(exc, requests.Timeout):
+                health.note_failure("timeout")
+            else:
+                health.note_failure("transport")
             return FeedPollResult(
                 envelopes=[],
                 http_error=f"{type(exc).__name__}",
@@ -164,8 +210,11 @@ class FeedPoller:
                 http_error=f"HTTP {status}",
             )
         try:
+            if health.current() is not None:
+                health.validate("torznab", body.decode("utf-8-sig"))
             envelopes = _PARSER.process_feed_search_result(body)
-        except (ParseError, XmlEntitiesForbiddenError) as exc:
+        except (ParseError, ValueError) as exc:
+            health.note_exception(exc)
             return FeedPollResult(
                 envelopes=[],
                 parse_error=type(exc).__name__,

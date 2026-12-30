@@ -17,8 +17,7 @@ from miramedia.feeds import poller
 from miramedia.feeds.envelope import FeedTorznabParser
 from miramedia.feeds.poller import FeedPoller, FeedPollResult
 from miramedia.feeds.redact import redact_download_url, redact_provider_guid
-from miramedia.indexers.models import IndexerSite
-from miramedia.indexers.schemas import IndexerSiteRead
+from miramedia.indexers.schemas import IndexerSiteId, IndexerSiteRead
 from miramedia.indexers.sites.eztv import EztvSite
 
 _TORZNAB_FEED_XML = """\
@@ -221,8 +220,17 @@ _PROWLARR_LIST_URL = "http://feed.example/api/v1/indexer"
 
 def _poll_site() -> FeedPollResult:
     return FeedPoller().poll_torznab_site(
-        IndexerSite(
-            id=uuid4(),
+        IndexerSiteRead(
+            id=IndexerSiteId(uuid4()),
+            name="Owner feed",
+            site_type="torznab",
+            enabled=True,
+            is_preloaded=False,
+            supports_movies=True,
+            supports_tv=True,
+            cloudflare_protected=False,
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
             url=_JACKETT_URL,
             api_key="SECRET",
             categories_movies="2000",
@@ -248,6 +256,8 @@ _POLLS = pytest.mark.parametrize(
     [
         "http://evil.example/feed?apikey=SECRET",
         "//evil.example/feed",
+        "https://feed.example/moved",
+        "http://user:SECRET@feed.example/moved",
         "http://feed.example:8081/feed",
     ],
 )
@@ -272,10 +282,8 @@ def test_poll_refuses_redirect_to_another_origin(
 
 
 @_POLLS
-@pytest.mark.parametrize(
-    "target", ["http://feed.example/moved", "https://feed.example/moved"]
-)
-def test_poll_follows_redirect_on_the_same_host(
+@pytest.mark.parametrize("target", ["/moved", "http://feed.example/moved"])
+def test_poll_follows_redirect_on_the_same_origin(
     feed_server: _FeedServer,
     url: str,
     poll: Callable[[], FeedPollResult],
@@ -283,7 +291,7 @@ def test_poll_follows_redirect_on_the_same_host(
 ):
     feed_server.answers = {
         url: (302, {"Location": target}, b""),
-        target: (200, {}, _TORZNAB_FEED_XML.encode()),
+        "http://feed.example/moved": (200, {}, _TORZNAB_FEED_XML.encode()),
     }
 
     result = poll()
@@ -407,7 +415,7 @@ def test_a_built_in_site_becomes_a_page_of_the_feed(monkeypatch: pytest.MonkeyPa
         "created_at": now,
         "updated_at": now,
     }
-    site = IndexerSiteRead(**row)
+    site = IndexerSiteRead.model_validate(row)
     payload = {
         "torrents": [
             {
@@ -448,3 +456,36 @@ def test_poll_stops_a_slow_body(
 
     assert result.envelopes == []
     assert result.http_error
+
+
+def test_feed_accepts_attribute_only_size_above_four_gib_and_skips_missing_size():
+    xml = """<rss xmlns:t="http://torznab.com/schemas/2015/feed"><channel>
+    <item><title>Test</title><t:attr name="size" value="5000000000"/>
+    <enclosure url="https://example.org/a" type="application/x-bittorrent"/></item>
+    <item><title>Invalid</title><enclosure url="https://example.org/b" type="application/x-bittorrent"/></item>
+    </channel></rss>"""
+    (entry,) = FeedTorznabParser().process_feed_search_result(xml)
+    assert entry.result.size == 5_000_000_000
+
+
+def test_feed_keeps_the_bitmagnet_hash_with_a_compound_enclosure():
+    xml = _TORZNAB_FEED_XML.replace(
+        "application/x-bittorrent", "application/x-bittorrent;x-scheme-handler/magnet"
+    )
+    (entry,) = FeedTorznabParser().process_feed_search_result(xml)
+    assert entry.info_hash == "0123456789abcdef0123456789abcdef01234567"
+    assert entry.result.seeders == 42
+    assert not entry.result.usenet
+
+
+def test_feed_rejects_embedded_credentials_before_opening_a_connection(feed_server):
+    from miramedia.indexers import health
+
+    with health.collect("latest") as attempt:
+        result = FeedPoller()._get_torznab(
+            "http://user:SECRET@feed.example/moved", {}, timeout=1
+        )
+    assert not feed_server.requests
+    assert result.http_error
+    assert "SECRET" not in result.http_error
+    assert attempt.reason == "unsafe_redirect"

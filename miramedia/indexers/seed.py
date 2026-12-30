@@ -36,6 +36,16 @@ _RETIRED_MIRRORS: dict[str, frozenset[str]] = {
 }
 
 
+def _search_settings(site: IndexerSite) -> tuple:
+    return (
+        site.url,
+        site.available_urls,
+        site.supports_tv,
+        site.supports_movies,
+        site.cloudflare_protected,
+    )
+
+
 async def seed_preloaded_sites(db: AsyncSession) -> None:
     """
     Ensure every preloaded site definition exists in the database.
@@ -50,7 +60,7 @@ async def seed_preloaded_sites(db: AsyncSession) -> None:
 
     for name, site_cls in preloaded.items():
         site_id = _preloaded_id(name)
-        existing = await db.get(IndexerSite, site_id)
+        existing = await db.get(IndexerSite, site_id, with_for_update=True)
 
         default_url = getattr(site_cls, "url", "")
         # Optional class attr: additional mirror URLs to expose alongside `url`
@@ -86,6 +96,7 @@ async def seed_preloaded_sites(db: AsyncSession) -> None:
             # mirrors, (re)classify source, but keep the user's order and
             # enabled/disabled choices. A seeded mirror the user disabled is NOT
             # re-enabled, and a mirror the user reordered keeps its position.
+            previous_settings = _search_settings(existing)
             retired = _RETIRED_MIRRORS.get(name, frozenset())
             before = [
                 m
@@ -115,6 +126,8 @@ async def seed_preloaded_sites(db: AsyncSession) -> None:
             )
             existing.mirrors = [m.model_dump() for m in reconciled]
             existing.available_urls = derive_available_urls(reconciled)
+            if _search_settings(existing) != previous_settings:
+                existing.config_revision = (existing.config_revision or 1) + 1
             added = [m.url for m in reconciled if m.url not in {e.url for e in before}]
             if added:
                 log.info("Added new mirror URL(s) for %s: %s", name, added)

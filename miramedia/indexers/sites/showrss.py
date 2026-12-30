@@ -14,6 +14,7 @@ import re
 from xml.etree.ElementTree import Element
 
 from miramedia import xml_safety
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_rfc822
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.sites.base import BaseSite, build_magnet
@@ -43,6 +44,12 @@ def _matches(query_tokens: list[str], text: str) -> bool:
 
 def _text(item: Element, tag: str) -> str:
     return (item.findtext(tag) or "").strip()
+
+
+def release_fields(item: Element) -> tuple[str, str]:
+    """The raw name carries the episode and quality. Fall back to the display title."""
+    title = _text(item, f"{_TV_NS}raw_title") or _text(item, "title")
+    return title, _text(item, f"{_TV_NS}info_hash")
 
 
 class ShowRssSite(BaseSite):
@@ -77,8 +84,9 @@ class ShowRssSite(BaseSite):
             return []
         try:
             xml = self._fetch_over_mirrors(_FEED_PATH)
-        except Exception:
-            log.exception("showRSS feed fetch failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("showRSS feed fetch failed (%s)", type(exc).__name__)
             return []
         return self._parse_feed(xml, query_tokens)
 
@@ -106,18 +114,15 @@ class ShowRssSite(BaseSite):
     def _map_item(
         self, item: Element, query_tokens: list[str]
     ) -> IndexerQueryResult | None:
-        feed_title = _text(item, "title")
-        raw_title = _text(item, f"{_TV_NS}raw_title")
-        show_name = _text(item, f"{_TV_NS}show_name")
-        # The raw release name carries SxxEyy and quality; the display title
-        # (``Show 52x05 Name 720p``) is the fallback.
-        title = raw_title or feed_title
+        title, info_hash = release_fields(item)
         if not title:
             return None
-        if not _matches(query_tokens, f"{show_name} {raw_title} {feed_title}"):
-            return None
+        if query_tokens:
+            show_name = _text(item, f"{_TV_NS}show_name")
+            feed_title = _text(item, "title")
+            if not _matches(query_tokens, f"{show_name} {title} {feed_title}"):
+                return None
 
-        info_hash = _text(item, f"{_TV_NS}info_hash")
         try:
             magnet = build_magnet(info_hash, title)
         except ValueError:

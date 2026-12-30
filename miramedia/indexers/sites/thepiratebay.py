@@ -3,9 +3,11 @@
 import logging
 import re
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites._public import optional_count
 from miramedia.indexers.sites.base import BaseSite, build_magnet
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -60,12 +62,13 @@ class ThePirateBaySite(BaseSite):
         params = {"q": query}
         try:
             data = self._fetch_over_mirrors("/q.php", params=params, as_json=True)
-        except Exception:
-            log.exception("TPB search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("TPB search failed (%s)", type(exc).__name__)
             return []
 
         results = self._map_rows(data)
-        log.info("TPB returned %s results for: %s", len(results), query)
+        log.info("TPB returned %s results", len(results))
         return results
 
     def latest(self) -> list[IndexerQueryResult]:
@@ -73,7 +76,11 @@ class ThePirateBaySite(BaseSite):
         data = self._fetch_over_mirrors(_RECENT_PATH, as_json=True)
         rows = data if isinstance(data, list) else []
         return self._map_rows(
-            [row for row in rows if str(row.get("category")).startswith("2")]
+            [
+                row
+                for row in rows
+                if isinstance(row, dict) and str(row.get("category")).startswith("2")
+            ]
         )
 
     def _map_rows(self, data: object) -> list[IndexerQueryResult]:
@@ -82,11 +89,17 @@ class ThePirateBaySite(BaseSite):
 
         results: list[IndexerQueryResult] = []
         for item in data:
+            if not isinstance(item, dict):
+                continue
             name = item.get("name", "")
             info_hash = item.get("info_hash", "")
 
             # ApiBay returns a single entry with id=0 when no results
-            if not name or not info_hash or item.get("id") == "0":
+            if (
+                not isinstance(name, str)
+                or not isinstance(info_hash, str)
+                or str(item.get("id")) == "0"
+            ):
                 continue
 
             try:
@@ -99,11 +112,7 @@ class ThePirateBaySite(BaseSite):
                 )
                 continue
 
-            try:
-                size = int(item.get("size", 0))
-            except (ValueError, TypeError):
-                size = 0
-
+            size = optional_count(item.get("size"))
             seeders = parse_seeders(item.get("seeders"))
 
             results.append(

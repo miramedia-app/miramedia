@@ -211,6 +211,7 @@ def test_search_returns_nothing_when_tokens_are_missing() -> None:
 
 def test_fetch_magnet_signs_request_and_sends_csrf_header() -> None:
     class Response:
+        content = b""
         status_code = 200
 
         def raise_for_status(self) -> None:
@@ -244,6 +245,7 @@ def test_fetch_magnet_signs_request_and_sends_csrf_header() -> None:
 
 def test_fetch_magnet_uses_clamped_timeout() -> None:
     class Response:
+        content = b""
         status_code = 200
 
         def raise_for_status(self) -> None:
@@ -581,7 +583,7 @@ def test_magnet_request_never_reaches_another_domain(
 
 @pytest.mark.parametrize("cf_session", [False, True])
 @pytest.mark.parametrize("location", ["/moved", "https://extto.com/moved"])
-def test_magnet_request_follows_a_redirect_inside_the_tracker(
+def test_magnet_request_refuses_even_a_configured_mirror_redirect(
     location: str, cf_session: bool
 ) -> None:
     tracker = _RedirectingTracker(307, location)
@@ -591,7 +593,8 @@ def test_magnet_request_follows_a_redirect_inside_the_tracker(
     site = _two_mirror_site()
 
     with patch.object(site, "_build_plain_session", return_value=session):
-        assert len(site.search("show name", "tv")) == 2
+        assert site.search("show name", "tv") == []
+    assert {r.url.host for r in tracker.requests if r.method == "POST"} == {"ext.to"}
 
 
 def test_magnet_redirect_loop_ends() -> None:

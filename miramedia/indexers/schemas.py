@@ -2,14 +2,19 @@ import re
 import typing
 from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import pydantic
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from miramedia.core.schemas import ResponseModel
+from miramedia.indexers.contracts import Operation, ReadReport
 from miramedia.settings.validation import SECRET_MASK
 from miramedia.torrents.models import Quality
+
+if typing.TYPE_CHECKING:
+    from miramedia.torrents.inspection import TorrentSource
 
 IndexerQueryResultId = typing.NewType("IndexerQueryResultId", UUID)
 IndexerSiteId = typing.NewType("IndexerSiteId", UUID)
@@ -26,6 +31,8 @@ class IndexerQueryResult(ResponseModel):
         exclude=True,
         description="A magnet link, or the URL of a .torrent or .nzb file",
     )
+    # Request-local preflight bytes only. No second fetch after the user approved this payload.
+    _inspected_torrent: "TorrentSource | None" = pydantic.PrivateAttr(default=None)
     # The content of an uploaded .nzb file. Never stored with the search results.
     nzb: pydantic.Base64Bytes | None = Field(default=None, exclude=True, repr=False)
     seeders: int | None = Field(default=None, ge=0)
@@ -38,6 +45,14 @@ class IndexerQueryResult(ResponseModel):
     score: int = 0
 
     indexer: str | None
+
+    # Only the server's site callback can establish a source. A group is a
+    # presentation key scoped to the stream, never a stored download ID.
+    source_site_id: UUID | None = Field(default=None, exclude=True, repr=False)
+    source_config_revision: int | None = Field(default=None, exclude=True, repr=False)
+    source_priority: int = Field(default=100, exclude=True, repr=False)
+    source_backend: str | None = Field(default=None, exclude=True, repr=False)
+    group_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
 
     # Set by a site that looked the release up by the media's own id (IMDb),
     # so the title need not match the media name. Lives only on the in-memory
@@ -223,10 +238,34 @@ class IndexerSiteUpdate(BaseModel):
     priority: int | None = None
 
 
+class SiteHealthRead(ResponseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    operation: Operation
+    consecutive_failures: int
+    last_reason: str | None = None
+    next_allowed_at: datetime | None = None
+    rate_limited_until: datetime | None = None
+    last_valid_at: datetime | None = None
+    last_empty_at: datetime | None = None
+    last_test_success_at: datetime | None = None
+    first_failure_at: datetime | None = None
+    previous_reason: str | None = None
+    recovered_at: datetime | None = None
+    mismatch_count: int = 0
+    report: ReadReport | None = None
+    baseline: ReadReport | None = None
+    review_id: str | None = None
+
+
 class IndexerSiteRead(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: IndexerSiteId
+    config_revision: typing.Annotated[
+        int, pydantic.BeforeValidator(lambda v: v if v is not None else 1)
+    ] = Field(default=1, exclude=True)
+    health: list[SiteHealthRead] = Field(default_factory=list)
     name: str
     site_type: str
     url: str
@@ -248,10 +287,29 @@ class IndexerSiteRead(ResponseModel):
     updated_at: datetime
 
 
+def public_site_url(url: str) -> str:
+    """Legacy URLs may contain credentials. Require the operator to replace them."""
+    try:
+        parsed = urlsplit(url)
+        if parsed.username is not None or "\\" in parsed.netloc:
+            return ""
+    except ValueError:
+        return ""
+    return url
+
+
 def mask_indexer_site_read(site: IndexerSiteRead) -> IndexerSiteRead:
-    if site.api_key:
-        return site.model_copy(update={"api_key": SECRET_MASK})
-    return site
+    return site.model_copy(
+        update={
+            "api_key": SECRET_MASK if site.api_key else "",
+            "url": public_site_url(site.url),
+            "available_urls": [public_site_url(value) for value in site.available_urls],
+            "mirrors": [
+                item.model_copy(update={"url": public_site_url(item.url)})
+                for item in site.mirrors
+            ],
+        }
+    )
 
 
 def strip_indexer_api_key_sentinel(data: IndexerSiteUpdate) -> IndexerSiteUpdate:
@@ -276,6 +334,8 @@ class IndexerSiteTestResult(BaseModel):
     cloudflare_detected: bool = False
     cloudflare_solved: bool = False
     result_count: int = 0
+    reason: str | None = None
+    report: ReadReport | None = None
 
 
 class SearchStreamChunk(ResponseModel):

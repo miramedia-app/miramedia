@@ -12,8 +12,11 @@ import re
 from typing import ClassVar, cast
 from urllib.parse import parse_qs, urlparse
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_rfc822
+from miramedia.indexers.release_identity import public_btih, usable_title
 from miramedia.indexers.schemas import IndexerQueryResult
+from miramedia.indexers.sites._public import optional_count
 from miramedia.indexers.sites.base import BaseSite, build_magnet
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -21,7 +24,6 @@ from miramedia.shows.schemas import Show
 log = logging.getLogger(__name__)
 
 _API_PATH = "/api/"
-_BTIH_RE = re.compile(r"urn:btih:([A-Za-z0-9]+)")
 _GROUP_TAG_RE = re.compile(r"\[?SubsPlease\]?", re.IGNORECASE)
 _RESOLUTION_RE = re.compile(r"\b\d{3,4}p\b", re.IGNORECASE)
 _EPISODE_RE = re.compile(r"\bS(\d{1,3})(?:E(\d{1,4}))?\b", re.IGNORECASE)
@@ -87,12 +89,13 @@ class SubsPleaseSite(BaseSite):
         params = {"f": "search", "tz": "UTC", "s": term}
         try:
             payload = self._fetch_over_mirrors(_API_PATH, params=params, as_json=True)
-        except Exception:
-            log.exception("SubsPlease search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("SubsPlease search failed (%s)", type(exc).__name__)
             return []
 
         results = self._map_payload(payload, movies_only=movies_only)
-        log.info("SubsPlease returned %s results for: %s", len(results), term)
+        log.info("SubsPlease returned %s results", len(results))
         return results
 
     def latest(self) -> list[IndexerQueryResult]:
@@ -124,7 +127,10 @@ class SubsPleaseSite(BaseSite):
         downloads = entry.get("downloads")
         if not isinstance(downloads, list):
             return []
-        show = str(entry.get("show") or "").strip()
+        show = entry.get("show")
+        if not usable_title(show):
+            return []
+        show = show.strip()
         episode = str(entry.get("episode") or "").strip()
         age = age_from_rfc822(entry.get("release_date"))
 
@@ -133,12 +139,9 @@ class SubsPleaseSite(BaseSite):
             if not isinstance(download, dict):
                 continue
             magnet = download.get("magnet")
-            if not isinstance(magnet, str):
+            if not isinstance(magnet, str) or not (digest := public_btih(magnet)):
                 continue
             query = parse_qs(urlparse(magnet).query)
-            hash_match = _BTIH_RE.search(magnet)
-            if hash_match is None:
-                continue
             # The magnet's display name is the real file name; the composed
             # name is the same format the group uses, for magnets without one.
             display_names = query.get("dn") or []
@@ -146,22 +149,13 @@ class SubsPleaseSite(BaseSite):
                 _FILE_EXT_RE.sub("", display_names[0]).strip() if display_names else ""
             )
             if not title:
-                if not show:
-                    continue
                 res = str(download.get("res") or "").strip()
                 title = f"[SubsPlease] {show} - {episode} ({res}p)"
-            try:
-                rebuilt = build_magnet(hash_match.group(1), title)
-            except ValueError:
-                log.warning(
-                    "subsplease: dropping row with invalid info hash (len=%d)",
-                    len(hash_match.group(1)),
-                )
+            if not usable_title(title):
                 continue
-            size = 0
+            rebuilt = build_magnet(digest, title)
             sizes = query.get("xl") or []
-            if sizes and sizes[0].isdigit():
-                size = int(sizes[0])
+            size = optional_count(sizes[0]) if sizes else 0
             results.append(
                 IndexerQueryResult(
                     title=title,

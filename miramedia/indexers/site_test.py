@@ -1,344 +1,202 @@
-"""Connectivity test for one indexer site (used by the SSE test endpoint)."""
+"""Read-only indexer diagnostics. No session replay, challenge solver or cloud fallback."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from http import HTTPStatus
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
-import httpx2
+from miramedia.indexers import health
+from miramedia.indexers.contracts import InvalidResponseError, inspect_body
+from miramedia.indexers.http_retry import bounded_request, same_origin
+from miramedia.indexers.schemas import IndexerSiteTestResult
+from miramedia.indexers.sites import get_preloaded_sites
+from miramedia.indexers.sites.base import _log_safe_url
 
-from miramedia.indexers.repository import IndexerRepository
-from miramedia.indexers.schemas import (
-    IndexerSiteId,
-    IndexerSiteRead,
-    IndexerSiteTestResult,
-    IndexerSiteUpdate,
-)
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from miramedia.indexers.repository import IndexerRepository
+    from miramedia.indexers.schemas import IndexerSiteId, IndexerSiteRead
+    from miramedia.indexers.sites.base import BaseSite
 
 log = logging.getLogger(__name__)
+_log_safe_origin = _log_safe_url
+_TEST_SECONDS = 30
+_MESSAGES = {
+    "challenge": "Access challenge. Use the provider's API, RSS feed or supported sign-in.",
+    "authentication": "Sign in again or check the API key.",
+    "api_error": "The provider returned an API error.",
+    "rate_limit": "The provider asked us to wait. Try again when the rate limit expires.",
+    "unsafe_redirect": "Redirected to a domain that is not a configured mirror",
+    "timeout": "Connection timed out",
+    "drift": "The expected results container is missing.",
+    "review": "The provider returned rows, but none passed validation.",
+    "transport": "Could not connect to the provider.",
+    "too_large": "The response exceeded the size limit.",
+    "saturated": "Another search or test is still running.",
+    "superseded": "The site settings changed. Refresh and try again.",
+}
 
 
-def _log_safe_origin(url: str) -> str:
-    from urllib.parse import urlparse
+def _failure(reason: str, status: int | None = None) -> IndexerSiteTestResult:
+    message = _MESSAGES.get(reason, "The connection test failed.")
+    if (
+        reason in {"upstream", "denied", "http_error"}
+        and status in HTTPStatus._value2member_map_
+    ):
+        message = f"HTTP {status}: {HTTPStatus(status).phrase}"
+    return IndexerSiteTestResult(
+        success=False,
+        reason=reason,
+        message=message,
+        cloudflare_detected=reason == "challenge",
+    )
 
+
+def _probe(
+    site: IndexerSiteRead, tracker: BaseSite | None, origin: str, deadline: float
+) -> None:
+    from miramedia.indexers.sites.base import _get_http_client
+
+    slug = tracker.name if tracker else "torznab"
+    url = origin.rstrip("/") + tracker.test_path if tracker else origin
+    parsed = urlsplit(url)
+    if (
+        parsed.username is not None
+        or parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+    ):
+        raise InvalidResponseError(reason="unsafe_redirect")
+    check = tracker._require_tracker_origin if tracker else same_origin
+    params = None
+    body = None
+    if not tracker:
+        same_origin(url, site.url)
+        params = {"t": "caps"}
+        if site.api_key:
+            params["apikey"] = site.api_key
+    elif slug == "knaben":
+        body = {
+            "search_type": "100%",
+            "search_field": "title",
+            "query": "Sintel",
+            "categories": [3000000],
+            "order_by": "seeders",
+            "order_direction": "desc",
+            "from": 0,
+            "size": 1,
+            "hide_unsafe": True,
+            "hide_xxx": True,
+        }
+    response = bounded_request(
+        _get_http_client(),
+        url,
+        timeout=min(15, deadline - time.monotonic()),
+        deadline=deadline,
+        validate_redirect=check,
+        params=params,
+        json=body,
+        data=getattr(tracker, "test_data", None),
+    )
     try:
-        parsed = urlparse(url)
-        if not parsed.scheme or not parsed.hostname:
-            return "<redacted-url>"
-        host = parsed.hostname
-        if ":" in host:
-            host = f"[{host}]"
-        if parsed.port is not None:
-            host = f"{host}:{parsed.port}"
-    except ValueError:
-        return "<redacted-url>"
-    else:
-        return f"{parsed.scheme}://{host}"
+        check(str(response.url or url), url)
+    except (RuntimeError, ValueError) as exc:
+        raise InvalidResponseError(reason="unsafe_redirect") from exc
+    if reason := health.note_response(response):
+        raise InvalidResponseError(reason)
+    report = inspect_body(slug, response.text, caps=not tracker or slug == "animetosho")
+    health.note_report(report)
+    if report.status in ("drift", "review"):
+        raise InvalidResponseError(report.status)
 
 
-# Whole-op cap for the CF solve a connectivity test drives. We let the test
-# run a GENUINE solve (so the result reflects what real searches will get) but
-# bound it to the solve budget rather than the full ``total_timeout_seconds``
-# (≈580s, which front-loads a 240s cold-browser-launch worst case). The browser
-# is normally pre-warmed, so this covers page-load + the full solve loop. Must
-# stay under the dev proxy's ``proxyTimeout`` (web/next.config.ts) so the proxy
-# waits for the backend instead of resetting the socket into a 500.
-_TEST_CF_SOLVE_TIMEOUT_SECONDS = 180.0
+def _read(
+    site: IndexerSiteRead, lease: health.Lease, deadline: float
+) -> health.SiteOutcome:
+    tracker = None
+    origins = (site.url,)
+    if site.site_type != "torznab":
+        cls = get_preloaded_sites().get(site.name)
+        if cls is None:
+            return health.Attempt("search", "all", deadline).outcome(lease, 0, "drift")
+        tracker = cls()
+        tracker.url = site.url
+        if urls := getattr(site, "available_urls", None):
+            tracker.mirror_urls = urls
+        origins = tracker._mirror_list()
+    with health.collect(deadline=deadline) as attempt:
+        for origin in origins:
+            if time.monotonic() >= deadline:
+                health.note_failure("timeout")
+                break
+            try:
+                _probe(site, tracker, origin, deadline)
+            except Exception as exc:  # noqa: BLE001
+                health.note_exception(exc)
+                log.debug(
+                    "Indexer mirror connection error on %s (%s)",
+                    _log_safe_origin(origin),
+                    type(exc).__name__,
+                )
+                if health.stopped():
+                    break
+            else:
+                report = attempt.report
+                return attempt.outcome(
+                    lease, report.accepted if report else 0, "tested"
+                )
+        return attempt.outcome(lease, 0, attempt.reason or "error")
 
-_FOREIGN_REDIRECT_MESSAGE = "Redirected to a domain that is not a configured mirror"
 
-
-async def run_site_test(  # noqa: C901
+async def run_site_test(
     site: IndexerSiteRead,
     site_id: IndexerSiteId,
     repo: IndexerRepository,
     progress: Callable[[str], None] | None = None,
 ) -> IndexerSiteTestResult:
-    log_url = _log_safe_origin(site.url) if site.site_type == "torznab" else None
-
-    def _emit(msg: str) -> None:
-        if progress is not None:
-            progress(msg)
-
-    _emit(f"Connecting to {site.url}…")
-
-    # For preloaded native sites the class is the source of truth for both the
-    # Cloudflare flag and what URL is representative to probe. Probing the bare
-    # root misreads sites whose root is Cloudflare-gated while their data
-    # endpoint serves fine (e.g. apibay.org/ 403s, apibay.org/q.php?q= is 200).
-    from miramedia.indexers.sites import get_preloaded_sites
-    from miramedia.indexers.sites.base import _get_http_client
-
-    site_cls = (
-        get_preloaded_sites().get(site.name) if site.site_type != "torznab" else None
+    """The short, revision-checked health transaction also records the test time."""
+    del repo
+    lease = await health.reserve(
+        site_id,
+        "search",
+        getattr(site, "config_revision", 1),
+        _TEST_SECONDS,
+        manual=True,
     )
-
-    # Native sites carry mirror lists (e.g. 1337x has .to/.st/.ws fallbacks).
-    # The primary may be Cloudflare-walled while a mirror serves plain HTTP, so
-    # probe every mirror before concluding the site is unreachable — matches the
-    # real search's mirror failover. Use the DB list the UI manages (falling
-    # back to the class default for any pre-seed row), so a connectivity test
-    # reflects exactly the mirrors the live search will try.
-    probe_urls: list[str] = [site.url]
-    tracker = site_cls() if site_cls is not None else None
-    if tracker is not None:
-        tracker.url = site.url
-        if available_urls := getattr(site, "available_urls", None):
-            tracker.mirror_urls = available_urls
-        seen = {site.url.rstrip("/")}
-        for mirror in tracker.mirror_urls:
-            normalized = mirror.rstrip("/")
-            if normalized and normalized not in seen:
-                seen.add(normalized)
-                probe_urls.append(mirror)
-
-    # The same client as a search, so the test gets the same answer.
-    client = _get_http_client()
-
-    def _probe(base_url: str) -> httpx2.Response:
-        if site.site_type == "torznab":
-            params = {"t": "caps"}
-            if site.api_key:
-                params["apikey"] = site.api_key
-            return client.get(base_url, params=params, timeout=15)
-        test_path = getattr(site_cls, "test_path", "") or ""
-        probe_url = base_url.rstrip("/") + test_path if test_path else base_url
-        return client.get(probe_url, timeout=15)
-
+    if lease.reason:
+        return _failure(lease.reason)
+    if progress:
+        progress("Connecting to the provider…")
+    worker = health.ReadWorker()
+    deadline = time.monotonic() + _TEST_SECONDS
     try:
-        from miramedia.cloudflare import get_cloudflare_bypass, is_cloudflare_challenge
-
-        # Probe every mirror with plain HTTP. First non-challenged 2xx wins; a
-        # Cloudflare-walled or errored mirror doesn't abort the sweep — we fall
-        # through to the next one, and only reach for the bypass if every
-        # reachable mirror is CF-gated.
-        # None until the active URL answers. Silence says nothing about Cloudflare.
-        first_cf_detected: bool | None = None
-        challenged_urls: list[str] = []
-        working_url: str | None = None
-        working_response: httpx2.Response | None = None
-        last_bad_response: httpx2.Response | None = None
-        last_error_message: str | None = None
-
-        for idx, base_url in enumerate(probe_urls):
-            try:
-                response = await asyncio.to_thread(_probe, base_url)
-            except httpx2.TimeoutException:
-                log.warning(
-                    "Indexer test %s (%s): mirror timed out (15s)",
-                    site.name,
-                    log_url or base_url,
-                )
-                last_error_message = "Connection timed out"
-                continue
-            except httpx2.TransportError as exc:
-                # Never log the exception itself: for torznab probes the error
-                # text can contain the full URL including the
-                # ``apikey`` query parameter, and logs are persisted to the DB.
-                log.warning(
-                    "Indexer test %s (%s): mirror connection error (%s)",
-                    site.name,
-                    log_url or base_url,
-                    type(exc).__name__,
-                )
-                last_error_message = "Connection failed — check the URL"
-                continue
-
-            if tracker is not None:
-                try:
-                    tracker._require_tracker_origin(str(response.url), base_url)
-                except RuntimeError:
-                    log.warning(
-                        "Indexer test %s (%s): mirror redirects to another domain",
-                        site.name,
-                        base_url,
-                    )
-                    last_error_message = _FOREIGN_REDIRECT_MESSAGE
-                    continue
-
-            cf = is_cloudflare_challenge(response)
-            if idx == 0:
-                first_cf_detected = cf
-            if not cf and response.is_success:
-                working_url = base_url
-                working_response = response
-                break
-            if cf:
-                _emit(f"Cloudflare challenge detected at {base_url}")
-                challenged_urls.append(base_url)
-            else:
-                last_bad_response = response
-                last_error_message = (
-                    f"HTTP {response.status_code}: {response.reason_phrase}"
-                )
-
-        # Persist the Cloudflare flag. For preloaded native sites trust the
-        # class declaration — a single probe can't decide it (a 200 now doesn't
-        # mean never-challenged; a gated landing page doesn't mean the data
-        # endpoint is walled). Fall back to primary-probe detection otherwise.
-        flag_value = (
-            site_cls.cloudflare_protected if site_cls is not None else first_cf_detected
+        async with asyncio.timeout(_TEST_SECONDS):
+            outcome = await worker.run(_read, site, lease, deadline)
+    except asyncio.CancelledError:
+        await worker.complete(
+            lease,
+            health.Attempt("search", "all", deadline).outcome(lease, 0, "cancelled"),
         )
-        if flag_value is not None and site.cloudflare_protected != flag_value:
-            await repo.update_site(
-                site_id, IndexerSiteUpdate(cloudflare_protected=flag_value)
-            )
-
-        if working_response is not None:
-            if working_url and working_url.rstrip("/") != site.url.rstrip("/"):
-                log.info(
-                    "Indexer test %s: OK via mirror %s (HTTP %s)",
-                    site.name,
-                    working_url,
-                    working_response.status_code,
-                )
-                return IndexerSiteTestResult(
-                    success=True,
-                    message=f"Successfully connected to {site.name} via mirror {working_url}",
-                    cloudflare_detected=bool(challenged_urls),
-                )
-            log.info(
-                "Indexer test %s (%s): OK (HTTP %s)",
-                site.name,
-                log_url or site.url,
-                working_response.status_code,
-            )
-            return IndexerSiteTestResult(
-                success=True,
-                message=f"Successfully connected to {site.name}",
-                cloudflare_detected=False,
-            )
-
-        if challenged_urls:
-            bypass = get_cloudflare_bypass()
-            if not bypass.config.enabled:
-                log.warning(
-                    "Indexer test %s: Cloudflare detected on every reachable mirror "
-                    "(%s) but bypass is disabled",
-                    site.name,
-                    [log_url or url for url in challenged_urls],
-                )
-                return IndexerSiteTestResult(
-                    success=False,
-                    message=(
-                        f"{site.name} is behind Cloudflare on every reachable mirror "
-                        "and the Cloudflare bypass is disabled. Enable it in System "
-                        "Settings."
-                    ),
-                    cloudflare_detected=True,
-                    cloudflare_solved=False,
-                )
-            from urllib.parse import urlparse
-
-            for cf_url in challenged_urls:
-                domain = urlparse(cf_url).netloc
-                if bypass.get_cached_session(domain):
-                    log.info(
-                        "Indexer test %s (%s): OK via cached CF bypass",
-                        site.name,
-                        log_url or cf_url,
-                    )
-                    _emit("Using cached Cloudflare session")
-                    return IndexerSiteTestResult(
-                        success=True,
-                        message=f"Successfully connected to {site.name} (using cached Cloudflare bypass)",
-                        cloudflare_detected=True,
-                        cloudflare_solved=True,
-                    )
-
-            # Drive a genuine solve on the first challenged mirror, bounded so
-            # the request finishes before the dev proxy's timeout (see
-            # _TEST_CF_SOLVE_TIMEOUT_SECONDS). The frontend streams progress
-            # over SSE and shows the live phase, then the real pass/fail. Only a
-            # page from another domain moves on to the next mirror.
-            deadline = time.monotonic() + _TEST_CF_SOLVE_TIMEOUT_SECONDS
-            failure = (
-                f"Connection failed — couldn't clear {site.name}'s Cloudflare challenge"
-            )
-            for target in challenged_urls:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                page = await asyncio.to_thread(
-                    bypass.solve, target, remaining, progress
-                )
-                if page is None:
-                    break
-                if tracker is not None and page.final_url:
-                    try:
-                        tracker._require_tracker_origin(page.final_url, target)
-                    except RuntimeError:
-                        failure = _FOREIGN_REDIRECT_MESSAGE
-                        continue
-                log.info(
-                    "Indexer test %s (%s): OK via fresh CF bypass",
-                    site.name,
-                    log_url or target,
-                )
-                return IndexerSiteTestResult(
-                    success=True,
-                    message=f"Successfully connected to {site.name}",
-                    cloudflare_detected=True,
-                    cloudflare_solved=True,
-                )
-            log.warning(
-                "Indexer test %s (%s): FAILED — Cloudflare bypass returned no "
-                "usable page within %.0fs",
-                site.name,
-                log_url or challenged_urls[0],
-                _TEST_CF_SOLVE_TIMEOUT_SECONDS,
-            )
-            return IndexerSiteTestResult(
-                success=False,
-                message=failure,
-                cloudflare_detected=True,
-                cloudflare_solved=False,
-            )
-
-        if last_bad_response is not None:
-            log.warning(
-                "Indexer test %s: FAILED — HTTP %s %s",
-                site.name,
-                last_bad_response.status_code,
-                last_bad_response.reason_phrase,
-            )
-            return IndexerSiteTestResult(
-                success=False,
-                message=last_error_message
-                or f"HTTP {last_bad_response.status_code}: {last_bad_response.reason_phrase}",
-            )
-
-        log.warning(
-            "Indexer test %s: FAILED — no reachable mirror (%s)",
-            site.name,
-            last_error_message or "connection error",
-        )
-        return IndexerSiteTestResult(
-            success=False,
-            message=last_error_message or "Connection failed — check the URL",
-        )
-
-    except httpx2.HTTPError as exc:
-        log.warning(
-            "Indexer test %s (%s): FAILED — request error (%s)",
-            site.name,
-            log_url or site.url,
-            type(exc).__name__,
-        )
-        return IndexerSiteTestResult(
-            success=False,
-            message="Unexpected error — see server logs",
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.error(  # noqa: TRY400 — the traceback can contain URL credentials
-            "Indexer test %s (%s): FAILED — unexpected error (%s)",
-            site.name,
-            log_url or site.url,
-            type(exc).__name__,
-        )
-        return IndexerSiteTestResult(
-            success=False,
-            message="Unexpected error — see server logs",
-        )
+        raise
+    except TimeoutError:
+        outcome = health.Attempt("search", "all", deadline).outcome(lease, 0, "timeout")
+    if not await worker.complete(lease, outcome):
+        return _failure("superseded")
+    if outcome.reason != "tested":
+        failure = _failure(outcome.reason, outcome.status)
+        failure.report = outcome.report
+        return failure
+    empty = outcome.report and outcome.report.status == "empty"
+    return IndexerSiteTestResult(
+        success=True,
+        reason="empty" if empty else "tested",
+        message="Valid response with no matches."
+        if empty
+        else "The provider returned a valid response.",
+        result_count=outcome.result_count,
+        report=outcome.report,
+    )

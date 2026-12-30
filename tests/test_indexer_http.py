@@ -742,7 +742,10 @@ def test_every_site_applies_one_redirect_rule(
     A new site needs only its answer in ``fixtures/indexer_sites/<name>.*``.
     """
     stem = {"1337x": "x1337"}.get(name, name)
-    answer = next(FIXTURES_DIR.glob(f"{stem}.*")).read_text()
+    fixture = next(FIXTURES_DIR.glob(f"{stem}.*"), None)
+    if fixture is None:
+        fixture = next((FIXTURES_DIR / stem).glob("search.*"))
+    answer = fixture.read_text()
     hosts: list[str] = []
 
     def handle(_transport: object, request: httpx2.Request) -> httpx2.Response:
@@ -775,7 +778,13 @@ def test_every_site_applies_one_redirect_rule(
     site.url = _FIRST
     site.mirror_urls = [_FIRST, _SECOND]
 
-    site.search("show", "tv")
+    site.search("Sintel", "tv" if site.supports_tv else "movies")
 
-    assert hosts[:2] == ["first.example", httpx2.URL(location).host]
-    assert ("second.example" in hosts) is not accepted
+    if accepted and name not in {"knaben", "bangumi"}:
+        assert hosts[:2] == ["first.example", httpx2.URL(location).host]
+        assert "second.example" not in hosts
+    else:
+        # A blocked redirect must never make even a first request to its host.
+        assert hosts[0] == "first.example"
+        assert httpx2.URL(location).host not in hosts
+        assert "second.example" in hosts

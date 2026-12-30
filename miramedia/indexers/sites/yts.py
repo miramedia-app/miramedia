@@ -8,6 +8,7 @@ from typing import ClassVar
 
 import httpx2
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.http_retry import indexer_fanout_deadline, indexer_get
 from miramedia.indexers.mirrors import response_origin
@@ -31,15 +32,12 @@ class _YtsApiAttempt:
 
 class YtsSite(BaseSite):
     name = "yts"
-    # The YTS API announces its own move to ``movies-api.accel.li`` (see the
-    # ``status_message`` notice on yts.gg), so it is the primary. ``.gg`` still
-    # serves /api/v2; ``.bz`` / ``.am`` redirect to ``.gg`` (all allow-listed so
-    # the redirect passes the origin guard). Third-party proxies are excluded —
-    # they rewrite HTML and don't serve /api/v2. Mirror plumbing
-    # (_mirror_list / _get_mirror_pref) is inherited from BaseSite.
+    # https://yifystatus.com/ lists yts.pw as the main domain. Older mirrors
+    # redirect there, and its API recommends movies-api.accel.li as primary.
     url = "https://movies-api.accel.li"
     available_urls: ClassVar[list[str]] = [
         "https://movies-api.accel.li",
+        "https://yts.pw",
         "https://yts.gg",
         "https://yts.bz",
         "https://yts.am",
@@ -65,6 +63,7 @@ class YtsSite(BaseSite):
             params=params,
             timeout=self.timeout,
             deadline=deadline,
+            validate_redirect=self._require_tracker_origin,
         )
 
     def _try_mirror(
@@ -79,10 +78,11 @@ class YtsSite(BaseSite):
         try:
             response = self._yts_get(url, params, deadline=deadline)
         except Exception as exc:  # noqa: BLE001
-            log.warning("YTS request failed for %s: %s", url, exc)
+            health.note_exception(exc)
+            log.warning("YTS request failed (%s)", type(exc).__name__)
             return _YtsApiAttempt(data=None, origin=None)
 
-        if response.status_code >= 400:
+        if health.note_response(response) or response.status_code >= 400:
             return _YtsApiAttempt(data=None, origin=None)
 
         final_origin = response_origin(response, origin)
@@ -95,9 +95,14 @@ class YtsSite(BaseSite):
         try:
             data = response.json()
         except Exception:  # noqa: BLE001
-            log.warning("YTS response was not valid JSON from %s", url)
+            health.note_failure("drift")
+            log.warning("YTS response was not valid JSON")
             return _YtsApiAttempt(data=None, origin=None)
 
+        try:
+            health.validate(self.name, data)
+        except ValueError:
+            return _YtsApiAttempt(data=None, origin=None)
         if not isinstance(data, dict) or data.get("status") != "ok":
             return _YtsApiAttempt(data=None, origin=None)
 
@@ -107,6 +112,8 @@ class YtsSite(BaseSite):
         deadline = indexer_fanout_deadline()
         mirrors = self._ordered_mirrors()
         for origin in mirrors:
+            if health.stopped():
+                break
             attempt = self._try_mirror(
                 origin,
                 _LIST_MOVIES_PATH,
@@ -146,15 +153,16 @@ class YtsSite(BaseSite):
 
         try:
             data = self._fetch_yts_json(params)
-        except Exception:
-            log.exception("YTS search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("YTS search failed (%s)", type(exc).__name__)
             return []
 
         if data is None:
             return []
 
         results = self._map_movies(data)
-        log.info("YTS returned %s results for: %s", len(results), query)
+        log.info("YTS returned %s results", len(results))
         return results
 
     def latest(self) -> list[IndexerQueryResult]:
@@ -169,16 +177,24 @@ class YtsSite(BaseSite):
         results: list[IndexerQueryResult] = []
 
         for movie_data in movies:
-            for torrent in movie_data.get("torrents", []):
+            if not isinstance(movie_data, dict) or not isinstance(
+                movie_data.get("torrents"), list
+            ):
+                continue
+            for torrent in movie_data["torrents"]:
+                if not isinstance(torrent, dict):
+                    continue
                 title_parts = [
-                    movie_data.get("title_long", movie_data.get("title", "")),
+                    movie_data.get("title_long") or movie_data.get("title", ""),
                     torrent.get("quality", ""),
                     torrent.get("type", ""),
                 ]
-                title = " ".join(p for p in title_parts if p)
+                if not isinstance(title_parts[0], str) or not title_parts[0].strip():
+                    continue
+                title = " ".join(p for p in title_parts if isinstance(p, str) and p)
 
                 info_hash = torrent.get("hash", "")
-                if not info_hash:
+                if not info_hash or not isinstance(info_hash, str):
                     continue
 
                 try:
@@ -191,6 +207,8 @@ class YtsSite(BaseSite):
                     )
                     continue
                 size_bytes = torrent.get("size_bytes", 0)
+                if type(size_bytes) is not int or not 0 < size_bytes < 2**63:
+                    continue
                 seeders = parse_seeders(torrent.get("seeds"))
 
                 results.append(

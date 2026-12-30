@@ -16,6 +16,7 @@ from miramedia.auth.token_scopes import (
 from miramedia.auth.users import current_superuser
 from miramedia.core.schemas import ResponseModel
 from miramedia.database import DbSessionDependency, release_session_before_external_io
+from miramedia.indexers.contracts import Operation
 from miramedia.indexers.dependencies import indexer_repository_dep
 from miramedia.indexers.mirror_state import MirrorRuleError
 from miramedia.indexers.mirrors import mirror_health
@@ -28,6 +29,7 @@ from miramedia.indexers.schemas import (
     IndexerSiteUpdate,
     MirrorHealthRead,
     mask_indexer_site_read,
+    public_site_url,
     strip_indexer_api_key_sentinel,
 )
 from miramedia.indexers.scoring import preview_score
@@ -50,7 +52,10 @@ async def list_indexer_sites(
     repo: indexer_repository_dep,
 ) -> list[IndexerSiteRead]:
     """List all configured indexer sites."""
+    from miramedia.indexers.health import attach_health
+
     sites = await repo.get_all_sites()
+    await attach_health(repo.db, sites)
     return [mask_indexer_site_read(site) for site in sites]
 
 
@@ -104,6 +109,26 @@ async def update_indexer_site(
         ) from None
 
 
+class IndexerBaselineReview(BaseModel):
+    operation: Operation
+    review_id: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+@router.post("/sites/{site_id}/health/review", status_code=status.HTTP_204_NO_CONTENT)
+@token_scope(SCOPE_SETTINGS_WRITE)
+async def review_indexer_baseline(
+    site_id: IndexerSiteId, data: IndexerBaselineReview, db: DbSessionDependency
+) -> None:
+    """Accept only a verified parser revision that the administrator just reviewed."""
+    from miramedia.indexers.health import accept_baseline
+
+    if not await accept_baseline(db, site_id, data.operation, data.review_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The check changed. Refresh the site list and review it again.",
+        )
+
+
 @router.get("/sites/{site_id}/mirrors/health")
 @token_scope(SCOPE_SETTINGS_WRITE)
 async def get_mirror_health(
@@ -122,7 +147,7 @@ async def get_mirror_health(
         health = mirror_health.get(site.name, mirror.url.rstrip("/"))
         result.append(
             MirrorHealthRead(
-                url=mirror.url,
+                url=public_site_url(mirror.url),
                 consecutive_failures=health.consecutive_failures,
                 last_success_at=health.last_success_at,
                 last_failure_at=health.last_failure_at,
@@ -199,14 +224,7 @@ def scoring_preview(body: ScoringPreviewRequest) -> ScoringPreviewResponse:
 async def test_indexer_site_stream(
     site_id: IndexerSiteId, db: DbSessionDependency
 ) -> EventSourceResponse:
-    """SSE variant of the site test.
-
-    Streams human-readable ``status`` events as the (possibly minutes-long)
-    Cloudflare solve progresses, then a terminal ``result`` event carrying the
-    ``IndexerSiteTestResult`` JSON, then ``done``. The solve itself runs on a
-    short background session (see ``_run``). The session of the request is not
-    used, so its connection goes back to the pool before the stream starts.
-    """
+    """Stream one read-only test. Release the database connection before network I/O."""
     await release_session_before_external_io(db)
     main_loop = asyncio.get_running_loop()
     progress_queue: asyncio.Queue = asyncio.Queue(maxsize=100)
@@ -228,8 +246,6 @@ async def test_indexer_site_stream(
                 pass
 
     def progress(msg: str) -> None:
-        # Called from the request loop AND from the bypass worker-loop thread —
-        # hop onto the request loop before touching the asyncio.Queue.
         main_loop.call_soon_threadsafe(_safe_put, ("status", msg))
 
     async def _run() -> None:
@@ -252,14 +268,9 @@ async def test_indexer_site_stream(
                     return
                 await release_session_before_external_io(db)
                 result = await run_site_test(site, site_id, repo, progress)
-                await repo.record_site_test(
-                    site_id, "ok" if result.success else "error"
-                )
-                if result.success:
-                    await repo.record_site_success(site_id)
             _safe_put(("result", result.model_dump_json()))
-        except Exception:
-            log.exception("SSE indexer test failed for %s", site_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("SSE indexer test failed (%s)", type(exc).__name__)
             _safe_put(
                 (
                     "result",
@@ -287,9 +298,9 @@ async def test_indexer_site_stream(
                 else:  # "result"
                     yield ServerSentEvent(event="result", data=data)
         finally:
-            # Client disconnected or stream ended; cancel the orchestrator. The
-            # bounded solve thread it may have spawned finishes on its own cap.
+            # Revoke the lease on disconnect. A late worker cannot publish.
             task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     return EventSourceResponse(
         event_publisher(),

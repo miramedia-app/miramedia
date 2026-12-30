@@ -1,0 +1,70 @@
+{
+  "site": "internetarchive",
+  "case": "movie",
+  "operation": "search",
+  "category": "movies",
+  "format_version": 1,
+  "parser_revision": 1,
+  "body": {
+    "search": {
+      "response": {
+        "docs": [
+          {
+            "identifier": "Sintel_Demo",
+            "title": "Sintel (2010)",
+            "year": 2010,
+            "mediatype": "movies",
+            "collection": [
+              "opensource_movies"
+            ],
+            "licenseurl": "https://creativecommons.org/licenses/by/3.0/",
+            "publicdate": "2020-12-30T12:00:00Z",
+            "btih": "dddddddddddddddddddddddddddddddddddddddd",
+            "item_size": 5000000000,
+            "downloads": 42
+          }
+        ]
+      }
+    },
+    "metadata": {
+      "metadata": {
+        "identifier": "Sintel_Demo",
+        "title": "Sintel (2010)",
+        "mediatype": "movies",
+        "collection": [
+          "opensource_movies"
+        ],
+        "licenseurl": "https://creativecommons.org/licenses/by/3.0/",
+        "date": "2010-10-01"
+      },
+      "item_size": 5000000000,
+      "files": [
+        {
+          "name": "Sintel_Demo_archive.torrent",
+          "source": "metadata",
+          "format": "Archive BitTorrent",
+          "size": "13312",
+          "btih": "dddddddddddddddddddddddddddddddddddddddd"
+        },
+        {
+          "name": "Sintel.mp4",
+          "format": "MPEG4",
+          "source": "original",
+          "size": "4000000000"
+        },
+        {
+          "name": "Sintel.ogv",
+          "format": "Ogg Video",
+          "source": "derivative",
+          "size": "900000000"
+        },
+        {
+          "name": "cover.jpg",
+          "format": "JPEG",
+          "source": "original",
+          "size": "123456"
+        }
+      ]
+    }
+  }
+}

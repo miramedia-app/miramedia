@@ -12,7 +12,31 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 _COUNTERS: dict[str, Counter] | None = None
 _COUNTERS_LOCK = threading.Lock()
-OUTCOMES = frozenset({"results", "empty", "error", "timeout"})
+OUTCOMES = frozenset(
+    {
+        "results",
+        "empty",
+        "cached",
+        "error",
+        "timeout",
+        "rate_limit",
+        "authentication",
+        "api_error",
+        "denied",
+        "challenge",
+        "unsafe_redirect",
+        "upstream",
+        "http_error",
+        "too_large",
+        "transport",
+        "drift",
+        "review",
+        "cooldown",
+        "saturated",
+        "superseded",
+        "cancelled",
+    }
+)
 
 
 def _get_counters() -> dict[str, Counter]:

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import cast
 from unittest.mock import patch
 from uuid import NAMESPACE_DNS, uuid5
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from miramedia.indexers.models import IndexerSite
 from miramedia.indexers.schemas import IndexerSiteId
@@ -21,7 +23,7 @@ class _FakeSession:
         self.committed = False
 
     async def get(
-        self, _model: type[IndexerSite], site_id: IndexerSiteId
+        self, _model: type[IndexerSite], site_id: IndexerSiteId, **_kwargs: object
     ) -> IndexerSite | None:
         return self._sites.get(site_id)
 
@@ -50,7 +52,7 @@ def _seeded_urls(site_cls: type) -> list[str]:
 async def test_new_install_enables_1337x() -> None:
     db = _FakeSession()
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     by_name = {site.name: site for site in db.added}
     assert by_name["1337x"].enabled is True
@@ -77,7 +79,7 @@ _NEW_2026_11_SITES = {
 async def test_new_install_seeds_new_sites_enabled() -> None:
     db = _FakeSession()
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     by_name = {site.name: site for site in db.added}
     for name, cloudflare in _NEW_2026_11_SITES.items():
@@ -90,9 +92,9 @@ async def test_new_install_seeds_new_sites_enabled() -> None:
 async def test_repeat_seeding_is_idempotent() -> None:
     db = _FakeSession()
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
         first_count = len(db.added)
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     assert len(db.added) == first_count
 
@@ -119,7 +121,7 @@ async def test_existing_site_preserves_enabled_and_url() -> None:
     db._sites[site_id] = existing
 
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     assert existing.enabled is False
     assert existing.url == "https://custom-mirror.example"
@@ -150,7 +152,7 @@ async def test_existing_site_merges_new_mirror_urls_only() -> None:
     db._sites[site_id] = existing
 
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     assert existing.available_urls == _seeded_urls(X1337Site)
 
@@ -183,7 +185,7 @@ async def test_existing_site_keeps_disabled_and_reordered_mirrors() -> None:
     db._sites[site_id] = existing
 
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     by_url = {m["url"]: m for m in existing.mirrors}
     # disable + reorder + user mirror all survive
@@ -218,7 +220,7 @@ async def test_retired_site_row_is_deleted() -> None:
     )
 
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     assert tg_id not in db._sites
     assert "torrentgalaxy" not in {s.name for s in db.added}
@@ -235,7 +237,7 @@ def test_preloaded_ids_are_deterministic() -> None:
 async def test_new_install_seeds_yts_mirrors_without_overwriting_active_url() -> None:
     db = _FakeSession()
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     yts = next(site for site in db.added if site.name == "yts")
     assert yts.url == YtsSite.url
@@ -283,7 +285,7 @@ async def test_retired_bittorrented_row_is_deleted() -> None:
     )
 
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     assert site_id not in db._sites
 
@@ -302,7 +304,7 @@ async def test_retired_mirror_is_deleted_and_others_kept() -> None:
     db._sites[IndexerSiteId(existing.id)] = existing
 
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     urls = [m["url"] for m in existing.mirrors]
     assert "https://1337xx.to" not in urls
@@ -322,11 +324,15 @@ async def test_active_retired_mirror_moves_to_first_enabled_mirror() -> None:
             {"url": "https://1337x.st", "enabled": True, "source": "seeded"},
         ],
     )
+    existing.config_revision = 7
     db._sites[IndexerSiteId(existing.id)] = existing
 
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
+        assert existing.config_revision == 8
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
+    assert existing.config_revision == 8
     assert existing.url == "https://1337x.st"
     assert existing.available_urls[0] == "https://1337x.st"
     assert "https://1337x.to" not in existing.available_urls
@@ -344,7 +350,49 @@ async def test_active_retired_mirror_reenables_default_when_none_enabled() -> No
     db._sites[IndexerSiteId(existing.id)] = existing
 
     with patch("miramedia.indexers.seed.invalidate_native_indexer"):
-        await seed_preloaded_sites(db)  # type: ignore[arg-type]
+        await seed_preloaded_sites(cast(AsyncSession, db))
 
     assert existing.url == X1337Site.url
     assert existing.available_urls == [X1337Site.url]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("slug", ["therarbg", "internetarchive"])
+async def test_qualified_movie_sites_keep_admin_edits_and_custom_endpoint(
+    slug: str,
+) -> None:
+    from miramedia.indexers.sites import get_preloaded_sites
+
+    db = _FakeSession()
+    primary = get_preloaded_sites()[slug].url
+    custom = IndexerSite(
+        id=_preloaded_id("custom-" + slug),
+        name=slug,
+        site_type="torznab",
+        url=primary,
+        api_key="private",
+    )
+    db.add(custom)
+    with patch("miramedia.indexers.seed.invalidate_native_indexer"):
+        await seed_preloaded_sites(cast(AsyncSession, db))
+        site = db._sites[_preloaded_id(slug)]
+        assert site.enabled
+        assert site.supports_movies
+        assert not site.supports_tv
+        assert site.url == primary
+        assert site.site_type == "native"
+        site.enabled = False
+        site.priority = 35
+        site.url = "https://owner.example"
+        site.mirrors = [
+            {"url": site.url, "enabled": True, "source": "user"},
+            {"url": primary, "enabled": False, "source": "seeded"},
+        ]
+        site.available_urls = [site.url]
+        await seed_preloaded_sites(cast(AsyncSession, db))
+    assert [row for row in db.added if row.name == slug] == [custom, site]
+    assert custom.api_key == "private"
+    assert not site.enabled
+    assert site.priority == 35
+    assert site.url == "https://owner.example"
+    assert site.available_urls == [site.url]

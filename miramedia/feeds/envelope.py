@@ -7,14 +7,15 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from xml.etree.ElementTree import Element
 
-import libtorrent
-
-from miramedia import xml_safety
 from miramedia.feeds.schemas import FeedEnvelope
 from miramedia.indexers.backends.torznab_mixin import (
+    estimated_swarm,
     parse_torznab_item,
     torznab_attrs,
+    torznab_channel,
+    torznab_values,
 )
+from miramedia.indexers.release_identity import public_btih
 from miramedia.indexers.schemas import IndexerQueryResult
 
 log = logging.getLogger(__name__)
@@ -45,15 +46,6 @@ def _clamp_future_pub_date(pub_date: datetime | None) -> datetime | None:
     return pub_date
 
 
-def _info_hash_from_magnet(url: str) -> str | None:
-    if not url.startswith("magnet:"):
-        return None
-    try:
-        return str(libtorrent.parse_magnet_uri(url).info_hash).lower()
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def _fitting(value: str | None, max_chars: int) -> str | None:
     """Return the value, or ``None`` when it is empty or cannot be a real ID."""
     return value if value and len(value) <= max_chars else None
@@ -67,7 +59,7 @@ def envelope_from_result(result: IndexerQueryResult) -> FeedEnvelope:
     return FeedEnvelope(
         result=result,
         pub_date=published,
-        info_hash=_info_hash_from_magnet(result.download_url),
+        info_hash=public_btih(result.download_url),
     )
 
 
@@ -76,19 +68,22 @@ class FeedTorznabParser:
 
     def process_feed_search_result(self, xml: str | bytes) -> list[FeedEnvelope]:
         envelopes: list[FeedEnvelope] = []
-        xml_tree = xml_safety.fromstring(xml)
-        for item in xml_tree.findall("channel/item"):
+        channel = torznab_channel(xml)
+        estimated = estimated_swarm(channel)
+        for item in channel.findall("item"):
             try:
-                envelope = self._parse_feed_item(item)
+                envelope = self._parse_feed_item(item, estimated=estimated)
                 if envelope is not None:
                     envelopes.append(envelope)
-            except Exception:
-                log.exception("Feed Torznab item parse failed")
+            except (ValueError, TypeError, OverflowError):
+                log.debug("Skipped invalid Torznab feed item")
         return envelopes
 
-    def _parse_feed_item(self, item: Element) -> FeedEnvelope | None:
+    def _parse_feed_item(
+        self, item: Element, *, estimated: bool
+    ) -> FeedEnvelope | None:
         attrs = torznab_attrs(item)
-        result = parse_torznab_item(item, attrs)
+        result = parse_torznab_item(item, attrs, estimated=estimated)
         if result is None or not 0 <= result.size <= _MAX_SIZE:
             return None
         if result.indexer:
@@ -101,14 +96,13 @@ class FeedTorznabParser:
         info_hash = _fitting(
             attrs.get("infohash") or attrs.get("info_hash"), _MAX_INFO_HASH_CHARS
         )
-        if info_hash:
+        if result.download_url.startswith("magnet:"):
+            info_hash = public_btih(result.download_url)
+        elif info_hash:
             info_hash = info_hash.lower()
-        else:
-            info_hash = _info_hash_from_magnet(result.download_url)
 
         categories = [cat.text for cat in item.findall("category") if cat.text]
-        if attrs.get("category"):
-            categories.append(attrs["category"])
+        categories.extend(value for value in torznab_values(item, "category") if value)
 
         imdb_id = attrs.get("imdb") or attrs.get("imdbid")
         tmdb_id = attrs.get("tmdb") or attrs.get("tmdbid")

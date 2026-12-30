@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 _MAX_POSTGRES_INT = 2_147_483_647
 
 
@@ -20,7 +22,7 @@ def parse_seeders(value: object) -> int | None:
             return None
         return min(value, _MAX_POSTGRES_INT)
     if isinstance(value, float):
-        if value < 0:
+        if not math.isfinite(value) or value < 0:
             return None
         return min(int(value), _MAX_POSTGRES_INT)
     if isinstance(value, str):

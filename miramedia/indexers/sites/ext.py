@@ -8,14 +8,20 @@ import re
 import time
 from datetime import UTC, date, datetime
 from typing import Any, ClassVar, TypedDict, cast
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode
 
 import httpx2
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from miramedia.cloudflare.session import CloudflareSession
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_date, age_from_label
-from miramedia.indexers.http_retry import indexer_fanout_deadline_seconds
+from miramedia.indexers.contracts import InvalidResponseError
+from miramedia.indexers.http_retry import (
+    MAX_RESPONSE_BYTES,
+    bounded_request,
+    indexer_fanout_deadline_seconds,
+)
 from miramedia.indexers.mirrors import response_origin
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
@@ -30,9 +36,6 @@ from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
 
 log = logging.getLogger(__name__)
-
-# Same sentinel 1337x uses: unknown ages must not earn a recency bonus.
-_MAX_MAGNET_REQUESTS = 3
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,:;!?])")
@@ -101,6 +104,7 @@ class ExtSite(BaseSite):
     # Canonical first-party domain. Which mirrors Cloudflare challenges changes
     # over time (all of them at times), so plain HTTP is tried on each mirror
     # first and the bypass is used only for the mirrors that challenged.
+    test_path = "/browse/?q=Sintel"
     url = "https://ext.to"
     available_urls: ClassVar[list[str]] = [
         "https://ext.to",
@@ -134,10 +138,12 @@ class ExtSite(BaseSite):
             html, session, origin = self._fetch_search_page(query, deadline=deadline)
         except ExtCloudflareBlockedError as exc:
             # Expected while the bypass is off: a config state, not a crash.
-            log.warning("EXT search skipped: %s", exc)
+            health.note_failure("challenge")
+            log.warning("EXT search skipped (%s)", type(exc).__name__)
             return []
-        except Exception:
-            log.exception("EXT search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("EXT search failed (%s)", type(exc).__name__)
             return []
 
         try:
@@ -161,6 +167,7 @@ class ExtSite(BaseSite):
         csrf = csrf_meta.attributes.get("content", "") if csrf_meta else ""
         token_match = self._TOKEN_RE.search(html)
         if not csrf or not token_match:
+            health.note_failure("drift")
             log.warning("EXT search response did not contain session tokens")
             return []
         page_token = token_match.group(1)
@@ -171,8 +178,15 @@ class ExtSite(BaseSite):
                 parsed = self._parse_row(row)
                 if parsed is not None:
                     parsed_rows.append(parsed)
-            except Exception:
-                log.debug("Failed to parse EXT result", exc_info=True)
+            except (
+                ValueError,
+                TypeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                AttributeError,
+            ):
+                log.debug("Failed to parse EXT result")
 
         # curl_cffi sessions (CloudflareSession) are not thread-safe; only the
         # plain httpx2 client may be used from several threads.
@@ -206,7 +220,7 @@ class ExtSite(BaseSite):
                 )
             )
 
-        log.info("EXT returned %s results for: %s", len(results), query)
+        log.info("EXT returned %s results", len(results))
         return results
 
     def _bypass_available(self) -> bool:
@@ -240,12 +254,25 @@ class ExtSite(BaseSite):
     ) -> tuple[str, str] | None:
         """Return ``(html, final_origin)``, or ``None`` on a Cloudflare challenge."""
         url = f"{origin}/browse/"
-        response = session.get(
-            url,
-            params={"q": query},
-            headers={"Referer": f"{origin}/"},
-            timeout=self._timeout_within(deadline),
-        )
+        if isinstance(session, httpx2.Client):
+            response = bounded_request(
+                session,
+                url,
+                params={"q": query},
+                timeout=self._timeout_within(deadline),
+                deadline=deadline,
+                validate_redirect=self._require_tracker_origin,
+            )
+        else:
+            response = session.get(
+                url,
+                params={"q": query},
+                headers={"Referer": f"{origin}/"},
+                timeout=self._timeout_within(deadline),
+            )
+        if health.current() is not None and health.note_response(response):
+            if health.stopped():
+                return None
         if self._is_challenge(response):
             return None
         status = getattr(response, "status_code", 200)
@@ -257,6 +284,7 @@ class ExtSite(BaseSite):
             raise_for_status()
         final_origin = response_origin(response, origin)
         self._require_tracker_origin(final_origin, url)
+        health.validate(self.name, response.text)
         if not LexborHTMLParser(response.text).css("table.search-table"):
             msg = "EXT response contained no result rows"
             raise RuntimeError(msg)
@@ -297,13 +325,16 @@ class ExtSite(BaseSite):
         plain = self._build_plain_session()
         try:
             for origin in self._ordered_mirrors():
+                if health.stopped():
+                    break
                 try:
                     result = self._request_search(
                         plain, origin, query, deadline=deadline
                     )
                 except Exception as exc:  # noqa: BLE001
                     last_error = exc
-                    log.debug("EXT mirror %s failed: %s", origin, exc)
+                    health.note_exception(exc)
+                    log.debug("EXT mirror failed (%s)", type(exc).__name__)
                     self._mirror_failed(origin)
                     continue
                 if result is None:
@@ -318,7 +349,7 @@ class ExtSite(BaseSite):
 
         _close_session(plain)
 
-        if self._bypass_available():
+        if self._bypass_available() and not health.stopped():
             for origin in challenge_origins:
                 session = self._build_cf_session()
                 try:
@@ -331,7 +362,7 @@ class ExtSite(BaseSite):
                         )
                 except Exception as exc:  # noqa: BLE001
                     last_error = exc
-                    log.debug("EXT Cloudflare mirror %s failed: %s", origin, exc)
+                    log.debug("EXT mirror failed (%s)", type(exc).__name__)
                     self._mirror_failed(origin)
                     _close_session(session)
                     continue
@@ -370,39 +401,42 @@ class ExtSite(BaseSite):
         signature = hashlib.sha256(
             f"{torrent_id}|{timestamp}|{page_token}".encode()
         ).hexdigest()
-        # Both clients would send the session token along on a redirect, so each
-        # hop is checked before its request.
-        no_redirects = (
-            {"follow_redirects": False}
-            if isinstance(session, httpx2.Client)
-            else {"allow_redirects": False}
-        )
+        # Session credentials belong only to the page origin, even if a
+        # redirect points at a different configured mirror.
+        if health.stopped():
+            return None
         url = f"{origin}/ajax/getSearchMagnet.php"
-        for _ in range(_MAX_MAGNET_REQUESTS):
-            response = session.post(
+        data = {
+            "torrent_id": str(torrent_id),
+            "hash": "",
+            "name": "",
+            "timestamp": str(timestamp),
+            "hmac": signature,
+            "sessid": csrf,
+        }
+        headers = {
+            "Referer": f"{origin}/browse/",
+            "X-CSRF-Token": csrf,
+            "X-Requested-With": "XMLHttpRequest",
+        }
+        timeout = self._timeout_within(deadline)
+        if isinstance(session, httpx2.Client):
+            response = bounded_request(
+                session,
                 url,
-                data={
-                    "torrent_id": str(torrent_id),
-                    "hash": "",
-                    "name": "",
-                    "timestamp": str(timestamp),
-                    "hmac": signature,
-                    "sessid": csrf,
-                },
-                headers={
-                    "Referer": f"{origin}/browse/",
-                    "X-CSRF-Token": csrf,
-                    "X-Requested-With": "XMLHttpRequest",
-                },
-                timeout=self._timeout_within(deadline),
-                **no_redirects,
+                headers=headers,
+                data=data,
+                timeout=timeout,
+                deadline=deadline,
             )
-            # Other redirect codes turn the POST into a GET without the torrent id.
-            if response.status_code not in (307, 308):
-                break
-            target = urljoin(url, response.headers.get("location", ""))
-            self._require_tracker_origin(target, url)
-            url = target
+        else:
+            response = session.post(
+                url, data=data, headers=headers, timeout=timeout, allow_redirects=False
+            )
+        if reason := health.note_response(response):
+            raise InvalidResponseError(reason)
+        if len(response.content) > MAX_RESPONSE_BYTES:
+            raise InvalidResponseError(reason="too_large")
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict):

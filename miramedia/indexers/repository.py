@@ -57,7 +57,12 @@ def _require_torznab_url(url: str) -> None:
         _port = parts.port  # Access validates the port.
     except ValueError:
         raise BadRequestError(msg) from None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username is not None
+        or "\\" in parts.netloc
+    ):
         raise BadRequestError(msg)
     try:
         ipaddress.ip_address(parts.hostname)
@@ -82,13 +87,36 @@ class IndexerRepository:
         self.db = db
 
     async def get_result(
-        self, result_id: IndexerQueryResultId
+        self, result_id: IndexerQueryResultId, *, for_recovery: bool = False
     ) -> IndexerQueryResultSchema:
         row = await self.db.get(IndexerQueryResult, result_id)
         if row is None:
             msg = "This search result is not stored any more. Search again."
             raise NotFoundError(msg)
-        return IndexerQueryResultSchema.model_validate(row)
+        result = IndexerQueryResultSchema.model_validate(row)
+        # A pending attempt can still check the client for a job already sent.
+        if not for_recovery:
+            await self.require_current_source(result)
+        return result
+
+    async def require_current_source(self, result: IndexerQueryResultSchema) -> None:
+        """Check the source again before using a saved URL or starting a job."""
+        site_id = result.source_site_id
+        revision = result.source_config_revision
+        if site_id is None and revision is None:
+            # Manual uploads, external backends and pre-migration results.
+            return
+        if site_id is not None and revision is not None:
+            # Read the current revision even if the session already loaded the site.
+            current = await self.db.scalar(
+                select(IndexerSite.config_revision).where(
+                    IndexerSite.id == site_id, IndexerSite.enabled.is_(True)
+                )
+            )
+            if current == revision:
+                return
+        msg = "This search source changed or is no longer available. Search again."
+        raise NotFoundError(msg)
 
     async def save_result(
         self, result: IndexerQueryResultSchema
@@ -102,10 +130,8 @@ class IndexerRepository:
     ) -> list[IndexerQueryResultSchema]:
         """Idempotent batch persist — one commit per call.
 
-        Streaming search persists each chunk as it arrives so the unified
-        /download endpoint can resolve result ids while the end-of-search
-        save in :class:`IndexerService` is still pending. Rows already in
-        the table are skipped so a second save is a no-op.
+        Streaming search saves each chunk before sending live IDs. Other
+        searches save a complete batch. A repeated ID is a no-op.
         """
         if not results:
             return []
@@ -120,28 +146,31 @@ class IndexerRepository:
             .scalars()
             .all()
         )
-        seen_keys: set[tuple[str, int, str, str]] = set()
         for result in results:
             if result.id in existing_ids:
                 continue
-            # Include the download_url (magnet/.torrent link) in the dedup key so
-            # genuinely distinct releases that happen to share title+size+indexer
-            # (cross-seeds / re-uploads with a different hash) are each persisted.
-            # The search stream sends every scored result to the client, so the
-            # persisted set must stay in parity or /download fails to resolve the id.
-            key = (
-                result.title.strip().lower(),
-                int(result.size or 0),
-                (result.indexer or ""),
-                str(result.download_url),
+            # Different actions can share all their display fields. Persist each
+            # exposed ID exactly once. Keep presentation keys out of storage.
+            existing_ids.add(result.id)
+            self.db.add(
+                IndexerQueryResult(
+                    id=result.id,
+                    source_site_id=result.source_site_id,
+                    source_config_revision=result.source_config_revision,
+                    title=result.title,
+                    download_url=result.download_url,
+                    seeders=parse_seeders(result.seeders),
+                    flags=result.flags,
+                    quality=result.quality,
+                    season=result.season,
+                    episode=result.episode,
+                    size=result.size,
+                    usenet=result.usenet,
+                    age=result.age,
+                    score=result.score,
+                    indexer=result.indexer,
+                )
             )
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            result_data = result.model_dump()
-            result_data["download_url"] = str(result.download_url)
-            result_data["seeders"] = parse_seeders(result_data.get("seeders"))
-            self.db.add(IndexerQueryResult(**result_data))
 
         await self.db.commit()
         return results
@@ -221,7 +250,7 @@ class IndexerRepository:
     async def update_site(
         self, site_id: IndexerSiteId, data: IndexerSiteUpdate
     ) -> IndexerSiteRead:
-        site = await self.db.get(IndexerSite, site_id)
+        site = await self.db.get(IndexerSite, site_id, with_for_update=True)
         if not site:
             msg = f"Indexer site {site_id} not found"
             raise ValueError(msg)
@@ -300,6 +329,7 @@ class IndexerRepository:
             site.mirrors = [m.model_dump() for m in reconciled]
             site.available_urls = derive_available_urls(reconciled)
 
+        site.config_revision = (site.config_revision or 1) + 1
         await self.db.commit()
         await self.db.refresh(site)
         invalidate_native_indexer()

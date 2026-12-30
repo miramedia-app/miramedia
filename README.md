@@ -34,7 +34,7 @@ get started. Plug in external services later if you want them.
 - Configurable media libraries (split shows/movies across multiple roots)
 
 **Acquisition**
-- Native torrent indexer with 16 preloaded sites (YTS, EZTV, EXT, TPB, 1337x, LimeTorrents, Nyaa, TorrentDownloads, Knaben, Torrents-CSV, Uindex, TorrentDownload, showRSS, Tokyo Toshokan, nekoBT, SubsPlease) and per-site mirror failover; add custom Torznab/private trackers
+- Native torrent indexer with 18 preloaded sites (YTS, EZTV, EXT, TPB, 1337x, LimeTorrents, Nyaa, TorrentDownloads, Knaben, Torrents-CSV, Uindex, TorrentDownload, showRSS, Tokyo Toshokan, nekoBT, SubsPlease, TheRARBG, Internet Archive), per-site health and mirror failover, and custom Torznab support
 - Optional external indexers: Prowlarr, Jackett
 - Native libtorrent download client; or qBittorrent / Transmission / SABnzbd
 - Unified torrent search & download across TV and movies with a configurable scoring engine (quality/codec/title/flag rules, per-library rulesets)

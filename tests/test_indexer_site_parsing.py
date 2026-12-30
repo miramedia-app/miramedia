@@ -1062,6 +1062,16 @@ class TestYtsMirrorFailover:
         assert len(calls) == 1
         assert calls[0].startswith("https://mirror-a.example/")
 
+    def test_legacy_domain_redirect_to_current_yts_api(self, site: YtsSite) -> None:
+        site.url = "https://yts.gg"
+        response = self._response(
+            json_data=_load_json_fixture("yts.json"),
+            url="https://yts.pw/api/v2/list_movies.json",
+        )
+        with patch.object(site, "_yts_get", return_value=response):
+            assert len(site._search_yts("test movie")) == 2
+        assert site._ordered_mirrors()[0] == "https://yts.pw"
+
     def test_redirect_normalized_https_origin_is_accepted(self, site: YtsSite) -> None:
         site.url = "https://yts.bz"
         site.available_urls = ["https://yts.bz", "https://yts.gg"]

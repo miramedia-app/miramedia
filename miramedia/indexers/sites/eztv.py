@@ -4,14 +4,24 @@ import logging
 import re
 import threading
 from typing import ClassVar
+from urllib.parse import urlsplit
+from uuid import UUID
 
 from cachetools import TTLCache
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.http_retry import indexer_fanout_deadline
+from miramedia.indexers.mirrors import is_allowed_mirror_origin
+from miramedia.indexers.release_identity import (
+    canonical_btih,
+    public_btih,
+    usable_title,
+)
 from miramedia.indexers.relevance import is_search_query_relevant
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites._public import optional_count
 from miramedia.indexers.sites.base import BaseSite, build_magnet
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -25,7 +35,9 @@ _PAGE_SIZE = 100
 _MAX_SHOW_PAGES = 10
 # An auto-download sweep searches each missing episode of a season in turn.
 # Without this, every one of those searches would read the same pages again.
-_show_page_cache: TTLCache[tuple[str, int], list[dict]] = TTLCache(maxsize=256, ttl=600)
+_show_page_cache: TTLCache[tuple[UUID | None, int, str, str, int], list[dict]] = (
+    TTLCache(maxsize=256, ttl=600)
+)
 _show_page_cache_lock = threading.Lock()
 
 
@@ -90,16 +102,25 @@ class EztvSite(BaseSite):
             if page_seasons and max(page_seasons) < season_number:
                 break
 
-        log.info("EZTV returned %s results for %s", len(results), season_str)
+        log.info("EZTV returned %s results", len(results))
         return results
 
     def _fetch_show_page(
         self, imdb_num: str, page: int, *, deadline: float
     ) -> list[dict]:
-        key = (imdb_num, page)
+        key = (
+            getattr(self, "site_id", None),
+            self.config_revision,
+            self.url,
+            imdb_num,
+            page,
+        )
         with _show_page_cache_lock:
             cached = _show_page_cache.get(key)
-        if cached is not None:
+        attempt = health.current()
+        if cached is not None and not (attempt and attempt.refresh):
+            if attempt:
+                attempt.cached = True
             return cached
         rows = self._fetch_rows(
             {"limit": _PAGE_SIZE, "page": page, "imdb_id": imdb_num},
@@ -159,43 +180,55 @@ class EztvSite(BaseSite):
             data = self._fetch_over_mirrors(
                 _API_PATH, params=params, as_json=True, deadline=deadline
             )
-        except Exception:
-            log.exception("EZTV search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("EZTV search failed (%s)", type(exc).__name__)
             return []
         return self._rows(data)
 
     @staticmethod
     def _rows(data: object) -> list[dict]:
         torrents = data.get("torrents") if isinstance(data, dict) else None
-        return [t for t in torrents or [] if isinstance(t, dict)]
+        if not isinstance(torrents, list):
+            return []
+        return [t for t in torrents if isinstance(t, dict)]
 
-    def _map_row(self, t: dict) -> IndexerQueryResult | None:
-        title = t.get("filename", t.get("title", ""))
-        if not title:
-            return None
-
-        magnet_url = t.get("magnet_url", "")
-        torrent_url = t.get("torrent_url", "")
-        download_url = magnet_url or torrent_url
-        if not download_url:
-            info_hash = t.get("hash", "")
-            if not info_hash:
+    def download_link(self, row: dict, title: str) -> str | None:
+        """Accept a usable magnet, a first-party torrent or a bare v1 hash."""
+        digest = canonical_btih(row.get("hash"))
+        magnet = row.get("magnet_url")
+        if magnet:
+            if not isinstance(magnet, str) or not (actual := public_btih(magnet)):
+                return None
+            if row.get("hash") and actual != digest:
+                return None
+            return magnet
+        torrent = row.get("torrent_url")
+        if torrent:
+            if (
+                not isinstance(torrent, str)
+                or len(torrent) > 4096
+                or re.search(r"[\\\x00-\x20\ud800-\udfff]", torrent)
+            ):
                 return None
             try:
-                download_url = build_magnet(info_hash, title)
+                parsed = urlsplit(torrent)
             except ValueError:
-                log.warning(
-                    "%s: dropping row with invalid info hash (len=%d)",
-                    "eztv",
-                    len(info_hash.strip()),
-                )
                 return None
+            if parsed.path and is_allowed_mirror_origin(
+                f"{parsed.scheme}://{parsed.netloc}", self._mirror_list()
+            ):
+                return torrent
+        return build_magnet(digest, title) if digest else None
 
-        size_bytes = t.get("size_bytes", 0)
-        try:
-            size_bytes = int(size_bytes)
-        except (ValueError, TypeError):
-            size_bytes = 0
+    def _map_row(self, t: dict) -> IndexerQueryResult | None:
+        title = t.get("filename") or t.get("title")
+        if not usable_title(title):
+            return None
+        download_url = self.download_link(t, title)
+        if not download_url:
+            return None
+        size_bytes = optional_count(t.get("size_bytes"))
 
         # EZTV's API has shipped this field as "seeds" historically but
         # some responses use "seeders" / "se". Try them all; leave the

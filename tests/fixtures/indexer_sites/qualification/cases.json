@@ -1,0 +1,133 @@
+[
+  {
+    "category": "movies",
+    "title": "Sintel",
+    "year": 2010,
+    "imdb": "tt1727587",
+    "baseline": [
+      "1111111111111111111111111111111111111111"
+    ],
+    "extra": {
+      "therarbg": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "bitsearch": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "internetarchive": [
+        "dddddddddddddddddddddddddddddddddddddddd"
+      ]
+    }
+  },
+  {
+    "category": "movies",
+    "title": "Big Buck Bunny",
+    "year": 2008,
+    "imdb": "tt1254207",
+    "baseline": [
+      "2222222222222222222222222222222222222222"
+    ]
+  },
+  {
+    "category": "movies",
+    "title": "Night of the Living Dead",
+    "year": 1968,
+    "imdb": "tt0063350",
+    "baseline": [
+      "3333333333333333333333333333333333333333"
+    ],
+    "extra": {
+      "therarbg": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+    }
+  },
+  {
+    "category": "movies",
+    "title": "Night of the Living Dead",
+    "year": 1990,
+    "imdb": "tt0100258",
+    "baseline": [],
+    "synthetic_only": true,
+    "extra": {
+      "therarbg": [
+        "cccccccccccccccccccccccccccccccccccccccc"
+      ]
+    }
+  },
+  {
+    "category": "movies",
+    "title": "Tears of Steel: Open Film",
+    "year": 2012,
+    "baseline": [],
+    "synthetic_only": true
+  },
+  {
+    "category": "movies",
+    "title": "Go",
+    "year": 2020,
+    "baseline": [],
+    "synthetic_only": true
+  },
+  {
+    "category": "movies",
+    "title": "水の星",
+    "year": 2020,
+    "baseline": [],
+    "synthetic_only": true
+  },
+  {
+    "category": "movies",
+    "title": "Missing Mira Film 71490",
+    "year": 1997,
+    "baseline": [],
+    "miss": true
+  },
+  {
+    "category": "tv",
+    "title": "Caminandes",
+    "season": 1,
+    "baseline": [
+      "4444444444444444444444444444444444444444"
+    ],
+    "extra": {
+      "animetosho": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+    }
+  },
+  {
+    "category": "tv",
+    "title": "Caminandes",
+    "season": 2,
+    "baseline": [],
+    "synthetic_only": true
+  },
+  {
+    "category": "tv",
+    "title": "Caminandes",
+    "season": 1,
+    "episode": 2,
+    "baseline": [],
+    "synthetic_only": true,
+    "extra": {
+      "animetosho": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+    }
+  },
+  {
+    "category": "tv",
+    "title": "水の星",
+    "season": 1,
+    "baseline": [],
+    "synthetic_only": true,
+    "extra": {
+      "bangumi": [
+        "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "ffffffffffffffffffffffffffffffffffffffff"
+      ]
+    }
+  }
+]

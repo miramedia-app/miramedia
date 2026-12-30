@@ -8,13 +8,16 @@ seeder counts; the magnet link and size live in each item's HTML
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 from typing import ClassVar
 from xml.etree.ElementTree import Element
 
 from miramedia import xml_safety
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_rfc822
+from miramedia.indexers.release_identity import public_btih
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.sites.base import BaseSite, build_magnet, parse_size_to_bytes
 from miramedia.movies.schemas import Movie
@@ -28,8 +31,16 @@ _RSS_PATH = "/rss.php"
 # archives and images).
 _VIDEO_FILTER = "1,7,8,10,11"
 _MIN_QUERY_LEN = 2
-_BTIH_IN_MAGNET_RE = re.compile(r"magnet:\?xt=urn:btih:([A-Za-z0-9]+)")
+_BTIH_IN_MAGNET_RE = re.compile(r"""magnet:\?xt=urn:btih:([A-Za-z0-9]+)[^\s'"<>]*""")
 _SIZE_RE = re.compile(r"Size:\s*([\d.,]+\s*[KMGT]i?B)", re.IGNORECASE)
+
+
+def magnet_hash(description: str) -> str | None:
+    """Check all xt fields, but keep the site's original hex or Base32 spelling."""
+    match = _BTIH_IN_MAGNET_RE.search(description)
+    if match and public_btih(html.unescape(match[0])):
+        return match[1]
+    return None
 
 
 class TokyoToshoSite(BaseSite):
@@ -68,21 +79,23 @@ class TokyoToshoSite(BaseSite):
             return []
         params = {"terms": terms, "filter": _VIDEO_FILTER}
         try:
-            xml = self._fetch_over_mirrors(_RSS_PATH, params=params)
-        except Exception:
-            log.exception("Tokyo Toshokan search failed")
+            return self._fetch_over_mirrors(
+                _RSS_PATH, params=params, parse_text=self._parse_feed
+            )
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("Tokyo Toshokan search failed (%s)", type(exc).__name__)
             return []
-        return self._parse_feed(xml)
 
     def _parse_feed(self, xml: str) -> list[IndexerQueryResult]:
-        try:
-            root = xml_safety.fromstring(xml)
-        except Exception:  # noqa: BLE001
-            log.warning("Tokyo Toshokan returned malformed XML")
-            return []
+        root = xml_safety.fromstring(xml)
+        channel = root.find("channel")
+        if root.tag != "rss" or channel is None:
+            msg = "Tokyo Toshokan response has no RSS channel"
+            raise ValueError(msg)
 
         results: list[IndexerQueryResult] = []
-        for item in root.iter("item"):
+        for item in channel.iterfind("item"):
             result = self._map_item(item)
             if result is not None:
                 results.append(result)
@@ -95,15 +108,15 @@ class TokyoToshoSite(BaseSite):
             return None
         description = item.findtext("description") or ""
 
-        hash_match = _BTIH_IN_MAGNET_RE.search(description)
-        if hash_match is None:
+        digest = magnet_hash(description)
+        if digest is None:
             return None
         try:
-            magnet = build_magnet(hash_match.group(1), title)
+            magnet = build_magnet(digest, title)
         except ValueError:
             log.warning(
                 "tokyotosho: dropping row with invalid info hash (len=%d)",
-                len(hash_match.group(1)),
+                len(digest),
             )
             return None
 

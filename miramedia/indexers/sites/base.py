@@ -8,18 +8,27 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, ClassVar, TypeVar, cast
 from urllib.parse import quote, urlencode, urlparse
 
 import httpx2
 
-from miramedia.indexers.http_retry import indexer_fanout_deadline, indexer_get
+from miramedia.indexers import health
+from miramedia.indexers.contracts import InvalidResponseError
+from miramedia.indexers.http_retry import (
+    bounded_request,
+    indexer_fanout_deadline,
+    indexer_get,
+    same_origin,
+)
 from miramedia.indexers.metrics import inc_mirror_failure
 from miramedia.indexers.mirrors import (
     MirrorPreference,
     is_allowed_mirror_origin,
     mirror_health,
 )
+from miramedia.indexers.release_identity import canonical_btih, usable_title
 from miramedia.indexers.schemas import IndexerQueryResult
 
 _T = TypeVar("_T")
@@ -28,6 +37,8 @@ _DETAIL_FETCH_WORKERS = 3
 _MIN_MIRROR_BUDGET_SECONDS = 5.0
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from miramedia.cloudflare import CloudflareBypass, CloudflareSession
     from miramedia.movies.schemas import Movie
     from miramedia.shows.schemas import Show
@@ -107,6 +118,9 @@ def _get_http_client() -> httpx2.Client:
         timeout=timeout,
         follow_redirects=True,
         headers=headers,
+        # The TCP pool is shared by unrelated sites and users. Never share
+        # a provider's session. Sites that need a session create a local one.
+        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
         transport=transport,
     )
 
@@ -146,7 +160,6 @@ DEFAULT_TRACKERS = [
     "https://tracker.leechshield.link:443/announce",
 ]
 
-_BTIH_RE = re.compile(r"^(?:[0-9A-Fa-f]{40}|[A-Za-z2-7]{32})$")
 _SIZE_TEXT_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*([KMGT])i?B", re.IGNORECASE)
 _SIZE_MULTIPLIERS = {"K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
 
@@ -160,9 +173,10 @@ def parse_size_to_bytes(text: str) -> int:
         value = float(match.group(1).replace(",", ""))
         if not math.isfinite(value):
             return 0
-        return int(value * _SIZE_MULTIPLIERS[match.group(2).upper()])
+        size = int(value * _SIZE_MULTIPLIERS[match.group(2).upper()])
     except (ValueError, OverflowError):
         return 0
+    return size if 0 < size < 2**63 else 0
 
 
 def build_magnet(info_hash: str, name: str) -> str:
@@ -173,8 +187,11 @@ def build_magnet(info_hash: str, name: str) -> str:
     handling rather than produce a magnet the client can't use.
     """
     cleaned = info_hash.strip()
-    if not _BTIH_RE.match(cleaned):
+    if canonical_btih(cleaned) is None:
         msg = f"Invalid btih info hash (len={len(cleaned)})"
+        raise ValueError(msg)
+    if not usable_title(name):
+        msg = "Invalid magnet display name"
         raise ValueError(msg)
     trackers = "&".join(f"tr={quote(t, safe='')}" for t in DEFAULT_TRACKERS)
     return f"magnet:?xt=urn:btih:{cleaned}&dn={quote(name, safe='')}&{trackers}"
@@ -193,9 +210,13 @@ class BaseSite(ABC):
     """Base class for all native indexer site definitions."""
 
     name: str
+    site_id: UUID
+    config_revision: int = 1
+    priority: int = 100
     url: str
     supports_tv: bool = True
     supports_movies: bool = True
+    private_endpoint: bool = False
     cloudflare_protected: bool = False
     # True when ``latest`` can read a JSON or RSS list of the newest releases.
     has_latest: bool = False
@@ -240,13 +261,16 @@ class BaseSite(ABC):
         """Run ``fn`` over ``items`` with bounded concurrency and stable order."""
 
         def safe(item: _T) -> _R | None:
+            if health.stopped():
+                return None
             try:
                 return fn(item)
-            except Exception:
-                log.debug("%s: detail fetch failed", self.name, exc_info=True)
+            except Exception as exc:  # noqa: BLE001
+                health.note_exception(exc)
+                log.debug("%s: detail fetch failed (%s)", self.name, type(exc).__name__)
                 return None
 
-        if max_workers <= 1 or len(items) < 2:
+        if health.current() is not None or max_workers <= 1 or len(items) < 2:
             return [safe(item) for item in items]
         with ThreadPoolExecutor(
             max_workers=min(max_workers, len(items)),
@@ -278,13 +302,16 @@ class BaseSite(ABC):
         params: dict | None = None,
         fetch: Callable[..., _T] | None = None,
         as_json: bool = False,
+        parse_json: Callable[[dict | list], _T] | None = None,
+        parse_text: Callable[[str], _T] | None = None,
         deadline: float | None = None,
     ) -> _T:
         """Fetch ``path`` from each mirror in preference order until one works.
 
         ``path`` is appended to each mirror origin. The first mirror that
-        returns without raising wins and is promoted for future searches, so a
-        single dead primary no longer takes the indexer offline. The last
+        returns without raising wins and is promoted for future searches.
+        The ``parse_text`` and ``parse_json`` callbacks can reject invalid data before
+        promotion. A valid empty result is still a success. The last
         error is re-raised only when every mirror fails; callers keep their
         existing try/except to turn that into an empty result list.
         """
@@ -294,7 +321,7 @@ class BaseSite(ABC):
         last_exc: Exception | None = None
         for index, origin in enumerate(mirrors):
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            if remaining <= 0 or health.stopped():
                 break
             mirrors_left = len(mirrors) - index
             slice_seconds = max(_MIN_MIRROR_BUDGET_SECONDS, remaining / mirrors_left)
@@ -303,24 +330,26 @@ class BaseSite(ABC):
             try:
                 if fetch is not None:
                     payload = fetch(url, params=params)
-                elif as_json:
-                    payload = cast(
-                        "_T",
-                        self._fetch_json(url, params=params, deadline=mirror_deadline),
+                    health.validate(self.name, payload)
+                elif as_json or parse_json is not None:
+                    data = self._fetch_json(
+                        url, params=params, deadline=mirror_deadline
                     )
+                    health.validate(self.name, data)
+                    payload = parse_json(data) if parse_json else cast("_T", data)
                 else:
-                    payload = cast(
-                        "_T",
-                        self._fetch(
-                            url,
-                            params=params,
-                            allowed_origins=self._mirror_list(),
-                            deadline=mirror_deadline,
-                        ),
+                    text = self._fetch(
+                        url,
+                        params=params,
+                        allowed_origins=self._mirror_list(),
+                        deadline=mirror_deadline,
                     )
+                    health.validate(self.name, text)
+                    payload = parse_text(text) if parse_text else cast("_T", text)
             except Exception as exc:  # record error and try the next mirror  # noqa: BLE001
                 last_exc = exc
-                log.debug("%s: mirror %s failed: %s", self.name, origin, exc)
+                health.note_exception(exc)
+                log.debug("%s: mirror failed (%s)", self.name, type(exc).__name__)
                 self._mirror_failed(origin)
                 continue
             self._mirror_succeeded(origin)
@@ -367,6 +396,7 @@ class BaseSite(ABC):
         if not secure or not is_allowed_mirror_origin(
             _tracker_origin(final_url), map(_tracker_origin, self._mirror_list())
         ):
+            health.note_failure("unsafe_redirect")
             msg = f"{self.name}: redirected to an unconfigured origin"
             raise RuntimeError(msg)
 
@@ -390,7 +420,15 @@ class BaseSite(ABC):
         """
         if deadline is None:
             deadline = indexer_fanout_deadline()
-        if self.cloudflare_protected:
+        if self.private_endpoint and urlparse(url).username is not None:
+            raise InvalidResponseError(reason="unsafe_redirect")
+        if (
+            self.cloudflare_protected
+            and not self.private_endpoint
+            and health.current() is None
+            and self.bypass
+            and self.bypass.config.enabled
+        ):
             full_url = url
             if params:
                 full_url = url + ("&" if "?" in url else "?") + urlencode(params)
@@ -436,10 +474,15 @@ class BaseSite(ABC):
             params=params,
             timeout=self.timeout,
             deadline=deadline,
+            validate_redirect=self._require_tracker_origin
+            if allowed_origins is not None
+            else same_origin,
         )
         response.raise_for_status()
         if allowed_origins is not None:
             self._require_tracker_origin(str(response.url), url)
+        elif self.private_endpoint:
+            same_origin(str(response.url), url)
         return response.text
 
     def _fetch_via_cloudflare_session(
@@ -551,9 +594,27 @@ class BaseSite(ABC):
             params=params,
             timeout=self.timeout,
             deadline=deadline if deadline is not None else indexer_fanout_deadline(),
+            validate_redirect=self._require_tracker_origin,
         )
         response.raise_for_status()
         self._require_tracker_origin(str(response.url), url)
+        return response.json()
+
+    def _post_form_json(
+        self, url: str, data: dict, *, deadline: float | None = None
+    ) -> dict | list:
+        """A bounded, single-origin form submission for a documented read API."""
+        self._require_tracker_origin(url, url)
+        response = bounded_request(
+            _get_http_client(),
+            url,
+            data=data,
+            timeout=self.timeout,
+            deadline=deadline or indexer_fanout_deadline(),
+        )
+        if reason := health.note_response(response):
+            raise InvalidResponseError(reason)
+        same_origin(str(response.url), url)
         return response.json()
 
     def latest(self) -> list[IndexerQueryResult]:

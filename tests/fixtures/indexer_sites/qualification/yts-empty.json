@@ -1,0 +1,15 @@
+{
+  "site": "yts",
+  "case": "empty",
+  "operation": "search",
+  "category": "movies",
+  "format_version": 1,
+  "parser_revision": 1,
+  "body": {
+    "status": "ok",
+    "data": {
+      "movie_count": 0,
+      "movies": []
+    }
+  }
+}

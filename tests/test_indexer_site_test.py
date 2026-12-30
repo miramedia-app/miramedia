@@ -1,11 +1,4 @@
-"""Unit tests for the indexer-site connectivity test (``run_site_test``).
-
-DB-free: the repository and Cloudflare bypass are stubbed. The key behaviour
-under test is mirror failover — a preloaded native site whose primary mirror is
-Cloudflare-walled must still succeed via a plain-HTTP mirror even when the CF
-bypass is disabled (regression: 1337x reported "bypass disabled" instead of
-trying its .st/.ws/.to mirrors).
-"""
+"""DB-free probes for real response shapes, safe redirects and access failures."""
 
 from __future__ import annotations
 
@@ -13,11 +6,11 @@ import asyncio
 from types import SimpleNamespace
 
 import httpx2
+import pytest
 
 import miramedia.cloudflare as cf
 import miramedia.indexers.site_test as site_test
 import miramedia.indexers.sites.base as base
-from miramedia.cloudflare.solvers import SolveResult
 
 
 class _FakeResponse:
@@ -51,7 +44,7 @@ def _cf_challenge() -> _FakeResponse:
 
 
 def _ok_page() -> _FakeResponse:
-    body = "<table class='table-list'><tbody><tr><td>x</td></tr></tbody></table>"
+    body = """<table class='table-list'><tbody><tr><td><a href='/torrent/42/film'>Film</a></td></tr></tbody></table>"""
     return _FakeResponse(status_code=200, text=body, reason="OK")
 
 
@@ -115,7 +108,7 @@ def _run(
     return result, calls
 
 
-def test_mirror_failover_succeeds_when_primary_cf_walled_and_bypass_disabled(
+def test_challenge_stops_diagnostic_before_second_origin(
     monkeypatch,
 ):
     def get_impl(url: str) -> _FakeResponse:
@@ -126,21 +119,18 @@ def test_mirror_failover_succeeds_when_primary_cf_walled_and_bypass_disabled(
 
     result, calls = _run(monkeypatch, get_impl, bypass_enabled=False)
 
-    assert result.success is True
-    assert result.cloudflare_detected is True  # a mirror was challenged
-    assert "mirror" in result.message
-    # It must have probed past the walled primary to a working mirror.
-    assert len(calls) >= 2
+    assert not result.success
+    assert result.reason == "challenge"
+    assert len(calls) == 1
 
 
-def test_all_mirrors_cf_walled_and_bypass_disabled_reports_enable_hint(monkeypatch):
+def test_challenge_suggests_supported_access(monkeypatch):
     result, calls = _run(monkeypatch, lambda _u: _cf_challenge(), bypass_enabled=False)
 
     assert result.success is False
     assert result.cloudflare_detected is True
-    assert "bypass is disabled" in result.message
-    # Every mirror was probed before giving up.
-    assert len(calls) >= 2
+    assert "API" in result.message
+    assert len(calls) == 1
 
 
 def test_primary_succeeds_without_touching_mirrors(monkeypatch):
@@ -195,6 +185,11 @@ def test_connection_error_log_never_contains_api_key(monkeypatch, caplog):
     assert "mirror connection error" in combined
 
 
+_CAPS = """<caps><searching><search available="yes"/><movie-search available="yes"/>
+<tv-search available="no"/></searching><categories><category id="2000" name="Movie"/>
+<category id="5000" name="Television"/></categories></caps>"""
+
+
 def test_torznab_probe_sends_caps_and_apikey(monkeypatch):
     site = SimpleNamespace(
         name="MyTorznab",
@@ -206,7 +201,7 @@ def test_torznab_probe_sends_caps_and_apikey(monkeypatch):
     kwargs: list[dict] = []
     result, calls = _run(
         monkeypatch,
-        lambda _url: _ok_page(),
+        lambda _url: _FakeResponse(status_code=200, text=_CAPS),
         bypass_enabled=False,
         site=site,
         probe_kwargs=kwargs,
@@ -214,11 +209,13 @@ def test_torznab_probe_sends_caps_and_apikey(monkeypatch):
 
     assert calls == ["https://tz.example/api"]
     assert kwargs[0]["params"] == {"t": "caps", "apikey": "k123"}
-    assert kwargs[0]["timeout"] == 15
+    assert 0 < kwargs[0]["timeout"] <= 15
     assert result.success is True
+    assert result.report.modes == ["search", "movie-search"]
+    assert result.report.categories == [2000, 5000]
 
 
-def test_custom_site_cloudflare_flag_is_persisted_from_probe(monkeypatch):
+def test_read_only_probe_leaves_custom_settings_untouched(monkeypatch):
     repo = _StubRepo()
     site = SimpleNamespace(
         name="NotInRegistry",
@@ -235,8 +232,7 @@ def test_custom_site_cloudflare_flag_is_persisted_from_probe(monkeypatch):
         repo=repo,
     )
 
-    assert len(repo.updates) == 1
-    assert repo.updates[0][1].cloudflare_protected is True
+    assert repo.updates == []
     assert result.success is False
     assert result.cloudflare_detected is True
 
@@ -265,6 +261,26 @@ def test_http_error_reports_status_line(monkeypatch):
     assert result.message == "HTTP 500: Internal Server Error"
 
 
+def test_torrentdownloads_reports_denied_search_on_a_reachable_site(monkeypatch):
+    site = SimpleNamespace(
+        name="torrentdownloads",
+        site_type="native",
+        url="https://www.torrentdownloads.pro",
+        api_key="",
+        cloudflare_protected=False,
+    )
+
+    def get(url):
+        if "/search/?search=" in url:
+            return _FakeResponse(status_code=403, reason="Forbidden")
+        return _ok_page()
+
+    result, _ = _run(monkeypatch, get, bypass_enabled=False, site=site)
+    assert result.success is False
+    assert result.message == "HTTP 403: Forbidden"
+    assert result.cloudflare_detected is False
+
+
 def test_timeout_on_every_mirror_reports_timeout(monkeypatch):
     def timeout(_url):
         raise httpx2.ReadTimeout("")  # noqa: EM101
@@ -276,7 +292,7 @@ def test_timeout_on_every_mirror_reports_timeout(monkeypatch):
     assert len(calls) > 1
 
 
-def test_cached_cloudflare_session_counts_as_success(monkeypatch):
+def test_cached_session_without_results_does_not_pass(monkeypatch):
     bypass = SimpleNamespace(
         config=SimpleNamespace(enabled=True),
         get_cached_session=lambda _domain: object(),
@@ -289,30 +305,17 @@ def test_cached_cloudflare_session_counts_as_success(monkeypatch):
         bypass=bypass,
     )
 
-    assert result.success is True
-    assert result.cloudflare_solved is True
-    assert "using cached Cloudflare bypass" in result.message
+    assert not result.success
+    assert not result.cloudflare_solved
+    assert result.reason == "challenge"
 
 
-def test_fresh_solve_failure_reports_challenge_not_cleared(monkeypatch):
-    bypass = SimpleNamespace(
-        config=SimpleNamespace(enabled=True),
-        get_cached_session=lambda _domain: None,
-        solve=lambda *_a, **_k: None,
+def test_progress_callback_receives_connecting_message(monkeypatch):
+    monkeypatch.setattr(
+        base,
+        "_get_http_client",
+        lambda: SimpleNamespace(get=lambda *_a, **_k: _ok_page()),
     )
-    result, _calls = _run(
-        monkeypatch,
-        lambda _url: _cf_challenge(),
-        bypass_enabled=True,
-        bypass=bypass,
-    )
-
-    assert result.success is False
-    assert result.cloudflare_solved is False
-    assert "couldn't clear" in result.message
-
-
-def test_progress_callback_receives_connecting_message():
     progress: list[str] = []
     site = _site()
     asyncio.run(
@@ -323,7 +326,8 @@ def test_progress_callback_receives_connecting_message():
             progress=progress.append,
         )
     )
-    assert progress[0] == "Connecting to https://1337x.to…"
+    assert progress[0].startswith("Connecting")
+    assert "https:" not in str(progress)
 
 
 def _parked_page() -> _FakeResponse:
@@ -347,26 +351,9 @@ def test_probe_moves_past_a_mirror_that_redirects_to_another_domain(monkeypatch)
     result, _calls = _run(monkeypatch, get_impl, bypass_enabled=False)
 
     assert result.success is True
-    assert "via mirror https://1337x.st" in result.message
-
-
-def test_challenge_on_another_domain_does_not_start_a_solve(monkeypatch):
-    solved: list[str] = []
-
-    def get_impl(_url: str) -> _FakeResponse:
-        page = _cf_challenge()
-        page.url = "https://parked.example/"
-        return page
-
-    bypass = SimpleNamespace(
-        config=SimpleNamespace(enabled=True),
-        get_cached_session=lambda _domain: None,
-        solve=lambda url, *_a: solved.append(url) or SolveResult("<html></html>"),
-    )
-    result, _calls = _run(monkeypatch, get_impl, bypass_enabled=True, bypass=bypass)
-
-    assert result.success is False
-    assert solved == []
+    assert len(_calls) == 2
+    assert _calls[1].startswith("https://1337x.st/")
+    assert "https://" not in result.message
 
 
 def test_redirect_to_a_configured_mirror_is_a_success(monkeypatch):
@@ -380,7 +367,7 @@ def test_redirect_to_a_configured_mirror_is_a_success(monkeypatch):
     assert result.success is True
 
 
-def test_torznab_probe_follows_redirects(monkeypatch):
+def test_torznab_probe_rejects_unconfigured_redirects(monkeypatch):
     site = SimpleNamespace(
         name="MyTorznab",
         site_type="torznab",
@@ -392,57 +379,69 @@ def test_torznab_probe_follows_redirects(monkeypatch):
         monkeypatch, lambda _u: _parked_page(), bypass_enabled=False, site=site
     )
 
-    assert result.success is True
+    assert not result.success
+    assert result.reason == "unsafe_redirect"
 
 
-def _solving_bypass(solved: list[str], final_url_of) -> SimpleNamespace:
-    def solve(url: str, _timeout: float, _progress: object) -> SolveResult:
-        solved.append(url)
-        return SolveResult("<html></html>", final_url=final_url_of(url))
-
-    return SimpleNamespace(
-        config=SimpleNamespace(enabled=True),
-        get_cached_session=lambda _domain: None,
-        solve=solve,
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("<html>Login</html>", "drift"),
+        ("<rss>", "drift"),
+        ("<error code='100' description='secret text'/>", "authentication"),
+        ("<error code='900' description='secret text'/>", "api_error"),
+        ("<caps><searching/></caps>", "review"),
+        ("<rss><channel/></rss>", "empty"),
+    ],
+)
+def test_caps_never_accepts_an_error_as_a_valid_empty(body, reason, monkeypatch):
+    site = SimpleNamespace(
+        name="private",
+        site_type="torznab",
+        url="https://example.test/torznab",
+        api_key="example-secret",
     )
-
-
-def test_solve_that_ends_on_another_domain_moves_to_the_next_mirror(monkeypatch):
-    solved: list[str] = []
-    bypass = _solving_bypass(
-        solved, lambda url: "https://parked.example/" if "/1337x.to" in url else url
+    result, calls = _run(
+        monkeypatch,
+        lambda _: _FakeResponse(status_code=200, text=body),
+        bypass_enabled=False,
+        site=site,
     )
-    result, _calls = _run(
-        monkeypatch, lambda _u: _cf_challenge(), bypass_enabled=True, bypass=bypass
+    assert len(calls) == 1
+    assert result.reason == reason
+    assert result.success == (reason == "empty")
+    assert "secret" not in result.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "expected"),
+    [
+        (403, {}, "denied"),
+        (401, {}, "authentication"),
+        (200, {"cf-mitigated": "challenge"}, "challenge"),
+        (429, {"retry-after": "86400"}, "rate_limit"),
+    ],
+)
+def test_denied_probe_never_starts_an_external_service(
+    status, headers, expected, monkeypatch
+):
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("A diagnostic must not use the browser, solver or cloud")
+
+    monkeypatch.setattr(cf, "get_cloudflare_bypass", forbidden)
+    monkeypatch.setattr(
+        base,
+        "_get_http_client",
+        lambda: SimpleNamespace(
+            get=lambda url, **_: _FakeResponse(
+                status_code=status, headers=headers, url=url
+            )
+        ),
     )
-
-    assert result.success is True
-    assert solved == ["https://1337x.to", "https://1337x.st"]
-
-
-def test_solves_that_all_end_on_another_domain_are_not_a_success(monkeypatch):
-    bypass = _solving_bypass([], lambda _url: "https://parked.example/")
-    result, _calls = _run(
-        monkeypatch, lambda _u: _cf_challenge(), bypass_enabled=True, bypass=bypass
-    )
-
-    assert result.success is False
-    assert result.cloudflare_solved is False
-    assert "not a configured mirror" in result.message
-
-
-def test_fresh_solve_is_a_success(monkeypatch):
-    bypass = SimpleNamespace(
-        config=SimpleNamespace(enabled=True),
-        get_cached_session=lambda _domain: None,
-        solve=lambda *_a: SolveResult("<html></html>"),
-    )
-    result, _calls = _run(
-        monkeypatch, lambda _u: _cf_challenge(), bypass_enabled=True, bypass=bypass
-    )
-
-    assert result.success is True
-    assert result.cloudflare_solved is True
+    result = asyncio.run(site_test.run_site_test(_site(), "site-1", _StubRepo()))
+    assert not result.success
+    assert result.reason == expected
+    assert not result.cloudflare_solved
 
 
 def test_silent_custom_site_keeps_its_cloudflare_flag(monkeypatch):

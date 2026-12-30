@@ -13,6 +13,7 @@ from urllib.parse import quote_plus, urlparse
 import httpx2
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_date
 from miramedia.indexers.http_retry import (
     indexer_fanout_deadline_seconds,
@@ -97,6 +98,7 @@ def parse_upload_age_days(
 
 class X1337Site(BaseSite):
     name = "1337x"
+    test_path = "/search/Sintel/1/"
     url = "https://1337x.to"
     # First-party 1337x mirrors. Mirror failover plumbing (_mirror_list /
     # _get_mirror_pref) is inherited from BaseSite; the bespoke fetch loop below
@@ -124,7 +126,9 @@ class X1337Site(BaseSite):
     ) -> _PageAttempt:
         from miramedia.cloudflare.challenge import is_cloudflare_challenge
 
-        if is_cloudflare_challenge(cast(Any, response)):
+        if health.note_response(response) == "challenge" or is_cloudflare_challenge(
+            cast(Any, response)
+        ):
             return _PageAttempt(
                 html=None,
                 origin=origin,
@@ -139,6 +143,10 @@ class X1337Site(BaseSite):
             )
 
         html = response.text
+        try:
+            health.validate(self.name, html)
+        except ValueError:
+            return _PageAttempt(html=None, origin=None, hard_error=True)
         tree = LexborHTMLParser(html)
         if tree.css("table.table-list tbody tr"):
             final_origin = response_origin(response, origin)
@@ -162,7 +170,13 @@ class X1337Site(BaseSite):
 
     def _plain_get(self, url: str, *, deadline: float | None = None) -> httpx2.Response:
         client = _get_http_client()
-        response = indexer_get(client, url, timeout=self.timeout, deadline=deadline)
+        response = indexer_get(
+            client,
+            url,
+            timeout=self.timeout,
+            deadline=deadline,
+            validate_redirect=self._require_tracker_origin,
+        )
         self._require_tracker_origin(str(response.url), url)
         return response
 
@@ -175,11 +189,14 @@ class X1337Site(BaseSite):
     ) -> _PageAttempt:
         hard_error = False
         for path in search_paths:
+            if health.stopped():
+                break
             url = f"{origin}{path}"
             try:
                 response = self._plain_get(url, deadline=deadline)
             except Exception as exc:  # noqa: BLE001
-                log.warning("1337x plain request failed for %s: %s", url, exc)
+                health.note_exception(exc)
+                log.warning("1337x plain request failed (%s)", type(exc).__name__)
                 hard_error = True
                 continue
 
@@ -230,7 +247,7 @@ class X1337Site(BaseSite):
         try:
             response = session.get(url, headers=headers, timeout=self.timeout)
         except Exception as exc:  # noqa: BLE001
-            log.warning("1337x curl_cffi request failed for %s: %s", url, exc)
+            log.warning("1337x request failed (%s)", type(exc).__name__)
             return None
 
         self._require_tracker_origin(response.url, url)
@@ -277,11 +294,13 @@ class X1337Site(BaseSite):
     ) -> _PageAttempt:
         hard_error = False
         for path in search_paths:
+            if health.stopped():
+                break
             url = f"{origin}{path}"
             try:
                 html = self._fetch_with_bypass(url, timeout=timeout)
             except Exception as exc:  # noqa: BLE001
-                log.warning("1337x bypass request failed for %s: %s", url, exc)
+                log.warning("1337x request failed (%s)", type(exc).__name__)
                 hard_error = True
                 continue
 
@@ -324,6 +343,8 @@ class X1337Site(BaseSite):
         hard_error = False
 
         for origin in mirrors:
+            if health.stopped():
+                break
             plain_tried.append(origin)
             attempt = self._try_search_paths_plain(
                 origin,
@@ -342,12 +363,12 @@ class X1337Site(BaseSite):
                 self._mirror_failed(origin)
             hard_error = hard_error or attempt.hard_error
 
-        if not challenge_mirrors or not self._bypass_available():
+        if health.stopped() or not challenge_mirrors or not self._bypass_available():
             if plain_tried or challenge_mirrors:
                 log.warning(
                     "1337x: all mirrors failed (plain=%s, challenge=%s)",
-                    plain_tried,
-                    challenge_mirrors,
+                    len(plain_tried),
+                    len(challenge_mirrors),
                 )
             return (
                 _PageAttempt(html=None, origin=None, hard_error=True),
@@ -372,8 +393,8 @@ class X1337Site(BaseSite):
 
         log.warning(
             "1337x: all mirrors failed (plain=%s, solver=%s)",
-            plain_tried,
-            solver_tried,
+            len(plain_tried),
+            len(solver_tried),
         )
         return (
             _PageAttempt(html=None, origin=None, hard_error=True),
@@ -399,9 +420,7 @@ class X1337Site(BaseSite):
         short_query = f"{clean_name} S{season_number:02d}"
         if short_query != query:
             log.info(
-                "1337x: no results for %r, falling back to broader query %r",
-                query,
-                short_query,
+                "1337x: trying a broader query",
             )
             broad_results, broad_error = self._search(short_query, "TV")
             if broad_results:
@@ -409,7 +428,7 @@ class X1337Site(BaseSite):
             hard_error = hard_error or broad_error
 
         if hard_error:
-            log.info("1337x: search errored for %r, trying trending fallback", query)
+            log.info("1337x: trying trending fallback")
             return self._search_trending("TV", short_query)
         return []
 
@@ -443,7 +462,7 @@ class X1337Site(BaseSite):
             deadline=deadline,
         )
         if attempt.no_results:
-            log.info("1337x: 0 results (no matches) for: %s", query)
+            log.info("1337x: no matches")
             return [], False
         if not attempt.success or attempt.origin is None:
             return [], attempt.hard_error
@@ -470,12 +489,15 @@ class X1337Site(BaseSite):
         origin: str | None = None
         deadline = time.monotonic() + self._solver_deadline_seconds()
         for mirror in mirrors:
+            if health.stopped():
+                break
             try:
                 response = self._plain_get(
                     f"{mirror}{trending_path}", deadline=deadline
                 )
             except Exception as exc:  # noqa: BLE001
-                log.warning("1337x trending fetch failed for %s: %s", mirror, exc)
+                health.note_exception(exc)
+                log.warning("1337x trending fetch failed (%s)", type(exc).__name__)
                 continue
             attempt = self._classify_plain_response(response, mirror)
             if attempt.success and attempt.origin:
@@ -501,9 +523,8 @@ class X1337Site(BaseSite):
         ]
         if filtered:
             log.info(
-                "1337x trending fallback: %d results matching %r",
+                "1337x trending fallback: %d matches",
                 len(filtered),
-                filter_query,
             )
         return filtered
 
@@ -536,22 +557,13 @@ class X1337Site(BaseSite):
         ).lower()
 
         if "no results" in page_text:
-            log.info("1337x: 0 results (no matches) for: %s", label)
+            log.info("1337x: no matches")
             return [], False
         if "bad request" in page_text:
-            log.warning("1337x: bad request for: %s", label)
+            log.warning("1337x: bad request")
             return [], True
 
-        title_el = tree.css_first("title")
-        page_title = title_el.text(strip=True) if title_el else "N/A"
-        snippet = (html or "")[:400].replace("\n", " ").strip()
-        log.info(
-            "1337x returned no result table for: %s (page_title=%r, html_bytes=%d, snippet=%s)",
-            label,
-            page_title,
-            len(html or ""),
-            snippet,
-        )
+        log.info("1337x returned no result table")
         return [], True
 
     def _parse_rows(
@@ -568,8 +580,15 @@ class X1337Site(BaseSite):
                 meta = self._parse_row_metadata(row)
                 if meta:
                     parsed_rows.append(meta)
-            except Exception:
-                log.debug("Failed to parse 1337x row", exc_info=True)
+            except (
+                ValueError,
+                TypeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                AttributeError,
+            ):
+                log.debug("Failed to parse 1337x row")
 
         fetched = self._map_bounded(
             lambda meta: self._fetch_magnet(
@@ -598,7 +617,7 @@ class X1337Site(BaseSite):
                     )
                 )
 
-        log.info("1337x returned %d results for: %s", len(results), label)
+        log.info("1337x returned %d results", len(results))
         return results
 
     @staticmethod
@@ -634,12 +653,14 @@ class X1337Site(BaseSite):
         from miramedia.cloudflare.challenge import is_cloudflare_challenge
 
         response = self._plain_get(url, deadline=deadline)
+        health.note_response(response)
+        if health.stopped():
+            return None
         if is_cloudflare_challenge(cast(Any, response)):
             return self._fetch_via_bypass_session(url)
         if response.status_code >= 400:
             log.warning(
-                "Failed to fetch 1337x detail page %s: HTTP %s",
-                url,
+                "Failed to fetch 1337x detail page: HTTP %s",
                 response.status_code,
             )
             return None
@@ -658,15 +679,15 @@ class X1337Site(BaseSite):
             if detail_html is None:
                 return None, None
         except Exception as exc:  # noqa: BLE001
-            log.warning("Failed to fetch 1337x detail page %s: %s", detail_url, exc)
+            health.note_exception(exc)
+            log.warning("Failed to fetch 1337x detail page (%s)", type(exc).__name__)
             return None, None
 
         detail_tree = LexborHTMLParser(detail_html)
         magnet_link = detail_tree.css_first("a[href^='magnet:']")
         if not magnet_link:
             log.warning(
-                "No magnet link on 1337x detail page %s (parser may need updating)",
-                detail_url,
+                "No magnet link on 1337x detail page",
             )
             return None, None
 

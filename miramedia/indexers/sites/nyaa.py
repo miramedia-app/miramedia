@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_iso, age_from_unix
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
@@ -17,6 +18,7 @@ log = logging.getLogger(__name__)
 
 class NyaaSite(BaseSite):
     name = "nyaa"
+    test_path = "/?f=0&c=0_0&q=Sintel"
     url = "https://nyaa.si"
     # First-party Nyaa mirrors — same HTML layout, so the scraper works
     # unchanged on each.
@@ -54,8 +56,9 @@ class NyaaSite(BaseSite):
         params = {"f": "0", "c": "0_0", "q": query, "s": "seeders", "o": "desc"}
         try:
             html = self._fetch_over_mirrors("/", params=params)
-        except Exception:
-            log.exception("Nyaa search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("Nyaa search failed (%s)", type(exc).__name__)
             return []
 
         tree = LexborHTMLParser(html)
@@ -69,10 +72,17 @@ class NyaaSite(BaseSite):
                 result = self._parse_row(row)
                 if result:
                     results.append(result)
-            except Exception:
-                log.debug("Failed to parse Nyaa row", exc_info=True)
+            except (
+                ValueError,
+                TypeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                AttributeError,
+            ):
+                log.debug("Failed to parse Nyaa row")
 
-        log.info("Nyaa returned %s results for: %s", len(results), query)
+        log.info("Nyaa returned %s results", len(results))
         return results
 
     def _parse_row(self, row: LexborNode) -> IndexerQueryResult | None:

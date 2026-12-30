@@ -1,0 +1,25 @@
+{
+  "site": "yts",
+  "case": "movie",
+  "operation": "search",
+  "category": "movies",
+  "format_version": 1,
+  "parser_revision": 1,
+  "body": {
+    "status": "ok",
+    "data": {
+      "movie_count": 1,
+      "movies": [
+        {
+          "title": "Open Movie",
+          "torrents": [
+            {
+              "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size_bytes": 5000000000
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

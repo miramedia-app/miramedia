@@ -6,6 +6,7 @@ from typing import ClassVar
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_label
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
@@ -18,6 +19,7 @@ log = logging.getLogger(__name__)
 
 class LimeTorrentsSite(BaseSite):
     name = "limetorrents"
+    test_path = "/search/all/Sintel/"
     url = "https://www.limetorrents.fun"
     # First-party LimeTorrents domains. ``.fun`` is the current primary;
     # ``.lol`` is the previous domain, kept as a fallback. Third-party unblock
@@ -52,8 +54,9 @@ class LimeTorrentsSite(BaseSite):
         search_query = query.replace(" ", "-")
         try:
             html = self._fetch_over_mirrors(f"/search/all/{search_query}/")
-        except Exception:
-            log.exception("LimeTorrents search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("LimeTorrents search failed (%s)", type(exc).__name__)
             return []
 
         tree = LexborHTMLParser(html)
@@ -67,10 +70,17 @@ class LimeTorrentsSite(BaseSite):
                 result = self._parse_row(row)
                 if result:
                     results.append(result)
-            except Exception:
-                log.debug("Failed to parse LimeTorrents row", exc_info=True)
+            except (
+                ValueError,
+                TypeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                AttributeError,
+            ):
+                log.debug("Failed to parse LimeTorrents row")
 
-        log.info("LimeTorrents returned %s results for: %s", len(results), query)
+        log.info("LimeTorrents returned %s results", len(results))
         return results
 
     _HASH_RE = re.compile(r"/torrent/([A-Fa-f0-9]{40})\.torrent")

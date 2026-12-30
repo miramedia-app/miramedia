@@ -91,9 +91,9 @@ def test_cloudflare_fetch_runtime_error_redacts_query_string() -> None:
     site._fetch_via_cloudflare_session = MagicMock(return_value=None)  # type: ignore[method-assign]
     site.bypass = None
 
-    with pytest.raises(
-        RuntimeError, match="Cloudflare fetch returned no usable HTML"
-    ) as exc_info:
+    # A private endpoint with URL user information must be stopped before
+    # either HTTP or a third-party browser receives the key.
+    with pytest.raises(ValueError, match="unsafe_redirect") as exc_info:
         site._fetch(
             "http://URLUSERSECRET:URLPASSSECRET@torznab.example:9117/PRIVATEPASSKEY/api",
             params={"apikey": _FAKE_KEY, "t": "movie", "q": "test"},
@@ -101,10 +101,6 @@ def test_cloudflare_fetch_runtime_error_redacts_query_string() -> None:
 
     message = str(exc_info.value)
     _assert_logs_safe(message)
-    assert (
-        message
-        == f"Cloudflare fetch returned no usable HTML for {_TORZNAB_ORIGIN} (curl_cffi challenged and bypass browser empty)"
-    )
     for secret in ("URLUSERSECRET", "URLPASSSECRET", "PRIVATEPASSKEY"):
         assert secret not in message
 
@@ -148,11 +144,13 @@ def test_cloudflare_session_logs_redact_query_string(
 
     site._cf_session = Session()  # type: ignore[attr-defined]
     with caplog.at_level(logging.DEBUG):
-        with pytest.raises(RuntimeError):
-            site._fetch(
-                "http://URLUSERSECRET:URLPASSSECRET@torznab.example:9117/PRIVATEPASSKEY/api",
-                params={"apikey": _FAKE_KEY, "t": "search"},
+        assert (
+            site._fetch_via_cloudflare_session(
+                f"http://URLUSERSECRET:URLPASSSECRET@torznab.example:9117/PRIVATEPASSKEY/api?apikey={_FAKE_KEY}",
+                timeout=1,
             )
+            is None
+        )
 
     _assert_logs_safe(caplog.text)
     for secret in ("URLUSERSECRET", "URLPASSSECRET", "PRIVATEPASSKEY"):
@@ -372,3 +370,73 @@ def test_load_torrent_download_failure_logs_redact_credential(
     _assert_logs_safe(caplog.text)
     assert "http://tracker.example/" in caplog.text
     assert "HTTPError" in caplog.text
+
+
+def test_url_user_information_never_reaches_site_or_mirror_json():
+    from miramedia.exceptions import BadRequestError
+    from miramedia.indexers.repository import _require_torznab_url
+    from miramedia.indexers.schemas import (
+        IndexerSiteRead,
+        MirrorEntry,
+        mask_indexer_site_read,
+    )
+
+    unsafe = "http://URLUSERSECRET:URLPASSSECRET@feed.example/torznab"
+    with pytest.raises(BadRequestError):
+        _require_torznab_url(unsafe)
+    original = IndexerSiteRead.model_construct(
+        url=unsafe,
+        mirrors=[MirrorEntry(url=unsafe)],
+        available_urls=[unsafe],
+        api_key=_FAKE_KEY,
+    )
+    masked = mask_indexer_site_read(original)
+    assert original.url == unsafe
+    assert "SECRET" not in masked.model_dump_json()
+    assert _FAKE_KEY not in masked.model_dump_json()
+
+
+def test_live_request_log_never_exposes_params_or_private_paths(caplog, monkeypatch):
+    from miramedia.indexers import health
+    from miramedia.indexers.sites import base
+
+    site = _make_torznab_site()
+    site.url = _TORZNAB_ORIGIN + "/PRIVATEPASSKEY/api"
+
+    def feed(_request):
+        return httpx2.Response(200, text="<rss><channel/></rss>")
+
+    with (
+        httpx2.Client(transport=httpx2.MockTransport(feed)) as client,
+        caplog.at_level(logging.INFO),
+        health.collect(),
+    ):
+        monkeypatch.setattr(base, "_get_http_client", lambda: client)
+        assert site.search("PRIVATEQUERY", category="movies") == []
+    _assert_logs_safe(caplog.text)
+    assert "PRIVATEPASSKEY" not in caplog.text
+    assert "PRIVATEQUERY" not in caplog.text
+
+
+def test_shared_http_client_keeps_connections_but_no_session_cookies(monkeypatch):
+    from miramedia.indexers import health
+    from miramedia.indexers.http_retry import bounded_request
+    from miramedia.indexers.sites import base
+
+    sent = []
+
+    def reply(request):
+        sent.append("cookie" in request.headers)
+        return httpx2.Response(
+            200, headers={"Set-Cookie": "session=synthetic; Path=/"}, text="ok"
+        )
+
+    monkeypatch.setattr(
+        httpx2, "HTTPTransport", lambda **_kw: httpx2.MockTransport(reply)
+    )
+    with base._get_http_client.__wrapped__() as client:
+        for _ in range(2):
+            with health.collect():
+                bounded_request(client, "https://provider.example/api", timeout=1)
+        assert len(client.cookies) == 0
+    assert sent == [False, False]

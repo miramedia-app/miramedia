@@ -9,9 +9,11 @@ from __future__ import annotations
 import logging
 from typing import cast
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites._public import optional_count
 from miramedia.indexers.sites.base import BaseSite, build_magnet
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -54,8 +56,9 @@ class TorrentsCsvSite(BaseSite):
             payload = self._fetch_over_mirrors(
                 _SEARCH_PATH, params=params, as_json=True
             )
-        except Exception:
-            log.exception("Torrents-CSV search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("Torrents-CSV search failed (%s)", type(exc).__name__)
             return []
 
         rows = payload.get("torrents") if isinstance(payload, dict) else None
@@ -69,7 +72,7 @@ class TorrentsCsvSite(BaseSite):
                 result = self._map_row(cast(dict[str, object], row))
                 if result is not None:
                     results.append(result)
-        log.info("Torrents-CSV returned %s results for: %s", len(results), trimmed)
+        log.info("Torrents-CSV returned %s results", len(results))
         return results
 
     def _map_row(self, row: dict[str, object]) -> IndexerQueryResult | None:
@@ -93,16 +96,8 @@ class TorrentsCsvSite(BaseSite):
             download_url=magnet,
             seeders=parse_seeders(row.get("seeders")),
             flags=[],
-            size=_non_negative_int(row.get("size_bytes")),
+            size=optional_count(row.get("size_bytes")),
             usenet=False,
             age=age_from_unix(row.get("created_unix")),
             indexer="torrentscsv",
         )
-
-
-def _non_negative_int(value: object) -> int:
-    if isinstance(value, bool):
-        return 0
-    if isinstance(value, int | float):
-        return max(0, int(value))
-    return 0

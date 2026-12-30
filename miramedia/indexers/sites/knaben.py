@@ -11,10 +11,16 @@ import logging
 import time
 from typing import cast
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_iso
-from miramedia.indexers.http_retry import IndexerDeadlineError, indexer_fanout_deadline
+from miramedia.indexers.http_retry import (
+    IndexerDeadlineError,
+    bounded_request,
+    indexer_fanout_deadline,
+)
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites._public import optional_count
 from miramedia.indexers.sites.base import BaseSite, _get_http_client, build_magnet
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -76,12 +82,14 @@ class KnabenSite(BaseSite):
             if remaining <= 0:
                 msg = "shared indexer deadline exhausted before request"
                 raise IndexerDeadlineError(msg)
-            response = _get_http_client().post(
+            response = bounded_request(
+                _get_http_client(),
                 url,
                 json=params,
-                headers={"Accept": "application/json"},
                 timeout=min(float(self.timeout), remaining),
+                deadline=deadline,
             )
+            health.note_response(response)
             response.raise_for_status()
             self._require_tracker_origin(str(response.url), url)
             return response.json()
@@ -90,8 +98,9 @@ class KnabenSite(BaseSite):
             payload = self._fetch_over_mirrors(
                 _API_PATH, params=body, fetch=post_json, deadline=deadline
             )
-        except Exception:
-            log.exception("Knaben search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("Knaben search failed (%s)", type(exc).__name__)
             return []
 
         hits = payload.get("hits") if isinstance(payload, dict) else None
@@ -105,7 +114,7 @@ class KnabenSite(BaseSite):
                 result = self._map_hit(cast(dict[str, object], hit))
                 if result is not None:
                     results.append(result)
-        log.info("Knaben returned %s results for: %s", len(results), trimmed)
+        log.info("Knaben returned %s results", len(results))
         return results
 
     def _map_hit(self, hit: dict[str, object]) -> IndexerQueryResult | None:
@@ -131,16 +140,8 @@ class KnabenSite(BaseSite):
             download_url=magnet,
             seeders=parse_seeders(hit.get("seeders")),
             flags=[],
-            size=_non_negative_int(hit.get("bytes")),
+            size=optional_count(hit.get("bytes")),
             usenet=False,
             age=age_from_iso(hit.get("date")),
             indexer="knaben",
         )
-
-
-def _non_negative_int(value: object) -> int:
-    if isinstance(value, bool):
-        return 0
-    if isinstance(value, int | float):
-        return max(0, int(value))
-    return 0

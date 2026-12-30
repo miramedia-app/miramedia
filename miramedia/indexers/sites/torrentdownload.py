@@ -10,6 +10,7 @@ import re
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_label
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
@@ -60,21 +61,29 @@ class TorrentDownloadSite(BaseSite):
     def _search(self, query: str) -> list[IndexerQueryResult]:
         try:
             html = self._fetch_over_mirrors(_SEARCH_PATH, params={"q": query})
-        except Exception:
-            log.exception("TorrentDownload search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("TorrentDownload search failed (%s)", type(exc).__name__)
             return []
 
         results: list[IndexerQueryResult] = []
         for row in LexborHTMLParser(html).css("table.table2 tr"):
             try:
                 result = self._parse_row(row)
-            except Exception:
-                log.debug("Failed to parse TorrentDownload row", exc_info=True)
+            except (
+                ValueError,
+                TypeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                AttributeError,
+            ):
+                log.debug("Failed to parse TorrentDownload row")
                 continue
             if result is not None:
                 results.append(result)
 
-        log.info("TorrentDownload returned %s results for: %s", len(results), query)
+        log.info("TorrentDownload returned %s results", len(results))
         return results
 
     def _parse_row(self, row: LexborNode) -> IndexerQueryResult | None:

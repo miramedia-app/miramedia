@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 def get_preloaded_sites() -> dict[str, type[BaseSite]]:
     from miramedia.indexers.sites.ext import ExtSite
     from miramedia.indexers.sites.eztv import EztvSite
+    from miramedia.indexers.sites.internetarchive import InternetArchiveSite
     from miramedia.indexers.sites.knaben import KnabenSite
     from miramedia.indexers.sites.limetorrents import LimeTorrentsSite
     from miramedia.indexers.sites.nekobt import NekoBtSite
@@ -19,6 +20,7 @@ def get_preloaded_sites() -> dict[str, type[BaseSite]]:
     from miramedia.indexers.sites.showrss import ShowRssSite
     from miramedia.indexers.sites.subsplease import SubsPleaseSite
     from miramedia.indexers.sites.thepiratebay import ThePirateBaySite
+    from miramedia.indexers.sites.therarbg import TheRarbgSite
     from miramedia.indexers.sites.tokyotosho import TokyoToshoSite
     from miramedia.indexers.sites.torrentdownload import TorrentDownloadSite
     from miramedia.indexers.sites.torrentdownloads import TorrentDownloadsSite
@@ -44,4 +46,19 @@ def get_preloaded_sites() -> dict[str, type[BaseSite]]:
         "tokyotosho": TokyoToshoSite,
         "nekobt": NekoBtSite,
         "subsplease": SubsPleaseSite,
+        "therarbg": TheRarbgSite,
+        "internetarchive": InternetArchiveSite,
+    }
+
+
+def get_candidate_sites() -> dict[str, type[BaseSite]]:
+    """Replay only. Candidates never participate in seeding, search or polling."""
+    from miramedia.indexers.sites.animetosho import AnimeToshoSite
+    from miramedia.indexers.sites.bangumi import BangumiSite
+    from miramedia.indexers.sites.bitsearch import BitSearchSite
+
+    return {
+        "animetosho": AnimeToshoSite,
+        "bangumi": BangumiSite,
+        "bitsearch": BitSearchSite,
     }

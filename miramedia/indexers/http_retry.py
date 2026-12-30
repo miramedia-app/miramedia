@@ -15,8 +15,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urljoin, urlsplit
 
 import httpx2
+
+from miramedia.indexers import health
+from miramedia.indexers.contracts import InvalidResponseError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -48,7 +52,9 @@ def indexer_fanout_deadline(
     *,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> float:
-    return monotonic() + indexer_fanout_deadline_seconds()
+    desired = monotonic() + indexer_fanout_deadline_seconds()
+    attempt = health.current()
+    return min(desired, attempt.deadline) if attempt and attempt.deadline else desired
 
 
 def parse_retry_after(
@@ -64,7 +70,7 @@ def parse_retry_after(
         return float(trimmed)
     try:
         retry_at = parsedate_to_datetime(trimmed)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if retry_at.tzinfo is None:
         retry_at = retry_at.replace(tzinfo=UTC)
@@ -143,6 +149,126 @@ def _wait(
     return not (deadline is not None and monotonic() >= deadline)
 
 
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+
+def same_origin(target: str, original: str) -> None:
+    parts = urlsplit(target)
+    if (
+        parts.username is not None
+        or not parts.hostname
+        or "\\" in parts.netloc
+        or parts.scheme not in {"http", "https"}
+        or health.origin_key(target) != health.origin_key(original)
+    ):
+        raise InvalidResponseError(reason="unsafe_redirect")
+
+
+def bounded_request(
+    client: httpx2.Client,
+    url: str,
+    *,
+    timeout: float | httpx2.Timeout | None,
+    deadline: float | None = None,
+    validate_redirect: Callable[[str, str], None] = same_origin,
+    params: Mapping[str, object] | None = None,
+    data: dict | None = None,
+    json: dict | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> httpx2.Response:
+    """Check each redirect before sending it. Never redirect a POST or forward params."""
+    if health.stopped():
+        raise IndexerDeadlineError
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or "\\" in parsed.netloc
+    ):
+        raise InvalidResponseError(reason="unsafe_redirect")
+    method = "POST" if data is not None or json is not None else "GET"
+    if not isinstance(client, httpx2.Client):
+        # Transport adapters without streaming must implement the same byte cap.
+        if method == "GET":
+            return client.get(url, params=cast(Any, params), timeout=timeout)
+        if data is not None:
+            return client.post(url, data=data, timeout=timeout, follow_redirects=False)
+        return client.post(
+            url, json=json, headers={"Accept": "application/json"}, timeout=timeout
+        )
+    target = url
+    attempt = health.current()
+    if attempt and attempt.deadline is not None:
+        deadline = min(deadline or attempt.deadline, attempt.deadline)
+    for _ in range(5):
+        if health.stopped():
+            raise IndexerDeadlineError
+        remaining = _remaining_budget(deadline, time.monotonic)
+        if remaining is not None and remaining <= 0:
+            raise IndexerDeadlineError
+        with client.stream(
+            method,
+            target,
+            params=cast(Any, params),
+            data=data,
+            json=json,
+            headers={**(headers or {}), "Accept-Encoding": "identity"},
+            timeout=_clamp_timeout(timeout, remaining),
+            follow_redirects=False,
+        ) as response:
+            if attempt and (
+                response.status_code in (401, 429, 451)
+                or response.headers.get("cf-mitigated", "").lower() == "challenge"
+                or (
+                    response.status_code == 403
+                    and "cloudflare" not in response.headers.get("server", "").lower()
+                )
+            ):
+                # Respect a denial or server delay without reading the error page.
+                raise InvalidResponseError(health.note_response(response) or "denied")
+            if response.is_redirect:
+                if method != "GET" or not response.headers.get("location"):
+                    raise InvalidResponseError(reason="unsafe_redirect")
+                target = urljoin(str(response.url), response.headers["location"])
+                if urlsplit(target).username is not None:
+                    raise InvalidResponseError(reason="unsafe_redirect")
+                try:
+                    validate_redirect(str(httpx2.URL(target)), url)
+                except (RuntimeError, ValueError) as exc:
+                    raise InvalidResponseError(reason="unsafe_redirect") from exc
+                params = None
+                continue
+            body = bytearray()
+            for chunk in response.iter_bytes(chunk_size=65536):
+                if health.stopped() or (
+                    deadline is not None and time.monotonic() >= deadline
+                ):
+                    raise IndexerDeadlineError
+                if response.status_code >= 400:
+                    # Challenge detection needs only the first 2 KiB.
+                    body.extend(chunk[:8192])
+                    break
+                if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                    raise InvalidResponseError(reason="too_large")
+                body.extend(chunk)
+            reply_headers = dict(response.headers)
+            for key in (
+                "content-encoding",
+                "content-length",
+                "transfer-encoding",
+                "set-cookie",
+            ):
+                reply_headers.pop(key, None)
+            return httpx2.Response(
+                response.status_code,
+                content=bytes(body),
+                headers=reply_headers,
+                request=response.request,
+            )
+    raise InvalidResponseError(reason="unsafe_redirect")
+
+
 def indexer_get(
     client: httpx2.Client,
     url: str,
@@ -150,6 +276,7 @@ def indexer_get(
     params: Mapping[str, object] | None = None,
     timeout: float | httpx2.Timeout | None = None,
     deadline: float | None = None,
+    validate_redirect: Callable[[str, str], None] = same_origin,
     max_retries: int = DEFAULT_MAX_RETRIES,
     base_delay: float = DEFAULT_BASE_DELAY,
     cap_delay: float = DEFAULT_CAP_DELAY,
@@ -169,12 +296,19 @@ def indexer_get(
 
         req_timeout = _clamp_timeout(timeout, remaining)
         try:
-            response = client.get(
+            response = bounded_request(
+                client,
                 url,
-                params=cast(Any, params),
+                params=params,
                 timeout=req_timeout,
+                validate_redirect=validate_redirect,
+                deadline=deadline,
             )
+        except (InvalidResponseError, IndexerDeadlineError) as exc:
+            health.note_exception(exc)
+            raise
         except Exception as exc:
+            health.note_exception(exc)
             last_exc = exc
             if attempt >= max_retries:
                 raise
@@ -194,6 +328,14 @@ def indexer_get(
                 raise IndexerDeadlineError(msg) from exc
             continue
 
+        reason = health.note_response(response)
+        if health.current() is not None and reason in {
+            "denied",
+            "challenge",
+            "authentication",
+            "rate_limit",
+        }:
+            raise InvalidResponseError(reason)
         if should_fast_fail_response(response):
             return response
 

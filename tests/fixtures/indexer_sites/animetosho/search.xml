@@ -1,0 +1,28 @@
+<rss xmlns:t="http://torznab.com/schemas/2015/feed">
+  <channel>
+    <item>
+      <title>Caminandes.S01E01.1080p</title>
+      <enclosure type="application/x-bittorrent" url="https://storage.animetosho.net/legacy_tosho/open.torrent"/>
+      <t:attr name="size" value="5000000000"/>
+      <t:attr name="tvdbid" value="12345"/>
+      <t:attr name="category" value="5070"/>
+      <t:attr name="category" value="2020"/>
+      <t:attr name="infohash" value="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/>
+      <t:attr name="seeders" value="42"/>
+    </item>
+    <item>
+      <title>Caminandes.S01E02.720p</title>
+      <enclosure type="application/x-bittorrent" url="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/>
+      <t:attr name="category" value="5070"/>
+      <t:attr name="size" value="450000000"/>
+    </item>
+    <item>
+      <title>Caminandes.S01E03.720p</title>
+      <enclosure type="application/x-bittorrent" url="https://storage.animetosho.net/legacy_tosho/other.torrent"/>
+      <t:attr name="category" value="5070"/>
+      <t:attr name="size" value="470000000"/>
+      <t:attr name="size" value="470000000"/>
+      <t:attr name="seeders" value="0"/>
+    </item>
+  </channel>
+</rss>

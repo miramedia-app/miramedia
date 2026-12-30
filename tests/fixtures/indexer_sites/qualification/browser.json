@@ -1,0 +1,39 @@
+[
+  {
+    "case": "deferred",
+    "before": "<main>Waiting for rows</main>",
+    "ready": "<table class=\"torrent-list\"><tbody><tr><td></td><td><a>Open Movie</a></td><td><a href=\"magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\">Source</a></td><td>10 MB</td><td></td><td>3</td><td></td></tr></tbody></table>",
+    "ids": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+  },
+  {
+    "case": "navigation",
+    "before": "<table class=\"torrent-list\"><tbody><tr><td></td><td><a>Open Movie</a></td><td><a href=\"magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc\">Source</a></td><td>10 MB</td><td></td><td>3</td><td></td></tr></tbody></table>",
+    "ready": "<table class=\"torrent-list\"><tbody><tr><td></td><td><a>Open Movie</a></td><td><a href=\"magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\">Source</a></td><td>10 MB</td><td></td><td>3</td><td></td></tr></tbody></table>",
+    "ids": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+  },
+  {
+    "case": "duplicates",
+    "ready": "<table class=\"torrent-list\"><tbody><tr><td></td><td><a>Open Movie</a></td><td><a href=\"magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\">Source</a></td><td>10 MB</td><td></td><td>3</td><td></td></tr><tr><td></td><td><a>Open Movie</a></td><td><a href=\"magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd\">Source</a></td><td>10 MB</td><td></td><td>3</td><td></td></tr></tbody></table>",
+    "ids": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "dddddddddddddddddddddddddddddddddddddddd"
+    ]
+  },
+  {
+    "case": "challenge",
+    "challenge": true,
+    "ready": "<main>Access requires sign-in</main>",
+    "ids": []
+  },
+  {
+    "case": "hidden",
+    "ready": "<form hidden><input type=\"hidden\" value=\"synthetic-private-value\"></form><section><table class=\"torrent-list\"><tbody><tr><td></td><td><a>Open Movie</a></td><td><a href=\"magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\">Source</a></td><td>10 MB</td><td></td><td>3</td><td></td></tr></tbody></table></section>",
+    "ids": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+  }
+]

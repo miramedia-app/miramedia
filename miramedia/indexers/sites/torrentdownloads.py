@@ -12,6 +12,7 @@ import time
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from miramedia.indexers import health
 from miramedia.indexers.http_retry import indexer_fanout_deadline
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
@@ -21,6 +22,8 @@ from miramedia.shows.schemas import Show
 
 log = logging.getLogger(__name__)
 
+_SEARCH_PATH = "/search/"
+
 
 class TorrentDownloadsSite(BaseSite):
     name = "torrentdownloads"
@@ -28,6 +31,7 @@ class TorrentDownloadsSite(BaseSite):
     supports_tv = True
     supports_movies = True
     cloudflare_protected = False
+    test_path = f"{_SEARCH_PATH}?search=test"
 
     def search(self, query: str, category: str) -> list[IndexerQueryResult]:
         return self._search(query)
@@ -59,10 +63,11 @@ class TorrentDownloadsSite(BaseSite):
         deadline = indexer_fanout_deadline()
         try:
             html = self._fetch_over_mirrors(
-                "/search/", params=params, deadline=deadline
+                _SEARCH_PATH, params=params, deadline=deadline
             )
-        except Exception:
-            log.exception("TorrentDownloads search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("TorrentDownloads search failed (%s)", type(exc).__name__)
             return []
 
         tree = LexborHTMLParser(html)
@@ -76,8 +81,15 @@ class TorrentDownloadsSite(BaseSite):
                 meta = self._parse_row_metadata(row)
                 if meta:
                     parsed.append(meta)
-            except Exception:
-                log.debug("Failed to parse TorrentDownloads row", exc_info=True)
+            except (
+                ValueError,
+                TypeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                AttributeError,
+            ):
+                log.debug("Failed to parse TorrentDownloads row")
 
         candidates = parsed[:15]
         details = self._map_bounded(
@@ -103,7 +115,7 @@ class TorrentDownloadsSite(BaseSite):
                     )
                 )
 
-        log.info("TorrentDownloads returned %s results for: %s", len(results), query)
+        log.info("TorrentDownloads returned %s results", len(results))
         return results
 
     def _parse_row_metadata(self, row: LexborNode) -> dict | None:
@@ -142,8 +154,11 @@ class TorrentDownloadsSite(BaseSite):
                 allowed_origins=self._mirror_list(),
                 deadline=deadline,
             )
-        except Exception:  # noqa: BLE001
-            log.debug("Failed to fetch TorrentDownloads detail page: %s", detail_path)
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.debug(
+                "Failed to fetch TorrentDownloads detail page (%s)", type(exc).__name__
+            )
             return None, 0
 
         magnet_match = self._MAGNET_RE.search(html)

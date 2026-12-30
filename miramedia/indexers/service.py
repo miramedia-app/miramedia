@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import logging
 import os
 import time
@@ -8,13 +9,15 @@ from miramedia import database
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.backends.generic import GenericIndexer
 from miramedia.indexers.backends.jackett import Jackett
-from miramedia.indexers.backends.native import get_native_indexer
+from miramedia.indexers.backends.native import NativeIndexer, get_native_indexer
 from miramedia.indexers.backends.prowlarr import Prowlarr
+from miramedia.indexers.backends.site_search import Flights
 from miramedia.indexers.query_text import (
     alias_search_names,
     sanitize_search_query,
     search_name_variants,
 )
+from miramedia.indexers.release_identity import dedupe_variants
 from miramedia.indexers.repository import IndexerRepository
 from miramedia.indexers.schemas import IndexerQueryResult, IndexerQueryResultId
 from miramedia.movies.schemas import Movie
@@ -64,29 +67,8 @@ def _query_variants(
     return queries
 
 
-def _merge_seeders(left: int | None, right: int | None) -> int | None:
-    if left is None:
-        return right
-    if right is None:
-        return left
-    return max(left, right)
-
-
 def _dedupe_results(results: list[IndexerQueryResult]) -> list[IndexerQueryResult]:
-    """Drop duplicate torrents surfaced by more than one query variant."""
-    by_url: dict[str, IndexerQueryResult] = {}
-    order: list[str] = []
-    for result in results:
-        url = result.download_url
-        if url in by_url:
-            existing = by_url[url]
-            merged_seeders = _merge_seeders(existing.seeders, result.seeders)
-            if merged_seeders != existing.seeders:
-                by_url[url] = existing.model_copy(update={"seeders": merged_seeders})
-        else:
-            by_url[url] = result
-            order.append(url)
-    return [by_url[url] for url in order]
+    return dedupe_variants(results)
 
 
 class IndexerService:
@@ -95,6 +77,7 @@ class IndexerService:
         self.indexers: list[GenericIndexer] = []
         self._initialized = False
         self._db_lock = asyncio.Lock()
+        self._flights: Flights = {}
 
     async def _ensure_initialized(self) -> None:
         """Lazy backend init — `get_all_sites()` is async so we can't do it in `__init__`."""
@@ -142,17 +125,12 @@ class IndexerService:
     def _invoke_indexer_search(
         indexer: GenericIndexer, query: str, is_tv: bool, on_partial: OnPartial | None
     ) -> list[IndexerQueryResult]:
-        """Run a single indexer's sync ``search`` call. Wrapped so the
-        outer async method can dispatch it to a worker thread and the
-        event loop stays free for other requests during long HTTP/CF work.
-        """
-        try:
-            return indexer.search(query, is_tv=is_tv, on_site_result=on_partial)
-        except TypeError:
-            results = indexer.search(query, is_tv=is_tv)
-            if on_partial is not None:
-                on_partial(indexer.__class__.__name__, results)
-            return results
+        return IndexerService._invoke_indexer_kwargs(
+            indexer.search,
+            {"query": query, "is_tv": is_tv},
+            on_partial,
+            IndexerService._indexer_name(indexer),
+        )
 
     @staticmethod
     def _indexer_name(indexer: GenericIndexer) -> str:
@@ -190,177 +168,126 @@ class IndexerService:
     def _invoke_indexer_kwargs(
         fn: Callable[..., list[IndexerQueryResult]],
         kwargs: dict,
-        extra: dict,
         on_partial: OnPartial | None,
         source_name: str,
     ) -> list[IndexerQueryResult]:
-        """Sync helper for typed search methods (search_show/search_season/
-        search_movie). Handles backends that don't accept on_site_result."""
-        try:
-            return fn(**kwargs, **extra)
-        except TypeError:
-            results = fn(**kwargs)
-            if on_partial is not None:
-                on_partial(source_name, results or [])
-            return results
-
-    async def search(
-        self, query: str, is_tv: bool, on_partial: OnPartial | None = None
-    ) -> list[IndexerQueryResult]:
-        """Search indexers in parallel; each backend runs in its own thread."""
-        await self._prepare_fanout()
-        log.debug("Searching for: %s", query)
-        sem = asyncio.Semaphore(_INDEXER_FANOUT_LIMIT)
-
-        async def _run_one(indexer: GenericIndexer) -> list[IndexerQueryResult]:
-            name = self._indexer_name(indexer)
-            if not self._circuit_allows(name):
-                log.info("Skipping %s: circuit breaker open", name)
-                return []
-            try:
-                async with sem:
-                    indexer_results = await asyncio.to_thread(
-                        self._invoke_indexer_search, indexer, query, is_tv, on_partial
-                    )
-                self._record_indexer_success(name)
-                log.debug(
-                    "Indexer %s returned %d results for query: %s",
-                    indexer.__class__.__name__,
-                    len(indexer_results or []),
-                    query,
-                )
-            except Exception as exc:  # noqa: BLE001
-                self._record_indexer_failure(name)
-                log.error(  # noqa: TRY400 — exception text may embed credentials
-                    "Indexer %s failed for query '%s' (%s)",
-                    indexer.__class__.__name__,
-                    query,
-                    type(exc).__name__,
-                )
-                return []
-            else:
-                return indexer_results or []
-
-        gathered = await asyncio.gather(*(_run_one(i) for i in self.indexers))
-        results: list[IndexerQueryResult] = []
-        for r in gathered:
-            results.extend(r or [])
-
-        if results:
-            await self._save_results(results)
-
+        """Check the signature once. An internal TypeError must never cause a retry."""
+        parameters = inspect.signature(fn).parameters
+        accepts = "on_site_result" in parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+        )
+        if accepts:
+            return fn(**kwargs, on_site_result=on_partial) or []
+        results = fn(**kwargs) or []
+        if on_partial:
+            on_partial(source_name, results)
         return results
 
-    async def search_movie(
-        self, movie: Movie, on_partial: OnPartial | None = None
+    async def _fanout(
+        self,
+        method: str,
+        queries: list[str],
+        kwargs: dict,
+        on_partial: OnPartial | None,
     ) -> list[IndexerQueryResult]:
         await self._prepare_fanout()
-        queries = _query_variants(movie.name, year=movie.year)
-
-        extra = {"on_site_result": on_partial} if on_partial is not None else {}
         sem = asyncio.Semaphore(_INDEXER_FANOUT_LIMIT)
 
-        async def _run_one(
+        async def dispatch(
             indexer: GenericIndexer, query: str
         ) -> list[IndexerQueryResult]:
             name = self._indexer_name(indexer)
             if not self._circuit_allows(name):
-                log.info("Skipping %s: circuit breaker open", name)
+                if on_partial:
+                    on_partial(name, [])
                 return []
+            # Only publish callbacks on the owner loop. A backend may call
+            # several times, then raise. Never retry a partially completed read.
+            chunks: list[tuple[str, list[IndexerQueryResult]]] = []
+
+            def received(source: str, rows: list[IndexerQueryResult]) -> None:
+                chunks.append((source, rows))
+
             try:
                 async with sem:
-                    result = await asyncio.to_thread(
+                    rows = await asyncio.to_thread(
                         self._invoke_indexer_kwargs,
-                        indexer.search_movie,
-                        {"query": query, "movie": movie},
-                        extra,
-                        on_partial,
+                        getattr(indexer, method),
+                        {"query": query, **kwargs},
+                        received if on_partial else None,
                         name,
                     )
                 self._record_indexer_success(name)
             except Exception as exc:  # noqa: BLE001
                 self._record_indexer_failure(name)
-                log.error(  # noqa: TRY400 — exception text may embed credentials
-                    "Indexer %s failed for movie search '%s' (%s)",
-                    indexer.__class__.__name__,
-                    query,
-                    type(exc).__name__,
+                log.error(  # noqa: TRY400 - exceptions can contain private query data
+                    "Indexer %s failed (%s)", type(indexer).__name__, type(exc).__name__
                 )
-                return []
-            else:
-                return result
+                rows = []
+            for row in rows:
+                row.source_backend = name
+            if on_partial:
+                for source, partial_rows in chunks or [(name, rows)]:
+                    for row in partial_rows:
+                        row.source_backend = name
+                    on_partial(source, partial_rows)
+            return rows
 
-        gathered = await asyncio.gather(
-            *(_run_one(i, q) for q in queries for i in self.indexers)
+        jobs = [
+            indexer.search_variants(
+                method, queries, kwargs, on_partial, flights=self._flights
+            )
+            for indexer in self.indexers
+            if isinstance(indexer, NativeIndexer)
+        ]
+        jobs.extend(
+            dispatch(indexer, query)
+            for query in queries
+            for indexer in self.indexers
+            if not isinstance(indexer, NativeIndexer)
         )
-        results: list[IndexerQueryResult] = []
-        for r in gathered:
-            if r:
-                results.extend(r)
-        results = _dedupe_results(results)
-
-        if results:
+        groups = await asyncio.gather(*jobs)
+        results = _dedupe_results([item for group in groups for item in group])
+        if results and on_partial is None:
             await self._save_results(results)
-
         return results
+
+    async def search(
+        self, query: str, is_tv: bool, on_partial: OnPartial | None = None
+    ) -> list[IndexerQueryResult]:
+        return await self._fanout("search", [query], {"is_tv": is_tv}, on_partial)
+
+    async def search_movie(
+        self, movie: Movie, on_partial: OnPartial | None = None
+    ) -> list[IndexerQueryResult]:
+        queries = _query_variants(movie.name, year=movie.year)
+        return await self._fanout("search_movie", queries, {"movie": movie}, on_partial)
+
+    async def search_show(
+        self, show: Show, on_partial: OnPartial | None = None
+    ) -> list[IndexerQueryResult]:
+        queries = (
+            [f"{name} {show.year}" for name in search_name_variants(show.name)]
+            if show.year is not None
+            else [show.name]
+        )
+        return await self._fanout("search", queries, {"is_tv": True}, on_partial)
 
     async def search_season(
         self, show: Show, season_number: int, on_partial: OnPartial | None = None
     ) -> list[IndexerQueryResult]:
-        await self._prepare_fanout()
         queries = _query_variants(
             show.name,
             f" S{season_number:02d}",
             year=show.year,
             aliases=alias_search_names(show),
         )
-
-        extra = {"on_site_result": on_partial} if on_partial is not None else {}
-        sem = asyncio.Semaphore(_INDEXER_FANOUT_LIMIT)
-
-        async def _run_one(
-            indexer: GenericIndexer, query: str
-        ) -> list[IndexerQueryResult]:
-            name = self._indexer_name(indexer)
-            if not self._circuit_allows(name):
-                log.info("Skipping %s: circuit breaker open", name)
-                return []
-            try:
-                async with sem:
-                    result = await asyncio.to_thread(
-                        self._invoke_indexer_kwargs,
-                        indexer.search_season,
-                        {"query": query, "show": show, "season_number": season_number},
-                        extra,
-                        on_partial,
-                        name,
-                    )
-                self._record_indexer_success(name)
-            except Exception as exc:  # noqa: BLE001
-                self._record_indexer_failure(name)
-                log.error(  # noqa: TRY400 — exception text may embed credentials
-                    "Indexer %s failed for season search '%s' (%s)",
-                    indexer.__class__.__name__,
-                    query,
-                    type(exc).__name__,
-                )
-                return []
-            else:
-                return result
-
-        gathered = await asyncio.gather(
-            *(_run_one(i, q) for q in queries for i in self.indexers)
+        return await self._fanout(
+            "search_season",
+            queries,
+            {"show": show, "season_number": season_number},
+            on_partial,
         )
-        results: list[IndexerQueryResult] = []
-        for r in gathered:
-            if r:
-                results.extend(r)
-        results = _dedupe_results(results)
-
-        if results:
-            await self._save_results(results)
-
-        return results
 
     async def search_episode(
         self,
@@ -369,57 +296,15 @@ class IndexerService:
         episode_number: int,
         on_partial: OnPartial | None = None,
     ) -> list[IndexerQueryResult]:
-        await self._prepare_fanout()
         queries = _query_variants(
             show.name,
             f" S{season_number:02d}E{episode_number:02d}",
             year=show.year,
             aliases=alias_search_names(show),
         )
-
-        extra = {"on_site_result": on_partial} if on_partial is not None else {}
-        sem = asyncio.Semaphore(_INDEXER_FANOUT_LIMIT)
-
-        async def _run_one(
-            indexer: GenericIndexer, query: str
-        ) -> list[IndexerQueryResult]:
-            name = self._indexer_name(indexer)
-            if not self._circuit_allows(name):
-                log.info("Skipping %s: circuit breaker open", name)
-                return []
-            try:
-                async with sem:
-                    result = await asyncio.to_thread(
-                        self._invoke_indexer_kwargs,
-                        indexer.search_season,
-                        {"query": query, "show": show, "season_number": season_number},
-                        extra,
-                        on_partial,
-                        name,
-                    )
-                self._record_indexer_success(name)
-            except Exception as exc:  # noqa: BLE001
-                self._record_indexer_failure(name)
-                log.error(  # noqa: TRY400 — exception text may embed credentials
-                    "Indexer %s failed for episode search '%s' (%s)",
-                    indexer.__class__.__name__,
-                    query,
-                    type(exc).__name__,
-                )
-                return []
-            else:
-                return result
-
-        gathered = await asyncio.gather(
-            *(_run_one(i, q) for q in queries for i in self.indexers)
+        return await self._fanout(
+            "search_season",
+            queries,
+            {"show": show, "season_number": season_number},
+            on_partial,
         )
-        results: list[IndexerQueryResult] = []
-        for r in gathered:
-            if r:
-                results.extend(r)
-        results = _dedupe_results(results)
-
-        if results:
-            await self._save_results(results)
-
-        return results

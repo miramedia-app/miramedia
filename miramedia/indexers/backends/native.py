@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from miramedia.cloudflare import get_cloudflare_bypass
 from miramedia.config import MiraMediaConfig
 from miramedia.indexers.backends.generic import GenericIndexer
+from miramedia.indexers.backends.site_search import Flights, SiteSearch, stamp
 from miramedia.indexers.metrics import inc_site_search
 from miramedia.indexers.schemas import IndexerQueryResult, IndexerSiteRead
 from miramedia.indexers.sites import get_preloaded_sites
@@ -41,9 +42,10 @@ def _build_key(db_sites: list[IndexerSiteRead]) -> str:
     config = MiraMediaConfig()
     sites = [
         site.model_dump_json(
-            exclude={"last_success_at", "last_test_status", "last_test_at"}
+            exclude={"last_success_at", "last_test_status", "last_test_at", "health"}
             | {"created_at", "updated_at"}
         )
+        + str(site.config_revision)
         for site in db_sites
     ]
     return repr(
@@ -96,6 +98,7 @@ class NativeIndexer(GenericIndexer):
         bypass = get_cloudflare_bypass()
 
         self.max_workers = config.max_concurrent_searches
+        self._dispatch = SiteSearch(self.max_workers)
         # Backstop for the parallel fan-out: a single wedged site worker (e.g. a
         # CF solve that never returns) must not pin the whole search forever.
         # Generous by default so a legitimately-slow CF solve isn't dropped —
@@ -130,12 +133,13 @@ class NativeIndexer(GenericIndexer):
                     if site_record.available_urls:
                         instance.mirror_urls = list(site_record.available_urls)
                     # Attach the DB id so search hooks can stamp last_success_at
-                    instance.site_id = site_record.id  # type: ignore[attr-defined]
+                    instance.site_id = site_record.id
+                    instance.priority = site_record.priority
+                    instance.config_revision = site_record.config_revision
                     self.sites.append(instance)
                     log.debug(
-                        "Native indexer: loaded site '%s' (%s)",
+                        "Native indexer: loaded site '%s'",
                         site_record.name,
-                        site_record.url,
                     )
                 else:
                     log.warning(
@@ -158,7 +162,9 @@ class NativeIndexer(GenericIndexer):
                     bypass=bypass,
                     timeout=timeout_seconds,
                 )
-                site.site_id = site_record.id  # type: ignore[attr-defined]
+                site.site_id = site_record.id
+                site.priority = site_record.priority
+                site.config_revision = site_record.config_revision
                 self.sites.append(site)
                 log.debug(
                     "Native indexer: loaded custom Torznab site '%s'",
@@ -170,6 +176,25 @@ class NativeIndexer(GenericIndexer):
             "Native indexer initialized with %s sites: %s",
             len(self.sites),
             site_names,
+        )
+
+    async def search_variants(
+        self,
+        method: str,
+        queries: list[str],
+        kwargs: dict,
+        on_site_result: OnSiteResult | None = None,
+        *,
+        flights: Flights | None = None,
+    ) -> list[IndexerQueryResult]:
+        return await self._dispatch.run(
+            self.sites,
+            method,
+            queries,
+            kwargs,
+            on_site_result,
+            self._fanout_timeout,
+            flights,
         )
 
     def _search_parallel(
@@ -203,20 +228,23 @@ class NativeIndexer(GenericIndexer):
             for site in sites:
                 method = getattr(site, search_fn)
                 future = executor.submit(method, *args)
-                futures[future] = (site.name, getattr(site, "site_id", None))
+                futures[future] = site
 
             try:
                 completed = concurrent.futures.as_completed(
                     futures, timeout=self._fanout_timeout
                 )
                 for future in completed:
-                    site_name, site_id = futures[future]
+                    site = futures[future]
+                    site_name, site_id = site.name, getattr(site, "site_id", None)
                     try:
                         site_results = future.result()
                         inc_site_search(
                             site_name, "results" if site_results else "empty"
                         )
                         if site_results:
+                            if site_id:
+                                stamp(site, site_results)
                             results.extend(site_results)
                             if site_id is not None:
                                 site_ids_with_results.append(site_id)
@@ -243,7 +271,8 @@ class NativeIndexer(GenericIndexer):
             except concurrent.futures.TimeoutError:
                 # One or more sites exceeded the backstop. Report them as empty
                 # so the SSE stream completes, and drop their results.
-                for f, (site_name, _sid) in futures.items():
+                for f, site in futures.items():
+                    site_name = site.name
                     if not f.done():
                         inc_site_search(site_name, "timeout")
                         log.warning(

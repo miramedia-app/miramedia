@@ -5,9 +5,11 @@ from __future__ import annotations
 import logging
 from typing import ClassVar, cast
 
+from miramedia.indexers import health
 from miramedia.indexers.age import age_from_unix
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.indexers.seeders import parse_seeders
+from miramedia.indexers.sites._public import optional_count
 from miramedia.indexers.sites.base import BaseSite, build_magnet
 from miramedia.movies.schemas import Movie
 from miramedia.shows.schemas import Show
@@ -17,20 +19,6 @@ log = logging.getLogger(__name__)
 _SEARCH_PATH = "/api/v1/torrents/search"
 # The API's page size cap; one page is enough for a single search.
 _PAGE_LIMIT = 100
-
-
-def _non_negative_int(value: object) -> int:
-    """An int from the API's numeric strings, or ``0`` when unusable."""
-    if isinstance(value, bool):
-        return 0
-    if isinstance(value, int | float):
-        return max(0, int(value))
-    if isinstance(value, str):
-        try:
-            return max(0, int(value))
-        except ValueError:
-            return 0
-    return 0
 
 
 class NekoBtSite(BaseSite):
@@ -66,8 +54,9 @@ class NekoBtSite(BaseSite):
             payload = self._fetch_over_mirrors(
                 _SEARCH_PATH, params=params, as_json=True
             )
-        except Exception:
-            log.exception("nekoBT search failed")
+        except Exception as exc:  # noqa: BLE001
+            health.note_exception(exc)
+            log.warning("nekoBT search failed (%s)", type(exc).__name__)
             return []
 
         data = payload.get("data") if isinstance(payload, dict) else None
@@ -82,7 +71,7 @@ class NekoBtSite(BaseSite):
                 result = self._map_row(cast(dict[str, object], row))
                 if result is not None:
                     results.append(result)
-        log.info("nekoBT returned %s results for: %s", len(results), trimmed)
+        log.info("nekoBT returned %s results", len(results))
         return results
 
     def _map_row(self, row: dict[str, object]) -> IndexerQueryResult | None:
@@ -110,8 +99,8 @@ class NekoBtSite(BaseSite):
             download_url=magnet,
             seeders=parse_seeders(row.get("seeders")),
             flags=[],
-            size=_non_negative_int(row.get("filesize")),
+            size=optional_count(row.get("filesize")),
             usenet=False,
-            age=age_from_unix(_non_negative_int(row.get("uploaded_at")) / 1000),
+            age=age_from_unix(optional_count(row.get("uploaded_at")) / 1000),
             indexer="nekobt",
         )
