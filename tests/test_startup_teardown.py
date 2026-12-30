@@ -274,6 +274,8 @@ def test_shutdown_startup_settles_owned_hls_tasks(
 def test_shutdown_hls_transcode_surfaces_cleanup_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import threading
+
     cache = tmp_path / "hls-cache"
     monkeypatch.setenv("MIRAMEDIA_HLS_CACHE", str(cache))
     monkeypatch.setattr(transcode.shutil, "which", lambda _: "/usr/bin/ffmpeg")
@@ -281,6 +283,7 @@ def test_shutdown_hls_transcode_surfaces_cleanup_failure(
     transcode._warm_tasks.clear()
     transcode._readiness_tasks.clear()
     transcode._hls_cleanup_errors.clear()
+    spawned = threading.Event()
 
     class HoldPopen:
         def __init__(self, cmd: list[str], **_kwargs: object) -> None:
@@ -288,7 +291,8 @@ def test_shutdown_hls_transcode_surfaces_cleanup_failure(
             self.return_holder = None
             self._returncode: int | None = None
             self.stderr = None
-            self._done = __import__("threading").Event()
+            self._done = threading.Event()
+            spawned.set()
 
         def poll(self) -> int | None:
             return self._returncode
@@ -323,14 +327,10 @@ def test_shutdown_hls_transcode_surfaces_cleanup_failure(
         source = tmp_path / "movie.mkv"
         source.write_bytes(b"x")
         waiter = asyncio.create_task(transcode.ensure_hls_playlist(source))
-        encode_task = None
-        for _ in range(200):
-            entry = transcode._inflight.get(transcode.cache_key_for(source))
-            if entry is not None:
-                encode_task = entry.task
-                break
-            await asyncio.sleep(0.01)
-        assert encode_task is not None
+        # Registration precedes directory creation. Only a spawned process
+        # enters the cleanup path that this test makes fail.
+        assert await asyncio.to_thread(spawned.wait, 2)
+        encode_task = transcode._inflight[transcode.cache_key_for(source)].task
         ctx = startup.SchedulerContext()
         await startup.shutdown_startup(ctx)
         assert ctx._shutdown_complete is False
