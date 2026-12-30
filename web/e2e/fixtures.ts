@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { extname, resolve, sep } from "node:path";
 import type { Page, Request } from "@playwright/test";
 
 // Deterministic API/auth interception for the browser smoke suite.
@@ -250,6 +252,27 @@ export async function installApiMock(
   page: Page,
   routes: Record<string, ApiHandler>,
 ): Promise<ApiMock> {
+  if (process.env.PLAYWRIGHT_STATIC_EXPORT === "1") {
+    // See scripts/screenshots/render.mjs. Page-level API mocks take precedence.
+    const root = realpathSync(resolve("out"));
+    await page.context().route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== "https://demo.invalid") return route.abort();
+      try {
+        const path = decodeURIComponent(url.pathname).replace(
+          /\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/g,
+          "_shell",
+        );
+        // A hard navigation can omit the final slash, for example after login.
+        const document = route.request().isNavigationRequest() && !extname(path);
+        const file = realpathSync(resolve(root, "." + path, document ? "index.html" : ""));
+        if (file.startsWith(root + sep)) return await route.fulfill({ path: file });
+      } catch {
+        // Missing routes and external destinations always fail closed.
+      }
+      return route.abort();
+    });
+  }
   const table = { ...shellRoutes(), ...routes };
   const mock: ApiMock = {
     unhandled: [],

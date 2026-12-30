@@ -13,6 +13,9 @@ import { defineConfig, devices } from "@playwright/test";
 // `e2e/` and are never picked up twice.
 // Dedicated, uncommon port so the suite never reuses an unrelated `next dev`
 // (e.g. the local dev stack on :3000/:3100) via `reuseExistingServer`.
+// The offline mode exercises the exported application entirely through route
+// interception. It cannot start or accidentally reuse a live server.
+const offline = process.env.PLAYWRIGHT_STATIC_EXPORT === "1";
 const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 43117);
 // Use `localhost` (not 127.0.0.1): Next 16 dev blocks cross-origin requests to
 // its `/_next/*` dev resources, and a mismatched host stalls hydration.
@@ -26,7 +29,8 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? [["github"], ["list"]] : [["list"]],
   use: {
-    baseURL: HOST,
+    baseURL: offline ? "https://demo.invalid" : HOST,
+    serviceWorkers: offline ? "block" : "allow",
     trace: "on-first-retry",
   },
   projects: [
@@ -50,12 +54,14 @@ export default defineConfig({
       testMatch: /mobile-layout\.spec\.ts/,
     },
   ],
-  webServer: {
-    // Same-origin API base (NEXT_PUBLIC_API_URL unset) so `/api/**` stays
-    // relative and the specs' route handlers can match it.
-    command: `pnpm exec next dev --port ${PORT}`,
-    url: HOST,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: offline
+    ? undefined
+    : {
+        // Same-origin API base (NEXT_PUBLIC_API_URL unset) so `/api/**` stays
+        // relative and the specs' route handlers can match it.
+        command: `pnpm exec next dev --port ${PORT}`,
+        url: HOST,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      },
 });

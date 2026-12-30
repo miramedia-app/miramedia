@@ -137,7 +137,9 @@ test("authentication: OIDC provider button requests authorize and navigates loca
   const oidcButton = page.getByRole("button", { name: `Login with ${OIDC_PROVIDER}` });
   await expect(oidcButton).toBeVisible();
 
-  // commit: stub path is not a real Next route and may never reach "load".
+  await page.route(OAUTH_AUTHORIZE_PATH, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>ExampleOIDC</title>" }),
+  );
   await Promise.all([
     page.waitForURL(/\/oauth-provider-stub\/?/, { waitUntil: "commit" }),
     oidcButton.click(),
