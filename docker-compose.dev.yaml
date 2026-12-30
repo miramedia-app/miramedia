@@ -216,7 +216,7 @@ services:
       start_period: 30s
 
   jackett:
-    image: lscr.io/linuxserver/jackett:0.25.273
+    image: lscr.io/linuxserver/jackett:0.25.295
     container_name: jackett
     profiles: ["external", "all"]
     environment:
