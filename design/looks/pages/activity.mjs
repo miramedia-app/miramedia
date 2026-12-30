@@ -75,7 +75,7 @@ const addTorrent = () => dialog({
     '<p class="or"><span>OR</span></p>',
     field(`<span class="lab">${icon('upload')}.torrent File</span>`, input({ type: 'file', label: '.torrent File' })),
   ],
-  foot: [cancel('secondary'), btn('Parse Torrent', { off: true })],
+  foot: [cancel('secondary'), btn('Parse', { off: true })],
 });
 
 const manualMap = () => {

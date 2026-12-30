@@ -16,7 +16,11 @@ import {
   ResponsiveDialogHeader,
   ResponsiveDialogTitle,
 } from "@/components/ui/responsive-dialog";
-import { listTorrentBlocks, unblockTorrentHash } from "@/lib/api/gen/endpoints/torrents/torrents";
+import {
+  listBlockSources,
+  listTorrentBlocks,
+  unblockTorrentHash,
+} from "@/lib/api/gen/endpoints/torrents/torrents";
 import type { TorrentBlockRead } from "@/lib/api/gen/models";
 import { apiErrorDetail } from "@/lib/api/error-detail";
 import { STATUS_ERROR_MESSAGE } from "@/lib/status";
@@ -37,6 +41,12 @@ export function StatusBlockedReleasesPanel({ enabled }: { enabled: boolean }) {
     enabled,
     queryFn: ({ signal }) => listTorrentBlocks({ signal }),
   });
+  const sources = useQuery({
+    queryKey: [...qk.diagnostics.blockedReleases(), "sources"],
+    enabled,
+    queryFn: ({ signal }) => listBlockSources({ signal }),
+  });
+  const byHash = new Map(sources.data?.blocks.map((item) => [item.info_hash, item]));
   const mutation = useMutation({
     mutationFn: async (info_hash: string) => {
       await unblockTorrentHash(info_hash);
@@ -55,7 +65,24 @@ export function StatusBlockedReleasesPanel({ enabled }: { enabled: boolean }) {
       header: "Title",
       width: "minmax(0,1.4fr)",
       mobile: { role: "title" },
-      render: (row) => row.title ?? "Unknown release",
+      render: (row) => {
+        const source = byHash.get(row.info_hash.toLowerCase());
+        return (
+          <div className="break-words">
+            {row.title ?? "Unknown release"}
+            {source?.observed_on.length ? (
+              <p className="text-xs text-muted-foreground">
+                Observed on {source.observed_on.join(", ")}
+              </p>
+            ) : null}
+            {source?.selected_from.length ? (
+              <p className="text-xs text-muted-foreground">
+                Selected from {source.selected_from.join(", ")}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       id: "reason",
@@ -111,6 +138,18 @@ export function StatusBlockedReleasesPanel({ enabled }: { enabled: boolean }) {
         Unblock a release to make it eligible again. This action does not start a search or
         download.
       </p>
+      {sources.data?.sources.length ? (
+        <div className="text-sm">
+          <p>Confirmed screening failures in the last {sources.data.window_days} days</p>
+          <ul className="flex flex-wrap gap-x-6 text-muted-foreground">
+            {sources.data.sources.map(({ source, failures, selected }) => (
+              <li key={source}>
+                {source} · {failures} of {selected} unique selected releases
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <DataList<TorrentBlockRead>
         data={query.data ?? []}
         getId={(row) => row.info_hash}
@@ -176,7 +215,7 @@ export function StatusBlockedReleasesPanel({ enabled }: { enabled: boolean }) {
                 if (selected && !mutation.isPending) mutation.mutate(selected.info_hash);
               }}
             >
-              Confirm unblock
+              Confirm
             </Button>
           </ResponsiveDialogFooter>
         </ResponsiveDialogContent>

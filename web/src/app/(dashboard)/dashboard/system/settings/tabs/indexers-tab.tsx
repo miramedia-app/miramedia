@@ -152,6 +152,22 @@ export function IndexersTab({
               />
             </div>
             <SettingSwitch
+              label="Local release catalog"
+              path={["indexers", "native", "release_catalog"]}
+              hint="Keep public release details for up to seven days. Search shows read-only matches from the last 24 hours while it checks sites."
+              checked={Boolean(native.release_catalog)}
+              onChange={(v) => setIndexersPath(["native", "release_catalog"], v)}
+            />
+            {native.release_catalog ? (
+              <SettingSwitch
+                label="Index video file names"
+                path={["indexers", "native", "catalog_file_names"]}
+                hint="Include up to 20 video names from each inspected public release in local searches. Directory paths stay private."
+                checked={Boolean(native.catalog_file_names)}
+                onChange={(v) => setIndexersPath(["native", "catalog_file_names"], v)}
+              />
+            ) : null}
+            <SettingSwitch
               label="Torrent files on a private network"
               path={["indexers", "native", "allow_private_network"]}
               hint="Permit torrent files from each private address that a site names. Turn this on only when you trust all sites, for example for a Torznab server on your network."

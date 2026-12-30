@@ -4,7 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import { createManagedEventSource, type ManagedEventSource } from "@/lib/managed-event-source";
-import type { Site } from "@/lib/indexers";
+import { siteRateLimit, type Site } from "@/lib/indexers";
 
 /**
  * Streamed indexer-site test lifecycle. Testing a site opens an SSE stream that
@@ -25,11 +25,9 @@ export function useIndexerSiteTest(onSettled: (siteId: string) => void) {
   const onSettledRef = React.useRef(onSettled);
   onSettledRef.current = onSettled;
 
-  // Stream a site test over SSE. The spinner stays on the row and a single
-  // toast updates in place with each live phase ("Loading page…", "Solving
-  // Turnstile (attempt 3)…"), then resolves to the real pass/fail — instead of
-  // a blind multi-minute wait on one blocking request.
+  // A read-only test refreshes the selected site and its health history.
   const testSite = React.useCallback((site: Site) => {
+    if (siteRateLimit(site) > Date.now()) return;
     testStreamRef.current?.close();
     setTestingId(site.id);
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "";
@@ -52,8 +50,8 @@ export function useIndexerSiteTest(onSettled: (siteId: string) => void) {
           try {
             const { message } = JSON.parse(ev.data) as { message?: string };
             if (message) toast.loading(message, { id: toastId });
-          } catch (err) {
-            console.error("SSE status parse error", err);
+          } catch {
+            // Keep the previous message if a progress frame is incomplete.
           }
         },
         result: (ev) => {

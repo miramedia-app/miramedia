@@ -11,7 +11,25 @@ Opened by **Search** on a detail page or the magnifier icon on a
 season/episode. Title reflects scope: "Download a Season", "Download a
 Movie", "Download Selected Episodes", etc.
 
-![Four releases of The Great Train Robbery with quality, size, seeder count, and score](../../screenshots/search.jpg)
+![Three live releases and one previously seen release of The Great Train Robbery](../../screenshots/search.jpg)
+
+If **Settings → Indexers → Local release catalog** is on, a search can show
+a **Previously seen** row while it checks the sites. The row shows when the
+release was last seen and how many sites reported it. Select **Refresh** to
+repeat the search. **Download** is available only after a site returns a live
+result. A custom search uses live results only.
+
+Open **Local filters** before you select **Search**. To find a release in one of
+two resolutions and omit camera recordings, enter `1080p|2160p -cam`. Use
+`"web dl"` for consecutive words and `rem*` for a word that starts with `rem`.
+You can also set a source, a maximum release age in days, a size range in
+bytes, and whether the seeder count must be known. Zero is a known count.
+Only the search query goes to the sites. The filters stay on your server.
+
+To include names of inspected videos, turn on **Index video file names**
+under **Local release catalog**. Then select **Video names** or **Title and
+video names** in **Match in**. A release with no saved video names cannot
+match a file-only search.
 
 - The header shows what you're searching for.
 - **Quality** and **Codec** chip filters — multi-select toggles built from
@@ -52,7 +70,7 @@ Sidebar → **Torrents** → **Add Torrent**. Three steps:
 ![Add Torrent dialog with a magnet link field and a torrent file picker](../../screenshots/add-torrent.png)
 
 1. **Input** — paste a `magnet:?xt=urn:btih:…` link **or** upload a
-   `.torrent` file, then **Parse Torrent**. When SABnzbd is on, you can also
+   `.torrent` file, then **Parse**. When SABnzbd is on, you can also
    upload an `.nzb` file of up to 5 MiB. The file name is the release name, so
    keep the original name.
 2. **Review & Download** — MiraMedia shows parsed Title / Quality /
@@ -65,17 +83,17 @@ Sidebar → **Torrents** → **Add Torrent**. Three steps:
    - **Library** — which [library](/docs/configuration/libraries) the file
      goes under (only shown when libraries exist).
 
-   A live preview shows the destination directory. **Download Torrent**.
+   Check the destination directory in the preview. Select **Download**.
 
    Finish this step within 30 minutes after you parse the torrent. After that,
    the download is refused. Parse the torrent again. When the server refuses a
    download, for example because the same quality exists, change the selection
    and try again.
 
-3. **Add-new** (via **+ Search for new show/movie** on step 2) — pick a
-   provider (native / TMDB / TVDB), search, and click **Add & select** on a
-   result row to create the show/movie and return to step 2 with it
-   pre-selected.
+3. If the title is missing from your library, select **Find show** or
+   **Find movie** in step 2. Choose a provider (native, TMDB or TVDB) and
+   search. Select **Add & select** to add the title and return to step 2
+   with that title selected.
 
 ## The Torrents page (superuser)
 

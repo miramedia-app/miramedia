@@ -51,13 +51,12 @@ Enable `native` on the slim image and you'll get a single log warning
 
 ## How it activates
 
-The bypass is gated by the `enabled` master switch (default `false`). When on,
-it kicks in automatically only when a request hits a Cloudflare challenge and
-the site is flagged `cloudflare_protected`. The flag of a built-in indexer site
-is fixed in the code. For a custom Torznab site, the connectivity test in
-**System → Indexers** detects the flag and saves it. When `enabled = false` (the default) the bypass is never invoked — no
-chromium warmup, no auto-activation, no resources consumed; CF-protected sites
-simply fail to fetch.
+The master switch `enabled` is off by default. Built-in sites carry their
+own `cloudflare_protected` setting. A connection test in **System → Indexers**
+leaves all site settings unchanged. Native searches, feed checks and connection
+tests stop when a provider refuses access or presents a challenge. Use a
+provider-supported API, feed or sign-in method. These checks do not use a
+browser session or an external service.
 
 Solves are serialized per domain (one browser at a time). Other in-flight
 requests for the same domain wait for and reuse the cached session.
@@ -170,7 +169,7 @@ writes an error to the log. MiraMedia does not start a local browser instead.
 
 These apply to the `native` and `remote` backends (the ones that drive a
 chromium under our control). An external solver gets the **sum** as its limit.
-A search or a site test can give a solve less time than that. A protected
+A shorter request deadline can reduce this time. A protected
 request runs four phases in order: start browser → load page → wait for
 challenge JS → solve & recheck. The whole-operation budget is their **sum**
 (~580s with the defaults). Bump these on slow NAS hardware.

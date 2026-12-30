@@ -33,6 +33,12 @@ test("manual add: parse a magnet then download the selected candidate", async ({
         ],
       },
     }),
+    "POST /api/v1/torrents/acquisition-recovery/review-title": () => ({
+      body: {
+        review_id: "33333333-3333-4333-8333-333333333333",
+        expires_at: "2030-01-01T00:00:00Z",
+      },
+    }),
     "POST /api/v1/torrents/manual/download": () => ({ body: {} }),
     // Fetched by the review step's file-path/library selector once a show
     // candidate is selected.
@@ -69,6 +75,7 @@ test("manual add: parse a magnet then download the selected candidate", async ({
     media_type: "show",
     media_id: CANDIDATE_ID,
     allow_flagged_title: true,
+    review_id: "33333333-3333-4333-8333-333333333333",
   });
 
   expect(mock.unhandled).toEqual([]);

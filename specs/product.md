@@ -77,7 +77,7 @@ Default state values:
 | Library | Shows, seasons, episodes, and movies with file status | Tables and pages in MiraMedia | None | On | [library](domains/library.md) |
 | Upcoming | A calendar of releases for library titles, also as a private link for calendar apps | `miramedia/upcoming/` | None | On | [library](domains/library.md), page in [watchlists](domains/watchlists.md) |
 | Metadata and discovery | Search, trending titles, descriptions, posters | TVmaze and Cinemeta, no key necessary | TMDB, TVDB | On | [metadata](domains/metadata.md) |
-| Release search and scoring | One search across all sites, ranked by score | 16 preloaded sites with mirror failover | Prowlarr, Jackett, custom Torznab sites | On | [indexers](domains/indexers.md) |
+| Release search and scoring | One search across all sites, ranked by score | 18 preloaded sites with mirror failover | Prowlarr, Jackett, custom Torznab sites | On | [indexers](domains/indexers.md) |
 | Search explanation (Diagnose) | The reason why each release was kept or dropped | `miramedia/indexers/explanation.py` | None | On, on demand | [indexers](domains/indexers.md) |
 | Cloudflare bypass | Results from protected sites | `native` solver in the `-cf` image | `remote`, `byparr`, `flaresolverr`, `browser_run`, `firecrawl` | Off | [indexers](domains/indexers.md) |
 | Downloads | Torrent and Usenet downloads with progress | Native torrent client | qBittorrent, Transmission, SABnzbd | On | [downloads](domains/downloads.md) |
@@ -138,7 +138,7 @@ Owner specs: [indexers](domains/indexers.md), [downloads](domains/downloads.md).
 5. Select **Download** on one result.
 6. Follow the progress on **Torrents** (`/dashboard/torrents`).
 
-To use a magnet link or a `.torrent` file, open **Torrents**, select **Add Torrent**, then **Parse Torrent**, then **Review & Download** (`web/src/components/torrents/add-torrent-dialog.tsx`).
+To use a magnet link or a `.torrent` file, open **Torrents**, select **Add Torrent**, then **Parse**. In **Review & Download**, check the match and select **Download** (`web/src/components/torrents/add-torrent-dialog.tsx`).
 
 ### A finished download becomes a library file
 

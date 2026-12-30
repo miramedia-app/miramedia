@@ -132,8 +132,8 @@ export function StatusStoragePanel() {
   };
 
   const repair = async (file: StorageHealthFile, step: StorageRepair) => {
-    const { title, description, label } = step;
-    if (!(await confirmAction({ title, description, confirmLabel: label }))) return;
+    const { title, description } = step;
+    if (!(await confirmAction({ title, description, confirmLabel: "Confirm" }))) return;
     setRepairing(true);
     try {
       await repairDiagnosticsStorageFile(file.media_type, file.file_id, { action: step.action });
@@ -488,7 +488,7 @@ export function StatusStoragePanel() {
               onClick={() => void startCheck()}
             >
               {checkStart ? <LoaderCircle className="animate-spin" /> : <SearchCheck />}
-              Check for Missing Files
+              Check files
             </Button>
             <p className="text-xs text-muted-foreground">{STORAGE_HEALTH_COPY.missingNote}</p>
           </div>

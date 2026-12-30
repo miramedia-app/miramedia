@@ -76,14 +76,14 @@ export const scenes = [
       await click("Login")(page);
     },
   },
-  login("sign-up.png", "/login/signup", "Create an account", 850),
+  login("sign-up.png", "/login/signup", "Create account", 850),
   shot("activation.png", "/login/verify", 820, 660, "Account Pending Activation", {
     focus: (p) => p.getByRole("heading", { name: "Account Pending Activation" }).locator(".."),
     padding: 24,
     scale: 1.35,
   }),
-  login("forgot-password.png", "/login/forgot-password", "Send Reset Email"),
-  login("reset-password.png", "/login/reset-password", "Request New Reset Link", 720),
+  login("forgot-password.png", "/login/forgot-password", "Send link"),
+  login("reset-password.png", "/login/reset-password", "New reset link", 720),
 
   shot("account.png", account, 1360, 1080, "No API tokens yet."),
   shot(
@@ -182,12 +182,25 @@ export const scenes = [
     ...dialogFrame,
   }),
   shot("player.jpg", movie, 1320, 890, "Download", { open: play, full: true }),
-  shot("search.jpg", movie, 1400, 900, "The Great Train Robbery (1903) 480p VP9", {
+  shot("search.jpg", movie, 1400, 900, "Previously seen · 2 h ago · 2 sources", {
     async open(page) {
       await click("Search")(page);
       await button(dialog(page), "Search").click();
+      await dialog(page)
+        .getByText("The Great Train Robbery (1903) 720p H.264", { exact: true })
+        .waitFor();
     },
     full: true,
+  }),
+  shot("release-recovery.png", movie, 1360, 850, "Confirm", {
+    async open(page) {
+      await click("Search")(page);
+      await button(dialog(page), "Preview recovery").click();
+      await button(dialog(page).last(), "Review").click();
+    },
+    focus: (page) => dialog(page).last(),
+    padding: 0,
+    scale: 1.5,
   }),
   shot("diagnose.png", movie, 1360, 930, "Run again", {
     async open(page) {
@@ -223,7 +236,7 @@ export const scenes = [
   }),
   shot("requests.png", "/dashboard/requests", 1456, 800, "The Perils of Pauline"),
   shot("downloads.png", "/dashboard/torrents", 1430, 664, "The Circus (1928)"),
-  shot("add-torrent.png", "/dashboard/torrents", 1340, 735, "Parse Torrent", {
+  shot("add-torrent.png", "/dashboard/torrents", 1340, 735, "Parse", {
     open: (p) => p.getByTestId("add-torrent-trigger").click(),
     ...dialogFrame,
   }),
@@ -240,12 +253,26 @@ export const scenes = [
     ...dialogFrame,
     scale: 1.25,
   }),
-  shot("indexers.png", "/dashboard/system/indexers", 1450, 577, "https://archive.example.org"),
+  shot("indexers.png", "/dashboard/system/indexers", 1450, 742, "https://archive.example.org"),
+  shot(
+    "indexer-checks.png",
+    "/dashboard/system/indexers",
+    1450,
+    850,
+    "Expected RSS channel · Parser revision 1",
+    {
+      async open(page) {
+        await click("Check details for Serials, Review")(page);
+        await page.getByText("Compare responses", { exact: true }).click();
+      },
+      ...dialogFrame,
+    },
+  ),
   shot("logs.png", logs, 1540, 449, "feed_decision"),
   logEntry("quality-upgrades.png", "no better release", 610),
 
   panel("storage.png", "Storage", "The Circus", 1490, 1170),
-  shot("storage-repair.png", status, 1490, 760, "Remove the Record", {
+  shot("storage-repair.png", status, 1490, 760, "Remove record", {
     tab: "Storage",
     open: (p) => p.getByText("The Phantom of the Opera", { exact: true }).click(),
     ...dialogFrame,
@@ -256,7 +283,7 @@ export const scenes = [
   panel("notification-delivery.png", "Notifications", "Suppressed", 1410, 692),
   panel("encode-status.png", "Encodes", "No recent failures.", 1410, 503),
   panel("release-feeds.png", "Release Feeds", "Public Domain Shorts Volume 4 720p", 1450, 860),
-  panel("blocked-releases.png", "Blocked Releases", "Blocked by user", 1450, 374),
+  panel("blocked-releases.png", "Blocked Releases", "Blocked by user", 1450, 500),
   panel("ignored-imports.png", "Ignored Imports", "Stop ignoring", 1450, 374),
   panel("recovery.png", "Recovery", "auth.token_secret", 1450, 860),
 

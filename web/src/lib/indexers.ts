@@ -1,4 +1,4 @@
-import type { MirrorHealthRead } from "@/lib/api/gen/models";
+import type { MirrorHealthRead, SiteHealthRead } from "@/lib/api/gen/models";
 
 export type MirrorSource = "seeded" | "user";
 
@@ -25,6 +25,7 @@ export type Site = {
   last_test_status?: string | null;
   last_test_at?: string | null;
   last_success_at?: string | null;
+  health?: SiteHealthRead[];
 };
 
 export const siteTypeLabel: Record<string, string> = {
@@ -32,9 +33,36 @@ export const siteTypeLabel: Record<string, string> = {
   torznab: "Custom",
 };
 
+/** Keep private paths, API keys and URL credentials out of the list. */
+export function siteOrigin(value: string): string {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+export function duplicateSources(sites: Site[]): string[] {
+  const origins = (site: Site) =>
+    [site.url, ...(site.available_urls ?? [])].map(siteOrigin).filter(Boolean);
+  const builtIn = new Set(sites.filter((s) => s.site_type === "native").flatMap(origins));
+  return sites
+    .filter((s) => s.site_type === "torznab" && origins(s).some((o) => builtIn.has(o)))
+    .map((site) => site.name);
+}
+
+/** An explicit provider delay blocks manual checks for both operations. */
+export function siteRateLimit(site: Site): number {
+  return Math.max(
+    0,
+    ...(site.health ?? []).map((row) => Date.parse(row.rate_limited_until ?? "") || 0),
+  );
+}
+
 /** Free-text search predicate for an indexer site row. */
 export function indexerSearchMatch(s: Site, q: string): boolean {
-  return s.name.toLowerCase().includes(q) || (s.url ?? "").toLowerCase().includes(q);
+  return s.name.toLowerCase().includes(q) || siteOrigin(s.url).toLowerCase().includes(q);
 }
 
 /** Facet bucket for a site's last test outcome. */
@@ -50,7 +78,16 @@ export interface HealthGroup {
 
 /** Health grouping bucket: failed → healthy → untested. */
 export function siteHealthGroup(s: Site): HealthGroup {
-  if (s.last_test_status === "error") return { key: "failed", label: "Failed", sortOrder: 0 };
+  const current = s.health?.find((row) => row.operation === "search" && row.last_reason);
+  if (
+    siteRateLimit(s) > Date.now() ||
+    s.health?.some((row) => row.consecutive_failures > 0 || row.review_id) ||
+    (!current && s.last_test_status === "error")
+  ) {
+    return { key: "failed", label: "Failed", sortOrder: 0 };
+  }
+  if (current?.last_valid_at || s.last_test_status === "ok")
+    return { key: "healthy", label: "Healthy", sortOrder: 1 };
   if (s.last_success_at) return { key: "healthy", label: "Healthy", sortOrder: 1 };
   return { key: "untested", label: "Untested", sortOrder: 2 };
 }

@@ -15,6 +15,7 @@ const demo = {
     auto_download_interval_hours: 1,
     import_sweep_interval_minutes: 5,
     log_retention_days: 30,
+    indexer_query_result_retention_days: 7,
     integrity_check_enabled: false,
     integrity_check_interval_hours: 168,
     show_libraries: [{ name: "Serials", path: "/shows/serials" }],
@@ -68,7 +69,12 @@ const demo = {
     timeout_seconds: 60,
     prowlarr: { enabled: false },
     jackett: { enabled: false },
-    native: { enabled: true, max_concurrent_searches: 5 },
+    native: {
+      enabled: true,
+      max_concurrent_searches: 5,
+      release_catalog: false,
+      catalog_file_names: false,
+    },
     quality_options: [
       { name: "4K (UHD)", score_modifier: 400, enabled: true },
       { name: "1080p (Full HD)", score_modifier: 300, enabled: true },

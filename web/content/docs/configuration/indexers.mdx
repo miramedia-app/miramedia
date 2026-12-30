@@ -31,11 +31,11 @@ compare them with the library. This feature is off by default. See
 ## Native indexer (`[indexers.native]`)
 
 Queries torrent sites directly — no Prowlarr/Jackett required. Enabled in the
-shipped `config.example.toml`. Ships with sixteen preloaded sites:
+shipped `config.example.toml`. The table lists the 18 preloaded sites.
 
 | Site | Type | Default URL | Media | Cloudflare | Enabled by default |
 | --- | --- | --- | --- | --- | --- |
-| YTS | JSON API | `movies-api.accel.li` (mirrors `yts.gg`, `yts.bz`, `yts.am`) | Movies | No | Yes |
+| YTS | JSON API | `movies-api.accel.li` (mirrors `yts.pw`, `yts.gg`, `yts.bz`, `yts.am`) | Movies | No | Yes |
 | EZTV | JSON API | `eztvx.to` (mirrors `eztv.wf`, `eztv.tf`, `eztv.yt`, `eztv1.xyz`) | TV only | No | Yes |
 | EXT | HTML scraper | `ext.to` (mirrors `ext2.to`, `search.extto.com`, `t.extto.com`, `extto.com`) | TV + Movies | Yes | Yes |
 | The Pirate Bay | JSON API (ApiBay) | `apibay.org` | TV + Movies | No | Yes |
@@ -51,12 +51,17 @@ shipped `config.example.toml`. Ships with sixteen preloaded sites:
 | Tokyo Toshokan | RSS search | `www.tokyotosho.info` (mirrors `www.tokyotosho.se`, `tokyo-tosho.net`) | TV + Movies (anime) | No | Yes |
 | nekoBT | JSON API | `nekobt.to` | TV + Movies (anime) | No | Yes |
 | SubsPlease | JSON API | `subsplease.org` | TV + Movies (anime) | No | Yes |
+| TheRARBG | JSON API | `therarbg.to` | Movies | No | Yes |
+| Internet Archive | Search and item metadata | `archive.org` | Movies | No | Yes |
 
-1337x, EXT and Uindex are Cloudflare-protected: their search pages currently
-answer plain HTTP with a Cloudflare challenge. They ship enabled, but they
-return results only when a Cloudflare solver is configured (see
-[Cloudflare Bypass](/docs/configuration/cloudflare)). Without one, disable them from
-**System → Indexers** to skip the wasted requests.
+TheRARBG and Internet Archive use the same controls as other built-in sites.
+Internet Archive checks the item metadata and license before it returns a release.
+If a custom source shares a server with a built-in site, MiraMedia warns you.
+Check the two entries and disable one if they return the same results.
+
+A site can require sign-in or present an access challenge. The connection test
+stops there. Use an API or feed that the provider supports. The test cannot
+send your request to a browser or an external service.
 
 Knaben searches many public trackers at once (including The Pirate Bay,
 1337x and EZTV) through its own API, so it can return 1337x releases even
@@ -66,6 +71,14 @@ releases. Tokyo Toshokan, showRSS and SubsPlease publish no seeder counts.
 
 - `enabled`
 - `max_concurrent_searches` — parallel site queries. Default `5`.
+- `release_catalog` — save recent matches from built-in public sites. Off by default.
+  A saved row is a preview. A live search must confirm the release before you can
+  select it. If you change a site's settings, search again to get current results.
+  Custom Torznab sites and private tracker links stay out of this catalog.
+- `catalog_file_names` — allow local file name evidence for saved observations.
+  Off by default. The catalog retains at most seven days of observations. It stops
+  adding observations at 25,000 rows or 128 MiB, including indexes. Ingestion
+  resumes after cleanup brings both measurements below 80% of those limits.
 
 Sites live in the database. Manage them at **System → Indexers** (superuser):
 enable/disable, edit URLs/mirrors, set priority, and run a live connectivity
@@ -73,13 +86,39 @@ test that streams progress in real time. The name, the media types, and the
 Cloudflare flag of a preloaded site are fixed. Preloaded sites can't be deleted, only disabled — custom sites you add can be
 deleted freely.
 
+### Check a site
+
+Select the health label on **System → Indexers**. Read **Search** and
+**Latest releases** separately. A live match, a valid search with no matches,
+and a successful connection test have separate times. **No matches** means the
+site returned a valid empty result. **Review** means that two separate reads
+found an incompatible structure.
+
+Use **Compare responses** to see the last working response and the fields
+that failed validation. The report stores field names and counts. It
+discards page content, search terms, credentials and cookies. Select **Test
+connection** to check the current settings. A test does not add a download.
+If you see **Review parser**, compare the new response with the saved one.
+Select **Accept revision** only when the count and fields are correct.
+If the response changed while you checked it, review the new response first.
+
+![Site checks with the last working response and a missing size field](../../screenshots/indexer-checks.png)
+
+After three consecutive failures the site pauses for one minute. The delay
+doubles on each further failure up to 30 minutes. A denial or an access
+challenge pauses the site for at least 15 minutes. You can test a paused site
+once. A provider rate limit also blocks manual checks and feed reads until the
+provider permits a retry. Very long delays need review. Other sites remain
+available. A valid empty result also clears a failure streak. A successful
+Torznab capabilities check alone cannot clear a search failure.
+
 ### Mirror failover
 
 Preloaded sites that move between domains (EXT, LimeTorrents, and others)
 carry an **ordered mirror list** instead of a single URL. A search tries each
-**enabled** mirror in order and moves on when one is down or blocked, so a dead
-primary domain never breaks the site. If a mirror redirects to a domain that is
-not in the list, MiraMedia ignores the answer and tries the next mirror. The
+**enabled** mirror in order after a connection error or an invalid response.
+MiraMedia stops on a confirmed denial or a rate limit. It checks each redirect
+before it contacts the next host. An unlisted destination is rejected. The
 `www.` form of a mirror counts as the same domain. The same ordered list drives
 the connectivity probe.
 
@@ -106,9 +145,34 @@ Custom Torznab URLs can have a path.
 
 For private trackers or any Torznab-compatible endpoint. Add them at
 **System → Indexers → Add**. When a site has several URLs, a search tries the
-next URL after an error.
+next URL after an error. An API key stays on the configured origin.
+Enter the key in **API key**. User names and passwords in URLs are rejected.
+The test requests `t=caps` and reports the available search modes and category IDs.
+A successful capabilities test cannot clear a failed search. Check the next
+live search to confirm recovery.
+Check the movie and TV categories for the service you use. If you see
+**Sign in again**, check your account and update the API key in **Edit**.
 
-![Custom indexers with priorities, supported media types, and health indicators](../../screenshots/indexers.png)
+![Built-in and custom indexers with priorities, supported media types and health indicators](../../screenshots/indexers.png)
+
+### Optional bitmagnet connection
+
+Use an existing [bitmagnet server](https://bitmagnet.io/guides/servarr-integration.html)
+that you control. Under **System → Indexers → Add**, select **Torznab** and
+enter the complete address ending in `/torznab`. Supply the API key if the
+service requires one. Run **Test connection**, then try a manual movie search
+with automatic acquisition off. Check the result against a title you know.
+
+MiraMedia labels counts from a recognizable bitmagnet feed **Estimated**. An estimate
+cannot meet a minimum verified seeder count. A magnet uses the torrent client.
+The source can also supply the optional release feed. Disable this one site if
+it adds no useful matches or causes playback problems.
+
+A DHT crawler exposes the participating host's address to peers. A metadata
+match cannot prove that a payload is safe. The [bitmagnet resource guide](https://bitmagnet.io/faq.html)
+estimates about 300 MB for the service, at least 1 GB for its database and
+roughly 80 GB for each ten million torrents. MiraMedia does not install a crawler
+or a second database.
 
 ## Prowlarr (`[indexers.prowlarr]`)
 

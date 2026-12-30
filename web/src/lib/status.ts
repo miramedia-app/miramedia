@@ -14,7 +14,7 @@ export type StorageRepair = {
 
 const REMOVE_RECORD: StorageRepair = {
   action: "remove_record",
-  label: "Remove the Record",
+  label: "Remove record",
   title: "Remove the record of this file?",
   description:
     "MiraMedia examines the disk again first. If the file is there, the record stays. Then MiraMedia can search for the title again.",
@@ -28,7 +28,7 @@ export const STORAGE_REPAIRS: Partial<Record<StorageHealthFile["state"], Storage
   corrupt: [
     {
       action: "accept_checksum",
-      label: "Accept the Current File",
+      label: "Accept file",
       title: "Accept the current file?",
       description:
         "The next audit reads the checksum again from the disk. The file stays as it is.",
@@ -36,7 +36,7 @@ export const STORAGE_REPAIRS: Partial<Record<StorageHealthFile["state"], Storage
     },
     {
       action: "dismiss_mismatch",
-      label: "Dismiss the Error",
+      label: "Dismiss error",
       title: "Dismiss the checksum error?",
       description: "The old checksum stays. The next audit compares the file with it again.",
       done: "Error dismissed",

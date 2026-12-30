@@ -91,7 +91,7 @@ const indexer = ([label, slug, priority, kinds]) => ({
     badge('Custom', 'line'),
     `${wide(`<span class="pri">P${priority}</span>`)}${touch(`Priority ${priority}`)}`,
     `${wide(`<span class="slots">${['Shows', 'Movies'].map((k) => (kinds.includes(k) ? badge(k, 'line') : '<span></span>')).join('')}</span>`)}${touch(kinds.join(' &amp; '))}`,
-    badge('Healthy', 'solid'), status('Enabled'),
+    badge(slug === 'serials' ? 'Review' : slug === 'silent-cinema' ? 'No matches' : 'Healthy', slug === 'serials' ? 'line' : 'solid'), status('Enabled'),
   ],
   actions: [small('Test', 'flask-conical'), small('Edit', 'pencil'), more()],
 });

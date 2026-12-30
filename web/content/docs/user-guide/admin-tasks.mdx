@@ -276,7 +276,7 @@ and try again."** and **Retry**.
 
 Each day at 04:45 UTC, MiraMedia looks for the files of the library on the
 disk. **Missing** counts the imported files that the last check did not find.
-**Check for Missing Files** starts a check now.
+**Check files** starts a check now.
 
 A disk that is not there must not make your library look empty. Thus the check
 ignores a library folder that is absent, empty, or not readable, and a title
@@ -294,14 +294,14 @@ Open a row to see **Library**, **Quality**, **Variant**, **Import**,
 
 | State | Repair | Result |
 | ----- | ------ | ------ |
-| Missing, Orphaned | **Remove the Record** | MiraMedia examines the disk again. If the file is not there, it forgets the file. The title is then not downloaded, and you can search for it again. |
-| Corrupt | **Accept the Current File** | The changed content is correct. The next audit stores its checksum. |
-| Corrupt | **Dismiss the Error** | The old checksum stays, and the next audit compares the file with it again. |
+| Missing, Orphaned | **Remove record** | MiraMedia examines the disk again. If the file is not there, it forgets the file. The title is then not downloaded, and you can search for it again. |
+| Corrupt | **Accept file** | The changed content is correct. The next audit stores its checksum. |
+| Corrupt | **Dismiss error** | The old checksum stays, and the next audit compares the file with it again. |
 
-![The sheet of a missing file with the button Remove the Record](../../screenshots/storage-repair.png)
+![Missing file details with the Remove record button](../../screenshots/storage-repair.png)
 
-Each repair asks for a confirmation and changes one record. It never deletes a
-file. **System → Logs** keeps an entry with the user and the state before the
+Select **Confirm** to repair one record. A repair never deletes a file.
+**System → Logs** keeps an entry with the user and the state before the
 repair (module `miramedia.storage.repairs`) for the log retention time.
 
 **Open title** and **Open Imports** leave the Status page.
@@ -391,7 +391,13 @@ indexer. **Unblock** makes the release eligible
 again. It does not start a search or a download. Search: **"Search blocked
 releases…"**. Empty: **"No blocked releases."**
 
-![Blocked releases with reasons and an Unblock action for each row](../../screenshots/blocked-releases.png)
+If the local catalog has a record, **Observed on** lists sites that offered
+the release. **Selected from** shows where you or an automatic search chose
+it. The counts compare confirmed screening failures with all unique releases
+selected from each source in the last seven days. A repeated listing of the
+same hash counts once per source. These counts do not change site ranking.
+
+![Blocked releases with reasons, source counts and an Unblock action for each row](../../screenshots/blocked-releases.png)
 
 ### Ignored imports
 

@@ -236,9 +236,25 @@ const hits = ["1080p H.264", "720p H.265", "720p H.264", "480p VP9"].map((q, i) 
   episode: [],
   season: [],
 }));
+const preview = {
+  group_id: id(899),
+  title: hits[3].title,
+  seeders: hits[3].seeders,
+  size: hits[3].size,
+  age: hits[3].age,
+  score: hits[3].score,
+  indexer: hits[3].indexer,
+  quality: hits[3].quality,
+  episode: [],
+  season: [],
+  source_count: 2,
+  seen_seconds: 7200,
+};
 const stream =
-  "event: results\ndata: " +
-  JSON.stringify({ source: "Archive", results: hits }) +
+  "event: preview\ndata: " +
+  JSON.stringify({ results: [preview] }) +
+  "\n\nevent: results\ndata: " +
+  JSON.stringify({ source: "Archive", results: hits.slice(0, 3) }) +
   "\n\nevent: done\ndata: {}\n\n";
 const scans = [train, circus, houdini, raider, elaine].map((m, i) => ({
   kind: "scan",
@@ -302,6 +318,16 @@ const explanation = {
     candidate_id: String(i + 1),
     title: h.title,
     indexer: h.indexer,
+    match_basis: i === 0 ? "id" : "title",
+    evidence:
+      i === 0
+        ? {
+            stage: "final",
+            observed_at: ago(60),
+            category: "movie",
+            review: false,
+          }
+        : null,
     outcome: i === 3 ? "rejected" : "accepted",
     rejection_stage: i === 3 ? "minimum_seeders" : null,
     final_score: i === 3 ? 0 : h.score,
@@ -753,11 +779,23 @@ const data = {
     offset: 0,
     limit: 50,
   },
-  "indexers/sites": ["Archive", "Serials", "Silent cinema", "Short films"].map((name, i) => ({
+  "indexers/sites": [
+    "Archive",
+    "Serials",
+    "Silent cinema",
+    "Short films",
+    "internetarchive",
+    "therarbg",
+  ].map((name, i) => ({
     id: id(3000 + i),
     name,
-    site_type: "torznab",
-    url: "https://" + name.toLowerCase().replace(" ", "-") + ".example.org",
+    site_type: i >= 4 ? "native" : "torznab",
+    url:
+      i === 4
+        ? "https://archive.org"
+        : i === 5
+          ? "https://therarbg.to"
+          : "https://" + name.toLowerCase().replace(" ", "-") + ".example.org",
     available_urls: [],
     mirrors: [],
     api_key: "",
@@ -765,8 +803,37 @@ const data = {
     supports_movies: i !== 1,
     cloudflare_protected: false,
     enabled: true,
-    is_preloaded: false,
+    is_preloaded: i >= 4,
     priority: i * 10 + 10,
+    health: [
+      {
+        operation: "search",
+        consecutive_failures: i === 1 ? 2 : 0,
+        last_reason: i === 1 ? "review" : i === 2 ? "empty" : "results",
+        next_allowed_at: null,
+        last_valid_at: ago(120),
+        last_empty_at: ago(380),
+        last_test_success_at: ago(240),
+        first_failure_at: i === 1 ? ago(30) : null,
+        mismatch_count: i === 1 ? 2 : 0,
+        baseline: {
+          container: i >= 4 ? "results" : "rss",
+          response: i >= 4 ? "json" : "xml",
+          rows: 8,
+          accepted: 8,
+          status: "valid",
+          parser_revision: 1,
+        },
+        report: {
+          container: i >= 4 ? "results" : "rss",
+          response: i >= 4 ? "json" : "xml",
+          rows: i === 2 ? 0 : 5,
+          accepted: i === 0 || i >= 3 ? 5 : 0,
+          status: i === 1 ? "review" : i === 2 ? "empty" : "valid",
+          missing: i === 1 ? ["size"] : [],
+        },
+      },
+    ],
     last_success_at: ago(120),
     last_test_status: "ok",
     last_test_at: ago(120),
@@ -823,6 +890,17 @@ const data = {
     allow_registration: false,
   },
   "auth/setup": { setup_required: false },
+  "torrents/blocks/sources": {
+    window_days: 7,
+    sources: [{ source: "Archive", failures: 1, selected: 8 }],
+    blocks: [
+      {
+        info_hash: "2".padStart(40, "0"),
+        observed_on: ["Archive", "Film catalog"],
+        selected_from: ["Archive"],
+      },
+    ],
+  },
   "torrents/blocks": [
     ["The General (1926) 480p", "user_blocked"],
     ["The Lost World (1925) 720p", "no_video_files"],
@@ -999,6 +1077,16 @@ export function apiRoutes(image) {
     }),
     "GET /api/v1/torrents/search": () => ({ body: hits }),
     "POST /api/v1/torrents/acquisition-explanations": () => ({ body: explanation }),
+    "POST /api/v1/torrents/acquisition-recovery/preview": () => ({
+      body: {
+        action: "retry_import",
+        reason: "The original video is present. Retry the import without downloading it again.",
+        revision: "a".repeat(64),
+      },
+    }),
+    "POST /api/v1/torrents/acquisition-recovery/review": () => ({
+      body: { review_id: id(4444), expires_at: "2026-10-01T18:05:00Z" },
+    }),
     "PUT /api/v1/playback/progress": (r) => ({ body: r.postData() }),
     "POST /api/v1/auth/cookie/login": () => ({
       status: 400,

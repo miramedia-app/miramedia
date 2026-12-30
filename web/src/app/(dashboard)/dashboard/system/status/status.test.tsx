@@ -597,10 +597,25 @@ const blockedRelease = {
 };
 
 function renderBlocked(
-  handler: () => Promise<{ data?: unknown; error?: unknown }> = () => ok([blockedRelease]),
+  handler: () => Promise<ApiResult> = () => ok([blockedRelease]),
+  sources: () => Promise<ApiResult> = () =>
+    ok({
+      window_days: 7,
+      sources: [{ source: "Archive", failures: 1, selected: 4 }],
+      blocks: [
+        {
+          info_hash: blockedRelease.info_hash,
+          observed_on: ["Archive", "Film catalog"],
+          selected_from: ["Archive"],
+        },
+      ],
+    }),
 ) {
   nav.search = "tab=blocked";
-  stubApi({ "/api/v1/torrents/blocks": handler });
+  stubApi({
+    "/api/v1/torrents/blocks": handler,
+    "/api/v1/torrents/blocks/sources": sources,
+  });
   return renderPage();
 }
 
@@ -610,6 +625,15 @@ async function openUnblock() {
 }
 
 describe("blocked release safety", () => {
+  it("keeps unblock confirmation available if the optional source report fails", async () => {
+    renderBlocked(undefined, () => fail());
+    const dialog = await openUnblock();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Unblock" })).toBeTruthy();
+    expect(mocks.del.mock.calls).toHaveLength(0);
+  });
+
   it("removes the displayed release only after confirmation succeeds", async () => {
     let rows = [blockedRelease];
     mocks.del.mockImplementation(async () => {
@@ -620,7 +644,7 @@ describe("blocked release safety", () => {
     const dialog = await openUnblock();
     expect(screen.getAllByText(blockedRelease.title).length).toBeGreaterThan(0);
     expect(mocks.del.mock.calls).toHaveLength(0);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm unblock" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(screen.queryByText(blockedRelease.title)).toBeNull());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.callsTo(`DELETE /api/v1/torrents/blocks/${blockedRelease.info_hash}`)).toHaveLength(
@@ -637,11 +661,11 @@ describe("blocked release safety", () => {
     });
     renderBlocked(() => ok(rows));
     const dialog = await openUnblock();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm unblock" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Failed to unblock release"));
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getAllByText(blockedRelease.title).length).toBeGreaterThan(0);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm unblock" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(screen.queryByText(blockedRelease.title)).toBeNull());
   });
 
@@ -650,7 +674,7 @@ describe("blocked release safety", () => {
     mocks.del.mockReturnValue(pending.promise);
     renderBlocked();
     const dialog = await openUnblock();
-    const confirm = within(dialog).getByRole("button", { name: "Confirm unblock" });
+    const confirm = within(dialog).getByRole("button", { name: "Confirm" });
     fireEvent.click(confirm);
     await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(true));
     expect(within(dialog).getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(
@@ -669,11 +693,13 @@ describe("blocked release safety", () => {
     const view = renderPage();
     await screen.findByText(/Integrity audit off/);
     expect(callsTo("/api/v1/torrents/blocks")).toHaveLength(0);
+    expect(callsTo("/api/v1/torrents/blocks/sources")).toHaveLength(0);
     view.unmount();
     userState.is_superuser = false;
     renderBlocked();
     expect(screen.getByText("Admin access required")).toBeTruthy();
     expect(callsTo("/api/v1/torrents/blocks")).toHaveLength(0);
+    expect(callsTo("/api/v1/torrents/blocks/sources")).toHaveLength(0);
   });
 
   it("recovers from a failed list query when the operator retries", async () => {
@@ -716,7 +742,7 @@ describe("ignored import safety", () => {
     const dialog = await openStopIgnoring();
     expect(screen.getAllByText(ignoredPath.path).length).toBeGreaterThan(0);
     expect(mocks.del.mock.calls).toHaveLength(0);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm stop ignoring" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(screen.queryByText(ignoredPath.path)).toBeNull());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.callsTo(`DELETE /api/v1/imports/ignored/${ignoredPath.id}`)).toHaveLength(1);
@@ -740,13 +766,13 @@ describe("ignored import safety", () => {
     });
     renderIgnored(() => ok(rows));
     const dialog = await openStopIgnoring();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm stop ignoring" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith("Failed to update ignored paths"),
     );
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getAllByText(ignoredPath.path).length).toBeGreaterThan(0);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm stop ignoring" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(screen.queryByText(ignoredPath.path)).toBeNull());
   });
 
@@ -755,7 +781,7 @@ describe("ignored import safety", () => {
     mocks.del.mockReturnValue(pending.promise);
     renderIgnored();
     const dialog = await openStopIgnoring();
-    const confirm = within(dialog).getByRole("button", { name: "Confirm stop ignoring" });
+    const confirm = within(dialog).getByRole("button", { name: "Confirm" });
     fireEvent.click(confirm);
     await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(true));
     expect(within(dialog).getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(

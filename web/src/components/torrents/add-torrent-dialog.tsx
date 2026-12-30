@@ -34,7 +34,11 @@ import {
 } from "@/components/ui/table";
 import { addAMovie, searchForMovie } from "@/lib/api/gen/endpoints/movies/movies";
 import { addAShow, searchMetadataProvidersForAShow } from "@/lib/api/gen/endpoints/shows/shows";
-import { manualDownload, manualParse } from "@/lib/api/gen/endpoints/torrents/torrents";
+import {
+  manualDownload,
+  manualParse,
+  reviewFlaggedDownload,
+} from "@/lib/api/gen/endpoints/torrents/torrents";
 import type {
   ManualParseCandidate,
   ManualParseResponse,
@@ -72,6 +76,12 @@ export function AddTorrentDialog() {
   const downloadPendingRef = React.useRef(false);
   // `reset` starts a new session: a request of an earlier one changes nothing here.
   const sessionRef = React.useRef(0);
+  React.useEffect(
+    () => () => {
+      sessionRef.current += 1;
+    },
+    [],
+  );
 
   const [newMediaType, setNewMediaType] = React.useState<"show" | "movie">("show");
   const [newMediaQuery, setNewMediaQuery] = React.useState("");
@@ -203,19 +213,33 @@ export function AddTorrentDialog() {
       toast.error("Please select a media item to link this torrent to.");
       return;
     }
-    if (parseResult.flagged_title && !(await confirmFlaggedTitle())) return;
     const session = sessionRef.current;
     downloadPendingRef.current = true;
     setIsLoading(true);
     setDownloadError(null);
     try {
-      await manualDownload({
+      const selection = {
         download_token: parseResult.download_token,
         media_type: selectedCandidate.media_type as "show" | "movie",
         media_id: selectedCandidate.media_id,
         variant: variant || "",
         quality_override: quality !== "unknown" ? qualityToNumber(quality) : null,
+      };
+      let reviewId: string | undefined;
+      if (parseResult.flagged_title) {
+        const review = await reviewFlaggedDownload(selection);
+        if (
+          sessionRef.current !== session ||
+          !(await confirmFlaggedTitle()) ||
+          sessionRef.current !== session
+        )
+          return;
+        reviewId = review.review_id;
+      }
+      await manualDownload({
+        ...selection,
         allow_flagged_title: parseResult.flagged_title,
+        review_id: reviewId,
       });
       toast.success("Torrent download started!");
       if (sessionRef.current === session) {
@@ -371,14 +395,14 @@ export function AddTorrentDialog() {
                 disabled={isLoading || (!magnetLink && !torrentFile)}
               >
                 {isLoading && <LoaderCircle className="mr-2 animate-spin" size={16} />}
-                Parse Torrent
+                Parse
               </Button>
             </div>
           </div>
         )}
 
         {step === "review" && parseResult && (
-          <div className="flex flex-col gap-4">
+          <fieldset disabled={isLoading} className="flex min-w-0 flex-col gap-4">
             <div className="rounded-md border p-4">
               <h3 className="mb-2 font-semibold">Parsed Information</h3>
               <div className="grid grid-cols-2 gap-2 text-sm">
@@ -461,7 +485,9 @@ export function AddTorrentDialog() {
                               ? "cursor-pointer bg-muted"
                               : "cursor-pointer"
                           }
-                          onClick={() => setSelectedCandidate(c)}
+                          onClick={() => {
+                            if (!isLoading) setSelectedCandidate(c);
+                          }}
                         >
                           <TableCell>
                             <input
@@ -503,7 +529,7 @@ export function AddTorrentDialog() {
                   if (q) void searchNewMedia(q);
                 }}
               >
-                + Search for new {parseResult.seasons.length > 0 ? "show" : "movie"}
+                {parseResult.seasons.length > 0 ? "Find show" : "Find movie"}
               </Button>
             </div>
 
@@ -532,10 +558,10 @@ export function AddTorrentDialog() {
                 disabled={isLoading || !selectedCandidate}
               >
                 {isLoading && <LoaderCircle className="mr-2 animate-spin" size={16} />}
-                Download Torrent
+                Download
               </Button>
             </div>
-          </div>
+          </fieldset>
         )}
 
         {step === "add-new" && (

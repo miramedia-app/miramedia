@@ -2,7 +2,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast, Toaster } from "sonner";
 
 const CANDIDATE_ID = "11111111-1111-1111-1111-111111111111";
@@ -64,7 +64,7 @@ function renderDialog() {
 }
 
 function downloadButton() {
-  return screen.getByRole("button", { name: "Download Torrent" }) as HTMLButtonElement;
+  return screen.getByRole("button", { name: "Download" }) as HTMLButtonElement;
 }
 
 function isDisabled(button: HTMLButtonElement) {
@@ -86,7 +86,7 @@ async function openReview() {
     target: { value: MAGNET },
   });
   fireEvent.click(screen.getByTestId("parse-torrent-submit"));
-  await screen.findByRole("button", { name: "Download Torrent" });
+  await screen.findByRole("button", { name: "Download" });
   expect(screen.getAllByText("Example Show").length).toBeGreaterThan(0);
   return view;
 }
@@ -136,6 +136,28 @@ afterEach(() => {
 });
 
 describe("manual download recovery", () => {
+  it("keeps the reviewed selection while a flagged title awaits approval", async () => {
+    const other = { ...PARSE_RESULT.candidates[0], media_id: "other", media_name: "Other Show" };
+    api.routes[PARSE] = () => ({
+      body: {
+        ...PARSE_RESULT,
+        flagged_title: true,
+        candidates: [...PARSE_RESULT.candidates, other],
+      },
+    });
+    const review = Promise.withResolvers<{ status: number }>();
+    api.routes["POST /api/v1/torrents/acquisition-recovery/review-title"] = () => review.promise;
+    await openReview();
+    const candidates = screen.getAllByRole<HTMLInputElement>("radio");
+    fireEvent.click(downloadButton());
+    fireEvent.click(screen.getByRole("row", { name: /Other Show/ }));
+    expect(candidates[0].checked).toBe(true);
+    await act(async () => review.resolve({ status: 409 }));
+    fireEvent.click(screen.getByRole("row", { name: /Other Show/ }));
+    expect(candidates[1].checked).toBe(true);
+    expect(api.callsTo(DOWNLOAD)).toHaveLength(0);
+  });
+
   it("keeps the selected candidate after a consumed-body HTTP error, then closes on retry", async () => {
     api.routes[DOWNLOAD] = downloadSequence(httpError("Release already exists"), downloadSuccess());
 

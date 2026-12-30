@@ -23,7 +23,8 @@ import {
 import { AddIndexerDialog } from "@/components/providers/add-indexer-dialog";
 import { EditIndexerDialog } from "@/components/providers/edit-indexer-dialog";
 import { ManageUrlsDialog } from "@/components/providers/manage-urls-dialog";
-import type { Site } from "@/lib/indexers";
+import { duplicateSources, siteRateLimit, type Site } from "@/lib/indexers";
+import { IndexerCheckDetails } from "@/components/providers/indexer-check-details";
 
 export default function IndexersPage() {
   const sitesApi = useIndexerSites();
@@ -65,6 +66,20 @@ export default function IndexersPage() {
   } = sitesApi;
 
   const { testingId, testSite } = useIndexerSiteTest(invalidateSites);
+  const [checkId, setCheckId] = React.useState<string | null>(null);
+  const openHealth = React.useCallback((site: Site) => setCheckId(site.id), []);
+  const selected = sites.find((site) => site.id === checkId);
+  const duplicates = duplicateSources(sites);
+
+  // Re-enable the button at the server's deadline without polling a provider.
+  const [clock, tick] = React.useReducer((value: number) => value + 1, 0);
+  React.useEffect(() => {
+    const now = Date.now();
+    const next = Math.min(...sites.map(siteRateLimit).filter((at) => at > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(tick, Math.min(86400000, next - now + 1));
+    return () => window.clearTimeout(timer);
+  }, [sites, clock]);
 
   // Whether Cloudflare bypass is enabled in system settings. When disabled, the
   // per-indexer Cloudflare toggle is hidden. Defaults to shown until loaded.
@@ -80,8 +95,8 @@ export default function IndexersPage() {
   const loadError = sitesQuery.isError && !sitesQuery.data ? "Failed to load indexers" : null;
 
   const columns = React.useMemo(
-    () => buildIndexerColumns({ updateSite, openUrls }),
-    [updateSite, openUrls],
+    () => buildIndexerColumns({ updateSite, openUrls, openHealth }),
+    [updateSite, openUrls, openHealth],
   );
   const bulkActions = React.useMemo(
     () => buildIndexerBulkActions(invalidateSites),
@@ -131,6 +146,12 @@ export default function IndexersPage() {
             onRetry={() => void sitesQuery.refetch()}
           />
         )}
+        {!!duplicates.length && (
+          <p className="rounded-lg border px-4 py-3 text-sm" role="status">
+            These custom sites share a server with a built-in indexer. Check for duplicate searches
+            before you enable both. {duplicates.join(", ")}
+          </p>
+        )}
         {loadError ? (
           <DataListEmpty
             icon={<TriangleAlert />}
@@ -174,6 +195,15 @@ export default function IndexersPage() {
         )}
       </main>
 
+      {selected && (
+        <IndexerCheckDetails
+          site={selected}
+          testing={testingId === selected.id}
+          onUpdated={invalidateSites}
+          onTest={testSite}
+          onClose={() => setCheckId(null)}
+        />
+      )}
       <AddIndexerDialog
         open={addOpen}
         onOpenChange={setAddOpen}

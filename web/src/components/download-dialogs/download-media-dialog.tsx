@@ -35,7 +35,10 @@ import {
 } from "@/components/torrents/confirm-flagged-title";
 import { useFeatures } from "@/components/providers/features-provider";
 import { ApiError } from "@/lib/api/fetch";
-import { downloadTorrentUnified } from "@/lib/api/gen/endpoints/torrents/torrents";
+import {
+  downloadTorrentUnified,
+  reviewFlaggedDownload,
+} from "@/lib/api/gen/endpoints/torrents/torrents";
 import { apiErrorDetail } from "@/lib/api/error-detail";
 import { createManagedEventSource, type ManagedEventSource } from "@/lib/managed-event-source";
 import { createRunGenerationGuard } from "@/lib/run-generation";
@@ -45,12 +48,39 @@ import type {
   Movie,
   PublicMovie,
   PublicShow,
+  ReleasePreviewChunk,
   SearchStreamChunk,
   Show,
 } from "@/lib/api/gen/models";
 
+import {
+  createReleaseSearch,
+  previewHits,
+  seenAge,
+  selectedRelease,
+  type SearchHit,
+} from "@/lib/release-search";
+import { emptyFilters, ReleaseFilters } from "./release-filters";
+
 type Media = Show | Movie | PublicShow | PublicMovie;
-type SearchHit = IndexerQueryResult;
+
+function seedLabel(hit: SearchHit) {
+  if (hit.usenet) return "N/A";
+  if ("flags" in hit) {
+    if (!Array.isArray(hit.flags)) return "—";
+    const estimates = hit.flags.filter(
+      (flag) => typeof flag === "string" && flag.startsWith("estimated-seeders"),
+    );
+    if (estimates.length) {
+      // The adapter emits one canonical count in the PostgreSQL integer range.
+      const count = /^estimated-seeders:(0|[1-9][0-9]{0,9})$/.exec(estimates[0])?.[1];
+      return estimates.length === 1 && count !== undefined && Number(count) <= 2_147_483_647
+        ? "Estimated"
+        : "—";
+    }
+  }
+  return hit.seeders ?? "—";
+}
 
 const EPISODE_RELEASE_PATTERNS = [
   /s\d{1,2}e\d{1,2}/i,
@@ -131,8 +161,13 @@ export function DownloadMediaDialog({
   const [seasonNumber, setSeasonNumber] = React.useState(initialSeasonNumber ?? 1);
   const [useCustomQuery, setUseCustomQuery] = React.useState(false);
   const [queryOverride, setQueryOverride] = React.useState("");
-  // The custom query of the shown results. The input can change after the search.
-  const [resultsQuery, setResultsQuery] = React.useState<string | null>(null);
+  // A score report and its recovery must use the scope of the displayed results.
+  const [resultsTarget, setResultsTarget] = React.useState<ExplanationTarget | null>(null);
+  // A custom query without an episode can return a different season.
+  const resultsSeason =
+    resultsTarget?.query && resultsTarget.episode_number == null
+      ? null
+      : resultsTarget?.season_number;
   // Diagnose explains one search. A selection of several items runs several.
   const explanationTarget: ExplanationTarget | null =
     !media.id || isMultiSeason || isMultiEpisode
@@ -152,6 +187,9 @@ export function DownloadMediaDialog({
   const [results, setResults] = React.useState<SearchHit[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [variant, setVariant] = React.useState("");
+  const [localFilters, setLocalFilters] = React.useState(emptyFilters);
+  const [downloading, setDownloading] = React.useState(false);
+  const pressed = React.useRef<IndexerQueryResult | null>(null);
 
   // Search filters (narrow what the indexer returns). Quality of the saved
   // file is auto-detected on download — not chosen here.
@@ -216,12 +254,15 @@ export function DownloadMediaDialog({
 
   function streamSearch(
     queryParams: Record<string, string | number | undefined>,
-    onChunk: (chunk: SearchStreamChunk) => void,
+    onChunk: (chunk: SearchHit[] | null) => void,
   ): Promise<void> {
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "";
     const url = new URL(`${apiBase}/api/v1/torrents/search/stream`, window.location.origin);
     for (const [k, v] of Object.entries(queryParams)) {
       if (v != null) url.searchParams.set(k, String(v));
+    }
+    for (const [key, value] of Object.entries(localFilters)) {
+      if (value.trim()) url.searchParams.set(key, value.trim());
     }
     if (qualityParam) {
       for (const q of qualityParam) url.searchParams.append("quality", q);
@@ -229,7 +270,7 @@ export function DownloadMediaDialog({
     if (codecParam) {
       for (const c of codecParam) url.searchParams.append("codec", c);
     }
-    return new Promise<void>((resolve) => {
+    return new Promise<void>((resolve, reject) => {
       // EventSource fires onerror on TRANSIENT reconnects too (readyState
       // CONNECTING), not only terminal failures. The primitive finishes
       // immediately only when the browser has terminally given up (CLOSED);
@@ -240,19 +281,33 @@ export function DownloadMediaDialog({
         timeoutMs: 10000,
         doneEvent: "done",
         events: {
+          open: () => onChunk(null),
           results: (ev) => {
             try {
-              onChunk(JSON.parse(ev.data) as SearchStreamChunk);
-            } catch (err) {
-              console.error("SSE parse error", err);
+              onChunk((JSON.parse(ev.data) as SearchStreamChunk).results);
+            } catch {
+              reject(new Error("Could not read live search results."));
+            }
+          },
+          preview: (ev) => {
+            try {
+              onChunk(previewHits((JSON.parse(ev.data) as ReleasePreviewChunk).results));
+            } catch {
+              // A malformed optional preview must not stop live search.
+            }
+          },
+          invalid_filter: (ev) => {
+            try {
+              reject(new Error((JSON.parse(ev.data) as { message: string }).message));
+            } catch {
+              reject(new Error("Check the local filters."));
             }
           },
         },
-        // Every terminal outcome (completed / closed / timeout) resolves the
-        // promise, exactly as the prior single `finish()` did.
-        onDone: () => {
+        onDone: (outcome) => {
           streamControllersRef.current = streamControllersRef.current.filter((x) => x !== handle);
-          resolve();
+          if (outcome === "completed") resolve();
+          else reject(new Error("Search interrupted. Refresh to try again."));
         },
         // A caller-initiated `close()` (re-running the search, unmount, or
         // freeing the connection slot before a download POST) is not a
@@ -268,47 +323,12 @@ export function DownloadMediaDialog({
     });
   }
 
-  function dedupAndFilter(items: SearchHit[], extra?: (t: SearchHit) => boolean): SearchHit[] {
-    // Backend assigns a fresh UUID to every IndexerQueryResult on each
-    // fetch, so dedup-by-id is a no-op. Use a stable fingerprint built
-    // from the title + size (size is the strongest stable signal across
-    // sites for the same release). Falls back to title when size is 0.
-    const seen = new Set<string>();
-    const out: SearchHit[] = [];
-    for (const t of items) {
-      if (extra && !extra(t)) continue;
-      const key = `${t.title}|${t.size ?? 0}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(t);
-    }
-    // Score first — scoring rulesets already incorporate quality. Then
-    // usenet preference, then seeders (torrents) or age (usenet), then
-    // smaller size. Stable on full ties via title.
-    out.sort((a, b) => {
-      const ds = (b.score ?? 0) - (a.score ?? 0);
-      if (ds !== 0) return ds;
-      if (a.usenet !== b.usenet) return a.usenet ? -1 : 1;
-      if (a.usenet && b.usenet) {
-        const age = (b.age ?? -1) - (a.age ?? -1);
-        if (age !== 0) return age;
-      }
-      const aSeed = a.seeders ?? 0;
-      const bSeed = b.seeders ?? 0;
-      if (aSeed !== bSeed) return bSeed - aSeed;
-      const aSize = a.size ?? 0;
-      const bSize = b.size ?? 0;
-      if (aSize !== bSize) return aSize - bSize;
-      return a.title.localeCompare(b.title);
-    });
-    return out;
-  }
-
   async function search() {
     // Stamp this run first, so the prior run's continuation — which the
     // `close()` calls below are about to resume — no longer owns the
     // generation and skips its toast and its `setIsLoading(false)`.
     const generation = searchRunRef.current.begin();
+    pressed.current = null;
 
     // Abort any in-flight streams from a prior search.
     for (const es of streamControllersRef.current) es.close();
@@ -317,13 +337,21 @@ export function DownloadMediaDialog({
     setIsLoading(true);
     setError(null);
     setResults([]);
-    setResultsQuery((advancedMode && queryOverride.trim()) || null);
+    setResultsTarget(explanationTarget);
 
-    const allResults: SearchHit[] = [];
-    const pushChunk = (chunk: SearchStreamChunk, extra?: (t: SearchHit) => boolean) => {
-      if (!searchRunRef.current.owns(generation)) return;
-      allResults.push(...chunk.results);
-      setResults(dedupAndFilter([...allResults], extra));
+    const run = createReleaseSearch();
+    let allResults: SearchHit[] = [];
+    let nextStream = 0;
+    const stream = (
+      params: Record<string, string | number | undefined>,
+      filter?: (t: SearchHit) => boolean,
+    ) => {
+      const index = nextStream++;
+      return streamSearch({ ...params, search_scope: run.scope }, (chunk) => {
+        if (!searchRunRef.current.owns(generation)) return;
+        allResults = run.update(index, chunk && filter ? chunk.filter(filter) : chunk);
+        setResults(allResults);
+      });
     };
 
     try {
@@ -331,13 +359,13 @@ export function DownloadMediaDialog({
         toast.info(`Searching torrents for seasons: ${selectedSeasons.join(", ")}`);
         await Promise.all(
           selectedSeasons.map((sn) =>
-            streamSearch(
+            stream(
               {
                 media_type: "show",
                 media_id: media.id!,
                 season_number: sn,
               },
-              (chunk) => pushChunk(chunk, (t) => !isEpisodeRelease(t.title)),
+              (t) => !isEpisodeRelease(t.title),
             ),
           ),
         );
@@ -345,15 +373,12 @@ export function DownloadMediaDialog({
         toast.info(`Searching torrents for ${selectedEpisodes.length} episodes...`);
         await Promise.all(
           selectedEpisodes.map((ep) =>
-            streamSearch(
-              {
-                media_type: "show",
-                media_id: media.id!,
-                season_number: ep.seasonNumber,
-                episode_number: ep.episodeNumber,
-              },
-              (chunk) => pushChunk(chunk),
-            ),
+            stream({
+              media_type: "show",
+              media_id: media.id!,
+              season_number: ep.seasonNumber,
+              episode_number: ep.episodeNumber,
+            }),
           ),
         );
       } else {
@@ -368,7 +393,7 @@ export function DownloadMediaDialog({
           isShow && !advancedMode && targetEpisode != null
             ? (t: SearchHit) => matchesEpisode(t, targetSeason, targetEpisode)
             : undefined;
-        await streamSearch(
+        await stream(
           {
             media_type: mediaType,
             media_id: media.id!,
@@ -376,14 +401,17 @@ export function DownloadMediaDialog({
             episode_number: targetEpisode,
             query_override: advancedMode ? queryOverride : undefined,
           },
-          (chunk) => pushChunk(chunk, filterForEpisode),
+          filterForEpisode,
         );
       }
       if (searchRunRef.current.owns(generation)) {
-        toast.info(`Found ${allResults.length} torrents.`);
+        const liveCount = allResults.filter((item) => item.id).length;
+        toast.info(`Found ${liveCount} live result${liveCount === 1 ? "" : "s"}.`);
       }
     } catch (e) {
       if (searchRunRef.current.owns(generation)) {
+        for (const es of streamControllersRef.current) es.close();
+        streamControllersRef.current = [];
         const msg = e instanceof Error ? e.message : "Search failed";
         setError(msg);
         toast.error(msg);
@@ -407,37 +435,62 @@ export function DownloadMediaDialog({
     };
   }, []);
 
-  async function downloadTorrent(resultId: string, allowFlaggedTitle = false) {
+  async function startDownload(result: IndexerQueryResult, pointerClick: boolean) {
+    const selected = selectedRelease(result, pointerClick ? pressed.current : null);
+    pressed.current = null;
+    setDownloading(true);
+    try {
+      await downloadTorrent(selected);
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  function refreshAcquisition() {
+    void queryClient.invalidateQueries({ queryKey: ["torrents"] });
+    void queryClient.invalidateQueries({ queryKey: [isShow ? "show" : "movie", media.id] });
+    void queryClient.invalidateQueries({ queryKey: ["imports"] });
+  }
+
+  async function downloadTorrent(resultId: string) {
     // Free the SSE connection slot before issuing the POST. Chrome's
     // per-origin HTTP/1.1 connection cap (~6) can starve the POST while a
     // long-running search stream still holds a slot, surfacing as
     // ``TypeError: Failed to fetch`` from the API client.
     //
-    // Abandon the run first: closing the streams settles the search promise, and
-    // that continuation must not emit a partial-result toast or touch the
-    // spinner just because the user picked a result mid-search.
-    searchRunRef.current.abandon();
+    // Supersede the search. Closing the dialog invalidates this generation too,
+    // so a late title review cannot open a confirmation over a different search.
+    const generation = searchRunRef.current.begin();
+    const current = () => searchRunRef.current.owns(generation);
     for (const es of streamControllersRef.current) es.close();
     streamControllersRef.current = [];
     setIsLoading(false);
     setError(null);
     try {
-      await downloadTorrentUnified({
+      const selection = {
         indexer_result_id: resultId,
         media_type: mediaType,
         media_id: media.id!,
         variant,
         quality_override: null,
         library: null,
-        allow_flagged_title: allowFlaggedTitle,
-      });
+      };
+      try {
+        await downloadTorrentUnified(selection);
+      } catch (error) {
+        if (!isFlaggedTitleError(error)) throw error;
+        if (!current()) return;
+        const review = await reviewFlaggedDownload(selection);
+        if (!current() || !(await confirmFlaggedTitle()) || !current()) return;
+        await downloadTorrentUnified({
+          ...selection,
+          allow_flagged_title: true,
+          review_id: review.review_id,
+        });
+      }
       toast.success("Torrent download started successfully!");
       onOpenChange(false);
     } catch (err) {
-      if (!allowFlaggedTitle && isFlaggedTitleError(err)) {
-        if (await confirmFlaggedTitle()) await downloadTorrent(resultId, true);
-        return;
-      }
       if (err instanceof ApiError && err.status === 409) {
         const msg = apiErrorDetail(
           err,
@@ -479,7 +532,13 @@ export function DownloadMediaDialog({
                 ? "Search and download torrents for a specific season or season packs."
                 : "Search and download torrents for this movie."}
           </DialogDescription>
-          {explanationTarget ? <AcquisitionExplanation target={explanationTarget} /> : null}
+          {explanationTarget ? (
+            <AcquisitionExplanation
+              onFindReplacement={() => void search()}
+              onRecovered={refreshAcquisition}
+              target={explanationTarget}
+            />
+          ) : null}
         </DialogHeader>
 
         <div className="flex flex-col gap-4">
@@ -560,6 +619,12 @@ export function DownloadMediaDialog({
               )
             )}
 
+            <ReleaseFilters
+              value={localFilters}
+              onChange={setLocalFilters}
+              fileNames={optionsQuery.data?.fileNames ?? false}
+            />
+
             {/* Custom query */}
             {!isMultiSeason && !isMultiEpisode && (
               <div className="flex flex-col gap-2">
@@ -572,6 +637,7 @@ export function DownloadMediaDialog({
                 </label>
                 {useCustomQuery && (
                   <Input
+                    maxLength={500}
                     value={queryOverride}
                     onChange={(e) => setQueryOverride(e.target.value)}
                     placeholder="e.g. Show Name S01 2160p REMUX"
@@ -588,6 +654,7 @@ export function DownloadMediaDialog({
               <Input
                 id="download-variant"
                 value={variant}
+                disabled={downloading}
                 onChange={(e) => setVariant(e.target.value)}
                 placeholder="e.g. remux, director-cut"
               />
@@ -598,7 +665,7 @@ export function DownloadMediaDialog({
 
             {/* Actions */}
             <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={search} disabled={isLoading}>
+              <Button onClick={search} disabled={isLoading || downloading}>
                 {isLoading ? (
                   <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
@@ -606,13 +673,16 @@ export function DownloadMediaDialog({
                 )}
                 {isLoading ? "Searching…" : "Search"}
               </Button>
-              {(searchQualities.length > 0 || searchCodecs.length > 0) && (
+              {(searchQualities.length > 0 ||
+                searchCodecs.length > 0 ||
+                Object.values(localFilters).some(Boolean)) && (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => {
                     setSearchQualities([]);
                     setSearchCodecs([]);
+                    setLocalFilters(emptyFilters);
                   }}
                 >
                   Clear filters
@@ -645,7 +715,15 @@ export function DownloadMediaDialog({
                   </TableHead>
                   <TableHead className="w-[70px]">Quality</TableHead>
                   <TableHead className="w-[70px]">Size</TableHead>
-                  <TableHead className="w-[60px]">Seed</TableHead>
+                  <TableHead
+                    className={
+                      results.some((hit) => seedLabel(hit) === "Estimated")
+                        ? "w-[92px]"
+                        : "w-[60px]"
+                    }
+                  >
+                    Seed
+                  </TableHead>
                   <TableHead className="w-[60px]">Score</TableHead>
                   <TableHead className="w-[100px]">Indexer</TableHead>
                   {isShow && <TableHead className="w-[40px]">Season</TableHead>}
@@ -654,9 +732,15 @@ export function DownloadMediaDialog({
               </TableHeader>
               <TableBody>
                 {results.map((t) => (
-                  <TableRow key={t.id ?? t.title}>
+                  <TableRow key={t.group_id ?? t.id}>
                     <TableCell className="sticky left-0 z-10 bg-popover pr-6 font-medium break-words whitespace-normal">
                       {t.title}
+                      {"seen_seconds" in t && (
+                        <p className="mt-1 text-xs font-normal text-muted-foreground">
+                          Previously seen · {seenAge(t.seen_seconds)} · {t.source_count}{" "}
+                          {t.source_count === 1 ? "source" : "sources"}
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell>
                       <MetaPill className="font-mono">
@@ -664,17 +748,23 @@ export function DownloadMediaDialog({
                       </MetaPill>
                     </TableCell>
                     <TableCell>{(t.size / 1024 / 1024 / 1024).toFixed(2)}GB</TableCell>
-                    <TableCell>{t.usenet ? "N/A" : t.seeders == null ? "—" : t.seeders}</TableCell>
+                    <TableCell>{seedLabel(t)}</TableCell>
                     <TableCell>
                       {t.id && media.id ? (
                         <AcquisitionExplanation
+                          key={t.id}
+                          onFindReplacement={() => void search()}
+                          onRecovered={refreshAcquisition}
                           label={String(t.score)}
                           ariaLabel={`Explain the score ${t.score} of ${t.title}`}
                           target={{
                             context: mediaType,
                             media_id: media.id,
-                            season_number: isShow ? (t.season?.[0] ?? seasonNumber) : null,
-                            query: resultsQuery,
+                            season_number: isShow
+                              ? (resultsSeason ?? t.season?.[0] ?? seasonNumber)
+                              : null,
+                            episode_number: resultsTarget?.episode_number,
+                            query: resultsTarget?.query,
                             indexer_result_id: t.id,
                           }}
                         />
@@ -695,15 +785,32 @@ export function DownloadMediaDialog({
                       </TableCell>
                     )}
                     <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        className="coarse:min-h-11"
-                        disabled={!t.id || (t.usenet && !usenet)}
-                        title={t.usenet && !usenet ? "Needs SABnzbd" : undefined}
-                        onClick={() => t.id && downloadTorrent(t.id)}
-                      >
-                        Download
-                      </Button>
+                      {"seen_seconds" in t ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isLoading || downloading}
+                          onClick={search}
+                        >
+                          Refresh
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          className="coarse:min-h-11"
+                          disabled={downloading || !t.id || (t.usenet && !usenet)}
+                          title={t.usenet && !usenet ? "Needs SABnzbd" : undefined}
+                          onPointerDown={() => {
+                            pressed.current = t;
+                          }}
+                          onPointerCancel={() => {
+                            pressed.current = null;
+                          }}
+                          onClick={(event) => startDownload(t, event.detail > 0)}
+                        >
+                          Download
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

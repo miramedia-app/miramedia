@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { IndexerHealthButton } from "./indexer-check-details";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TypePill } from "@/components/ui/type-pill";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,8 @@ import { toast } from "sonner";
 import {
   indexerSearchMatch,
   siteHealthGroup,
+  siteOrigin,
+  siteRateLimit,
   sitePriority,
   siteTestFacetValue,
   siteTypeLabel,
@@ -47,11 +50,13 @@ export { indexerSearchMatch };
 export interface BuildIndexerColumnsOptions {
   updateSite: (siteId: string, body: Record<string, unknown>) => void;
   openUrls: (site: Site) => void;
+  openHealth: (site: Site) => void;
 }
 
 export function buildIndexerColumns({
   updateSite,
   openUrls,
+  openHealth,
 }: BuildIndexerColumnsOptions): ColumnDef<Site>[] {
   return [
     {
@@ -72,11 +77,13 @@ export function buildIndexerColumns({
       width: "minmax(0,1fr)",
       mobile: {
         role: "subtitle",
-        render: (s) => <span className="truncate">{s.url.replace(/^https?:\/\//, "")}</span>,
+        render: (s) => (
+          <span className="truncate">{siteOrigin(s.url).replace(/^https?:\/\//, "")}</span>
+        ),
       },
       render: (s) => (
         <div className="flex min-w-0 items-center gap-1">
-          <span className="truncate text-xs text-muted-foreground">{s.url}</span>
+          <span className="truncate text-xs text-muted-foreground">{siteOrigin(s.url)}</span>
           <Button
             variant="ghost"
             size="icon"
@@ -152,27 +159,7 @@ export function buildIndexerColumns({
       width: "100px",
       align: "start",
       mobile: { role: "meta", order: 1 },
-      render: (s) => {
-        if (s.last_test_status === "error") {
-          return (
-            <StatusPill
-              status="failed"
-              label="Failed"
-              title={s.last_test_at ? new Date(s.last_test_at).toLocaleString() : undefined}
-            />
-          );
-        }
-        if (s.last_success_at) {
-          return (
-            <StatusPill
-              status="healthy"
-              label="Healthy"
-              title={`Last OK ${new Date(s.last_success_at).toLocaleString()}`}
-            />
-          );
-        }
-        return null;
-      },
+      render: (s) => <IndexerHealthButton site={s} onOpen={openHealth} />,
     },
     {
       id: "status",
@@ -353,7 +340,7 @@ export function buildIndexerMobileActions(
       id: "test",
       label: testingId === site.id ? "Testing…" : "Test connection",
       icon: testingId === site.id ? <LoaderCircle className="animate-spin" /> : <FlaskConical />,
-      disabled: testingId === site.id,
+      disabled: testingId === site.id || siteRateLimit(site) > Date.now(),
       onSelect: () => onTest(site),
     },
     {
@@ -406,12 +393,13 @@ export function IndexerRowActions({
         variant="ghost"
         size="icon"
         className="h-7 w-7 text-muted-foreground"
-        disabled={testingId === site.id}
+        disabled={testingId === site.id || siteRateLimit(site) > Date.now()}
+        aria-label={`Test ${site.name}`}
         onClick={(e) => {
           e.stopPropagation();
           onTest(site);
         }}
-        title="Test"
+        title={siteRateLimit(site) > Date.now() ? "Provider rate limit" : "Test connection"}
       >
         {testingId === site.id ? (
           <LoaderCircle className="h-3.5 w-3.5 animate-spin" />

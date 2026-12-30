@@ -198,17 +198,17 @@ function click(name: string) {
 describe("storage repair", () => {
   it("sends one repair only after the confirmation", async () => {
     await renderPanel("tab=storage&mt=movie&fid=f-0");
-    expect(screen.queryByRole("button", { name: "Remove the Record" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove record" })).toBeNull();
 
-    click("Accept the Current File");
+    click("Accept file");
     await advance(0);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await advance(0);
     expect(api.callsTo(REPAIR)).toHaveLength(0);
 
-    click("Accept the Current File");
+    click("Accept file");
     await advance(0);
-    fireEvent.click(screen.getAllByRole("button", { name: "Accept the Current File" }).at(-1)!);
+    click("Confirm");
     await advance(0);
     expect(api.callsTo(REPAIR).map((call) => call.body)).toEqual([{ action: "accept_checksum" }]);
   });

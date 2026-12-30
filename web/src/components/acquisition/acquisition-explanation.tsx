@@ -11,6 +11,7 @@ import {
   ResponsiveDialogHeader as DialogHeader,
   ResponsiveDialogTitle as DialogTitle,
 } from "@/components/ui/responsive-dialog";
+import { ReleaseRecovery } from "./release-recovery";
 import { explainAcquisition } from "@/lib/api/gen/endpoints/torrents/torrents";
 import type {
   AcquisitionExplanationEvent,
@@ -53,20 +54,46 @@ export type ExplanationTarget = Pick<
 
 export function AcquisitionExplanation({
   target,
+  onFindReplacement,
+  onRecovered,
   ...button
-}: { target: ExplanationTarget } & ReportButton) {
-  return (
-    <ExplanationReport
-      {...button}
-      description={
-        target.indexer_result_id
-          ? "This report scores the release again with the current rules. It does not search or download."
-          : "This report runs a new search, so it can differ from the results in the Search dialog. It does not download."
-      }
-      load={(signal) =>
-        explainAcquisition({ ...target, max_candidates: 50, max_events: 200 }, { signal })
+}: {
+  target: ExplanationTarget;
+  onFindReplacement?: () => void;
+  onRecovered?: () => void;
+} & ReportButton) {
+  const { context, media_id, season_number, episode_number, indexer_result_id } = target;
+  const recovery = (close?: () => void) => (
+    <ReleaseRecovery
+      key={JSON.stringify(target)}
+      target={{ context, media_id, season_number, episode_number, indexer_result_id }}
+      onRecovered={onRecovered}
+      onFindReplacement={
+        onFindReplacement
+          ? () => {
+              close?.();
+              onFindReplacement();
+            }
+          : undefined
       }
     />
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-x-4">
+      <ExplanationReport
+        recovery={indexer_result_id ? recovery : undefined}
+        {...button}
+        description={
+          target.indexer_result_id
+            ? "This report scores the release again with the current rules. It does not search or download."
+            : "This report runs a new search, so it can differ from the results in the Search dialog. It does not download."
+        }
+        load={(signal) =>
+          explainAcquisition({ ...target, max_candidates: 50, max_events: 200 }, { signal })
+        }
+      />
+      {!indexer_result_id ? recovery() : null}
+    </div>
   );
 }
 
@@ -75,11 +102,13 @@ type ReportButton = { label?: string; ariaLabel?: string };
 /** The Diagnose button with its report. `load` gets the report from the server. */
 export function ExplanationReport({
   description,
+  recovery,
   load,
   label = "Diagnose",
   ariaLabel,
 }: {
   description: string;
+  recovery?: (close: () => void) => React.ReactNode;
   load: (signal: AbortSignal) => Promise<Report>;
 } & ReportButton) {
   const [open, setOpen] = React.useState(false);
@@ -185,7 +214,8 @@ export function ExplanationReport({
             ) : null}
             {panel.kind === "report" ? <ReportBody report={panel.report} /> : null}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            {!loading ? recovery?.(close) : null}
             {loading ? (
               <Button type="button" variant="outline" onClick={cancel}>
                 Cancel
@@ -231,6 +261,31 @@ function ReportBody({ report }: { report: Report }) {
                 ? `Rank ${row.rank}, score ${row.final_score}`
                 : `${rejectionText(row.rejection_stage)} Score ${row.final_score}.`}
             </p>
+            {row.indexer || row.match_basis ? (
+              <p className="text-xs text-muted-foreground">
+                {row.indexer || "Unknown source"}
+                {row.match_basis === "id"
+                  ? " · Media ID"
+                  : row.match_basis === "title"
+                    ? " · Title check"
+                    : ""}
+              </p>
+            ) : null}
+            {row.evidence ? (
+              <p className="text-xs">
+                {row.evidence.stage === "preflight"
+                  ? "Before download"
+                  : row.evidence.stage === "metadata"
+                    ? "File list"
+                    : "Final check"}{" "}
+                · {new Date(row.evidence.observed_at).toLocaleString()} ·{" "}
+                {row.evidence.category.replaceAll("_", " ")}
+                {row.evidence.review ? " · Check title and year" : ""}
+                {row.evidence.rejection
+                  ? " · Blocked (" + row.evidence.rejection.replaceAll("_", " ") + ")"
+                  : ""}
+              </p>
+            ) : null}
             <RuleList events={row.events} />
           </li>
         ))}

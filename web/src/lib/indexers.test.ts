@@ -14,6 +14,9 @@ import {
   indexerSearchMatch,
   renameRuleInRulesets,
   siteHealthGroup,
+  siteOrigin,
+  duplicateSources,
+  siteRateLimit,
   mirrorFailureMark,
   siteMirrors,
   sitePriority,
@@ -376,5 +379,55 @@ describe("mirrorFailureMark", () => {
       status: "failed",
       label: "Failing ×4",
     });
+  });
+});
+
+describe("site diagnostics", () => {
+  it("removes credentials and private paths before display or search", () => {
+    const privateSite = site({
+      url: "https://user:secret@example.test:7443/private/api?key=secret",
+    });
+    expect(siteOrigin(privateSite.url)).toBe("https://example.test:7443");
+    expect(indexerSearchMatch(privateSite, "secret")).toBe(false);
+    expect(siteOrigin("javascript:alert(1)")).toBe("");
+  });
+
+  it("reports a matching custom origin without modifying its settings", () => {
+    const builtIn = site({ id: "s2", site_type: "native", url: "https://example.test" });
+    const custom = site({ url: "https://example.test:443/private/torznab" });
+    expect(duplicateSources([builtIn, custom])).toEqual([custom.name]);
+    expect(duplicateSources([builtIn, site({ url: "https://example.test.evil" })])).toEqual([]);
+  });
+
+  it("checks feed limits before manual tests and prefers a fresh valid empty search", () => {
+    const result = site({
+      last_test_status: "error",
+      health: [
+        {
+          operation: "search",
+          consecutive_failures: 0,
+          last_reason: "empty",
+          last_valid_at: "2026-01-01T10:30:00Z",
+          last_empty_at: "2026-01-01T10:30:00Z",
+          next_allowed_at: null,
+          rate_limited_until: null,
+          last_test_success_at: null,
+          first_failure_at: null,
+          previous_reason: null,
+          recovered_at: null,
+          mismatch_count: 0,
+          report: null,
+          baseline: null,
+          review_id: null,
+        },
+      ],
+    });
+    expect(siteHealthGroup(result).key).toBe("healthy");
+    result.health!.push({
+      ...result.health![0],
+      operation: "latest",
+      rate_limited_until: "2026-01-01T11:00:00Z",
+    });
+    expect(siteRateLimit(result)).toBe(Date.parse("2026-01-01T11:00:00Z"));
   });
 });

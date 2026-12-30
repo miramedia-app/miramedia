@@ -27,7 +27,17 @@ search), it runs this flow:
    seeders/age, then smaller size. The top one is sent to the download
    client.
 
-![Four releases of The Great Train Robbery with quality, size, seeder count, and score](../../screenshots/search.jpg)
+![Three live releases and one previously seen release of The Great Train Robbery](../../screenshots/search.jpg)
+
+MiraMedia checks the title and the rules of each source before it groups
+results with the same verified v1 torrent hash. The winning row keeps the
+download link, flags, and seeder count of one site. Releases with equal names
+and sizes can contain different files. They stay separate when their hashes
+differ.
+
+The optional [local release catalog](/docs/user-guide/searching-and-downloading#the-download-dialog)
+can show a recent match while a live search runs. A saved observation cannot
+start a download or raise the score of a live release.
 
 The full ordering, every rule type, per-media overrides, and the in-app
 **scoring preview** for tuning are documented in
@@ -47,9 +57,35 @@ download. There are two ways:
 
 ![Diagnose ranks three releases of The Great Train Robbery and rejects one for too few seeders](../../screenshots/diagnose.png)
 
+If the local catalog has file information, the report shows when MiraMedia
+checked the release, which site listed it, and how it matched your title.
+Check the title and year if the files suggest a different film or show.
+MiraMedia keeps the existing link.
+
+## Recover a download
+
+Open **Search** on a title and select **Preview recovery**. To check one
+release, select its score first. The preview leaves downloads, files and
+blocks unchanged.
+
+- In **Retry import**, select **Review**, then **Confirm** to import the
+  existing video.
+- In **Find another release**, select **Search**. The block stays in place.
+  Select a new result to download it.
+- In **Check client**, select **Review**, then **Confirm** to link a job
+  with a matching hash or job ID. If MiraMedia cannot confirm the job,
+  check the client directly. MiraMedia does not repeat the add request.
+- If the preview reports a storage fault, restore access to the folder.
+  If metadata is missing, wait for the file list.
+
+A review expires after five minutes. Preview again if the files or selection
+change. **Cancel** closes the review without starting the action.
+
+![Review an import retry before using the existing video](../../screenshots/release-recovery.png)
+
 ## Decoy protection
 
-Three gates cover releases that ship malware instead of video:
+Four gates cover releases that ship malware instead of video:
 
 - **Scoring** — the default `avoid_exe`
   [title rule](/docs/configuration/scoring) scores any title advertising an

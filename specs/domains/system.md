@@ -134,7 +134,7 @@ The volumes are the default show root, the default movie root, the downloads dir
 
 ### Find missing files
 
-`check_missing_files_task` runs each day at 04:45 UTC, and when a superuser selects **Check for Missing Files**. The code is `miramedia/storage/missing.py`.
+`check_missing_files_task` runs each day at 04:45 UTC, and when a superuser selects **Check files**. The code is `miramedia/storage/missing.py`.
 
 | ID | Requirement |
 |---|---|

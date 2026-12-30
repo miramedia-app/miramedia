@@ -30,7 +30,7 @@ const storage = tab('Storage', () => [
   card({ cls: 'status-lib', title: 'Library', desc: code('/media'), body: ['<p>68 GB free · 32 GB of 100 GB</p>', '<p class="tiny">32% used</p>'.replace('tiny', 'num'), progress(32, '32% used')] }),
   `<p class="chips">${badge('Serials · show', 'line')}${badge('Silent cinema · movie', 'line')}</p>`,
   grid([stat('Missing', 1, 'Checked 10/1/2026, 4:45:00 AM', 'imports.html'), stat('Corrupt', 0, 'SHA1 mismatch stamps', 'imports.html'), stat('Orphaned', 0, 'Ghost failed rows', 'imports.html'), `<div class="stat-link">${stat('Pending', 0, 'Acquisition recovery', 'imports.html')}${btn('Open Imports', { v: 'link', href: 'imports.html' })}</div>`, stat('Unknown', 0, 'Not yet hashed', 'imports.html'), stat('Healthy', 5, '6 imported', 'imports.html')], 3),
-  `<div class="foot">${btn('Check for Missing Files', { v: 'outline', size: 'sm', icon: 'search' })}<p class="tiny">A daily check looks for missing files. It ignores a library folder that is absent, empty, or not readable.</p></div>`,
+  `<div class="foot">${btn('Check files', { v: 'outline', size: 'sm', icon: 'search' })}<p class="tiny">A daily check looks for missing files. It ignores a library folder that is absent, empty, or not readable.</p></div>`,
   search('Search titles or episodes…'),
   list({ label: 'Imported files', select: false, cols: [{ label: 'Title', w: 'minmax(0,3fr)', m: 'title' }, { label: 'Type', w: '80px', m: 'meta' }, { label: 'State', w: '100px', m: 'status' }, { label: 'Quality', w: '90px' }], rows: files.map(fileRow) }),
   pager(6),
@@ -39,7 +39,7 @@ const storage = tab('Storage', () => [
 const repair = () => sheet({ title: 'The Phantom of the Opera', desc: 'The condition of one library file. A repair never deletes a file.', body: [
   badge('Missing', 'danger'),
   facts([['Library', 'Silent cinema'], ['Quality', '1080p'], ['Variant', '—'], ['Import', 'imported'], ['Error', '—'], ['SHA1', '—'], ['Path', '—']]),
-  btn('Remove the Record', { cls: 'btn-wide' }), btn('Open title', { v: 'outline', href: 'movie.html', cls: 'btn-wide' }), btn('Open Imports', { v: 'outline', href: 'imports.html', cls: 'btn-wide' }),
+  btn('Remove record', { cls: 'btn-wide' }), btn('Open title', { v: 'outline', href: 'movie.html', cls: 'btn-wide' }), btn('Open Imports', { v: 'outline', href: 'imports.html', cls: 'btn-wide' }),
 ] });
 
 export default {
@@ -77,8 +77,8 @@ export default {
     pager(4),
   ]),
   'blocked-releases': tab('Blocked Releases', () => [
-    '<p class="muted">Releases on this list are refused when downloaded and skipped by automatic acquisition. Unblock a release to make it eligible again. This action does not start a search or download.</p>', search('Search blocked releases…'),
-    `<div class="status-act">${list({ label: 'Blocked releases', select: false, cols: [{ label: 'Title', w: 'minmax(0,1.6fr)', m: 'title' }, { label: 'Reason', w: 'minmax(0,1fr)', m: 'subtitle' }, { label: 'Blocked', w: '170px' }, { label: 'Hash', w: 'minmax(0,1.8fr)' }], actionsW: '96px', rows: blocked.map(([t, r, d, h]) => ({ cells: [t, r, d, `<span class="mono tiny hash">${h}</span>`], actions: [btn('Unblock', { v: 'outline', size: 'sm' })] })) })}</div>`,
+    '<p class="muted">Releases on this list are refused when downloaded and skipped by automatic acquisition. Unblock a release to make it eligible again. This action does not start a search or download.</p>', '<p>Confirmed screening failures in the last 7 days<br><span class="muted">Archive · 1 of 8 unique selected releases</span></p>', search('Search blocked releases…'),
+    `<div class="status-act">${list({ label: 'Blocked releases', select: false, cols: [{ label: 'Title', w: 'minmax(0,1.6fr)', m: 'title' }, { label: 'Reason', w: 'minmax(0,1fr)', m: 'subtitle' }, { label: 'Blocked', w: '170px' }, { label: 'Hash', w: 'minmax(0,1.8fr)' }], actionsW: '96px', rows: blocked.map(([t, r, d, h]) => ({ cells: [r === 'No video files' ? `${t}<br><small>Observed on Archive, Film catalog<br>Selected from Archive</small>` : t, r, d, `<span class="mono tiny hash">${h}</span>`], actions: [btn('Unblock', { v: 'outline', size: 'sm' })] })) })}</div>`,
   ]),
   'ignored-imports': tab('Ignored Imports', () => [
     '<p class="muted">Folders on this list are skipped by every library scan. After you stop ignoring a folder, it appears on the Imports page again after the next library scan. This action does not start a scan or import.</p>', search('Search ignored imports…'),

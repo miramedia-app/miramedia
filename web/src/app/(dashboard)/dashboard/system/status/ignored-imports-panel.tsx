@@ -151,7 +151,7 @@ export function StatusIgnoredImportsPanel({ enabled }: { enabled: boolean }) {
                 if (selected && !mutation.isPending) mutation.mutate(selected.id);
               }}
             >
-              Confirm stop ignoring
+              Confirm
             </Button>
           </ResponsiveDialogFooter>
         </ResponsiveDialogContent>

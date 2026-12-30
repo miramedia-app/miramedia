@@ -15,7 +15,7 @@ const posters = (list) => `<div class="art-posters" aria-hidden="true">${list.ma
 const facts = (list) => `<ul class="art-facts">${list.map(([i, t]) => `<li>${icon(i)}${t}</li>`).join('')}</ul>`;
 const page = (key, title, body) => [key, () => ({ title, area: 'social', body: `<main id="main" class="art art-${key}">${body}</main>` })];
 
-const FACTS = [['server', 'Self-hosted, with no external services needed'], ['search', '16 torrent indexers preloaded'], ['tv', 'Shows and movies in one library']];
+const FACTS = [['server', 'Self-hosted, with no external services needed'], ['search', '18 torrent indexers preloaded'], ['tv', 'Shows and movies in one library']];
 const RELEASE = [['folder-minus', 'Library prune with a preview'], ['film', 'A native ffmpeg encode queue'], ['key-round', 'Native passwords, sessions and API tokens'], ['activity', 'A Status page for storage, tasks and encodes']];
 
 export default Object.fromEntries([
