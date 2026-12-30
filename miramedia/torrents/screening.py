@@ -16,7 +16,7 @@ from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.manager import DownloadManager
 from miramedia.torrents.metrics import inc_screening_rejection
 from miramedia.torrents.repository import TorrentRepository
-from miramedia.torrents.schemas import Torrent, TorrentStatus
+from miramedia.torrents.schemas import MediaType, Torrent, TorrentStatus
 
 if TYPE_CHECKING:
     from miramedia.torrents.inspection import TorrentFile
@@ -49,10 +49,8 @@ class TorrentScreeningMixin:
         """
         if not results:
             return results
-        from miramedia.torrents.parsing import (
-            is_malware_release_title,
-            usenet_release_key,
-        )
+        from miramedia.indexers.release_identity import deny_key
+        from miramedia.torrents.parsing import is_malware_release_title
 
         screened: list[IndexerQueryResult] = []
         for r in results:
@@ -74,21 +72,9 @@ class TorrentScreeningMixin:
         if not results:
             return results
 
-        import libtorrent
-
-        hashes: dict[int, str] = {}
-        for idx, r in enumerate(results):
-            if r.usenet:
-                hashes[idx] = usenet_release_key(r.title, r.size)
-                continue
-            if not r.download_url.startswith("magnet:"):
-                continue
-            try:
-                hashes[idx] = str(
-                    libtorrent.parse_magnet_uri(r.download_url).info_hash
-                ).lower()
-            except Exception:  # noqa: BLE001, S112
-                continue
+        hashes = {
+            idx: key for idx, result in enumerate(results) if (key := deny_key(result))
+        }
 
         if not hashes:
             return results
@@ -152,6 +138,8 @@ class TorrentScreeningMixin:
         indexer_result: IndexerQueryResult,
         *,
         title_override_by: UUID | None = None,
+        media_type: MediaType | None = None,
+        media_id: UUID | None = None,
     ) -> str | None:
         """Run the deny-list + file inspection gates pre-add.
 
@@ -218,6 +206,20 @@ class TorrentScreeningMixin:
             inc_screening_rejection("preflight_denylist")
             raise NoVideoFilesError(msg)
 
+        if (
+            inspection.info_hash
+            and indexer_result.source_site_id
+            and media_type
+            and media_id
+        ):
+            from miramedia.torrents.evidence_store import record_observation
+
+            await record_observation(
+                inspection.info_hash,
+                inspection.files,
+                stage="preflight",
+                source=(indexer_result.source_site_id, media_type.value, media_id),
+            )
         if inspection.files is not None and not has_meaningful_video(inspection.files):
             preview = self._format_file_preview(inspection.files)
             log.warning(
@@ -291,6 +293,7 @@ class TorrentScreeningMixin:
         dropped, and the info-hash is added to the deny-list so the same
         release can't be re-queued.
         """
+        from miramedia.torrents.evidence_store import record_observation
         from miramedia.torrents.inspection import has_meaningful_video
 
         log.info(
@@ -312,6 +315,9 @@ class TorrentScreeningMixin:
                 files = None
 
             if files is not None:
+                await record_observation(
+                    torrent.hash, files, stage="metadata", torrent_id=torrent.id
+                )
                 preview = self._format_file_preview(files)
                 if has_meaningful_video(files):
                     self._warn_suspicious_side_files(
@@ -459,9 +465,13 @@ class TorrentScreeningMixin:
         from miramedia.imports.files import list_files_recursively
         from miramedia.torrents.inspection import TorrentFile
 
+        root = folder.resolve()
         return [
             TorrentFile(path=path.relative_to(folder), size=path.stat().st_size)
             for path in list_files_recursively(folder)
+            if path.is_file()
+            and not path.is_symlink()
+            and path.resolve().is_relative_to(root)
         ] or None
 
     def _is_disguised(self, torrent: Torrent) -> bool:
@@ -505,6 +515,8 @@ class TorrentScreeningMixin:
         Callers run this *before* persisting the finished status, so a rejected
         torrent never reaches the import sweep.
         """
+        from miramedia.torrents.evidence_store import record_observation
+
         kept: list[Torrent] = []
         for torrent in torrents:
             disguised = False
@@ -516,6 +528,14 @@ class TorrentScreeningMixin:
                 log.exception("Completion gate: cannot read %s", torrent.title)
                 files = None
 
+            if not torrent.usenet and files is not None:
+                await record_observation(
+                    torrent.hash,
+                    files,
+                    stage="final",
+                    torrent_id=torrent.id,
+                    disguised=disguised,
+                )
             if files is None:
                 # The client has no list and the folder of the title has no
                 # files. The import then finds nothing and reports that.

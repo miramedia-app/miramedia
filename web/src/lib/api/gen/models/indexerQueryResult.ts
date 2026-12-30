@@ -17,6 +17,7 @@ export interface IndexerQueryResult {
   age: number | null;
   score: number;
   indexer: string | null;
+  group_id?: string | null;
   readonly quality: Quality;
   readonly season: readonly number[];
   readonly episode: readonly number[];

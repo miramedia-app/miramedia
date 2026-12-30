@@ -52,6 +52,22 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
         """Probe SABnzbd; raises on failure. Closes nothing — client is reusable."""
         self.client.version()
 
+    def find_job(self, torrent: Torrent) -> Torrent | None:
+        slots = self.client.get_downloads(nzo_ids=torrent.hash)["queue"].get(
+            "slots", []
+        )
+        row = next((s for s in slots if s.get("nzo_id") == torrent.hash), None)
+        if row is None:
+            row = self._history_slot(torrent.hash)
+        if row is None:
+            return None
+        status = (
+            TorrentStatus.paused
+            if row.get("status") == "Paused"
+            else TorrentStatus.downloading
+        )
+        return torrent.model_copy(update={"status": status})
+
     def download_torrent(
         self, indexer_result: IndexerQueryResult
     ) -> TorrentClientAddResult:
@@ -72,8 +88,9 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
                 response = self.client.add_uri(
                     url=str(indexer_result.download_url), nzbname=job_name
                 )
-            if not response["status"]:
-                raise RuntimeError(f"Failed to add NZB to SABnzbd: {response}")  # noqa: EM102, TRY003, TRY301
+            if response["status"] is not True:
+                msg = "SABnzbd did not confirm the add."
+                raise RuntimeError(msg)  # noqa: TRY301
 
             nzo_ids = response.get("nzo_ids") or []
             if not nzo_ids or not str(nzo_ids[0]).strip():
@@ -95,7 +112,17 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
                 ),
             )
 
-            # Get initial status from SABnzbd
+        except SabnzbdNoJobError:
+            from miramedia.torrents.recovery import ClientRejectedError
+
+            msg = "SABnzbd refused the NZB."
+            raise ClientRejectedError(msg) from None
+        except Exception as exc:
+            log.error("SABnzbd add failed (%s)", type(exc).__name__)  # noqa: TRY400 — client errors can include the NZB URL
+            raise
+
+        # Preserve the accepted job ID even when this separate poll times out.
+        try:
             (
                 torrent.status,
                 torrent.progress,
@@ -103,9 +130,8 @@ class SabnzbdDownloadClient(AbstractDownloadClient):
                 torrent.num_seeds,
                 torrent.download_speed,
             ) = self.get_torrent_status(torrent)
-        except Exception:
-            log.exception("Failed to download NZB %s", indexer_result.title)
-            raise
+        except Exception as exc:  # noqa: BLE001 — the ordinary poller can retry
+            log.warning("SABnzbd initial status unavailable (%s)", type(exc).__name__)
 
         return TorrentClientAddResult(torrent=torrent, created_in_client=True)
 

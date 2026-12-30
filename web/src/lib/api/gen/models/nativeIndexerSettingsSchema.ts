@@ -6,6 +6,8 @@
  */
 
 export interface NativeIndexerSettingsSchema {
+  release_catalog?: boolean | null;
+  catalog_file_names?: boolean | null;
   enabled?: boolean | null;
   allow_private_network?: boolean | null;
   max_concurrent_searches?: number | null;

@@ -5,6 +5,8 @@
  * OpenAPI spec version: 1.2.0
  */
 import type { MiramediaTorrentsSchemasMediaType } from './miramediaTorrentsSchemasMediaType';
+import type { SearchTorrentsMatchFields } from './searchTorrentsMatchFields';
+import type { SearchTorrentsSeeders } from './searchTorrentsSeeders';
 
 export type SearchTorrentsParams = {
   media_type: MiramediaTorrentsSchemasMediaType;
@@ -14,4 +16,13 @@ export type SearchTorrentsParams = {
   query_override?: string | null;
   quality?: string[] | null;
   codec?: string[] | null;
+  /** @maxLength 256 */
+  filter_text?: string;
+  /** @maxLength 128 */
+  filter_source?: string;
+  max_age_days?: number | null;
+  min_bytes?: number | null;
+  max_bytes?: number | null;
+  seeders?: SearchTorrentsSeeders;
+  match_fields?: SearchTorrentsMatchFields;
 };

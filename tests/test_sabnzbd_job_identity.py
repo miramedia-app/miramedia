@@ -82,6 +82,19 @@ def test_usenet_job_id_is_no_deny_key() -> None:
     assert torrent.deny_key is None
 
 
+@pytest.mark.parametrize(
+    "reply", [{"status": False, "error": "Rejected"}, {"status": False, "nzo_ids": []}]
+)
+def test_explicit_refusal_without_a_job_is_a_definite_failure(reply) -> None:
+    from miramedia.torrents.recovery import ClientRejectedError
+
+    backend = _make_backend(
+        httpx2.MockTransport(lambda _request: _json_response(reply))
+    )
+    with pytest.raises(ClientRejectedError):
+        backend.download_torrent(_indexer())
+
+
 def test_add_rejects_empty_nzo_id() -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
         return _json_response({"status": True, "nzo_ids": [""]})
@@ -89,6 +102,18 @@ def test_add_rejects_empty_nzo_id() -> None:
     backend = _make_backend(httpx2.MockTransport(handler))
     with pytest.raises(RuntimeError, match="no nzo_id"):
         backend.download_torrent(_indexer())
+
+
+def test_accepted_job_survives_a_failed_initial_poll() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if form(request)["mode"] == "addurl":
+            return _json_response({"status": True, "nzo_ids": [LONG_NZO_ID]})
+        raise TimeoutError
+
+    backend = _make_backend(httpx2.MockTransport(handler))
+    outcome = backend.download_torrent(_indexer())
+    assert outcome.torrent.hash == LONG_NZO_ID
+    assert outcome.torrent.status == TorrentStatus.unknown
 
 
 def test_add_preserves_long_nzo_id_through_poll_and_remove() -> None:
@@ -136,7 +161,7 @@ def test_add_preserves_long_nzo_id_through_poll_and_remove() -> None:
 
 
 @pytest.mark.anyio
-async def test_download_removes_client_job_when_persistence_fails() -> None:
+async def test_save_reply_lost_must_keep_the_client_job_for_reconciliation() -> None:
     indexer = _indexer()
     nzo_id = "SABnzbd_nzo_persist_fail"
     torrent = Torrent(
@@ -156,8 +181,16 @@ async def test_download_removes_client_job_when_persistence_fails() -> None:
         removed.append((t, delete_data))
     )
 
+    from uuid import uuid4
+
+    from miramedia.torrents.recovery import AcquisitionOutcomeUnknownError
+    from miramedia.torrents.schemas import MediaType
+    from tests.fakes.acquisitions import MemoryAttempts
+
     repo = MagicMock()
-    repo.db = MagicMock()
+    repo.acquisitions = MemoryAttempts()
+    download_manager.client_identity.return_value = "test-client"
+    repo.db = AsyncMock()
     repo.is_hash_blocked = AsyncMock(return_value=False)
     repo.save_torrent_outcome = AsyncMock(side_effect=RuntimeError("db down"))
 
@@ -165,17 +198,11 @@ async def test_download_removes_client_job_when_persistence_fails() -> None:
     service.download_manager = download_manager
     service.torrent_repository = repo
 
-    async def _noop_release(_db: object) -> None:
-        return None
+    with pytest.raises(AcquisitionOutcomeUnknownError):
+        await service.download(indexer, media_type=MediaType.movie, media_id=uuid4())
 
-    import miramedia.database as database
-
-    original = database.release_session_before_external_io
-    database.release_session_before_external_io = _noop_release
-    try:
-        with pytest.raises(RuntimeError, match="db down"):
-            await service.download(indexer)
-    finally:
-        database.release_session_before_external_io = original
-
-    assert removed == [(torrent, True)]
+    assert not removed
+    pending = next(iter(repo.acquisitions.rows.values()))
+    assert pending.state == "outcome_unknown"
+    assert pending.job_id == nzo_id
+    assert pending.operation_key

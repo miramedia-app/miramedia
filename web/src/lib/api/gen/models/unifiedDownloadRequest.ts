@@ -18,4 +18,5 @@ export interface UnifiedDownloadRequest {
   quality_override?: Quality | null;
   library?: string | null;
   allow_flagged_title?: boolean;
+  review_id?: string | null;
 }

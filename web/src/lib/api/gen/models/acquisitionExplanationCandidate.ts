@@ -4,9 +4,11 @@
  * MiraMedia
  * OpenAPI spec version: 1.2.0
  */
+import type { AcquisitionExplanationCandidateMatchBasis } from './acquisitionExplanationCandidateMatchBasis';
 import type { AcquisitionExplanationCandidateOutcome } from './acquisitionExplanationCandidateOutcome';
 import type { AcquisitionExplanationEvent } from './acquisitionExplanationEvent';
 import type { GateStage } from './gateStage';
+import type { ScreeningEvidence } from './screeningEvidence';
 
 /**
  * One explained input occurrence. ``candidate_id`` is not a source id.
@@ -16,6 +18,8 @@ export interface AcquisitionExplanationCandidate {
   /** @maxLength 200 */
   title: string;
   indexer: string | null;
+  match_basis: AcquisitionExplanationCandidateMatchBasis;
+  evidence: ScreeningEvidence | null;
   outcome: AcquisitionExplanationCandidateOutcome;
   rejection_stage: GateStage | null;
   final_score: number;

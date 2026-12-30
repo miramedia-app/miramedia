@@ -259,11 +259,13 @@ async def empty_recycle_bins() -> None:
 
 
 async def purge_old_indexer_query_results() -> None:
-    """Delete stale indexer search cache rows (unreferenced after download)."""
-    from sqlalchemy import delete
+    """Retain exact source records until delivery and any review are resolved."""
+    from sqlalchemy import delete, exists
 
     from miramedia.database import SessionLocalBackground
     from miramedia.indexers.models import IndexerQueryResult
+    from miramedia.torrents.recovery import ACTIVE_STATES
+    from miramedia.torrents.recovery_models import AcquisitionAttempt
 
     retention_days = MiraMediaConfig().misc.indexer_query_result_retention_days
     if retention_days <= 0:
@@ -272,7 +274,13 @@ async def purge_old_indexer_query_results() -> None:
     log.info("Purging indexer_query_result rows older than %d days", retention_days)
     async with SessionLocalBackground() as db:
         result = await db.execute(
-            delete(IndexerQueryResult).where(IndexerQueryResult.created_at < cutoff)
+            delete(IndexerQueryResult).where(
+                IndexerQueryResult.created_at < cutoff,
+                ~exists().where(
+                    AcquisitionAttempt.result_id == IndexerQueryResult.id,
+                    AcquisitionAttempt.state.in_(ACTIVE_STATES),
+                ),
+            )
         )
         await db.commit()
         deleted = result.rowcount or 0
@@ -342,3 +350,19 @@ async def purge_old_task_runs() -> None:
     deleted = await purge_finished_task_runs()
     if deleted:
         log.info("Purged %d finished task runs", deleted)
+
+
+async def maintain_acquisitions() -> None:
+    """Reuse the scheduler leader's ten-minute maintenance run. Each page is bounded."""
+    from miramedia.database import background_session
+    from miramedia.indexers import catalog, catalog_reprocess, health
+    from miramedia.torrents.recovery import reconcile_pending
+
+    async with background_session() as db:
+        await reconcile_pending(db)
+    async with background_session() as db:
+        await health.cleanup_health(db)
+        await catalog.cleanup_catalog(db)
+    if catalog.enabled():
+        async with background_session() as db:
+            await catalog_reprocess.reprocess_batch(db)

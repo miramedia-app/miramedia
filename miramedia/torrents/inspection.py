@@ -8,6 +8,7 @@ import libtorrent
 
 from miramedia import xml_safety
 from miramedia.config import MiraMediaConfig
+from miramedia.indexers.release_identity import public_btih
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.fetch import _guarded_fetch_torrent, _redact_torrent_url
 
@@ -87,12 +88,17 @@ class TorrentSource(typing.NamedTuple):
 
 
 def _source_from_magnet(magnet: str) -> TorrentSource:
-    info_hash = str(libtorrent.parse_magnet_uri(magnet).info_hash).lower()
+    info_hash = public_btih(magnet)
+    if info_hash is None:
+        msg = "This magnet does not identify a single valid v1 torrent."
+        raise ValueError(msg)
     return TorrentSource(info_hash=info_hash, magnet=magnet)
 
 
 def load_torrent(indexer_result: IndexerQueryResult) -> TorrentSource:
     """Read the torrent of a search result once, with the address checks."""
+    if indexer_result._inspected_torrent is not None:
+        return indexer_result._inspected_torrent
     url = indexer_result.download_url
     if url.startswith("magnet:"):
         log.debug("Magnet URL: %s", _redact_torrent_url(url))
@@ -136,6 +142,7 @@ def inspect_torrent(indexer_result: IndexerQueryResult) -> TorrentInspection:
             type(exc).__name__,
         )
         return TorrentInspection(info_hash=None, files=None)
+    indexer_result._inspected_torrent = source
     parsed = _parse_torrent_bytes(source.content) if source.content else None
     files = (
         [TorrentFile(path=Path(fp), size=size) for fp, size in parsed[2] if fp]
@@ -288,9 +295,9 @@ def parse_magnet_or_torrent_file(
     Returns: (name, info_hash, magnet_uri)
     """
     if magnet_link:
+        info_hash = _source_from_magnet(magnet_link).info_hash
         params = libtorrent.parse_magnet_uri(magnet_link)
         name = params.name or "Unknown"
-        info_hash = str(params.info_hash)
         return name, info_hash, magnet_link
 
     if torrent_file_content is None:

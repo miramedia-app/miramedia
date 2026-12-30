@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from transmission_rpc import Client
 
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.transmission import TransmissionDownloadClient
 from miramedia.torrents.models import Quality
+from miramedia.torrents.recovery import ClientRejectedError
 from miramedia.torrents.schemas import Torrent, TorrentStatus
 
 TEST_HASH = "0123456789abcdef0123456789abcdef01234567"
@@ -18,7 +21,7 @@ DEFAULT_MAGNET = f"magnet:?xt=urn:btih:{TEST_HASH}"
 
 def _make_transmission_client(rpc: object) -> TransmissionDownloadClient:
     client = object.__new__(TransmissionDownloadClient)
-    client._client = rpc
+    client._client = cast(Client, rpc)
     return client
 
 
@@ -164,7 +167,7 @@ def test_transmission_download_lookup_failure_propagates_without_add(
     rpc.queue_lookup_error(OSError("rpc down"))
     client = _make_transmission_client(rpc)
 
-    with pytest.raises(OSError, match="rpc down"):
+    with pytest.raises(ClientRejectedError):
         client.download_torrent(_indexer("Fail.Lookup.1080p"))
 
     assert rpc.add_calls == []

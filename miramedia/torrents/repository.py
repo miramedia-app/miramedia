@@ -22,6 +22,7 @@ from sqlalchemy.orm import selectinload
 from miramedia.database import DbSessionDependency
 from miramedia.exceptions import NotFoundError
 from miramedia.file_status import ImportOutcome
+from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.movies.models import Movie, MovieFile
 from miramedia.movies.schemas import Movie as MovieSchema
 from miramedia.movies.schemas import MovieFile as MovieFileSchema
@@ -41,6 +42,8 @@ from miramedia.torrents.models import (
     TorrentBlock,
     TorrentHistory,
 )
+from miramedia.torrents.recovery import ACTIVE_STATES, AcquisitionRepository
+from miramedia.torrents.recovery_models import AcquisitionAttempt
 from miramedia.torrents.schemas import (
     HashConflictMode,
     MediaType,
@@ -70,6 +73,7 @@ UNLINKED_TORRENT_GRACE = timedelta(hours=1)
 class TorrentRepository:
     def __init__(self, db: DbSessionDependency) -> None:
         self.db = db
+        self.acquisitions = AcquisitionRepository(db)
 
     async def get_episode_files_of_torrent(
         self, torrent_id: TorrentId
@@ -656,6 +660,20 @@ class TorrentRepository:
         )
         await self.db.commit()
 
+    async def peek_manual_result(self, token_id: uuid.UUID) -> IndexerQueryResult:
+        """Read the uploaded identity for review. The actual download still consumes it."""
+        cutoff = datetime.now(UTC) - timedelta(minutes=MANUAL_PARSE_TOKEN_TTL_MINUTES)
+        payload = await self.db.scalar(
+            select(ManualParseToken.payload).where(
+                ManualParseToken.id == token_id,
+                ManualParseToken.created_at >= cutoff,
+            )
+        )
+        if not payload:
+            msg = "Download token expired or already used."
+            raise NotFoundError(msg)
+        return IndexerQueryResult.model_validate(payload)
+
     async def pop_manual_parse_token(self, token_id: uuid.UUID) -> dict | None:
         # Atomic delete-and-fetch: a read-then-delete let two concurrent
         # manual/download calls with the same token both read the row before
@@ -794,15 +812,53 @@ class TorrentRepository:
         await self.db.commit()
         return (result.rowcount or 0) > 0
 
-    async def get_unlinked_torrents(self) -> list[TorrentSchema]:
-        """Return the torrents that no episode file and no movie file uses.
-
-        A new row gets its files a moment after it is stored.
-        """
+    @staticmethod
+    def _unlinked(*, excluding_attempt: uuid.UUID | None = None) -> ColumnElement[bool]:
+        """The client job can be known before a crash leaves us without the row ID."""
         has_episode = exists().where(EpisodeFile.torrent_id == Torrent.id)
         has_movie = exists().where(MovieFile.torrent_id == Torrent.id)
+        active = exists().where(
+            AcquisitionAttempt.state.in_(ACTIVE_STATES),
+            or_(
+                AcquisitionAttempt.torrent_id == Torrent.id,
+                AcquisitionAttempt.job_id == Torrent.hash,
+            ),
+        )
+        if excluding_attempt is not None:
+            active = active.where(AcquisitionAttempt.id != excluding_attempt)
+        return and_(~has_episode, ~has_movie, ~active)
+
+    async def is_unlinked(
+        self, torrent: TorrentSchema, *, excluding_attempt: uuid.UUID | None = None
+    ) -> bool:
+        """Recheck the current row and any new link or acquisition just before removal."""
+        current = select(Torrent.id).where(
+            Torrent.id == torrent.id,
+            Torrent.hash == torrent.hash,
+            self._unlinked(excluding_attempt=excluding_attempt),
+        )
+        return await self.db.scalar(current) is not None
+
+    async def can_remove_new_job(self, attempt: AcquisitionAttempt) -> bool:
+        """A post-add block may remove only a new job still owned by this dispatch."""
+        other = exists().where(
+            AcquisitionAttempt.id != attempt.id,
+            AcquisitionAttempt.job_id == attempt.job_id,
+            AcquisitionAttempt.state.in_(ACTIVE_STATES),
+        )
+        stored = exists().where(Torrent.hash == attempt.job_id)
+        current = exists().where(
+            AcquisitionAttempt.id == attempt.id,
+            AcquisitionAttempt.state == "dispatched",
+            AcquisitionAttempt.revision == attempt.revision,
+            AcquisitionAttempt.job_id == attempt.job_id,
+        )
+        return bool(await self.db.scalar(select(current & ~other & ~stored)))
+
+    async def get_unlinked_torrents(self) -> list[TorrentSchema]:
+        """Exclude every in-flight or uncertain add even after the usual grace period."""
         old = Torrent.created_at < func.now() - UNLINKED_TORRENT_GRACE
-        stmt = select(Torrent).where(~has_episode, ~has_movie, old)
+        stmt = select(Torrent).where(self._unlinked(), old)
         rows = (await self.db.execute(stmt)).scalars().all()
         return [TorrentSchema.model_validate(row) for row in rows]
 

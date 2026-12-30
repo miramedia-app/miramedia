@@ -79,3 +79,17 @@ def test_reset_download_manager_closes_and_rebuilds() -> None:
 
     rebuilt = get_download_manager()
     assert rebuilt is not manager
+
+
+def test_compound_magnet_uses_torrent_client_even_with_sabnzbd() -> None:
+    from miramedia.indexers.backends.torznab_mixin import TorznabMixin
+
+    manager = get_download_manager()
+    manager._torrent_client = torrent = MagicMock()
+    manager._usenet_client = MagicMock(spec=SabnzbdDownloadClient)
+    xml = f"""<rss><channel><item><title>Open Film</title><size>500</size>
+    <enclosure url="magnet:?xt=urn:btih:{"ab" * 20}"
+               type="application/x-bittorrent;x-scheme-handler/magnet"/>
+    </item></channel></rss>"""
+    (result,) = TorznabMixin().process_search_result(xml)
+    assert manager._get_appropriate_client(result) is torrent

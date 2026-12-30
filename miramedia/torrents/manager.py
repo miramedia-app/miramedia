@@ -113,6 +113,29 @@ class DownloadManager:
             raise DownloadClientNotConfiguredError(msg)
         return self._torrent_client
 
+    def client_identity(self, result: IndexerQueryResult | Torrent) -> str:
+        """Distinguish endpoints without storing a URL, username or credential."""
+        from miramedia.torrents.recovery import fingerprint
+
+        client = self._get_appropriate_client(result)
+        cfg = getattr(self.config, client.name)
+        endpoint = cfg.model_dump(
+            include={
+                "host",
+                "port",
+                "base_path",
+                "path",
+                "https_enabled",
+                "username",
+                "category_name",
+                "category_save_path",
+            }
+        )
+        return f"{client.name}:{fingerprint(endpoint)}"
+
+    def find_job(self, torrent: Torrent) -> Torrent | None:
+        return self._get_appropriate_client(torrent).find_job(torrent)
+
     def download(self, indexer_result: IndexerQueryResult) -> TorrentClientAddResult:
         """
         Download content using the appropriate client

@@ -111,7 +111,11 @@ def test_an_ignored_queued_folder_ends_the_batch(db, run_async) -> None:
     run_async(_run())
 
 
-def test_only_an_old_download_without_a_title_is_removed(db, run_async) -> None:
+def test_only_an_old_download_without_a_title_is_removed(
+    db, run_async, integration_engine, monkeypatch
+) -> None:
+    monkeypatch.setattr("miramedia.database.engine", integration_engine)
+
     async def _run() -> None:
         old = datetime.now(UTC) - timedelta(hours=2)
         torrents = {

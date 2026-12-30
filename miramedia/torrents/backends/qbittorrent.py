@@ -11,6 +11,7 @@ from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.notifications.destination_policy import check_integration_target
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
+    before_client_add,
 )
 from miramedia.torrents.inspection import load_torrent
 from miramedia.torrents.paths import torrent_title_path_component
@@ -126,6 +127,24 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
                     self.config.category_name,
                 )
 
+    def find_job(self, torrent: Torrent) -> Torrent | None:
+        try:
+            self.api_client.auth_log_in()
+            rows = self.api_client.torrents_info(torrent_hashes=torrent.hash)
+        finally:
+            self.api_client.auth_log_out()
+        for row in rows:
+            if str(row.get("hash", "")).lower() == torrent.hash:
+                paused = str(row.get("state", "")).startswith(("paused", "stopped"))
+                return torrent.model_copy(
+                    update={
+                        "status": TorrentStatus.paused
+                        if paused
+                        else TorrentStatus.downloading,
+                    }
+                )
+        return None
+
     def download_torrent(
         self, indexer_result: IndexerQueryResult
     ) -> TorrentClientAddResult:
@@ -135,16 +154,17 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
         :param indexer_result: The indexer query result of the torrent file to download.
         :return: The torrent object with calculated hash and initial status.
         """
-        torrent_title_path_component(indexer_result.title)
-        source = load_torrent(indexer_result)
-        torrent_hash = source.info_hash
+        save_path = torrent_title_path_component(indexer_result.title)
         answer = None
         created_in_client = True
 
         try:
-            self.api_client.auth_log_in()
-            self._ensure_category()
-            existing = self.api_client.torrents_info(torrent_hashes=torrent_hash)
+            with before_client_add():
+                source = load_torrent(indexer_result)
+                torrent_hash = source.info_hash
+                self.api_client.auth_log_in()
+                self._ensure_category()
+                existing = self.api_client.torrents_info(torrent_hashes=torrent_hash)
             if existing:
                 created_in_client = False
                 log.info(
@@ -156,21 +176,29 @@ class QbittorrentDownloadClient(AbstractDownloadClient):
                     category=self.config.category_name,
                     urls=source.magnet,
                     torrent_files=source.content,
-                    save_path=torrent_title_path_component(indexer_result.title),
+                    save_path=save_path,
                 )
         finally:
-            self.api_client.auth_log_out()
+            try:
+                self.api_client.auth_log_out()
+            except Exception as exc:  # noqa: BLE001 — preserve the original add outcome
+                log.warning("qBittorrent logout failed (%s)", type(exc).__name__)
 
         # Newer servers answer with counters instead of a text.
         added = answer == "Ok." or (
             isinstance(answer, Mapping) and not answer.get("failure_count")
         )
         if created_in_client and not added:
-            log.error(
-                "Failed to download torrent, API-Answer isn't 'Ok.'; API Answer: %s",
-                answer,
-            )
-            msg = f"Failed to download torrent, API-Answer isn't 'Ok.'; API Answer: {answer}"
+            from miramedia.torrents.recovery import ClientRejectedError
+
+            msg = "Failed to download torrent in qBittorrent."
+            if answer == "Fails." or (
+                isinstance(answer, Mapping)
+                and answer.get("failure_count")
+                and not answer.get("success_count")
+                and not answer.get("pending_count")
+            ):
+                raise ClientRejectedError(msg)
             raise RuntimeError(msg)
 
         log.info("Successfully processed torrent: %s", indexer_result.title)

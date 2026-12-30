@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from miramedia.auth.db import User
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.shows.schemas import (
     Episode,
@@ -82,10 +83,10 @@ def _show_with_episodes(*, episode_count: int = 1) -> tuple[Show, list[Episode]]
 
 
 def _result(title: str, *, url_suffix: str | None = None) -> IndexerQueryResult:
-    suffix = url_suffix or title
+    suffix = url_suffix or uuid.uuid4().hex
     return IndexerQueryResult(
         title=title,
-        download_url=f"magnet:?xt=urn:btih:{suffix}",
+        download_url=f"https://fixture.invalid/download/{suffix}",
         seeders=50,
         flags=[],
         size=2_000_000_000,
@@ -150,6 +151,7 @@ async def test_sse_stream_yields_chunks_in_provider_completion_order() -> None:
     ):
         response = await search_torrents_stream(
             request=object(),
+            user=User(id=uuid.uuid4(), is_superuser=True),
             indexer_service=IndexerService(),
             media_type=MediaType.show,
             media_id=show.id,
@@ -214,6 +216,7 @@ async def test_sse_stream_persists_each_provider_chunk_before_yield() -> None:
     ):
         response = await search_torrents_stream(
             request=object(),
+            user=User(id=uuid.uuid4(), is_superuser=True),
             indexer_service=IndexerService(),
             media_type=MediaType.show,
             media_id=show.id,
@@ -284,6 +287,7 @@ async def test_sse_stream_disconnect_cancels_search_and_sets_abort() -> None:
     ):
         response = await search_torrents_stream(
             request=object(),
+            user=User(id=uuid.uuid4(), is_superuser=True),
             indexer_service=IndexerService(),
             media_type=MediaType.show,
             media_id=show.id,

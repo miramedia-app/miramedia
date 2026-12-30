@@ -10,6 +10,7 @@ from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.notifications.destination_policy import check_integration_target
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
+    before_client_add,
 )
 from miramedia.torrents.inspection import load_torrent
 from miramedia.torrents.paths import (
@@ -57,6 +58,20 @@ class TransmissionDownloadClient(AbstractDownloadClient):
     def check_connection(self) -> None:
         self._client.session_stats()
 
+    def find_job(self, torrent: Torrent) -> Torrent | None:
+        try:
+            job = self._client.get_torrent(torrent.hash)
+        except KeyError:
+            return None
+        if job.hash_string.lower() != torrent.hash:
+            return None
+        status = (
+            TorrentStatus.paused
+            if job.status == "stopped"
+            else TorrentStatus.downloading
+        )
+        return torrent.model_copy(update={"status": status})
+
     def download_torrent(
         self, indexer_result: IndexerQueryResult
     ) -> TorrentClientAddResult:
@@ -66,36 +81,28 @@ class TransmissionDownloadClient(AbstractDownloadClient):
         :param indexer_result: The indexer query result of the torrent file to download.
         :return: The torrent object with calculated hash and initial status.
         """
-        torrent_title_path_component(indexer_result.title)
-        source = load_torrent(indexer_result)
-        torrent_hash = source.info_hash
-        download_dir = torrent_dir_under_root(
-            MiraMediaConfig().misc.effective_completed_path, indexer_result.title
-        )
-        created_in_client = True
-        try:
+        with before_client_add():
+            torrent_title_path_component(indexer_result.title)
+            source = load_torrent(indexer_result)
+            torrent_hash = source.info_hash
+            download_dir = torrent_dir_under_root(
+                MiraMediaConfig().misc.effective_completed_path, indexer_result.title
+            )
             try:
                 self._client.get_torrent(torrent_hash)
             except KeyError:
-                self._client.add_torrent(
-                    torrent=source.content or source.magnet or "",
-                    download_dir=str(download_dir),
-                )
-
-                log.info(
-                    "Successfully added torrent to Transmission: %s",
-                    indexer_result.title,
-                )
+                created_in_client = True
             else:
                 created_in_client = False
-                log.info(
-                    "Torrent already in Transmission, reusing: %s",
-                    indexer_result.title,
-                )
 
-        except Exception:
-            log.exception("Failed to add torrent to Transmission")
-            raise
+        if created_in_client:
+            self._client.add_torrent(
+                torrent=source.content or source.magnet or "",
+                download_dir=str(download_dir),
+            )
+            log.info("Added torrent to Transmission: %s", indexer_result.title)
+        else:
+            log.info("Reusing torrent in Transmission: %s", indexer_result.title)
 
         torrent = Torrent(
             status=TorrentStatus.unknown,

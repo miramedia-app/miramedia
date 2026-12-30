@@ -10,6 +10,9 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_valida
 from miramedia.core.schemas import ResponseModel
 from miramedia.file_status import ImportOutcome
 
+if typing.TYPE_CHECKING:
+    from miramedia.torrents.recovery_models import AcquisitionAttempt
+
 TorrentId = typing.NewType("TorrentId", uuid.UUID)
 
 T = TypeVar("T")
@@ -117,6 +120,7 @@ class TorrentAcquisition:
     torrent: Torrent
     owns_client_resource: bool
     owns_db_row: bool
+    attempt: "AcquisitionAttempt | None" = None
 
 
 HashConflictMode = Literal["merge", "preserve"]
@@ -219,6 +223,7 @@ class UnifiedDownloadRequest(BaseModel):
     library: str | None = None
     # The superuser confirmed a release name that looks like an executable file.
     allow_flagged_title: bool = False
+    review_id: uuid.UUID | None = None
 
 
 # --- Manual add types ---
@@ -235,6 +240,7 @@ class ManualDownloadRequest(BaseModel):
     library: str | None = None
     # The superuser confirmed a release name that looks like an executable file.
     allow_flagged_title: bool = False
+    review_id: uuid.UUID | None = None
 
 
 # --- Torrent history ---

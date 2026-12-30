@@ -160,6 +160,11 @@ def test_purge_old_indexer_query_results_deletes_with_configured_cutoff(
     stmt = session.executes[0]
     assert isinstance(stmt, Delete)
     assert stmt.table.name == IndexerQueryResult.__tablename__
+    sql = str(stmt.compile(compile_kwargs={"literal_binds": True}))
+    assert "NOT (EXISTS" in sql
+    assert "acquisition_attempt.result_id = indexer_query_result.id" in sql
+    assert "IN ('prepared', 'dispatched', 'outcome_unknown')" in sql
+    assert "confirmed" not in sql
     cutoff = _delete_cutoff(stmt)
     expected = before - timedelta(days=retention_days)
     assert cutoff >= expected - timedelta(seconds=2)

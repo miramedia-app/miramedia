@@ -5,6 +5,7 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncGenerator, Coroutine
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
@@ -47,6 +48,7 @@ from miramedia.exceptions import (
 from miramedia.imports.matching import find_candidate_media_matches
 from miramedia.imports.schemas import ManualParseCandidate, ManualParseResponse
 from miramedia.indexers import explanation as movie_explanation
+from miramedia.indexers.catalog import ReleasePreviewChunk
 from miramedia.indexers.dependencies import indexer_service_dep
 from miramedia.indexers.explanation import (
     AcquisitionExplanationRequest,
@@ -58,6 +60,12 @@ from miramedia.indexers.explanation import (
     release_explanation_slot,
     supervise_explanation,
     try_acquire_explanation_slot,
+)
+from miramedia.indexers.release_filters import (
+    FilterSyntaxError,
+    MatchFields,
+    ReleaseFilter,
+    SeedFilter,
 )
 from miramedia.indexers.schemas import (
     IndexerQueryResult,
@@ -80,6 +88,11 @@ from miramedia.torrents.dependencies import (
     torrent_repository_dep,
     torrent_service_dep,
 )
+from miramedia.torrents.evidence_store import (
+    BlockSourceReport,
+    blocked_sources,
+    enrich_report,
+)
 from miramedia.torrents.inspection import (
     parse_magnet_or_torrent_file,
     parse_nzb_file,
@@ -90,9 +103,20 @@ from miramedia.torrents.integrity import (
 )
 from miramedia.torrents.parsing import is_malware_release_title
 from miramedia.torrents.quality_naming import NameParts
+from miramedia.torrents.recovery import check_review, keep_review_alive, reconcile_by_id
+from miramedia.torrents.recovery_review import (
+    AcquisitionReview,
+    RecoveryExecution,
+    RecoveryPreview,
+    RecoveryResult,
+    RecoveryReviewRequest,
+    RecoveryTarget,
+    prepare_title_review,
+    preview,
+)
 from miramedia.torrents.route_orchestration import (
-    apply_library_override,
     execute_manual_download,
+    prepare_library_override,
     resolve_variant_quality,
     safe_bulk_item_error_message,
 )
@@ -121,10 +145,7 @@ from miramedia.torrents.schemas import (
     TorrentStatus,
     UnifiedDownloadRequest,
 )
-from miramedia.torrents.search_stream import (
-    TorrentSearchStreamOrchestrator,
-    filter_results_by_options,
-)
+from miramedia.torrents.search_stream import TorrentSearchStreamOrchestrator
 from miramedia.webhook_secret import require_webhook_secret
 
 log = logging.getLogger(__name__)
@@ -173,20 +194,51 @@ MAX_TORRENT_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MiB
 # -----------------------------------------------------------------------------
 
 
+def _release_filter(
+    filter_text: Annotated[str, Query(max_length=256)] = "",
+    filter_source: Annotated[str, Query(max_length=128)] = "",
+    max_age_days: Annotated[int | None, Query(ge=0, le=365_000)] = None,
+    min_bytes: Annotated[int | None, Query(ge=0, le=2**63 - 1)] = None,
+    max_bytes: Annotated[int | None, Query(ge=0, le=2**63 - 1)] = None,
+    seeders: Annotated[SeedFilter, Query()] = "any",
+    match_fields: Annotated[MatchFields, Query()] = "title",
+) -> ReleaseFilter | FilterSyntaxError:
+    try:
+        return ReleaseFilter(
+            expression=filter_text,
+            source=filter_source,
+            max_age=max_age_days,
+            min_bytes=min_bytes,
+            max_bytes=max_bytes,
+            seeds=seeders,
+            fields=match_fields,
+        )
+    except FilterSyntaxError as exc:
+        # EventSource does not expose HTTP error bodies. The stream sends the
+        # same bounded syntax message in a separate event before closing.
+        return exc
+
+
+ReleaseFilterDep = Annotated[
+    ReleaseFilter | FilterSyntaxError | None, Depends(_release_filter)
+]
+
+
 @router.get(
     "/search/stream",
     dependencies=[Depends(current_superuser)],
     response_model=None,
     responses={
         200: {
-            "model": SearchStreamChunk,
-            "description": "SSE stream of SearchStreamChunk events",
+            "model": SearchStreamChunk | ReleasePreviewChunk,
+            "description": "Live results and optional read-only preview events",
         }
     },
 )
 @token_scope(SCOPE_DOWNLOADS_WRITE)
 async def search_torrents_stream(
     request: Request,  # noqa: ARG001 — required by route signature
+    user: SuperuserDep,
     indexer_service: indexer_service_dep,
     media_type: Annotated[MediaType, Query()],
     media_id: Annotated[uuid.UUID, Query()],
@@ -194,9 +246,16 @@ async def search_torrents_stream(
     movie_service: movie_service_dep,
     season_number: Annotated[int | None, Query()] = None,
     episode_number: Annotated[int | None, Query()] = None,
-    query_override: Annotated[str | None, Query()] = None,
+    query_override: Annotated[str | None, Query(max_length=500)] = None,
     quality: Annotated[list[str] | None, Query()] = None,
     codec: Annotated[list[str] | None, Query()] = None,
+    search_scope: Annotated[
+        uuid.UUID | None,
+        Query(
+            description="One random ID per search, shared by parallel episode and season requests."
+        ),
+    ] = None,
+    local_filter: ReleaseFilterDep = None,
 ) -> EventSourceResponse:
     """Server-Sent Events variant of /search.
 
@@ -206,6 +265,8 @@ async def search_torrents_stream(
     event. When the client disconnects the search task is cancelled and
     ``abort`` is set so in-flight backend workers stop publishing.
     """
+    from miramedia.indexers.release_identity import ReleaseGroups
+
     media_obj = None
     if media_type == MediaType.show:
         media_obj = await show_service.get_show_by_id(media_id)
@@ -224,11 +285,28 @@ async def search_torrents_stream(
         query_override=query_override,
         quality=quality,
         codec=codec,
+        local_filter=local_filter if isinstance(local_filter, ReleaseFilter) else None,
+        groups=ReleaseGroups.for_search(
+            search_scope=search_scope,
+            user_id=user.id,
+            media_type=media_type.value,
+            media_id=media_id,
+        ),
     )
 
     async def event_publisher() -> AsyncGenerator[ServerSentEvent]:
         try:
+            if isinstance(local_filter, FilterSyntaxError):
+                yield ServerSentEvent(
+                    event="invalid_filter",
+                    data=json.dumps({"message": str(local_filter)}),
+                )
+                yield ServerSentEvent(event="done", data="{}")
+                return
             async for chunk in orchestrator.stream():
+                if isinstance(chunk, ReleasePreviewChunk):
+                    yield ServerSentEvent(event="preview", data=chunk.model_dump_json())
+                    continue
                 payload = json.dumps(
                     SearchStreamChunk(
                         source=chunk.source, results=chunk.results
@@ -268,9 +346,10 @@ async def search_torrents(
     media_id: Annotated[uuid.UUID, Query()],
     season_number: Annotated[int | None, Query()] = None,
     episode_number: Annotated[int | None, Query()] = None,
-    query_override: Annotated[str | None, Query()] = None,
+    query_override: Annotated[str | None, Query(max_length=500)] = None,
     quality: Annotated[list[str] | None, Query()] = None,
     codec: Annotated[list[str] | None, Query()] = None,
+    local_filter: ReleaseFilterDep = None,
 ) -> list[IndexerQueryResult]:
     """
     Unified torrent search endpoint for both shows and movies.
@@ -280,6 +359,12 @@ async def search_torrents(
     when its title matches at least one keyword of a selected option in each
     non-empty filter. Empty / omitted = no restriction for that dimension.
     """
+    if isinstance(local_filter, FilterSyntaxError):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(local_filter))
+    if quality or codec:
+        local_filter = replace(
+            local_filter or ReleaseFilter(), quality=quality, codec=codec
+        )
     if media_type == MediaType.show:
         if episode_number is not None and season_number is not None:
             results = await show_service.get_all_available_torrents_for_an_episode(
@@ -287,24 +372,26 @@ async def search_torrents(
                 episode_number=episode_number,
                 show_id=media_id,
                 search_query_override=query_override,
+                local_filter=local_filter,
             )
         else:
             results = await show_service.get_all_available_torrents_for_a_season(
                 season_number=season_number or 1,
                 show_id=media_id,
                 search_query_override=query_override,
+                local_filter=local_filter,
             )
     elif media_type == MediaType.movie:
         movie = await movie_service.get_movie_by_id(media_id)
         results = await movie_service.get_all_available_torrents_for_movie(
-            movie=movie, search_query_override=query_override
+            movie=movie, search_query_override=query_override, local_filter=local_filter
         )
     else:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"Unknown media_type: {media_type}"
         )
 
-    return filter_results_by_options(results, quality, codec)
+    return results
 
 
 async def _explanation_search(
@@ -405,9 +492,13 @@ async def explain_acquisition(
             is_disconnected=request.is_disconnected,
             deadline_seconds=movie_explanation.EXPLANATION_DEADLINE_SECONDS,
         )
+        report = observer.report()
+        await enrich_report(
+            observer, report, media_type=body.context, media_id=body.media_id
+        )
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         return project_explanation(
-            observer.report(),
+            report,
             context=body.context,
             media_id=body.media_id,
             generated_at=datetime.now(UTC),
@@ -437,6 +528,140 @@ async def explain_acquisition(
         release_explanation_slot(user.id)
 
 
+@router.post("/acquisition-recovery/preview", dependencies=[Depends(current_superuser)])
+@token_scope(TOKEN_SCOPE_SESSION)
+async def preview_recovery(
+    body: RecoveryTarget,
+    user: SuperuserDep,
+    service: torrent_service_dep,
+    movie_service: movie_service_dep,
+    show_service: show_service_dep,
+) -> RecoveryPreview:
+    """Read local facts only. No approval, queue operation or client command."""
+    decision = await preview(
+        body,
+        user.id,
+        service=service,
+        movie_service=movie_service,
+        show_service=show_service,
+    )
+    return decision.preview
+
+
+@router.post("/acquisition-recovery/review", dependencies=[Depends(current_superuser)])
+@token_scope(SCOPE_DOWNLOADS_WRITE)
+async def review_recovery(
+    body: RecoveryReviewRequest,
+    user: SuperuserDep,
+    service: torrent_service_dep,
+    movie_service: movie_service_dep,
+    show_service: show_service_dep,
+) -> AcquisitionReview:
+    decision = await preview(
+        body.target,
+        user.id,
+        service=service,
+        movie_service=movie_service,
+        show_service=show_service,
+    )
+    item = decision.approval
+    if not item or body.revision != decision.preview.revision:
+        msg = "The proposed recovery changed. Preview it again."
+        raise ConflictError(msg)
+    await service.torrent_repository.acquisitions.prepare(item)
+    return AcquisitionReview(review_id=item.id, expires_at=item.expires_at)
+
+
+@router.post("/acquisition-recovery/execute", dependencies=[Depends(current_superuser)])
+@token_scope(SCOPE_DOWNLOADS_WRITE)
+async def execute_recovery(
+    body: RecoveryExecution,
+    user: SuperuserDep,
+    service: torrent_service_dep,
+    movie_service: movie_service_dep,
+    show_service: show_service_dep,
+) -> RecoveryResult:
+    repo = service.torrent_repository
+    ledger = repo.acquisitions
+    review = await ledger.get(body.review_id)
+    if review.principal_id != user.id or review.action not in (
+        "retry_import",
+        "check_client",
+    ):
+        msg = "This review is unavailable."
+        raise ConflictError(msg)
+    decision = await preview(
+        body.target,
+        user.id,
+        service=service,
+        movie_service=movie_service,
+        show_service=show_service,
+    )
+    if decision.approval is None:
+        msg = "The proposed recovery changed. Preview it again."
+        raise ConflictError(msg)
+    check_review(review, decision.approval, now=datetime.now(UTC))
+    operation = f"{review.action}:{decision.pending or review.torrent_id}"
+    await ledger.advance(review, "dispatched", operation_key=operation)
+    try:
+        async with keep_review_alive(review):
+            if decision.pending:
+                linked = await reconcile_by_id(repo.db, decision.pending)
+                message = (
+                    "The client job is linked."
+                    if linked
+                    else "The client has not confirmed this job. No new download was sent."
+                )
+            elif decision.torrent:
+                await retry_torrent_import(
+                    service, decision.torrent, show_service, movie_service
+                )
+                message = "Import retry complete. Check Imports for the file status."
+            else:
+                raise ConflictError  # noqa: TRY301
+    except Exception as exc:  # noqa: BLE001 — fixed response prevents client or file details leaking
+        await repo.db.rollback()
+        await ledger.advance(review, "rejected")
+        log.warning("Recovery did not complete (%s)", type(exc).__name__)
+        msg = "Recovery did not complete. Check the current status before trying again."
+        raise ConflictError(msg) from None
+    await ledger.advance(review, "confirmed")
+    return RecoveryResult(message=message)
+
+
+@router.post(
+    "/acquisition-recovery/review-title", dependencies=[Depends(current_superuser)]
+)
+@token_scope(SCOPE_DOWNLOADS_WRITE)
+async def review_flagged_download(
+    body: UnifiedDownloadRequest | ManualDownloadRequest,
+    user: SuperuserDep,
+    service: torrent_service_dep,
+    indexer_service: indexer_service_dep,
+    movie_service: movie_service_dep,
+    show_service: show_service_dep,
+) -> AcquisitionReview:
+    """Bind the existing title override prompt to one specific release and user."""
+    if body.media_type == MediaType.movie:
+        media = await movie_service.get_movie_by_id(MovieId(body.media_id))
+        movie_service.check_library_name(body.library or media.library)
+    else:
+        media = await show_service.get_show_by_id(ShowId(body.media_id))
+        show_service.check_library_name(body.library or media.library)
+    if media.skipped:
+        msg = "This title is skipped."
+        raise ConflictError(msg)
+    if isinstance(body, ManualDownloadRequest):
+        result = await service.torrent_repository.peek_manual_result(
+            body.download_token
+        )
+    else:
+        result = await indexer_service.get_result(
+            IndexerQueryResultId(body.indexer_result_id)
+        )
+    return await prepare_title_review(body, result, user.id, service)
+
+
 @router.post(
     "/download",
     status_code=status.HTTP_200_OK,
@@ -459,17 +684,12 @@ async def download_torrent_unified(
     indexer_result = await indexer_service.get_result(
         result_id=IndexerQueryResultId(body.indexer_result_id)
     )
-    if body.library is not None:
-        try:
-            await apply_library_override(
-                media_type=body.media_type,
-                media_id=body.media_id,
-                library=body.library,
-                show_service=show_service,
-                movie_service=movie_service,
-            )
-        except ValueError as exc:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    try:
+        apply_reviewed_library = await prepare_library_override(
+            body, indexer_result, show_service, movie_service
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     variant, quality_override = resolve_variant_quality(body)
     torrent = await torrent_service.download_and_link(
         indexer_result=indexer_result,
@@ -480,6 +700,10 @@ async def download_torrent_unified(
         show_repository=show_repository,
         movie_repository=movie_repository,
         title_override_by=user.id if body.allow_flagged_title else None,
+        principal_id=user.id,
+        review_id=body.review_id,
+        library=body.library,
+        apply_reviewed_library=apply_reviewed_library,
     )
     # Return a RichTorrent with basic context
     return RichTorrent(
@@ -647,6 +871,7 @@ async def manual_download(
             show_repository=show_repository,
             movie_repository=movie_repository,
             title_override_by=user.id if body.allow_flagged_title else None,
+            principal_id=user.id,
         )
     except NotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
@@ -895,6 +1120,13 @@ async def list_torrent_blocks(repo: torrent_repository_dep) -> list[TorrentBlock
     return [
         TorrentBlockRead.model_validate(row) for row in await repo.list_blocked_hashes()
     ]
+
+
+@router.get("/blocks/sources", dependencies=[Depends(current_superuser)])
+@token_scope(SCOPE_LIBRARY_READ)
+async def list_block_sources(repo: torrent_repository_dep) -> BlockSourceReport:
+    """Count selected and rejected hashes without blaming other observations."""
+    return await blocked_sources(repo.db)
 
 
 @router.delete(

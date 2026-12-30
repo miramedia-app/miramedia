@@ -5,6 +5,8 @@
  * OpenAPI spec version: 1.2.0
  */
 import type { MiramediaTorrentsSchemasMediaType } from './miramediaTorrentsSchemasMediaType';
+import type { SearchTorrentsStreamMatchFields } from './searchTorrentsStreamMatchFields';
+import type { SearchTorrentsStreamSeeders } from './searchTorrentsStreamSeeders';
 
 export type SearchTorrentsStreamParams = {
   media_type: MiramediaTorrentsSchemasMediaType;
@@ -14,4 +16,15 @@ export type SearchTorrentsStreamParams = {
   query_override?: string | null;
   quality?: string[] | null;
   codec?: string[] | null;
+  /** One random ID per search, shared by parallel episode and season requests. */
+  search_scope?: string | null;
+  /** @maxLength 256 */
+  filter_text?: string;
+  /** @maxLength 128 */
+  filter_source?: string;
+  max_age_days?: number | null;
+  min_bytes?: number | null;
+  max_bytes?: number | null;
+  seeders?: SearchTorrentsStreamSeeders;
+  match_fields?: SearchTorrentsStreamMatchFields;
 };

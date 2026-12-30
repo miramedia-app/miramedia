@@ -17,6 +17,7 @@ from miramedia.folder_lock import FolderLockState, try_folder_lock
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.backends.abstract_download_client import (
     AbstractDownloadClient,
+    before_client_add,
 )
 from miramedia.torrents.inspection import load_torrent
 from miramedia.torrents.paths import (
@@ -430,31 +431,36 @@ class NativeDownloadClient(AbstractDownloadClient):
                 return handle
         return None
 
+    def find_job(self, torrent: Torrent) -> Torrent | None:
+        handle = self._get_handle_by_hash(torrent.hash)
+        if handle is None or not handle.is_valid():
+            return None
+        paused = handle.flags() & libtorrent.torrent_flags.paused
+        status = TorrentStatus.paused if paused else TorrentStatus.downloading
+        return torrent.model_copy(update={"status": status})
+
     def download_torrent(
         self, indexer_result: IndexerQueryResult
     ) -> TorrentClientAddResult:
-        initial_path, _completed_path = self._resolve_paths(indexer_result.title)
-        source = load_torrent(indexer_result)
-        torrent_hash = source.info_hash
-        initial_path.mkdir(parents=True, exist_ok=True)
+        with before_client_add():
+            initial_path, _completed_path = self._resolve_paths(indexer_result.title)
+            source = load_torrent(indexer_result)
+            torrent_hash = source.info_hash
+            initial_path.mkdir(parents=True, exist_ok=True)
 
-        if source.content is not None:
-            params = libtorrent.add_torrent_params()
-            params.ti = libtorrent.torrent_info(libtorrent.bdecode(source.content))
-        else:
-            params = libtorrent.parse_magnet_uri(source.magnet)
-        params.save_path = str(initial_path)
+            if source.content is not None:
+                params = libtorrent.add_torrent_params()
+                params.ti = libtorrent.torrent_info(libtorrent.bdecode(source.content))
+            else:
+                params = libtorrent.parse_magnet_uri(source.magnet)
+            params.save_path = str(initial_path)
 
-        # Disable auto-management so libtorrent doesn't override our pause/resume
-        params.flags &= ~libtorrent.torrent_flags.auto_managed
-        # Guard against re-adding an infohash already in the session — libtorrent
-        # raises on a duplicate add, which would abort the download flow. A
-        # continuous-download re-trigger or a manual re-add of an in-flight
-        # torrent hits this; reuse the existing handle instead.
-        existing = self._get_handle_by_hash(torrent_hash)
-        created_in_client = True
-        if existing is not None and existing.is_valid():
-            created_in_client = False
+            # Disable auto-management so libtorrent doesn't override our pause/resume.
+            params.flags &= ~libtorrent.torrent_flags.auto_managed
+            # Libtorrent raises on a duplicate add. Reuse an existing handle.
+            existing = self._get_handle_by_hash(torrent_hash)
+            created_in_client = existing is None or not existing.is_valid()
+        if not created_in_client:
             log.info(
                 "Torrent already in native client, reusing handle: %s",
                 indexer_result.title,

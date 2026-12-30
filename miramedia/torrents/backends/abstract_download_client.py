@@ -1,12 +1,29 @@
 from abc import ABC, abstractmethod
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from miramedia.exceptions import UnsafeTorrentTitleError
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.torrents.schemas import Torrent, TorrentClientAddResult, TorrentStatus
 
 if TYPE_CHECKING:
     from miramedia.torrents.inspection import TorrentFile
+
+
+@contextmanager
+def before_client_add() -> Generator[None]:
+    """Only wrap preparation. Once an add starts, a failure may mean a lost reply."""
+    from miramedia.torrents.recovery import ClientRejectedError
+
+    try:
+        yield
+    except UnsafeTorrentTitleError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — no add was sent, regardless of the client error
+        msg = f"Could not prepare the download ({type(exc).__name__})."
+        raise ClientRejectedError(msg) from None
 
 
 class AbstractDownloadClient(ABC):
@@ -50,6 +67,10 @@ class AbstractDownloadClient(ABC):
         :param torrent: The torrent to get the status of.
         :return: A tuple of (status, progress, num_peers, num_seeds, download_speed_bytes).
         """
+
+    def find_job(self, torrent: Torrent) -> Torrent | None:  # noqa: ARG002
+        """Return positive identity evidence only. No support means manual review."""
+        return None
 
     def get_torrent_statuses_bulk(
         self, torrents: list[Torrent]

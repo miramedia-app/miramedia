@@ -16,7 +16,7 @@ The downloads domain gets releases onto the disk. It sends a chosen release to a
 This domain owns `miramedia/torrents/`:
 
 - The download client interface, the four clients, and client selection.
-- The tables `torrent`, `torrent_block`, `torrent_history`, and `manual_parse_token`.
+- The tables `torrent`, `torrent_block`, `torrent_history`, `manual_parse_token` and `acquisition_attempt`.
 - The unified search and download routes, manual add, pause, resume, retry, and delete.
 - Release screening and the list of blocked releases.
 - The rules for a path on disk that comes from a torrent title.
@@ -147,6 +147,20 @@ A new download of the same info-hash updates the descriptive columns. It keeps `
 | `payload` | JSONB | The parsed release, with its magnet URI or the content of its `.nzb` file | Not null |
 | `created_at` | timestamp with time zone | Time of the parse | Index |
 
+### Table `acquisition_attempt`
+
+Each row records an add, import retry or client check. The review binds the
+user, media, episode scope, client, source revision and payload identity.
+The unique `operation_key` prevents a second active request for the same work.
+Each state change checks the previous state and revision.
+
+An add moves from `prepared` to `dispatched` before the client call.
+If the reply is lost, `outcome_unknown` keeps the key. The foreign key
+`pending_result_id` protects the search result until the attempt ends.
+Maintenance removes up to 500 confirmed, rejected or expired attempts
+older than seven days per pass. Resolve pending dispatches before you
+downgrade the database.
+
 ## Behavior
 
 ### Client selection
@@ -252,16 +266,17 @@ The client is in `miramedia/torrents/backends/sabnzbd.py`. The HTTP layer is in 
 One search serves shows and movies. The dashboard uses the stream route. Each indexer source sends its results as soon as they are ready. See [Indexers](indexers.md) for sources and scoring.
 
 1. The client sends the media type, the media ID, and optionally a season, an episode, a custom query, qualities, and codecs.
-2. The orchestrator in `miramedia/torrents/search_stream.py` starts the search and reads partial results.
-3. It removes duplicates by download URL, applies the option filters, and saves each chunk in the table `indexer_query_result`.
-4. It sends a `results` event for each chunk, and one `done` event at the end.
+2. The orchestrator in `miramedia/torrents/search_stream.py` starts live search immediately. With the catalog enabled and no custom query, it can send a separate `preview` event for the current media and library. The preview contains at most 20 eligible observations from the past 24 hours and has a 150 ms time limit.
+3. It scores each live result, applies local filters and checks the block list. It saves the live IDs in `indexer_query_result` before selecting one complete result for each eligible payload.
+4. A `results` event updates a row by its opaque group ID. Only a live result ID can start a download. A preview that has no live match stays read-only. The stream sends `done` at the end.
+5. A local filter is separate from the provider query. A syntax error returns `invalid_filter` and `done` on the stream, or HTTP 422 on the regular search route.
 
 | ID | Requirement |
 |---|---|
 | REQ-DL-048 | `GET /api/v1/torrents/search` must search season 1 when the request for a show has no `season_number`, or has `season_number` 0 without an `episode_number`. A `query_override` replaces the season search. |
 | REQ-DL-049 | An episode search must need both `season_number` and `episode_number`. |
 | REQ-DL-050 | A `quality` or `codec` filter must keep a result when its title contains a keyword of at least one selected option, as a whole word. When the request has both filters, the title must match both. |
-| REQ-DL-051 | The stream must save a chunk before it sends it. When the save fails, the stream logs the error and still sends the chunk. The download of a result that is not stored must return 404. |
+| REQ-DL-051 | The stream must save a chunk before it sends it. When a save fails, the stream must log the error type, drop the unsaved chunk and continue the search. The download of a result that is not stored must return 404. |
 | REQ-DL-052 | The stream must hold at most 50 queued chunks. It must drop the oldest chunk when the queue is full. |
 | REQ-DL-053 | The stream must cancel the search and drop later results when the client disconnects. An indexer request that already runs in a worker thread continues until its own time limit. |
 | REQ-DL-054 | A search response must not contain the download URL. |
@@ -280,19 +295,33 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 | REQ-DL-060 | The route must never start a download. |
 | REQ-DL-192 | With `indexer_result_id`, the route must not send a request to an indexer. An unknown result must give 404. |
 
+### Release evidence and recovery
+
+| ID | Requirement |
+|---|---|
+| REQ-DL-205 | The optional local catalog must record the file checks available before an add, after metadata arrives and at completion. An unknown file list must stay unknown. Only the completion check can use file headers from a trusted local folder. Classification must not change a block, rank, link or client job. |
+| REQ-DL-206 | A report must distinguish sites that listed a hash from the source selected for a file check. Count each selected hash once per source over seven days. Only a confirmed file rejection counts as a screening failure. |
+| REQ-DL-207 | A recovery preview must check the media scope, block, local storage and current job. It must not write an approval, change a file, contact a download client, or queue a search or import. A usable finished copy takes priority over a replacement. |
+| REQ-DL-208 | An import retry, client check or flagged-title override requires a five-minute, single-use review. Check the user, media, episode scope, source, client, payload and current facts again before execution. A stale or changed review must return 409. |
+| REQ-DL-209 | A client add must have a committed acquisition attempt with an exclusive operation key before dispatch. Release the key if preparation fails before the request is sent or the client explicitly refuses the job. An uncertain reply must prevent another candidate. |
+| REQ-DL-210 | Maintenance must reconcile uncertain delivery only by an exact torrent hash or client job ID after it checks the source and permissions. A missed poll or a title match proves nothing. Keep uncertain attempts for manual review if no reliable identity is available. Preserve client pause state and never remove an uncertain job. |
+| REQ-DL-211 | A classifier update must process at most 100 stale observations per run. Each write must match the current revision and unexpired owner lease. Missing evidence remains unknown. An update must never contact a client or read files. The catalog budget lock must cover new evidence, claims and results. A pause blocks all three writes. No update extends the observation lifetime. |
+| REQ-DL-212 | Keep the search result and client job of a prepared, dispatched or uncertain attempt. A foreign key must prevent result deletion until the attempt ends. Under the job lock, check the attempt revision, ownership, active jobs and links before removal. |
+| REQ-DL-213 | A client check must match the complete approved episode scope. A long import retry or client check renews its claim. After five minutes without renewal, maintenance must expire the old review without repeating the action. Another attempt requires a new review. |
+
 ### Download and link
 
 `TorrentService.download_and_link` in `miramedia/torrents/service.py` is the only path that starts a download. The search dialog, manual add, and automatic download all use it. The steps show the flow of a torrent.
 
 1. Check that a target is wanted. The flow stops when no target is wanted.
 2. Run the preflight checks.
-3. Release the database session. Send the release to the client.
+3. Save the intent and mark it dispatched. Release the database session. Send the checked release to the client.
 4. Check the info-hash that the client returned against the blocked releases.
 5. Save the `torrent` row. If the row exists, keep it.
 6. Pause the job when this attempt created it.
 7. Create the links. A show release links each episode that its title names. An episode with a skip flag gets no link. A season pack links each episode of the season that has no skip flag. A movie release links the movie.
-8. Write the history row.
-9. Resume the job, unless the user paused it in the meantime.
+8. Confirm the attempt and write the history row.
+9. Resume only a newly created job that the user has not paused.
 10. Start the post-add verifier.
 
 | ID | Requirement |
@@ -309,7 +338,7 @@ One search serves shows and movies. The dashboard uses the stream route. Each in
 | REQ-DL-069 | A link to a download must store its block key in `source_info_hash`: the info-hash of a torrent, or the release key of a Usenet release. |
 | REQ-DL-070 | A failed link must remove only the links that this attempt inserted. |
 | REQ-DL-071 | A failed link must remove the client job only when this attempt created both the job and the row, and no other link exists. |
-| REQ-DL-072 | The service must remove a new client job when the database write of the `torrent` row fails. |
+| REQ-DL-072 | If saving the `torrent` row fails after the client accepts a job, the service must retain the job and its attempt for reconciliation. A failed read after commit cannot prove that the service owns the row. |
 | REQ-DL-073 | The service must publish `torrent.created` when it inserts a row. |
 | REQ-DL-074 | A request with `library` must set the library of the title before the download. It must not move files that exist. The value must be `Default` or a configured library name. Another value must get 400 and must not use up the token. |
 | REQ-DL-075 | `quality_override` in a download request must set the quality of the file row at the link step. The import then replaces it with the quality from the video height. When the probe finds no height, the import uses the file name, and the result can be `unknown`. |
@@ -415,7 +444,7 @@ The metric is `torrent_screening_rejections` with the label `gate`.
 | REQ-DL-201 | With `[torrents] skip_unneeded_files`, the post-add check must tell the client not to download the files that are no video, no subtitle, and no archive. It must also skip a sample or an extra below 50 MiB. It must keep all episodes of a pack, and it must skip nothing when no video or archive would stay. |
 | REQ-DL-202 | A failure of the file selection must not stop or remove the download. SABnzbd has no file selection. |
 | REQ-DL-110 | The title check of preflight must run before the service fetches a `.torrent` file. |
-| REQ-DL-194 | The API must return 422 with the code `executable_title_flagged` for a title that the title check rejects. The field `allow_flagged_title` of a download request must skip only this check, for one download. The log must record the user ID and the title. The automatic download must never skip the check. |
+| REQ-DL-194 | The API must return 422 with the code `executable_title_flagged` for a title that the title check rejects. A download with `allow_flagged_title` and a valid `review_id` must skip only this check, for one download. The log must record the user ID and the title. The automatic download must never skip the check. |
 | REQ-DL-111 | Preflight must block the info-hash of a release that has no meaningful video, and return 422. |
 | REQ-DL-112 | The post-add verifier must ask the client for the file list after the add, and must check the list that the client returns. |
 | REQ-DL-113 | The completion gate must run before the detector saves the status `finished`. |
@@ -559,9 +588,13 @@ All routes need a signed-in user. The column "Access" gives the stricter rule.
 | GET | `/api/v1/torrents/search` | superuser | Search and return all results. Query: `media_type`, `media_id`, `season_number`, `episode_number`, `query_override`, `quality`, `codec`. |
 | GET | `/api/v1/torrents/search/stream` | superuser | The same search as server-sent events. |
 | POST | `/api/v1/torrents/acquisition-explanations` | superuser, browser session only | Explain one search. Body: `context`, `media_id`, `season_number`, `episode_number`, `query`, `indexer_result_id`, `max_candidates` (1 to 50), `max_events` (1 to 200). |
-| POST | `/api/v1/torrents/download` | superuser, or API token with `downloads:write` | Download a search result. Body: `indexer_result_id`, `media_type`, `media_id`, `variant`, `quality_override`, `library`, `allow_flagged_title`. |
+| POST | `/api/v1/torrents/acquisition-recovery/preview` | superuser, browser session only | Read current facts for a search target. Return a proposed action and a comparison token when a review is available. |
+| POST | `/api/v1/torrents/acquisition-recovery/review` | superuser or `downloads:write` | Check the target and revision. Return a review ID and expiry. |
+| POST | `/api/v1/torrents/acquisition-recovery/review-title` | superuser or `downloads:write` | Bind the title confirmation to a server-side result or a manual token. |
+| POST | `/api/v1/torrents/acquisition-recovery/execute` | superuser or `downloads:write` | Check the target again and consume its review ID for one import retry or client check. |
+| POST | `/api/v1/torrents/download` | superuser, or API token with `downloads:write` | Download a search result. Body: `indexer_result_id`, `media_type`, `media_id`, `variant`, `quality_override`, `library`, `allow_flagged_title`, `review_id`. |
 | POST | `/api/v1/torrents/manual/parse` | superuser | Read a magnet link, a `.torrent` file, or an `.nzb` file. Form: `magnet_link`, `torrent_file`, `nzb_file`. |
-| POST | `/api/v1/torrents/manual/download` | superuser | Download a parsed release. Body: `download_token`, `media_type`, `media_id`, `variant`, `quality_override`, `library`, `allow_flagged_title`. |
+| POST | `/api/v1/torrents/manual/download` | superuser | Download a parsed release. Body: `download_token`, `media_type`, `media_id`, `variant`, `quality_override`, `library`, `allow_flagged_title`, `review_id`. |
 | POST | `/api/v1/torrents/client-finished` | Public, with the webhook secret | Look for finished downloads after 5 seconds. 202. |
 | POST | `/api/v1/torrents/{torrent_id}/pause` | superuser | Pause the download. |
 | POST | `/api/v1/torrents/{torrent_id}/resume` | superuser | Resume the download. |
@@ -572,6 +605,7 @@ All routes need a signed-in user. The column "Access" gives the stricter rule.
 | POST | `/api/v1/torrents/{torrent_id}/retry-import` | superuser | Reset and run the import again. |
 | POST | `/api/v1/torrents/bulk-retry-import` | superuser | The same for 1 to 500 downloads. Body: `torrent_ids`. |
 | GET | `/api/v1/torrents/blocks` | superuser | List the blocked releases. |
+| GET | `/api/v1/torrents/blocks/sources` | superuser or `library:read` | List observed sites, selected sources and failure counts. |
 | DELETE | `/api/v1/torrents/blocks/{info_hash}` | superuser, or API token with `downloads:write` | Unblock a release. Returns 204. |
 | GET | `/api/v1/torrents/integrity/mismatches` | superuser | List the files with a hash mismatch. Query: `offset`, `limit`. |
 | POST | `/api/v1/torrents/integrity/{media_type}/{file_id}/rebaseline` | superuser | Accept the current content of a file. |
@@ -585,11 +619,12 @@ Error answers:
 |---|---|
 | 400 | Bad cursor, unknown library, unreadable manual input, missing `state` |
 | 404 | Unknown torrent, title, season, integrity file, or indexer result, or a token that is unknown or older than 30 minutes |
-| 409 | File row with the same quality and variant exists, or no target of the release is wanted, no client is configured for the release, or the integrity row changed |
+| 409 | Duplicate quality and variant, no wanted target, no configured client, changed integrity row, stale review or uncertain delivery |
 | 413 | Upload larger than 5 MiB |
 | 422 | No meaningful video, executable title, blocked release, or unsafe title |
 | 429, 499, 504 | Diagnose: already running, client disconnected, time limit |
-| 500 | The client refuses the release, or the fetch of the `.torrent` file fails |
+| 500 | The fetch of the `.torrent` file fails or Diagnose fails unexpectedly |
+| 503 | Client preparation fails before dispatch or the client explicitly refuses the job |
 
 ## Background tasks
 
@@ -685,7 +720,7 @@ The route `/dashboard/torrents` is in `web/src/app/(dashboard)/dashboard/torrent
 
 - The user can search one movie, one season, one episode, several seasons, or several episodes.
 - The user can filter by quality and codec, and can enter a custom query. A custom query is not available for a selection of several items.
-- Results arrive while the search runs. The dialog removes results with the same title and size. It sorts by score, then Usenet first, then seeders or age, then size.
+- Results arrive while the search runs. The dialog groups rows by the server's group ID, or by result ID if no group ID is available. Equal titles and sizes can refer to different releases. A live result replaces a preview in its group. The dialog sorts new rows by score, then Usenet first, then seeders or age, then size.
 - A 409 answer shows its text, for example the advice to use a variant.
 - The Download button of a Usenet release is off when SABnzbd is off, and a text gives the reason.
 - "Diagnose" opens the report in `web/src/components/acquisition/acquisition-explanation.tsx`. It asks for 50 candidates and 200 events. It uses the custom search text. It is not available for a selection of several items. The score of each result opens the report for that release.
@@ -708,8 +743,8 @@ These rules must stay true:
 
 | Event | Result |
 |---|---|
-| The client is not reachable during an add | The request fails. No row exists. |
-| The database write fails after an add | The service removes the new job from the client. |
+| The client does not confirm an add | The attempt remains pending. A client check can recover a job without repeating the add. |
+| Saving the row fails after an add | The service keeps the client job, blocks duplicate requests and reconciles by job identity. |
 | The link step fails | The service removes its links, and the job and the row when it created both. |
 | The client is not reachable during a status read | The list and the detector keep the last known status. A route for one download returns 500 and keeps the row. With Transmission, the client reports `error`, and the download can get the status `error`. |
 | The application restarts during the post-add verifier | The detector runs the completion gate when it finds the download finished. |
@@ -738,6 +773,7 @@ These rules must stay true:
 | Download flow and routes | `tests/test_torrent_router_orchestration.py`, `tests/test_reused_download_cleanup.py`, `tests/test_try_download_first_valid.py`, `tests/test_torrent_delete_commits.py`, `tests/test_torrent_cursor_validation.py`, `tests/test_torrent_live_status_session.py`, `tests/test_bulk_torrent_batch_lookups.py`, `tests/test_detail_torrents_batched_enrichment.py`, `tests/test_custom_torrent_search.py` |
 | Manual add | `tests/test_manual_parse_route.py`, `tests/test_import_candidate_matching.py` |
 | Diagnose | `tests/test_acquisition_explanation.py`, `tests/test_acquisition_explanation_contract.py` |
+| Evidence and recovery | `tests/test_release_evidence.py`, `tests/test_catalog_reprocess.py`, `tests/test_acquisition_recovery.py`, `web/src/components/acquisition/release-recovery.test.tsx`, `web/e2e/release-recovery.spec.ts` |
 | Automatic download and upgrades | `tests/test_auto_download.py`, `tests/test_auto_download_id_impl.py`, `tests/test_auto_download_overlap_guard.py`, `tests/test_auto_download_sweep_candidates.py`, `tests/test_movie_quality_upgrades.py`, `tests/test_episode_quality_upgrades.py` |
 | Screening and blocks | `tests/test_malware_release_screening.py`, `tests/test_torrent_inspection_meaningful_video.py`, `tests/test_torrent_suspicious_payload_files.py`, `tests/test_torrent_post_add_verifier.py`, `tests/test_torrent_skip_unneeded_files.py`, `tests/test_torrent_completion_gate.py`, `tests/test_torrent_screened_notice.py`, `tests/test_block_and_remove.py`, `tests/test_source_torrent_blocking.py`, `tests/test_torrent_blocks_api.py`, `tests/test_torrent_block_normalize.py`, `tests/test_torrent_denylist_batch.py`, `tests/integration/test_torrent_block_repository.py` |
 | Paths and fetch | `tests/test_torrent_filepath.py`, `tests/test_torrent_path_containment.py`, `tests/test_torrent_paths_sanitize.py`, `tests/test_torrent_dir_cleanup.py`, `tests/test_torrent_source_files.py`, `tests/test_torrent_payload_fetch.py`, `tests/test_torrent_url_redaction.py`, `tests/test_torrent_parsing_bencode.py` |

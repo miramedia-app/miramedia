@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.2.0
  */
 import type {
+  IndexerBaselineReview,
   IndexerSiteCreate,
   IndexerSiteRead,
   IndexerSiteUpdate,
@@ -158,6 +159,29 @@ export const deleteIndexerSite = async (siteId: string, options?: Parameters<typ
 );}
 
 
+export const getReviewIndexerBaselineUrl = (siteId: string,) => {
+
+
+
+
+  return `/api/v1/indexers/sites/${siteId}/health/review`
+}
+
+/**
+ * Accept only a verified parser revision that the administrator just reviewed.
+ * @summary Review Indexer Baseline
+ */
+export const reviewIndexerBaseline = async (siteId: string,
+    indexerBaselineReview: IndexerBaselineReview, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getReviewIndexerBaselineUrl(siteId),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', indexerBaselineReview, options?.headers)
+  }
+);}
+
+
 export const getGetMirrorHealthUrl = (siteId: string,) => {
 
 
@@ -215,13 +239,7 @@ export const getTestIndexerSiteStreamUrl = (siteId: string,) => {
 }
 
 /**
- * SSE variant of the site test.
- *
- * Streams human-readable ``status`` events as the (possibly minutes-long)
- * Cloudflare solve progresses, then a terminal ``result`` event carrying the
- * ``IndexerSiteTestResult`` JSON, then ``done``. The solve itself runs on a
- * short background session (see ``_run``). The session of the request is not
- * used, so its connection goes back to the pool before the stream starts.
+ * Stream one read-only test. Release the database connection before network I/O.
  * @summary Test Indexer Site Stream
  */
 export const testIndexerSiteStream = async (siteId: string, options?: Parameters<typeof apiFetch>[1]): Promise<unknown> => {

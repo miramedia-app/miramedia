@@ -6,9 +6,11 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 
+from miramedia.auth.db import User
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.shows.schemas import Show
 from miramedia.shows.service import ShowService
@@ -19,7 +21,7 @@ from miramedia.torrents.schemas import MediaType
 def _result(title: str) -> IndexerQueryResult:
     return IndexerQueryResult(
         title=title,
-        download_url=f"magnet:?xt=urn:btih:{title}",
+        download_url=f"https://fixture.invalid/{uuid4()}.torrent",
         seeders=10,
         flags=[],
         size=2_000_000_000,
@@ -100,6 +102,7 @@ async def test_stream_custom_query_filters_and_scores_results(
     ):
         response = await search_torrents_stream(
             request=object(),
+            user=User(id=uuid4(), is_superuser=True),
             indexer_service=IndexerService(),
             media_type=MediaType.show,
             media_id=show.id,

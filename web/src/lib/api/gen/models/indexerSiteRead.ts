@@ -5,9 +5,11 @@
  * OpenAPI spec version: 1.2.0
  */
 import type { MirrorEntry } from './mirrorEntry';
+import type { SiteHealthRead } from './siteHealthRead';
 
 export interface IndexerSiteRead {
   id: string;
+  health: SiteHealthRead[];
   name: string;
   site_type: string;
   url: string;

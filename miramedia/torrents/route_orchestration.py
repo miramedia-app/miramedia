@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import TYPE_CHECKING
 
 from miramedia.exceptions import ConflictError, MiraMediaError, NotFoundError
@@ -12,7 +14,9 @@ from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.media_mutation_lock import import_media_files
 from miramedia.movies.schemas import MovieFile, MovieId
 from miramedia.shows.schemas import EpisodeFile, EpisodeId, ShowId
+from miramedia.torrents.parsing import is_malware_release_title
 from miramedia.torrents.paths import resolve_within
+from miramedia.torrents.recovery import AcquisitionOutcomeUnknownError
 from miramedia.torrents.schemas import (
     ManualMapRequest,
     ManualMapResult,
@@ -28,7 +32,7 @@ if TYPE_CHECKING:
     from miramedia.movies.service import MovieService
     from miramedia.shows.repository import ShowRepository
     from miramedia.shows.service import ShowService
-    from miramedia.torrents.schemas import ManualDownloadRequest
+    from miramedia.torrents.schemas import ManualDownloadRequest, UnifiedDownloadRequest
     from miramedia.torrents.service import TorrentService
 
 log = logging.getLogger(__name__)
@@ -86,6 +90,29 @@ async def apply_library_override(
             await movie_service.set_movie_library(movie=movie, library=library)
 
 
+async def prepare_library_override(
+    body: ManualDownloadRequest | UnifiedDownloadRequest,
+    result: IndexerQueryResult,
+    show_service: ShowService,
+    movie_service: MovieService,
+) -> Callable[[], Awaitable[None]] | None:
+    """A rejected title or stale approval must never change the library."""
+    if body.library is None:
+        return None
+    apply = partial(
+        apply_library_override,
+        media_type=body.media_type,
+        media_id=body.media_id,
+        library=body.library,
+        show_service=show_service,
+        movie_service=movie_service,
+    )
+    if body.allow_flagged_title or is_malware_release_title(result.title):
+        return apply
+    await apply()
+    return None
+
+
 async def execute_manual_download(
     *,
     body: ManualDownloadRequest,
@@ -96,6 +123,7 @@ async def execute_manual_download(
     show_repository: ShowRepository,
     movie_repository: MovieRepository,
     title_override_by: uuid.UUID | None = None,
+    principal_id: uuid.UUID | None = None,
 ) -> tuple[Torrent, str, Quality | None]:
     """Consume a manual-parse token, persist the result, and download/link."""
     if body.library is not None:
@@ -109,14 +137,9 @@ async def execute_manual_download(
 
     synthetic_result = IndexerQueryResult.model_validate(payload)
 
-    if body.library is not None:
-        await apply_library_override(
-            media_type=body.media_type,
-            media_id=body.media_id,
-            library=body.library,
-            show_service=show_service,
-            movie_service=movie_service,
-        )
+    apply_reviewed_library = await prepare_library_override(
+        body, synthetic_result, show_service, movie_service
+    )
 
     await indexer_service.save_result(synthetic_result)
 
@@ -131,7 +154,14 @@ async def execute_manual_download(
             show_repository=show_repository,
             movie_repository=movie_repository,
             title_override_by=title_override_by,
+            principal_id=principal_id,
+            review_id=body.review_id,
+            library=body.library,
+            apply_reviewed_library=apply_reviewed_library,
         )
+    except AcquisitionOutcomeUnknownError:
+        # A lost reply is not permission to reuse an upload token.
+        raise
     except MiraMediaError:
         # Nothing started, so the user can correct the request and try again.
         await torrent_service.torrent_repository.save_manual_parse_token(

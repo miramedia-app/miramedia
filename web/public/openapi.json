@@ -4169,7 +4169,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 500
                 },
                 {
                   "type": "null"
@@ -4215,15 +4216,148 @@
               ],
               "title": "Codec"
             }
+          },
+          {
+            "name": "search_scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One random ID per search, shared by parallel episode and season requests.",
+              "title": "Search Scope"
+            },
+            "description": "One random ID per search, shared by parallel episode and season requests."
+          },
+          {
+            "name": "filter_text",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "default": "",
+              "title": "Filter Text"
+            }
+          },
+          {
+            "name": "filter_source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "default": "",
+              "title": "Filter Source"
+            }
+          },
+          {
+            "name": "max_age_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 365000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Age Days"
+            }
+          },
+          {
+            "name": "min_bytes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Bytes"
+            }
+          },
+          {
+            "name": "max_bytes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Bytes"
+            }
+          },
+          {
+            "name": "seeders",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "known",
+                "unknown"
+              ],
+              "type": "string",
+              "default": "any",
+              "title": "Seeders"
+            }
+          },
+          {
+            "name": "match_fields",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "title",
+                "files",
+                "all"
+              ],
+              "type": "string",
+              "default": "title",
+              "title": "Match Fields"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "SSE stream of SearchStreamChunk events",
+            "description": "Live results and optional read-only preview events",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SearchStreamChunk"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SearchStreamChunk"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReleasePreviewChunk"
+                    }
+                  ],
+                  "title": "Response 200 Search Torrents Stream Api V1 Torrents Search Stream Get"
                 }
               }
             }
@@ -4318,7 +4452,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 500
                 },
                 {
                   "type": "null"
@@ -4363,6 +4498,112 @@
                 }
               ],
               "title": "Codec"
+            }
+          },
+          {
+            "name": "filter_text",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "default": "",
+              "title": "Filter Text"
+            }
+          },
+          {
+            "name": "filter_source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "default": "",
+              "title": "Filter Source"
+            }
+          },
+          {
+            "name": "max_age_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 365000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Age Days"
+            }
+          },
+          {
+            "name": "min_bytes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Bytes"
+            }
+          },
+          {
+            "name": "max_bytes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Bytes"
+            }
+          },
+          {
+            "name": "seeders",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "known",
+                "unknown"
+              ],
+              "type": "string",
+              "default": "any",
+              "title": "Seeders"
+            }
+          },
+          {
+            "name": "match_fields",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "title",
+                "files",
+                "all"
+              ],
+              "type": "string",
+              "default": "title",
+              "title": "Match Fields"
             }
           }
         ],
@@ -4440,6 +4681,224 @@
           },
           "504": {
             "description": "explanation_timeout"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/torrents/acquisition-recovery/preview": {
+      "post": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "Preview Recovery",
+        "description": "Read local facts only. No approval, queue operation or client command.",
+        "operationId": "preview_recovery_api_v1_torrents_acquisition_recovery_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/torrents/acquisition-recovery/review": {
+      "post": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "Review Recovery",
+        "operationId": "review_recovery_api_v1_torrents_acquisition_recovery_review_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionReview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/torrents/acquisition-recovery/execute": {
+      "post": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "Execute Recovery",
+        "operationId": "execute_recovery_api_v1_torrents_acquisition_recovery_execute_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryExecution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/torrents/acquisition-recovery/review-title": {
+      "post": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "Review Flagged Download",
+        "description": "Bind the existing title override prompt to one specific release and user.",
+        "operationId": "review_flagged_download_api_v1_torrents_acquisition_recovery_review_title_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UnifiedDownloadRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ManualDownloadRequest"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionReview"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -5195,6 +5654,39 @@
                   },
                   "type": "array",
                   "title": "Response List Torrent Blocks Api V1 Torrents Blocks Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/torrents/blocks/sources": {
+      "get": {
+        "tags": [
+          "torrents"
+        ],
+        "summary": "List Block Sources",
+        "description": "Count selected and rejected hashes without blaming other observations.",
+        "operationId": "list_block_sources_api_v1_torrents_blocks_sources_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockSourceReport"
                 }
               }
             }
@@ -8483,6 +8975,64 @@
         }
       }
     },
+    "/api/v1/indexers/sites/{site_id}/health/review": {
+      "post": {
+        "tags": [
+          "indexers"
+        ],
+        "summary": "Review Indexer Baseline",
+        "description": "Accept only a verified parser revision that the administrator just reviewed.",
+        "operationId": "review_indexer_baseline_api_v1_indexers_sites__site_id__health_review_post",
+        "security": [
+          {
+            "LoginToken": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "ApiToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Site Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexerBaselineReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/indexers/sites/{site_id}/mirrors/health": {
       "get": {
         "tags": [
@@ -8601,7 +9151,7 @@
           "indexers"
         ],
         "summary": "Test Indexer Site Stream",
-        "description": "SSE variant of the site test.\n\nStreams human-readable ``status`` events as the (possibly minutes-long)\nCloudflare solve progresses, then a terminal ``result`` event carrying the\n``IndexerSiteTestResult`` JSON, then ``done``. The solve itself runs on a\nshort background session (see ``_run``). The session of the request is not\nused, so its connection goes back to the pool before the stream starts.",
+        "description": "Stream one read-only test. Release the database connection before network I/O.",
         "operationId": "test_indexer_site_stream_api_v1_indexers_sites__site_id__test_stream_get",
         "security": [
           {
@@ -15196,6 +15746,31 @@
             ],
             "title": "Indexer"
           },
+          "match_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "id",
+                  "title"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Basis"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "outcome": {
             "type": "string",
             "enum": [
@@ -15261,6 +15836,8 @@
           "candidate_id",
           "title",
           "indexer",
+          "match_basis",
+          "evidence",
           "outcome",
           "rejection_stage",
           "final_score",
@@ -15736,6 +16313,26 @@
         "title": "AcquisitionExplanationResponse",
         "description": "Bounded evaluator report. It is not a source search result."
       },
+      "AcquisitionReview": {
+        "properties": {
+          "review_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Review Id"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "review_id",
+          "expires_at"
+        ],
+        "title": "AcquisitionReview"
+      },
       "ActivityLogRead": {
         "properties": {
           "id": {
@@ -16143,6 +16740,64 @@
           "token_type"
         ],
         "title": "BearerResponse"
+      },
+      "BlockSourceReport": {
+        "properties": {
+          "window_days": {
+            "type": "integer",
+            "title": "Window Days"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCount"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedSource"
+            },
+            "type": "array",
+            "title": "Blocks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "window_days",
+          "sources",
+          "blocks"
+        ],
+        "title": "BlockSourceReport"
+      },
+      "BlockedSource": {
+        "properties": {
+          "info_hash": {
+            "type": "string",
+            "title": "Info Hash"
+          },
+          "observed_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Observed On"
+          },
+          "selected_from": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Selected From"
+          }
+        },
+        "type": "object",
+        "required": [
+          "info_hash",
+          "observed_on",
+          "selected_from"
+        ],
+        "title": "BlockedSource"
       },
       "Body_auth_cookie_login_api_v1_auth_cookie_login_post": {
         "properties": {
@@ -16623,6 +17278,14 @@
         ],
         "title": "CalendarLinkRead"
       },
+      "Category": {
+        "type": "string",
+        "enum": [
+          "movies",
+          "tv",
+          "all"
+        ]
+      },
       "CinemetaSettingsSchema": {
         "properties": {
           "enabled": {
@@ -16961,6 +17624,19 @@
           "keywords"
         ],
         "title": "CodecOptionSchema"
+      },
+      "Container": {
+        "type": "string",
+        "enum": [
+          "rss",
+          "capabilities",
+          "results table",
+          "movies",
+          "torrents",
+          "hits",
+          "results",
+          "downloads"
+        ]
       },
       "ContinueWatchingItem": {
         "properties": {
@@ -20346,6 +21022,24 @@
         "type": "object",
         "title": "ImportsSettingsSchema"
       },
+      "IndexerBaselineReview": {
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "review_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Review Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation",
+          "review_id"
+        ],
+        "title": "IndexerBaselineReview"
+      },
       "IndexerFlagScoringRuleSchema": {
         "properties": {
           "name": {
@@ -20443,6 +21137,18 @@
               }
             ],
             "title": "Indexer"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
           },
           "quality": {
             "$ref": "#/components/schemas/Quality",
@@ -20776,6 +21482,13 @@
             "format": "uuid",
             "title": "Id"
           },
+          "health": {
+            "items": {
+              "$ref": "#/components/schemas/SiteHealthRead"
+            },
+            "type": "array",
+            "title": "Health"
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -20889,6 +21602,7 @@
         "type": "object",
         "required": [
           "id",
+          "health",
           "name",
           "site_type",
           "url",
@@ -21537,6 +22251,18 @@
             "type": "boolean",
             "title": "Allow Flagged Title",
             "default": false
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
           }
         },
         "type": "object",
@@ -23009,6 +23735,26 @@
         "type": "object",
         "title": "MiscSettingsSchema"
       },
+      "Missing": {
+        "type": "string",
+        "enum": [
+          "container",
+          "title",
+          "size",
+          "hash",
+          "download",
+          "row",
+          "mode"
+        ]
+      },
+      "Mode": {
+        "type": "string",
+        "enum": [
+          "search",
+          "tv-search",
+          "movie-search"
+        ]
+      },
       "Movie": {
         "properties": {
           "id": {
@@ -23492,6 +24238,28 @@
       },
       "NativeIndexerSettingsSchema": {
         "properties": {
+          "release_catalog": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Catalog"
+          },
+          "catalog_file_names": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog File Names"
+          },
           "enabled": {
             "anyOf": [
               {
@@ -24235,6 +25003,13 @@
         "additionalProperties": false,
         "type": "object",
         "title": "OpenIdSettingsSchema"
+      },
+      "Operation": {
+        "type": "string",
+        "enum": [
+          "search",
+          "latest"
+        ]
       },
       "OpsSummary": {
         "properties": {
@@ -26913,6 +27688,96 @@
         ],
         "title": "QueuedResponse"
       },
+      "ReadReport": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{1,32}$",
+            "title": "Site"
+          },
+          "operation": {
+            "$ref": "#/components/schemas/Operation",
+            "default": "search"
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category",
+            "default": "all"
+          },
+          "format_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Format Version",
+            "default": 1
+          },
+          "parser_revision": {
+            "type": "integer",
+            "title": "Parser Revision",
+            "default": 1
+          },
+          "response": {
+            "type": "string",
+            "enum": [
+              "xml",
+              "json",
+              "html"
+            ],
+            "title": "Response"
+          },
+          "container": {
+            "$ref": "#/components/schemas/Container"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Shape"
+          },
+          "rows": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Rows"
+          },
+          "accepted": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Accepted"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/Missing"
+            },
+            "type": "array",
+            "maxItems": 7,
+            "title": "Missing"
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/Mode"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Modes"
+          },
+          "categories": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "title": "Categories"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "site",
+          "response",
+          "container",
+          "status",
+          "rows",
+          "accepted"
+        ],
+        "title": "ReadReport"
+      },
       "RecoveryCodes": {
         "properties": {
           "recovery_codes": {
@@ -26956,6 +27821,62 @@
           "need"
         ],
         "title": "RecoveryComponent"
+      },
+      "RecoveryExecution": {
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/RecoveryTarget"
+          },
+          "review_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Review Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target",
+          "review_id"
+        ],
+        "title": "RecoveryExecution"
+      },
+      "RecoveryPreview": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "retry_import",
+              "find_another_release",
+              "wait_for_metadata",
+              "check_client",
+              "check_storage"
+            ],
+            "title": "Action"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "reason",
+          "revision"
+        ],
+        "title": "RecoveryPreview"
       },
       "RecoveryReport": {
         "properties": {
@@ -27017,6 +27938,100 @@
         "title": "RecoveryReport",
         "description": "The state that a restore must match. It has names of secrets, not values."
       },
+      "RecoveryResult": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "RecoveryResult"
+      },
+      "RecoveryReviewRequest": {
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/RecoveryTarget"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target",
+          "revision"
+        ],
+        "title": "RecoveryReviewRequest"
+      },
+      "RecoveryTarget": {
+        "properties": {
+          "context": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Context"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Media Id"
+          },
+          "season_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9999.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Number"
+          },
+          "episode_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 99999.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Number"
+          },
+          "indexer_result_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indexer Result Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "context",
+          "media_id"
+        ],
+        "title": "RecoveryTarget"
+      },
       "RecycledTitle": {
         "properties": {
           "id": {
@@ -27067,6 +28082,111 @@
           "expires_at"
         ],
         "title": "RecycledTitle"
+      },
+      "ReleasePreview": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Group Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "seeders": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seeders"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "score": {
+            "type": "integer",
+            "title": "Score"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/Quality"
+          },
+          "indexer": {
+            "type": "string",
+            "title": "Indexer"
+          },
+          "season": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Season"
+          },
+          "episode": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Episode"
+          },
+          "source_count": {
+            "type": "integer",
+            "title": "Source Count"
+          },
+          "seen_seconds": {
+            "type": "integer",
+            "title": "Seen Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "title",
+          "size",
+          "seeders",
+          "age",
+          "score",
+          "quality",
+          "indexer",
+          "season",
+          "episode",
+          "source_count",
+          "seen_seconds"
+        ],
+        "title": "ReleasePreview",
+        "description": "An expiring presentation key only. No URL, result ID or torrent hash."
+      },
+      "ReleasePreviewChunk": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ReleasePreview"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "ReleasePreviewChunk"
       },
       "RepairAction": {
         "type": "string",
@@ -28081,6 +29201,68 @@
         ],
         "title": "ScoringRuleSetSchema"
       },
+      "ScreeningEvidence": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "preflight",
+              "metadata",
+              "final"
+            ],
+            "title": "Stage"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "movie",
+              "episode",
+              "episode_pack",
+              "archive",
+              "executable",
+              "disguised"
+            ],
+            "title": "Category"
+          },
+          "review": {
+            "type": "boolean",
+            "title": "Review"
+          },
+          "rejection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "archive_without_video",
+                  "executable_payload",
+                  "disguised_file",
+                  "no_meaningful_video",
+                  "blocked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "observed_at",
+          "category",
+          "review"
+        ],
+        "title": "ScreeningEvidence",
+        "description": "Separate past screening from the live score. No client or payload identifiers."
+      },
       "SearchStreamChunk": {
         "properties": {
           "source": {
@@ -28557,6 +29739,15 @@
         ],
         "title": "SetupStatus"
       },
+      "Shape": {
+        "type": "string",
+        "enum": [
+          "valid",
+          "empty",
+          "drift",
+          "review"
+        ]
+      },
       "Show": {
         "properties": {
           "id": {
@@ -28984,6 +30175,178 @@
         ],
         "title": "ShowWatchStateUpdate"
       },
+      "SiteHealthRead": {
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "consecutive_failures": {
+            "type": "integer",
+            "title": "Consecutive Failures"
+          },
+          "last_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reason"
+          },
+          "next_allowed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Allowed At"
+          },
+          "rate_limited_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Limited Until"
+          },
+          "last_valid_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Valid At"
+          },
+          "last_empty_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Empty At"
+          },
+          "last_test_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Test Success At"
+          },
+          "first_failure_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Failure At"
+          },
+          "previous_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Reason"
+          },
+          "recovered_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovered At"
+          },
+          "mismatch_count": {
+            "type": "integer",
+            "title": "Mismatch Count",
+            "default": 0
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation",
+          "consecutive_failures",
+          "last_reason",
+          "next_allowed_at",
+          "rate_limited_until",
+          "last_valid_at",
+          "last_empty_at",
+          "last_test_success_at",
+          "first_failure_at",
+          "previous_reason",
+          "recovered_at",
+          "mismatch_count",
+          "report",
+          "baseline",
+          "review_id"
+        ],
+        "title": "SiteHealthRead"
+      },
       "SmtpSettingsSchema": {
         "properties": {
           "smtp_host": {
@@ -29067,6 +30430,29 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SmtpSettingsSchema"
+      },
+      "SourceCount": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "failures": {
+            "type": "integer",
+            "title": "Failures"
+          },
+          "selected": {
+            "type": "integer",
+            "title": "Selected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "failures",
+          "selected"
+        ],
+        "title": "SourceCount"
       },
       "StorageHealthCounts": {
         "properties": {
@@ -30889,6 +32275,18 @@
             "type": "boolean",
             "title": "Allow Flagged Title",
             "default": false
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
           }
         },
         "type": "object",

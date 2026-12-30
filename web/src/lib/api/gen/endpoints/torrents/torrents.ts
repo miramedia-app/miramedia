@@ -7,6 +7,8 @@
 import type {
   AcquisitionExplanationRequest,
   AcquisitionExplanationResponse,
+  AcquisitionReview,
+  BlockSourceReport,
   BodyManualParseApiV1TorrentsManualParsePost,
   BulkRetryImportRequest,
   BulkRetryImportResult,
@@ -22,6 +24,12 @@ import type {
   MiramediaTorrentsSchemasMediaType,
   PaginatedIntegrityMismatches,
   QueuedResponse,
+  RecoveryExecution,
+  RecoveryPreview,
+  RecoveryResult,
+  RecoveryReviewRequest,
+  RecoveryTarget,
+  ReleasePreviewChunk,
   RetryImportResult,
   RichTorrent,
   SearchStreamChunk,
@@ -95,9 +103,9 @@ export const getSearchTorrentsStreamUrl = (params: SearchTorrentsStreamParams,) 
  * ``abort`` is set so in-flight backend workers stop publishing.
  * @summary Search Torrents Stream
  */
-export const searchTorrentsStream = async (params: SearchTorrentsStreamParams, options?: Parameters<typeof apiFetch>[1]): Promise<SearchStreamChunk> => {
+export const searchTorrentsStream = async (params: SearchTorrentsStreamParams, options?: Parameters<typeof apiFetch>[1]): Promise<SearchStreamChunk | ReleasePreviewChunk> => {
 
-  return apiFetch<SearchStreamChunk>(getSearchTorrentsStreamUrl(params),
+  return apiFetch<SearchStreamChunk | ReleasePreviewChunk>(getSearchTorrentsStreamUrl(params),
   {
     ...options,
     method: 'GET'
@@ -169,6 +177,92 @@ export const explainAcquisition = async (acquisitionExplanationRequest: Acquisit
   {
     ...options,
     ...jsonRequestOptions('POST', acquisitionExplanationRequest, options?.headers)
+  }
+);}
+
+
+export const getPreviewRecoveryUrl = () => {
+
+
+
+
+  return `/api/v1/torrents/acquisition-recovery/preview`
+}
+
+/**
+ * Read local facts only. No approval, queue operation or client command.
+ * @summary Preview Recovery
+ */
+export const previewRecovery = async (recoveryTarget: RecoveryTarget, options?: Parameters<typeof apiFetch>[1]): Promise<RecoveryPreview> => {
+
+  return apiFetch<RecoveryPreview>(getPreviewRecoveryUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', recoveryTarget, options?.headers)
+  }
+);}
+
+
+export const getReviewRecoveryUrl = () => {
+
+
+
+
+  return `/api/v1/torrents/acquisition-recovery/review`
+}
+
+/**
+ * @summary Review Recovery
+ */
+export const reviewRecovery = async (recoveryReviewRequest: RecoveryReviewRequest, options?: Parameters<typeof apiFetch>[1]): Promise<AcquisitionReview> => {
+
+  return apiFetch<AcquisitionReview>(getReviewRecoveryUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', recoveryReviewRequest, options?.headers)
+  }
+);}
+
+
+export const getExecuteRecoveryUrl = () => {
+
+
+
+
+  return `/api/v1/torrents/acquisition-recovery/execute`
+}
+
+/**
+ * @summary Execute Recovery
+ */
+export const executeRecovery = async (recoveryExecution: RecoveryExecution, options?: Parameters<typeof apiFetch>[1]): Promise<RecoveryResult> => {
+
+  return apiFetch<RecoveryResult>(getExecuteRecoveryUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', recoveryExecution, options?.headers)
+  }
+);}
+
+
+export const getReviewFlaggedDownloadUrl = () => {
+
+
+
+
+  return `/api/v1/torrents/acquisition-recovery/review-title`
+}
+
+/**
+ * Bind the existing title override prompt to one specific release and user.
+ * @summary Review Flagged Download
+ */
+export const reviewFlaggedDownload = async (unifiedDownloadRequestManualDownloadRequest: UnifiedDownloadRequest | ManualDownloadRequest, options?: Parameters<typeof apiFetch>[1]): Promise<AcquisitionReview> => {
+
+  return apiFetch<AcquisitionReview>(getReviewFlaggedDownloadUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', unifiedDownloadRequestManualDownloadRequest, options?.headers)
   }
 );}
 
@@ -497,6 +591,30 @@ export const getListTorrentBlocksUrl = () => {
 export const listTorrentBlocks = async ( options?: Parameters<typeof apiFetch>[1]): Promise<TorrentBlockRead[]> => {
 
   return apiFetch<TorrentBlockRead[]>(getListTorrentBlocksUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export const getListBlockSourcesUrl = () => {
+
+
+
+
+  return `/api/v1/torrents/blocks/sources`
+}
+
+/**
+ * Count selected and rejected hashes without blaming other observations.
+ * @summary List Block Sources
+ */
+export const listBlockSources = async ( options?: Parameters<typeof apiFetch>[1]): Promise<BlockSourceReport> => {
+
+  return apiFetch<BlockSourceReport>(getListBlockSourcesUrl(),
   {
     ...options,
     method: 'GET'

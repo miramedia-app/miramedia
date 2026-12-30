@@ -116,6 +116,7 @@ async def add_movie_task(
 @task("background")
 async def reclaim_stale_queued_imports_task() -> None:
     await maintenance_tasks.reclaim_stale_queued_imports()
+    await maintenance_tasks.maintain_acquisitions()
 
 
 @task("background")

@@ -336,7 +336,11 @@ def test_service_reports_only_the_bounded_prefix(
 ) -> None:
     movie = make_movie(name="Some Movie", year=2024)
     rows = [
-        _result(f"Some Movie 2024 1080p BluRay x264-GRP {index}") for index in range(51)
+        _result(
+            f"Some Movie 2024 1080p BluRay x264-GRP {index}",
+            download_url=f"magnet:?xt=urn:btih:{index + 1:040x}",
+        )
+        for index in range(51)
     ]
     _install_config(monkeypatch)
     _install_release(monkeypatch)

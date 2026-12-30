@@ -32,6 +32,7 @@ from miramedia.torrents.schemas import (
     TorrentStatus,
 )
 from miramedia.torrents.service import TorrentService
+from tests.fakes.acquisitions import MemoryAttempts
 from tests.fakes.repositories import (
     FakeMovieRepository,
     FakeShowRepository,
@@ -72,6 +73,13 @@ class StatefulDownloadClient:
     def __init__(self) -> None:
         self.payloads: dict[str, _ClientPayload] = {}
         self.removed_hashes: list[str] = []
+
+    def client_identity(self, _result: IndexerQueryResult | Torrent) -> str:
+        return "test-client"
+
+    def find_job(self, torrent: Torrent) -> Torrent | None:
+        payload = self.payloads.get(torrent.hash)
+        return copy.deepcopy(payload.torrent) if payload else None
 
     def download(self, indexer_result: IndexerQueryResult) -> TorrentClientAddResult:
         return self.download_torrent(indexer_result)
@@ -146,6 +154,7 @@ class OwnershipTorrentRepository:
         self.show_repo = show_repo
         self.movie_repo = movie_repo
         self.db = show_repo.db
+        self.acquisitions = MemoryAttempts()
         self.torrents: dict[TorrentId, Torrent] = {}
         self._by_hash: dict[str, TorrentId] = {}
         self.episode_files: dict[TorrentId, list[EpisodeFile]] = {}
@@ -190,6 +199,23 @@ class OwnershipTorrentRepository:
 
     async def get_torrent_by_id(self, torrent_id: TorrentId) -> Torrent:
         return self.torrents[torrent_id]
+
+    async def is_unlinked(
+        self, torrent: Torrent, *, excluding_attempt: uuid.UUID | None = None
+    ) -> bool:
+        from miramedia.torrents.recovery import ACTIVE_STATES
+
+        return (
+            torrent.id in self.torrents
+            and not await self.get_movie_files_of_torrent(torrent.id)
+            and not await self.get_episode_files_of_torrent(torrent.id)
+            and not any(
+                row.id != excluding_attempt
+                and row.state in ACTIVE_STATES
+                and (row.job_id == torrent.hash or row.torrent_id == torrent.id)
+                for row in self.acquisitions.rows.values()
+            )
+        )
 
     async def get_episode_files_of_torrent(
         self, torrent_id: TorrentId
@@ -452,7 +478,9 @@ async def test_cleanup_retains_shared_torrent_when_foreign_link_exists() -> None
         patch("miramedia.torrents.service.get_event_bus") as bus_mock,
     ):
         bus_mock.return_value.publish = lambda *_a, **_k: None
-        acquisition = await harness.service.download(indexer_result=result)
+        acquisition = await harness.service.download(
+            indexer_result=result, media_id=movie.id, media_type=MediaType.movie
+        )
 
     foreign_link = MovieFile(
         movie_id=movie.id,

@@ -745,6 +745,10 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
             NoVideoFilesError,
             UnsafeTorrentTitleError,
         )
+        from miramedia.torrents.recovery import (
+            AcquisitionAlreadyLinkedError,
+            AcquisitionOutcomeUnknownError,
+        )
 
         failure: Exception | None = None
         failures = 0
@@ -755,6 +759,11 @@ class MediaService(ABC, Generic[TMedia, TMediaId]):
             log.info("Auto-download: downloading %s: %s", label, candidate.title)
             try:
                 await download(candidate)
+            except AcquisitionAlreadyLinkedError:
+                return candidate
+            except AcquisitionOutcomeUnknownError:
+                # An accepted add can lose its reply. Never send a second candidate.
+                raise
             except (
                 NoVideoFilesError,
                 UnsafeTorrentTitleError,

@@ -2,25 +2,29 @@ import asyncio
 import logging
 import os
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import IntegrityError
 
-from miramedia import database
+from miramedia import database, media_mutation_lock
 from miramedia.events.bus import Event, get_event_bus
 from miramedia.exceptions import (
     ConflictError,
+    DownloadClientNotConfiguredError,
     DownloadClientUnavailableError,
     MediaSkippedError,
     NotFoundError,
     NoVideoFilesError,
+    UnsafeTorrentTitleError,
 )
 from miramedia.file_status import ImportOutcome, can_auto_retry_import
 from miramedia.indexers.schemas import IndexerQueryResult
 from miramedia.movies.schemas import Movie, MovieFile
+from miramedia.owned_tasks import wait_owned
 from miramedia.shows.schemas import Episode, EpisodeFile, EpisodeNumber, Show
 from miramedia.torrents.backends.native import NativeDownloadClient
 from miramedia.torrents.integrity import (
@@ -30,6 +34,14 @@ from miramedia.torrents.integrity import (
     batch_resolve_movie_paths_async,
 )
 from miramedia.torrents.manager import DownloadManager, get_download_manager
+from miramedia.torrents.recovery import (
+    AcquisitionAlreadyLinkedError,
+    AcquisitionOutcomeUnknownError,
+    ClientRejectedError,
+    build_attempt,
+    check_review,
+)
+from miramedia.torrents.recovery_models import AcquisitionAttempt
 from miramedia.torrents.repository import TorrentRepository
 from miramedia.torrents.schemas import (
     ImportFileDetail,
@@ -43,6 +55,7 @@ from miramedia.torrents.schemas import (
     RichTorrent,
     Torrent,
     TorrentAcquisition,
+    TorrentClientAddResult,
     TorrentId,
     TorrentListQuery,
     TorrentMediaContext,
@@ -83,6 +96,8 @@ def _torrent_rpc_concurrency_limit() -> int:
 
 
 _TORRENT_RPC_CONCURRENCY = _torrent_rpc_concurrency_limit()
+# Each job guard uses one autocommit lock connection and a short query session.
+_JOB_LOCK_SLOTS = asyncio.Semaphore(4)
 
 
 def _scan_source_files(
@@ -154,6 +169,21 @@ class TorrentService(TorrentScreeningMixin):
         self.torrent_repository = torrent_repository
         self.download_manager = download_manager or get_download_manager()
 
+    @asynccontextmanager
+    async def _job_guard(self, job_id: str) -> AsyncGenerator[None]:
+        """Serialize the dispatch commit and orphan removal across workers.
+
+        The job lock is always innermost. Release it before adding, moving
+        media or linking. A committed attempt then protects the job.
+        """
+        await database.release_session_before_external_io(self.torrent_repository.db)
+        key = uuid.uuid5(uuid.NAMESPACE_URL, job_id.lower())
+        async with (
+            _JOB_LOCK_SLOTS,
+            media_mutation_lock.media_mutation_locks([("torrent-job", key)]),
+        ):
+            yield
+
     async def get_episode_files_of_torrent(self, torrent: Torrent) -> list[EpisodeFile]:
         """
         Returns all episode files of a torrent
@@ -185,68 +215,163 @@ class TorrentService(TorrentScreeningMixin):
         indexer_result: IndexerQueryResult,
         *,
         title_override_by: uuid.UUID | None = None,
+        principal_id: uuid.UUID | None = None,
+        review_id: uuid.UUID | None = None,
+        library: str | None = None,
+        apply_reviewed_library: Callable[[], Awaitable[None]] | None = None,
+        media_type: MediaType | None = None,
+        media_id: uuid.UUID | None = None,
+        variant: str = "",
+        quality_override: Quality | None = None,
+        episode_target: tuple[int, int] | None = None,
     ) -> TorrentAcquisition:
+        from miramedia.indexers.release_identity import canonical_btih
+        from miramedia.indexers.repository import IndexerRepository
+        from miramedia.torrents.paths import torrent_title_path_component
 
-        log.info("Starting download for torrent: %s", indexer_result.title)
-
-        # Preflight: check the name, the deny-list, and (when payload is
-        # available) the file list before handing the result to the download
-        # client. For pure magnets the file dict only arrives once we've
-        # joined the swarm — the post-add verifier (kicked off after linking
-        # + resume in download_and_link) handles that case.
-        await self._preflight_reject(
-            indexer_result, title_override_by=title_override_by
+        if (review_id is None) != (title_override_by is None) or (
+            title_override_by is not None and title_override_by != principal_id
+        ):
+            msg = "Review this release before you override the title check."
+            raise ConflictError(msg)
+        # Keep approved bytes local to this add. Inspection fills the private cache.
+        result = indexer_result.model_copy()
+        result._inspected_torrent = None
+        sources = IndexerRepository(self.torrent_repository.db)
+        await sources.require_current_source(result)
+        payload_key = await self._preflight_reject(
+            result,
+            title_override_by=title_override_by,
+            media_type=media_type,
+            media_id=media_id,
         )
-
-        # Release session before the slow torrent-client RPC (libtorrent
-        # magnet metadata fetch or qBit POST + handshake). Session
-        # re-checks out on the save_torrent write below.
-        await database.release_session_before_external_io(self.torrent_repository.db)
-        client_outcome = await asyncio.to_thread(
-            self.download_manager.download, indexer_result
+        if not payload_key or (not result.usenet and not canonical_btih(payload_key)):
+            msg = "Cannot verify this release. Search again."
+            raise ConflictError(msg)
+        if media_type is None or media_id is None:
+            msg = "A download must have a media destination."
+            raise ValueError(msg)
+        torrent_title_path_component(result.title)
+        item = build_attempt(
+            result=result,
+            principal_id=principal_id,
+            media_type=media_type,
+            media_id=media_id,
+            client_key=self.download_manager.client_identity(result),
+            payload_key=payload_key,
+            variant=variant,
+            library=library,
+            quality_override=quality_override,
+            episode_target=episode_target,
         )
-        torrent = client_outcome.torrent
-
-        # Belt-and-suspenders: the backend just computed the authoritative
-        # info-hash for the torrent. If preflight missed it (e.g. magnet xt
-        # parsed differently, .torrent fetch failed, deny-list write raced
-        # under it), reject again here before the client invests any work.
-        if torrent.deny_key:
-            if await self.torrent_repository.is_hash_blocked(torrent.deny_key):
-                log.warning(
-                    "Post-add gate: removing %s — %s is on the deny-list",
-                    indexer_result.title,
-                    torrent.deny_key,
-                )
-                if client_outcome.created_in_client:
-                    try:
-                        await asyncio.to_thread(
-                            self.download_manager.remove_torrent, torrent, True
-                        )
-                    except Exception:
-                        log.exception(
-                            "Failed to remove deny-listed torrent %s from client",
-                            torrent.title,
-                        )
-                msg = f"Torrent {indexer_result.title!r} is on the deny-list"
-                raise NoVideoFilesError(msg)
-
+        ledger = self.torrent_repository.acquisitions
+        operation_key = item.operation_key
+        if review_id and title_override_by:
+            review = await ledger.get(review_id)
+            check_review(review, item, now=datetime.now(UTC))
+            item = review
+        else:
+            await ledger.prepare(item)
+            if principal_id is None and await ledger.linked_job(item):
+                await ledger.advance(item, "rejected")
+                raise AcquisitionAlreadyLinkedError(EXISTING_QUALITY_VARIANT_MSG)
+        async with self._job_guard(item.job_id or item.payload_key):
+            await ledger.advance(item, "dispatched", operation_key=operation_key)
         try:
-            saved = await self.torrent_repository.save_torrent_outcome(
-                torrent=torrent, on_hash_conflict="preserve"
-            )
+            await sources.require_current_source(result)
+            if apply_reviewed_library is not None:
+                await apply_reviewed_library()
+                await sources.require_current_source(result)
         except Exception:
+            await ledger.advance(item, "rejected")
+            raise
+        await database.release_session_before_external_io(self.torrent_repository.db)
+        try:
+            reply = await asyncio.to_thread(self.download_manager.download, result)
+        except ClientRejectedError as exc:
+            await ledger.advance(item, "rejected")
+            raise DownloadClientUnavailableError(str(exc)) from None
+        except (DownloadClientNotConfiguredError, UnsafeTorrentTitleError):
+            await ledger.advance(item, "rejected")
+            raise
+        except Exception:  # noqa: BLE001 — a lost reply cannot prove rejection
+            # Cancellation/crash leaves the durable dispatched row for maintenance.
+            await self._unknown_delivery(item)
+            raise AcquisitionOutcomeUnknownError from None
+
+        if reply.torrent.usenet != result.usenet or (
+            not result.usenet and reply.torrent.hash.lower() != item.payload_key
+        ):
+            await self._unknown_delivery(item)
+            raise AcquisitionOutcomeUnknownError
+        if result.usenet:
+            # A Usenet release key is a block key, never a client job ID.
+            try:
+                await ledger.advance(item, "dispatched", job_id=reply.torrent.hash)
+            except Exception:  # noqa: BLE001 — a lost reply cannot prove rejection
+                raise AcquisitionOutcomeUnknownError from None
+        return await self._accept_download(item, reply)
+
+    async def _unknown_delivery(self, item: AcquisitionAttempt) -> None:
+        try:
+            await self.torrent_repository.acquisitions.advance(item, "outcome_unknown")
+        except Exception as exc:  # noqa: BLE001 — dispatched is already durable
+            log.warning("Client delivery still pending (%s)", type(exc).__name__)
+
+    async def _accept_download(
+        self,
+        item: AcquisitionAttempt,
+        client_outcome: TorrentClientAddResult,
+    ) -> TorrentAcquisition:
+        torrent = client_outcome.torrent
+        repo = self.torrent_repository
+        try:
+            blocked = await repo.is_hash_blocked(torrent.deny_key or item.payload_key)
+        except Exception:  # noqa: BLE001 — delivery succeeded, do not try another release
+            await self._unknown_delivery(item)
+            raise AcquisitionOutcomeUnknownError from None
+        if blocked:
+            # A late block cannot grant ownership. Releasing this claim would
+            # expose a saved but unlinked job to the next orphan sweep.
+            removed = False
             if client_outcome.created_in_client:
                 try:
-                    await asyncio.to_thread(
-                        self.download_manager.remove_torrent, torrent, True
+                    async with self._job_guard(torrent.hash):
+                        if await repo.can_remove_new_job(item):
+                            await repo.acquisitions.advance(item, "dispatched")
+                            await database.release_session_before_external_io(repo.db)
+                            removed = await wait_owned(
+                                asyncio.create_task(
+                                    self._remove_from_client(
+                                        torrent, missing_client_ok=False
+                                    )
+                                )
+                            )
+                except Exception as exc:  # noqa: BLE001 — unsafe to infer ownership
+                    log.warning(
+                        "Could not verify job ownership (%s)", type(exc).__name__
                     )
-                except Exception:
-                    log.exception(
-                        "Failed to remove client job after persistence failure for %s",
-                        torrent.title,
-                    )
-            raise
+            if not removed:
+                await self._unknown_delivery(item)
+                raise AcquisitionOutcomeUnknownError
+            await repo.acquisitions.advance(item, "rejected")
+            msg = "This release is on the deny-list."
+            raise NoVideoFilesError(msg)
+        try:
+            saved = await repo.save_torrent_outcome(
+                torrent=torrent, on_hash_conflict="preserve"
+            )
+        except Exception:  # noqa: BLE001 — the upsert may have committed before the read failed
+            # Neither ownership nor absence of a new link is established here.
+            # Keep the client job and its durable identity for reconciliation.
+            try:
+                await repo.db.rollback()
+            except Exception as exc:  # noqa: BLE001 — dispatched remains durable
+                log.warning(
+                    "Could not reset acquisition transaction (%s)", type(exc).__name__
+                )
+            await self._unknown_delivery(item)
+            raise AcquisitionOutcomeUnknownError from None
         if saved.inserted:
             get_event_bus().publish(
                 Event(type="torrent.created", data={"id": str(saved.torrent.id)})
@@ -255,6 +380,7 @@ class TorrentService(TorrentScreeningMixin):
             torrent=saved.torrent,
             owns_client_resource=client_outcome.created_in_client,
             owns_db_row=saved.inserted,
+            attempt=item,
         )
 
     async def _apply_live_status(
@@ -428,17 +554,8 @@ class TorrentService(TorrentScreeningMixin):
         except NotFoundError:
             return
 
-        ep_files = await self.torrent_repository.get_episode_files_of_torrent(
-            torrent_id
-        )
-        mv_files = await self.torrent_repository.get_movie_files_of_torrent(torrent_id)
-        if ep_files or mv_files:
-            return  # still linked to other media — keep it
-
-        if not await self._remove_from_client(torrent):
-            return
-        await self.delete_torrent(torrent_id=torrent_id)
-        log.info("Removed orphaned torrent after file delete: %s", torrent.title)
+        if await self._remove_orphan(torrent):
+            log.info("Removed orphaned torrent after file delete: %s", torrent.title)
 
     async def remove_download(
         self, torrent: Torrent, *, delete_files: bool = True
@@ -460,18 +577,48 @@ class TorrentService(TorrentScreeningMixin):
 
         removed = 0
         for torrent in await self.torrent_repository.get_unlinked_torrents():
-            await database.release_session_before_external_io(
-                self.torrent_repository.db
-            )
-            if await self._remove_from_client(torrent):
-                await self.delete_torrent(torrent_id=torrent.id)
+            if await self._remove_orphan(torrent):
                 removed += 1
         if removed:
             log.info("Removed %d download(s) without a title", removed)
         return removed
 
+    async def _remove_orphan(
+        self, torrent: Torrent, *, acquisition: TorrentAcquisition | None = None
+    ) -> bool | None:
+        """True if removed, False on client failure, None if another owner needs it."""
+        attempt = acquisition.attempt if acquisition else None
+        repo = self.torrent_repository
+
+        async def remove() -> bool:
+            if not acquisition or acquisition.owns_client_resource:
+                await database.release_session_before_external_io(repo.db)
+                if not await self._remove_from_client(
+                    torrent, missing_client_ok=acquisition is None
+                ):
+                    return False
+            await self.delete_torrent(torrent_id=torrent.id)
+            return True
+
+        async with self._job_guard(torrent.hash):
+            if not await repo.is_unlinked(
+                torrent, excluding_attempt=attempt.id if attempt else None
+            ):
+                return None
+            if attempt:
+                # A recovery poll can claim the same attempt after the grace
+                # period. Only one worker may advance the revision it read.
+                await repo.acquisitions.advance(attempt, "dispatched")
+            # A cancelled request cannot stop the client thread. Keep the
+            # guard until the remote removal and its local delete both settle.
+            return await wait_owned(asyncio.create_task(remove()))
+
     async def _remove_from_client(
-        self, torrent: Torrent, *, delete_files: bool = True
+        self,
+        torrent: Torrent,
+        *,
+        delete_files: bool = True,
+        missing_client_ok: bool = True,
     ) -> bool:
         """Remove the client job and its data; False means the job can still exist.
 
@@ -484,7 +631,7 @@ class TorrentService(TorrentScreeningMixin):
                 self.download_manager.remove_torrent, torrent, delete_files
             )
         except DownloadClientNotConfiguredError:
-            return True
+            return missing_client_ok
         except Exception:
             log.warning(
                 "Failed to remove torrent %s from the client; keeping its row",
@@ -1227,7 +1374,8 @@ class TorrentService(TorrentScreeningMixin):
         links_inserted: list[uuid.UUID],
         show_repository: "ShowRepository | None",
         movie_repository: "MovieRepository | None",
-    ) -> None:
+    ) -> bool:
+        """Return False when removing a new client job did not finish."""
         torrent = acquisition.torrent
         await self._rollback_links_from_attempt(
             media_type,
@@ -1236,42 +1384,23 @@ class TorrentService(TorrentScreeningMixin):
             movie_repository,
         )
 
-        if not acquisition.owns_client_resource and not acquisition.owns_db_row:
-            return
-
-        ep_files = await self.torrent_repository.get_episode_files_of_torrent(
-            torrent.id
-        )
-        mv_files = await self.torrent_repository.get_movie_files_of_torrent(torrent.id)
-        if ep_files or mv_files:
-            log.warning(
-                "Retained torrent %s after link failure — other media links exist",
-                torrent.hash,
-            )
-            return
-
         # Remote deletion is only safe when this attempt created both the
         # client resource and the DB row, and no other links remain on the
         # torrent. A concurrent loser may still see created_in_client=True while
         # save_torrent_outcome reports inserted=False.
-        if (
-            acquisition.owns_client_resource
-            and acquisition.owns_db_row
-            and not await self._remove_from_client(torrent)
-        ):
-            return
-
         if not acquisition.owns_db_row:
-            return
+            return True
 
         try:
-            await self.delete_torrent(torrent_id=torrent.id)
+            removed = await self._remove_orphan(torrent, acquisition=acquisition)
         except Exception:
             log.warning(
-                "Failed to delete orphaned torrent row %s after link failure",
+                "Failed to remove orphaned torrent %s after link failure",
                 torrent.hash,
                 exc_info=True,
             )
+            return False
+        return removed is not False
 
     async def download_and_link(
         self,
@@ -1284,6 +1413,11 @@ class TorrentService(TorrentScreeningMixin):
         movie_repository: "MovieRepository | None" = None,
         episode_target: "tuple[int, int] | None" = None,
         title_override_by: uuid.UUID | None = None,
+        principal_id: uuid.UUID | None = None,
+        review_id: uuid.UUID | None = None,
+        library: str | None = None,
+        apply_reviewed_library: Callable[[], Awaitable[None]] | None = None,
+        recovered: tuple[AcquisitionAttempt, Torrent] | None = None,
     ) -> Torrent:
         """
         Consolidated download + media linking.  Handles both TV and movie
@@ -1320,9 +1454,26 @@ class TorrentService(TorrentScreeningMixin):
             msg = f"Destination for {indexer_result.title} is skipped"
             raise MediaSkippedError(msg)
 
-        acquisition = await self.download(
-            indexer_result=indexer_result, title_override_by=title_override_by
-        )
+        if recovered is None:
+            acquisition = await self.download(
+                indexer_result=indexer_result,
+                title_override_by=title_override_by,
+                principal_id=principal_id,
+                review_id=review_id,
+                library=library,
+                apply_reviewed_library=apply_reviewed_library,
+                media_type=media_type,
+                media_id=media_id,
+                variant=variant,
+                quality_override=quality_override,
+                episode_target=episode_target,
+            )
+        else:
+            item, job = recovered
+            acquisition = await self._accept_download(
+                item,
+                TorrentClientAddResult(torrent=job, created_in_client=False),
+            )
         torrent = acquisition.torrent
         links_inserted: list[uuid.UUID] = []
 
@@ -1343,6 +1494,7 @@ class TorrentService(TorrentScreeningMixin):
                     seasons_by_number=seasons_by_number,
                     episode_target=episode_target,
                     links_inserted=links_inserted,
+                    recovering=recovered is not None,
                 )
                 if linked_rows == 0:
                     # Every targeted episode is skipped (already-present
@@ -1372,6 +1524,7 @@ class TorrentService(TorrentScreeningMixin):
                     quality_override=quality_override,
                     movie_repository=movie_repository,
                     links_inserted=links_inserted,
+                    recovering=recovered is not None,
                 )
         except Exception as exc:
             # ``download()`` already committed the torrent row, so any failure
@@ -1396,13 +1549,20 @@ class TorrentService(TorrentScreeningMixin):
                     "Linking failed for torrent %s; removing the orphaned torrent",
                     torrent.title,
                 )
-            await self._cleanup_after_link_failure(
+            cleaned = await self._cleanup_after_link_failure(
                 acquisition=acquisition,
                 media_type=media_type,
                 links_inserted=links_inserted,
                 show_repository=show_repository,
                 movie_repository=movie_repository,
             )
+            if acquisition.attempt is not None:
+                if recovered is not None or not cleaned:
+                    await self._unknown_delivery(acquisition.attempt)
+                    raise AcquisitionOutcomeUnknownError from None
+                await self.torrent_repository.acquisitions.advance(
+                    acquisition.attempt, "rejected"
+                )
             if isinstance(exc, IntegrityError):
                 raise ConflictError(EXISTING_QUALITY_VARIANT_MSG) from exc
             raise
@@ -1413,6 +1573,15 @@ class TorrentService(TorrentScreeningMixin):
                 media_type.value,
                 media_id,
             )
+            if acquisition.attempt is not None:
+                try:
+                    await self.torrent_repository.acquisitions.advance(
+                        acquisition.attempt,
+                        "confirmed",
+                        torrent_id=torrent.id,
+                    )
+                except Exception:  # noqa: BLE001 — a lost reply cannot prove rejection
+                    raise AcquisitionOutcomeUnknownError from None
             # Record the grab in the durable history log (refreshed with the
             # outcome + file snapshot at import time). Best-effort.
             try:
@@ -1427,11 +1596,19 @@ class TorrentService(TorrentScreeningMixin):
                 )
             # Re-read DB status to respect user-pause that may have happened
             # between download() and now
-            db_torrent = await self.torrent_repository.get_torrent_by_id(torrent.id)
-            if db_torrent.status == TorrentStatus.paused:
-                log.info("Torrent %s is user-paused, not resuming", torrent.title)
-            else:
-                await self.resume_download(torrent=torrent)
+            if recovered is None and acquisition.owns_client_resource:
+                try:
+                    db_torrent = await self.torrent_repository.get_torrent_by_id(
+                        torrent.id
+                    )
+                    if db_torrent.status != TorrentStatus.paused:
+                        await self.resume_download(torrent=torrent)
+                except Exception as exc:  # noqa: BLE001 — the link is already confirmed
+                    log.warning(
+                        "Check the linked client job %s (%s)",
+                        torrent.id,
+                        type(exc).__name__,
+                    )
             # Fire-and-forget metadata verifier. Torrent payloads we could
             # inspect upfront were already gated in download(); this catches
             # magnets (whose file dict needs swarm metadata) and any case
@@ -1464,20 +1641,24 @@ class TorrentService(TorrentScreeningMixin):
         It is ``None`` for the movie path or when the show could not be loaded.
         """
         if media_type == MediaType.movie:
-            if movie_repository is None:
-                return True, None
-            try:
-                movie = await movie_repository.get_movie_by_id(movie_id=media_id)
-            except Exception:  # noqa: BLE001
-                return True, None
-            return not getattr(movie, "skipped", False), None
+            movie = (
+                await movie_repository.get_movie_by_id(movie_id=media_id)
+                if movie_repository
+                else None
+            )
+            if movie is None:
+                msg = "Movie not found."
+                raise NotFoundError(msg)
+            return not movie.skipped, None
 
-        if media_type != MediaType.show or show_repository is None:
-            return True, None
-        try:
-            show = await show_repository.get_show_by_id(show_id=media_id)
-        except Exception:  # noqa: BLE001
-            return True, None
+        show = (
+            await show_repository.get_show_by_id(show_id=media_id)
+            if show_repository
+            else None
+        )
+        if show is None:
+            msg = "Show not found."
+            raise NotFoundError(msg)
         if getattr(show, "skipped", False):
             return False, None
 
@@ -1557,6 +1738,7 @@ class TorrentService(TorrentScreeningMixin):
         seasons_by_number: "dict | None" = None,
         episode_target: "tuple[int, int] | None" = None,
         links_inserted: list[uuid.UUID] | None = None,
+        recovering: bool = False,
     ) -> int:
         """Create EpisodeFile records linking torrent to show episodes.
 
@@ -1574,6 +1756,7 @@ class TorrentService(TorrentScreeningMixin):
         from miramedia.exceptions import NotFoundError
 
         skipped_existing = False
+        recovered_links = 0
         quality = (
             quality_override if quality_override is not None else indexer_result.quality
         )
@@ -1610,12 +1793,14 @@ class TorrentService(TorrentScreeningMixin):
             if ep is None or getattr(ep, "skipped", False):
                 return 0
             existing = {
-                (f.episode_id, f.quality, f.variant)
+                (f.episode_id, f.quality, f.variant): f.torrent_id
                 for f in await show_repository.get_episode_files_by_season_id(
                     season_id=season.id
                 )
             }
             if (ep.id, quality, variant) in existing:
+                if recovering and existing[(ep.id, quality, variant)] == torrent.id:
+                    return 1
                 raise ConflictError(EXISTING_QUALITY_VARIANT_MSG)
             await show_repository.add_episode_file(
                 episode_file=EpisodeFile(
@@ -1699,7 +1884,7 @@ class TorrentService(TorrentScreeningMixin):
                     )
 
             existing_files = {
-                (f.episode_id, f.quality, f.variant)
+                (f.episode_id, f.quality, f.variant): f.torrent_id
                 for f in await show_repository.get_episode_files_by_season_id(
                     season_id=season.id
                 )
@@ -1707,6 +1892,11 @@ class TorrentService(TorrentScreeningMixin):
 
             for episode_id in episode_ids:
                 if (episode_id, quality, variant) in existing_files:
+                    if (
+                        recovering
+                        and existing_files[(episode_id, quality, variant)] == torrent.id
+                    ):
+                        recovered_links += 1
                     skipped_existing = True
                     log.debug(
                         "Episode file already exists for episode %s, skipping",
@@ -1727,10 +1917,10 @@ class TorrentService(TorrentScreeningMixin):
             await show_repository.add_episode_files(pending)
             if links_inserted is not None:
                 links_inserted.extend(episode_file.id for episode_file in pending)
-            return len(pending)
-        if skipped_existing:
+            return len(pending) + recovered_links
+        if skipped_existing and not recovered_links:
             raise ConflictError(EXISTING_QUALITY_VARIANT_MSG)
-        return 0
+        return recovered_links
 
     async def _link_movie(
         self,
@@ -1741,6 +1931,7 @@ class TorrentService(TorrentScreeningMixin):
         movie_repository: "MovieRepository",
         quality_override: Quality | None = None,
         links_inserted: list[uuid.UUID] | None = None,
+        recovering: bool = False,
     ) -> None:
         """Create MovieFile record linking torrent to movie."""
         from miramedia.movies.schemas import MovieFile as MovieFileSchema
@@ -1749,12 +1940,14 @@ class TorrentService(TorrentScreeningMixin):
             quality_override if quality_override is not None else indexer_result.quality
         )
         existing = {
-            (f.quality, f.variant)
+            (f.quality, f.variant): f.torrent_id
             for f in await movie_repository.get_movie_files_by_movie_id(
                 movie_id=movie_id
             )
         }
         if (quality, variant) in existing:
+            if recovering and existing[(quality, variant)] == torrent.id:
+                return
             raise ConflictError(EXISTING_QUALITY_VARIANT_MSG)
 
         movie_file = MovieFileSchema(

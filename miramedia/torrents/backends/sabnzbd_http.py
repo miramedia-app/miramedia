@@ -102,7 +102,11 @@ class SabnzbdHttpClient:
             )
             raise SabnzbdApiError(message) from None
         if isinstance(payload, dict) and payload.get("status") is False:
-            if "error" not in payload and payload.get("nzo_ids") == []:
+            add_refused = params.get("mode") in (
+                "addurl",
+                "addfile",
+            ) and not payload.get("nzo_ids")
+            if add_refused or ("error" not in payload and payload.get("nzo_ids") == []):
                 message = f"SABnzbd handled no job for mode={params.get('mode')!r}"
                 raise SabnzbdNoJobError(message)
             error_text = str(payload.get("error", "unknown error"))[:200]
