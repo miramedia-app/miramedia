@@ -49,9 +49,12 @@ from miramedia.imports.models import (  # noqa: E402, F401
     ScanResultCache,
     ScanRun,
 )
+from miramedia.indexers.catalog_models import ReleaseCatalogBudget, ReleaseObservation  # noqa: E402, F401
 from miramedia.indexers.models import (  # noqa: E402, F401
+    IndexerOriginLimit,
     IndexerQueryResult,
     IndexerSite,
+    IndexerSiteHealth,
 )
 from miramedia.logs.models import ActivityLog  # noqa: E402
 from miramedia.media_inventory import MediaFileInventory  # noqa: E402
@@ -83,6 +86,7 @@ from miramedia.torrents.models import (  # noqa: E402, F401
     TorrentBlock,
     TorrentHistory,
 )
+from miramedia.torrents.recovery_models import AcquisitionAttempt  # noqa: E402, F401
 from miramedia.viewing_sync.models import (  # noqa: E402, F401
     ViewingSyncCursor,
     ViewingSyncProposal,

@@ -122,6 +122,11 @@ async def _truncate_application_tables(engine: AsyncEngine) -> None:
             return
         quoted = ", ".join(f'"{name}"' for name in tables)
         await conn.execute(text(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"))
+        # Restore the singleton that the migration creates for catalog writers.
+        if "release_catalog_budget" in tables:
+            await conn.execute(
+                text("INSERT INTO release_catalog_budget (id) VALUES (1)")
+            )
 
 
 @pytest.fixture(scope="session")

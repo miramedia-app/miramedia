@@ -27,6 +27,11 @@ def test_tracked_sessions_close_all_releases_open_transaction(
 
     async def _truncate() -> None:
         await _truncate_application_tables(integration_engine)
+        async with integration_engine.connect() as conn:
+            paused = await conn.scalar(
+                text("SELECT paused FROM release_catalog_budget WHERE id = 1")
+            )
+            assert paused is False
 
     run_async(_truncate())
 
