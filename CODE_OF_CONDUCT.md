@@ -58,10 +58,14 @@ representative at an online or offline event.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-97409287+maxdorninger@users.noreply.github.com.
-All complaints will be reviewed and investigated promptly and fairly.
+To report abuse or harassment, open the menu on the issue, pull request,
+or comment. Select **Report content**, then **Report to repository admins**
+if available. Maintainers will review reports sent to them promptly and fairly.
+
+If that option is unavailable or the report concerns a maintainer, use
+[GitHub Support's abuse report form](https://support.github.com/contact/report-abuse?category=report-abuse&report=other&report_type=unspecified).
+Include a link to the content and a short description. Keep personal
+details out of public issues and comments.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.

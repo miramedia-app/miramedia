@@ -24,6 +24,8 @@ There we can discuss its scope and implementation.
 - After an API request or response shape change, run `make openapi` and commit the generated files.
 - Import each new SQLAlchemy model in `alembic/env.py`.
 - Never commit `config.toml`; use `config.example.toml` for examples.
+- Use synthetic data in indexer fixtures. Replace real download identifiers, tracker URLs and contact details before you commit.
+- Check the email address Git publishes with `git config user.email`. To keep your address private, set your [GitHub no-reply address](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address) for this repository with `git config --local user.email` followed by that address.
 - Do not change the version in a PR. The maintainer sets it with `make bump VERSION=X.Y.Z` at release time.
 - Use a short, imperative commit subject.
 

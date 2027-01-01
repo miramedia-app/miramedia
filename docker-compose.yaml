@@ -28,7 +28,7 @@ services:
     # the chromium variant, a separate repo with version tags only (no
     # `latest`): ghcr.io/miramedia-app/miramedia-cf. External
     # solvers (byparr/flaresolverr/remote/browser_run/firecrawl) run on slim.
-    image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.2.0}
+    image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.3.0}
     restart: unless-stopped
     # tini reaps reparented Chrome helper processes from the cloudflare bypass.
     init: true
@@ -105,7 +105,7 @@ services:
   #      same version. API health here is startup sequencing only.
   #
   # miramedia-scheduler:
-  #   image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.2.0}
+  #   image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.3.0}
   #   container_name: miramedia-scheduler
   #   restart: unless-stopped
   #   init: true

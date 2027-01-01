@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 export const { version } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
+const recoveryRevision = "bd9c2b8d691a";
 export const now = new Date("2026-10-01T18:00:00Z");
 const ago = (minutes) => new Date(now.getTime() - minutes * 60_000).toISOString();
 
@@ -918,9 +919,9 @@ const data = {
   ].map((path, i) => ({ id: id(3010 + i), path, created_at: ago(730 + i * 180) })),
   "diagnostics/recovery": {
     generated_at: "2026-10-01T18:00:00Z",
-    app_version: "1.2.0",
-    database_revision: "c4e7a19d5b62",
-    app_revision: "c4e7a19d5b62",
+    app_version: version,
+    database_revision: recoveryRevision,
+    app_revision: recoveryRevision,
     components: [
       { name: "Database", path: "db/miramedia", need: "required" },
       { name: "Configuration", path: "/app/config/config.toml", need: "required" },

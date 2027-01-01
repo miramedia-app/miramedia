@@ -26,7 +26,7 @@ services:
     # ghcr.io/miramedia-app/miramedia-cf (version tags only) or an external solver.
     # For your own build, use `miramedia:local` and load it on the NAS with
     # `docker load < miramedia-local-amd64.tar.gz`.
-    image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.2.0}
+    image: ghcr.io/miramedia-app/miramedia:${MIRAMEDIA_VERSION:-1.3.0}
     container_name: miramedia
     # tini reaps reparented Chrome helper processes from the cloudflare bypass.
     # Without this PID 1 = startup.sh / fastapi, neither of which reaps SIGCHLD

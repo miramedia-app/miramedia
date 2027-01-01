@@ -53,6 +53,13 @@ web/out
 web/.turbo
 web/dist
 web/build
+web/coverage
+web/test-results
+web/test-results-smoke
+web/playwright-report
+web/blob-report
+web/playwright/.cache
+web/.smoke-credentials.json
 
 # Build outputs / packaging
 dist
@@ -65,14 +72,18 @@ build
 data
 res
 postgres
+postgres-old
+backup
 logs
 *.log
 config
+config.toml
 
 # Local docker compose state
 docker-compose.override.yaml
-.env
-.env.local
+docker-compose.override.yml
+**/.env*
+!**/.env.example
 
 # OS junk
 Thumbs.db
